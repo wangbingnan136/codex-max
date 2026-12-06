@@ -53,30 +53,20 @@ fn builtins_without_a_setting_are_enabled_by_default_and_can_be_disabled() {
 fn builtins_with_a_setting_use_that_setting_as_their_switch() {
     let temp = tempfile::tempdir().unwrap();
     let manager = manager(temp.path());
-    // 默认值跟着设置走：粘贴修复默认关、会话删除默认开。
-    assert_eq!(builtin(&manager, "paste-fix")["enabled"], false);
-    assert_eq!(builtin(&manager, "paste-fix")["setting"], "codexAppPasteFix");
-    // 粘贴监听随内置拓展装卸、开关每次粘贴时现查，改设置不必重启；强制中文仍要重启。
-    assert_eq!(builtin(&manager, "paste-fix")["restartRequired"], false);
-    assert_eq!(builtin(&manager, "force-chinese-locale")["restartRequired"], true);
+    // 默认值跟着设置走：会话删除默认开、轮次回退默认关。
     assert_eq!(builtin(&manager, "session-delete")["enabled"], true);
-    // prompt 参数展开只在带参数发送已有 prompt 时介入，默认开；改设置不用重启。
-    assert_eq!(builtin(&manager, "prompt-args")["enabled"], true);
-    assert_eq!(builtin(&manager, "prompt-args")["setting"], "codexAppPromptArgs");
-    assert_eq!(builtin(&manager, "prompt-args")["restartRequired"], false);
+    assert_eq!(builtin(&manager, "session-delete")["setting"], "codexAppSessionDelete");
     assert_eq!(builtin(&manager, "session-delete")["params"], json!(["codexAppSessionDeleteSkipConfirm"]));
+    assert_eq!(builtin(&manager, "turn-rewind")["enabled"], false);
+    assert_eq!(builtin(&manager, "turn-rewind")["setting"], "codexAppTurnRewind");
+    assert_eq!(builtin(&manager, "turn-rewind")["restartRequired"], false);
 
-    manager.set_script_enabled("builtin:paste-fix", true).unwrap();
-    assert_eq!(settings(temp.path())["codexAppPasteFix"], true);
-    assert_eq!(builtin(&manager, "paste-fix")["enabled"], true);
     manager.set_script_enabled("builtin:session-delete", false).unwrap();
     assert_eq!(settings(temp.path())["codexAppSessionDelete"], false);
     assert_eq!(builtin(&manager, "session-delete")["enabled"], false);
-
-    // 嵌套字段。
-    manager.set_script_enabled("builtin:dictation", true).unwrap();
-    assert_eq!(settings(temp.path())["dictation"]["enabled"], true);
-    assert_eq!(builtin(&manager, "dictation")["enabled"], true);
+    manager.set_script_enabled("builtin:turn-rewind", true).unwrap();
+    assert_eq!(settings(temp.path())["codexAppTurnRewind"], true);
+    assert_eq!(builtin(&manager, "turn-rewind")["enabled"], true);
 
     // 有设置字段的不进下发的停用集合，功能自己读设置；也不在用户脚本配置里另记一份。
     let state = manager.builtin_extension_state().unwrap();
@@ -142,13 +132,13 @@ fn stale_disable_flags_for_setting_backed_builtins_are_ignored_and_cleared() {
 fn enabled_package_with_replaces_takes_over_a_builtin() {
     let temp = tempfile::tempdir().unwrap();
     let manager = manager(temp.path());
-    write_package(temp.path(), "my-pet", json!({ "id": "my-pet", "renderer": "renderer.js", "replaces": ["builtin:dictation", "usage-statusline"] }));
+    write_package(temp.path(), "my-pet", json!({ "id": "my-pet", "renderer": "renderer.js", "replaces": ["builtin:turn-rewind", "usage-statusline"] }));
     let state = manager.builtin_extension_state().unwrap();
-    assert_eq!(state["replacedBy"]["dictation"], "user:my-pet");
+    assert_eq!(state["replacedBy"]["turn-rewind"], "user:my-pet");
     assert_eq!(state["replacedBy"]["usage-statusline"], "user:my-pet");
     let inventory = manager.inventory().unwrap();
     let package = inventory["scripts"].as_array().unwrap().iter().find(|item| item["key"] == "user:my-pet").cloned().unwrap();
-    assert_eq!(package["package"]["replaces"], json!(["dictation", "usage-statusline"]));
+    assert_eq!(package["package"]["replaces"], json!(["turn-rewind", "usage-statusline"]));
 
     // 顶替者停用后内置的回来。
     manager.set_script_enabled("user:my-pet", false).unwrap();
@@ -228,7 +218,7 @@ fn rust_side_builtins_can_be_replaced_except_standalone_quota_unlock() {
         assert_eq!(builtin(&manager, id)["replaceable"], true, "{id}");
     }
     assert_eq!(builtin(&manager, "standalone-quota-unlock")["replaceable"], false);
-    write_package(temp.path(), "fast", json!({ "id": "fast", "renderer": "renderer.js", "replaces": ["native-fast-unlock", "force-chinese-locale"] }));
+    write_package(temp.path(), "fast", json!({ "id": "fast", "renderer": "renderer.js", "replaces": ["native-fast-unlock"] }));
     write_package(temp.path(), "quota", json!({ "id": "quota", "renderer": "renderer.js", "replaces": ["standalone-quota-unlock"] }));
     let inventory = manager.inventory().unwrap();
     let find = |key: &str| inventory["scripts"].as_array().unwrap().iter().find(|item| item["key"] == key).cloned().unwrap();
@@ -244,14 +234,11 @@ fn replaced_rust_side_builtins_are_switched_off_in_effective_settings() {
     let mut settings = codex_plus_core::settings::BackendSettings::default();
     settings.enhancements_enabled = true;
     settings.codex_app_native_fast_unlock = true;
-    settings.codex_app_force_chinese_locale = true;
     settings.codex_app_model_whitelist_unlock = true;
-    settings.codex_app_native_predictions = true;
-    let replaced: std::collections::BTreeSet<String> = ["native-fast-unlock", "native-predictions"].iter().map(|id| id.to_string()).collect();
+    let replaced: std::collections::BTreeSet<String> = ["native-fast-unlock"].iter().map(|id| id.to_string()).collect();
     let masked = mask_settings_with(settings.clone(), &replaced);
     assert!(!masked.codex_app_native_fast_unlock);
-    assert!(!masked.codex_app_native_predictions);
-    assert!(masked.codex_app_force_chinese_locale, "没被顶替的保持原值");
+    assert!(masked.codex_app_model_whitelist_unlock, "没被顶替的保持原值");
     assert!(masked.codex_app_model_whitelist_unlock);
     settings.enhancements_enabled = false;
     assert!(mask_settings_with(settings, &replaced).codex_app_native_fast_unlock);
@@ -277,9 +264,9 @@ fn builtin_extension_active_follows_disable_and_replaces() {
     assert!(manager.builtin_extension_active("session-title-hook"));
     manager.set_script_enabled("builtin:session-title-hook", false).unwrap();
     assert!(!manager.builtin_extension_active("session-title-hook"));
-    assert!(manager.builtin_extension_active("paste-fix"));
-    write_package(temp.path(), "my-paste", json!({ "id": "my-paste", "renderer": "renderer.js", "replaces": ["paste-fix"] }));
-    assert!(!manager.builtin_extension_active("paste-fix"));
+    assert!(manager.builtin_extension_active("turn-rewind"));
+    write_package(temp.path(), "my-rewind", json!({ "id": "my-rewind", "renderer": "renderer.js", "replaces": ["turn-rewind"] }));
+    assert!(!manager.builtin_extension_active("turn-rewind"));
 }
 
 /// 内置拓展的 id 在清单（enhancement-settings.json）与页面清单两处要一致，且不重复。

@@ -46,8 +46,4 @@ test("string 字段写 format: file 时表单给路径框和「选择文件」�
   }
   assert.match(form, /filters: extensions \? \[\{ name: title, extensions \}\] : undefined/);
   assert.match(form, /if \(typeof selected === "string" && selected\.trim\(\)\) onChange\(selected\.trim\(\)\);/);
-  // 背景图拓展就是这么声明图片路径的。
-  const manifest = JSON.parse(readFileSync(new URL("../../../assets/extensions/image-overlay/codexpp.json", import.meta.url), "utf8"));
-  assert.equal(manifest.config.imagePath.format, "file");
-  assert.deepEqual(manifest.config.imagePath.extensions, ["png", "jpg", "jpeg", "webp", "gif", "bmp"]);
 });

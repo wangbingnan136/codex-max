@@ -1,6 +1,5 @@
 //! 拓展的 README（Codex「拓展」详情页的「细节」页签）：找文件、中文优先、截断、正文引用到的包内资源；以及清单里的图标。
 
-use codex_plus_core::bundled_extensions::{AGENT_PET_KEY, materialize};
 use codex_plus_core::user_scripts::UserScriptManager;
 use serde_json::{json, Value};
 use std::fs;
@@ -77,16 +76,7 @@ fn oversized_readme_is_truncated() {
     assert_eq!(readme["markdown"].as_str().unwrap().len(), 512 * 1024);
 }
 
-#[test]
-fn bundled_agent_pet_ships_a_readme() {
-    let temp = tempfile::tempdir().unwrap();
-    materialize(&temp.path().join("bundled")).unwrap();
-    let manager = UserScriptManager::new(temp.path().join("builtin"), temp.path().join("user"), temp.path().join("user_scripts.json"))
-        .with_bundled_dir(temp.path().join("bundled"));
-    assert_eq!(script(&manager, AGENT_PET_KEY)["package"]["readme"], true);
-    let readme = manager.extension_readme(AGENT_PET_KEY).unwrap();
-    assert!(readme["markdown"].as_str().unwrap().starts_with("# Agent 桌宠"));
-}
+
 
 #[test]
 fn package_icon_resolves_to_an_asset_data_url_or_https_and_ignores_the_rest() {
@@ -114,11 +104,4 @@ fn package_icon_resolves_to_an_asset_data_url_or_https_and_ignores_the_rest() {
     assert_eq!(icon("g", json!(""), &[]), Value::Null);
 }
 
-#[test]
-fn bundled_agent_pet_has_an_icon() {
-    let temp = tempfile::tempdir().unwrap();
-    materialize(&temp.path().join("bundled")).unwrap();
-    let manager = UserScriptManager::new(temp.path().join("builtin"), temp.path().join("user"), temp.path().join("user_scripts.json"))
-        .with_bundled_dir(temp.path().join("bundled"));
-    assert!(script(&manager, AGENT_PET_KEY)["package"]["icon"].as_str().unwrap().starts_with("data:image/svg+xml;base64,"));
-}
+

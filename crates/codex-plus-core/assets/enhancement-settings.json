@@ -15,7 +15,7 @@
     {
       "id": "input",
       "title": "输入与发送",
-      "description": "输入框里的预测、粘贴、prompt 参数、语音听写，以及发送失败后的重试。",
+      "description": "发送失败后的自动重试。",
       "managerTab": "general"
     },
     {
@@ -27,20 +27,8 @@
     {
       "id": "appearance",
       "title": "外观与阅读",
-      "description": "界面语言、对话宽度、回答折叠、主题与多开标识。",
+      "description": "对话宽度、回答折叠与多开标识。",
       "managerTab": "general"
-    },
-    {
-      "id": "pet",
-      "title": "桌宠与活动",
-      "description": "调整 Codex 原生桌宠与活动进度条。可点按的 Agent 桌宠在「工具 → Agent 桌宠」里设置。",
-      "managerTab": "general"
-    },
-    {
-      "id": "stepwise",
-      "title": "下一步建议",
-      "description": "控制下一步建议与回答大纲。",
-      "managerTab": "stepwise"
     },
     {
       "id": "standalone",
@@ -112,18 +100,6 @@
       "control": "bool",
       "title": "原生 Fast 强制解锁",
       "description": "纯 API Key 模式恢复原生 Fast 开关；重新启动 Codex 后生效，实际支持与计费由供应商决定。",
-      "surfaces": [
-        "codex"
-      ],
-      "restart": true
-    },
-    {
-      "key": "codexAppNativePredictions",
-      "builtin": "native-predictions",
-      "group": "input",
-      "control": "bool",
-      "title": "原生输入预测（实验）",
-      "description": "实验功能，默认关闭。在 Codex 原生输入框显示下一句灰字预测，按 Tab 接受为可编辑草稿，不会自动发送。仅对使用 API Key / 自定义供应商的本机对话生效；每个回合结束都会用当前供应商额外请求一次，消耗该供应商额度。ChatGPT 登录与远程 / SSH / 云端对话保持原样。重新启动 Codex 后生效。",
       "surfaces": [
         "codex"
       ],
@@ -240,40 +216,6 @@
       "surfaces": [
         "codex"
       ]
-    },
-    {
-      "key": "codexAppPasteFix",
-      "builtin": "paste-fix",
-      "group": "input",
-      "control": "bool",
-      "title": "粘贴修复",
-      "description": "从 Word 等富文本粘贴到 Codex composer 时只保留纯文本，避免被识别为图片/文件附件。",
-      "surfaces": [
-        "codex"
-      ]
-    },
-    {
-      "key": "codexAppPromptArgs",
-      "builtin": "prompt-args",
-      "group": "input",
-      "control": "bool",
-      "title": "自定义 prompt 参数",
-      "description": "发送「/prompts:名字 参数」时按 Codex CLI 的规则替换 $1…$9、$ARGUMENTS 和 $名字（名字=值），缺参数时提示不发送；新加的 prompt 文件不用重启就能用。Codex 应用原生只把参数接在正文后面。",
-      "surfaces": [
-        "codex"
-      ]
-    },
-    {
-      "key": "codexAppForceChineseLocale",
-      "builtin": "force-chinese-locale",
-      "group": "appearance",
-      "control": "bool",
-      "title": "强制中文界面",
-      "description": "强制启用 Codex App 内置 zh-CN 语言包，避免 Statsig/VPN 不通时回退英文。需重启 Codex 才能完整生效。",
-      "surfaces": [
-        "codex"
-      ],
-      "restart": true
     },
     {
       "key": "codexAppCapacityAutoRetry",
@@ -398,65 +340,6 @@
       ]
     },
     {
-      "key": "codexAppActivityOverlayRight",
-      "builtin": "activity-overlay-right",
-      "group": "pet",
-      "control": "bool",
-      "title": "活动进度条右侧布局",
-      "description": "把 Codex 原生活动进度条、状态波形和活动悬浮框移到右侧，并镜像波形方向。",
-      "surfaces": [
-        "codex"
-      ]
-    },
-    {
-      "key": "codexAppPetRealMouseLook",
-      "builtin": "pet-real-mouse",
-      "group": "pet",
-      "control": "bool",
-      "title": "桌宠跟随真实鼠标",
-      "description": "仅支持 V2 桌宠；不会修改宠物文件。将 V2 的 Computer Use 光标朝向动作映射到真实鼠标，V1 开启后安全不生效；拖拽、原生悬停或 Computer Use 活跃时自动让步。",
-      "platforms": [
-        "windows",
-        "macos"
-      ],
-      "surfaces": [
-        "codex"
-      ]
-    },
-    {
-      "key": "codexAppStepwiseEnabled",
-      "builtin": "stepwise",
-      "group": "stepwise",
-      "control": "bool",
-      "title": "下一步建议",
-      "description": "根据当前回答生成下一步建议。",
-      "surfaces": [
-        "codex"
-      ]
-    },
-    {
-      "key": "codexAppAnswerOutlineEnabled",
-      "builtin": "answer-outline",
-      "group": "stepwise",
-      "control": "bool",
-      "title": "回答大纲",
-      "description": "整理当前回答的结构。",
-      "surfaces": [
-        "codex"
-      ]
-    },
-    {
-      "key": "codexAppStepwiseDirectSend",
-      "parent": "stepwise",
-      "group": "stepwise",
-      "control": "bool",
-      "title": "建议直接发送",
-      "description": "点击建议后直接发送到当前会话。",
-      "surfaces": [
-        "codex"
-      ]
-    },
-    {
       "key": "codexAppStandaloneQuotaUnlock",
       "builtin": "standalone-quota-unlock",
       "replaceable": false,
@@ -492,37 +375,6 @@
       "group": "plugins"
     },
     {
-      "id": "hooks-editor",
-      "title": "Hooks 编辑器",
-      "description": "在 Codex 设置页按模板新建、编辑、启停 hooks.json 里的 hook，并能喂示例事件试运行",
-      "group": "plugins"
-    },
-    {
-      "id": "dictation",
-      "title": "语音听写",
-      "description": "输入框旁的麦克风按钮，录音转写成文字",
-      "group": "input",
-      "setting": "dictation.enabled"
-    },
-    {
-      "id": "shell-command",
-      "title": "! 命令",
-      "description": "输入框里输入 !命令 回车，在当前会话目录直接运行（不经沙箱），输出显示在输入框上方并加入会话上下文",
-      "group": "chat"
-    },
-    {
-      "id": "context-tuning",
-      "title": "上下文与压缩",
-      "description": "在 Codex 设置页改压缩提示词、回合结束后压缩、工具输出上限，并能给第三方模型精简系统提示",
-      "group": "chat"
-    },
-    {
-      "id": "daily-ui",
-      "title": "界面与日常操作",
-      "description": "在 Codex++ 设置页选择新任务模式、新项目目录和可见侧栏项目，收藏消息以便回看",
-      "group": "chat"
-    },
-    {
       "id": "session-title-hook",
       "title": "会话标题中间件",
       "description": "首轮结束后按拓展的 session/title 中间件改会话标题",
@@ -533,13 +385,6 @@
       "title": "模型分组",
       "description": "模型选择器里按供应商分组折叠",
       "group": "plugins"
-    },
-    {
-      "id": "dream-skin",
-      "title": "梦皮主题",
-      "description": "Codex 窗口的梦皮主题与壁纸",
-      "group": "appearance",
-      "setting": "codexAppDreamSkinEnabled"
     },
     {
       "id": "instance-identity",

@@ -9,7 +9,6 @@ use codex_plus_core::routes::{
     BridgeContext, BridgeDataService, BridgeRuntimeService, BridgeSettingsService,
     CoreRuntimeService, evaluate_extension_cdp, handle_bridge_request,
 };
-use codex_plus_core::agent_pet;
 use codex_plus_core::settings::{BackendSettings, RelayProfile, RelayProtocol};
 use codex_plus_core::status::StatusStore;
 use codex_plus_core::user_scripts::UserScriptManager;
@@ -54,14 +53,6 @@ async fn bridge_routes_cover_all_current_paths() {
         ("/manager/open", json!({})),
         ("/manager/open-transient", json!({})),
         ("/backend/status", json!({})),
-        ("/whale/balance", json!({})),
-        ("/whale/session", json!({"session_id": "s1"})),
-        ("/whale/history", json!({})),
-        ("/whale/full", json!({"path":"/dsh-whale/size.json"})),
-        ("/agent-pet/catalog", json!({})),
-        ("/agent-pet/image", json!({})),
-        ("/agent-pet/sound", json!({})),
-        ("/agent-pet/import-sound", json!({})),
         ("/user-scripts/set-config", json!({})),
         ("/codex-model-catalog", json!({})),
         ("/codex-config-model", json!({})),
@@ -78,12 +69,6 @@ async fn bridge_routes_cover_all_current_paths() {
         ("/script-market/package/prepare", json!({"id": "request-toasts"})),
         ("/script-market/package/install", json!({"token": "t1", "enable": true})),
         ("/script-market/package/discard", json!({"token": "t1"})),
-        ("/stepwise/settings", json!({})),
-        (
-            "/stepwise/generate",
-            json!({"request": {"lastUserMessage": "请继续", "lastAssistantMessage": "已完成"}}),
-        ),
-        ("/stepwise/test", json!({})),
         (
             "/delete",
             json!({"session_id": "s1", "title": "First", "host_id": "local"}),
@@ -534,177 +519,6 @@ async fn public_model_catalog_route_drops_sources_and_paths() {
 }
 
 #[tokio::test]
-async fn whale_routes_only_work_while_an_extension_declares_them() {
-    // 桌宠改成了 Agent 桌宠拓展：没有启用中的拓展声明这些路由时一律不可用（不扫会话日志、不查余额、不读写图库）。
-    let ctx = BridgeContext::new(
-        Arc::new(FakeSettings::default()),
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData),
-    );
-    for route in ["/whale/balance", "/whale/session", "/whale/history", "/whale/media"] {
-        let result = handle_bridge_request(ctx.clone(), route, json!({"session_id":"s1"})).await;
-        assert_eq!(result["status"], "disabled", "{route}");
-    }
-    let result = handle_bridge_request(
-        ctx,
-        "/whale/full",
-        json!({"path":"/dsh-whale/size.json","method":"PUT","body":{"scale":1.5}}),
-    )
-    .await;
-    assert_eq!(result["status"], 403);
-
-    // 声明了：与原来的内置大肥鱼一样可用，不看设置里的 agentPet，也不受「Codex 增强」总开关影响。
-    let settings = BackendSettings { enhancements_enabled: false, ..BackendSettings::default() };
-    let ctx = BridgeContext::new(
-        Arc::new(FakeSettings::with_settings(settings).declaring_pet_routes()),
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData),
-    );
-    let result = handle_bridge_request(ctx.clone(), "/whale/session", json!({"session_id":"s1"})).await;
-    assert_eq!(result["status"], "ok");
-    assert_eq!(result["sessionId"], "s1");
-    let result = handle_bridge_request(ctx.clone(), "/whale/balance", json!({})).await;
-    assert_eq!(result["status"], "unsupported");
-    assert!(result["balances"].as_array().unwrap().is_empty());
-    // 余额设置来自拓展配置（请求里的 balance）：关掉余额查询就不再查。
-    let result = handle_bridge_request(ctx.clone(), "/whale/balance", json!({"balance": {"protocol": "off"}})).await;
-    assert_eq!(result["status"], "disabled");
-    let media = handle_bridge_request(ctx, "/whale/media", json!({})).await;
-    assert_eq!(media["status"], "ok");
-    assert!(media["image"].as_str().unwrap().starts_with("data:image/png;base64,"));
-    assert_eq!(media["assets"].as_object().unwrap().len(), 10);
-}
-
-#[tokio::test]
-async fn whale_local_statistics_toggle_stops_both_current_and_machine_log_routes() {
-    let service = Arc::new(FakeSettings::default().declaring_pet_routes());
-    let path = service.whale_ledger_path();
-    let ctx = BridgeContext::new(
-        service,
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData),
-    );
-    let history = handle_bridge_request(ctx.clone(), "/whale/history", json!({})).await;
-    assert_eq!(history["status"], "ok");
-    let result = handle_bridge_request(
-        ctx.clone(),
-        "/whale/full",
-        json!({"path":"/dsh-whale/size.json","method":"PUT","body":{"codexStatsOn":false}}),
-    )
-    .await;
-    assert_eq!(result["status"], 200);
-    assert!(path.exists());
-    for route in ["/whale/session", "/whale/history"] {
-        let result = handle_bridge_request(ctx.clone(), route, json!({"session_id":"s1"})).await;
-        assert_eq!(result["status"], "disabled");
-    }
-    let result = handle_bridge_request(
-        ctx,
-        "/whale/full",
-        json!({"path":"/dsh-whale/api-models.json"}),
-    )
-    .await;
-    assert_eq!(result["body"]["codexStatsOn"], false);
-}
-
-fn agent_pet_context() -> (BridgeContext, std::path::PathBuf, std::path::PathBuf) {
-    let service = Arc::new(FakeSettings::default().declaring_pet_routes());
-    let cache_dir = service.agent_pet_cache_dir();
-    let custom_dir = service.agent_pet_custom_dir();
-    let ctx = BridgeContext::new(
-        service,
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData),
-    );
-    (ctx, cache_dir, custom_dir)
-}
-
-#[tokio::test]
-async fn agent_pet_routes_are_disabled_until_an_extension_declares_them() {
-    let ctx = test_context();
-    for route in ["/agent-pet/catalog", "/agent-pet/image", "/agent-pet/sound", "/agent-pet/import-sound"] {
-        let result = handle_bridge_request(ctx.clone(), route, json!({"image": "fox"})).await;
-        assert_eq!(result, json!({"status": "disabled"}), "{route}");
-    }
-}
-
-#[tokio::test]
-async fn agent_pet_image_returns_cached_data_uri_without_network() {
-    let (ctx, cache_dir, _) = agent_pet_context();
-    // 预先放好缓存：路由命中缓存就不会联网。
-    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
-    let url = agent_pet::builtin_image_url("fox", agent_pet::CDN_HOSTS[0]).unwrap();
-    std::fs::create_dir_all(&cache_dir).unwrap();
-    std::fs::write(
-        cache_dir.join(agent_pet::cache_file_name(&url, agent_pet::ImageKind::Png)),
-        png,
-    )
-    .unwrap();
-    // 图片按拓展配置（请求参数）选择。
-    let result = handle_bridge_request(ctx.clone(), "/agent-pet/image", json!({"image": "fox"})).await;
-    assert_eq!(result["status"], "ok", "{result}");
-    assert_eq!(result["id"], "fox");
-    assert!(result["image"].as_str().unwrap().starts_with("data:image/png;base64,"));
-    // 不认识的图库 id 按原来的设置规则回落到默认图片，不会拿去拼下载地址。
-    let result = handle_bridge_request(ctx, "/agent-pet/image", json!({"image": "../../etc"})).await;
-    assert_eq!(result["id"], agent_pet::DEFAULT_IMAGE_ID);
-}
-
-#[tokio::test]
-async fn agent_pet_image_reports_invalid_custom_url() {
-    let (ctx, _, _) = agent_pet_context();
-    let result = handle_bridge_request(
-        ctx,
-        "/agent-pet/image",
-        json!({"image": "custom", "customImageUrl": "http://example.com/pet.png"}),
-    )
-    .await;
-    assert_eq!(result["status"], "failed");
-    assert!(result["message"].as_str().unwrap().contains("https://"), "{result}");
-}
-
-#[tokio::test]
-async fn agent_pet_sound_serves_imported_custom_files_and_reports_missing_ones() {
-    let (ctx, _, custom_dir) = agent_pet_context();
-    let press = agent_pet::import_custom_sound("press", b"OggS\0\x02", &custom_dir).unwrap();
-    let result = handle_bridge_request(
-        ctx.clone(),
-        "/agent-pet/sound",
-        json!({"soundSet": "custom", "customSoundPress": press}),
-    )
-    .await;
-    assert_eq!(result["status"], "ok", "{result}");
-    assert_eq!(result["key"], format!("custom:{press}:"));
-    assert!(result["press"].as_str().unwrap().starts_with("data:audio/ogg;base64,"));
-    assert!(result["release"].is_null());
-
-    let result = handle_bridge_request(ctx, "/agent-pet/sound", json!({"soundSet": "custom"})).await;
-    assert_eq!(result["status"], "failed");
-    assert!(result["message"].as_str().unwrap().contains("还没有选择"), "{result}");
-}
-
-#[tokio::test]
-async fn agent_pet_catalog_and_import_sound_serve_the_settings_ui() {
-    let (ctx, _, custom_dir) = agent_pet_context();
-    let catalog = handle_bridge_request(ctx.clone(), "/agent-pet/catalog", json!({})).await;
-    assert_eq!(catalog["status"], "ok", "{catalog}");
-    assert_eq!(catalog["images"].as_array().unwrap().len(), agent_pet::catalog().len());
-    assert!(catalog["whaleImage"].as_str().unwrap().starts_with("data:image/png;base64,"));
-    use base64::Engine;
-    let wav = base64::engine::general_purpose::STANDARD.encode(b"RIFF\x24\0\0\0WAVEfmt ");
-    let result = handle_bridge_request(ctx.clone(), "/agent-pet/import-sound", json!({"slot": "press", "data": wav})).await;
-    assert_eq!(result["status"], "ok", "{result}");
-    let file = result["file"].as_str().unwrap();
-    assert!(file.starts_with("press-") && file.ends_with(".wav"), "{file}");
-    assert!(custom_dir.join(file).is_file());
-    let text = base64::engine::general_purpose::STANDARD.encode(b"<html></html>");
-    for payload in [json!({"slot": "press", "data": text}), json!({"slot": "press", "data": "!!"}), json!({"slot": "other", "data": wav})] {
-        let result = handle_bridge_request(ctx.clone(), "/agent-pet/import-sound", payload.clone()).await;
-        assert_eq!(result["status"], "failed", "{payload}");
-    }
-}
-
-#[tokio::test]
 async fn llm_proxy_rejects_local_addresses() {
     let ctx = test_context();
 
@@ -878,26 +692,7 @@ async fn settings_get_preserves_arbitrary_custom_provider_id() {
     assert_eq!(result["activeRelayCodexProvider"], json!("ccswitch"));
 }
 
-#[tokio::test]
-async fn settings_get_does_not_expose_stepwise_api_key_to_renderer() {
-    let settings = BackendSettings {
-        codex_app_stepwise_api_key: "sk-secret".to_string(),
-        ..BackendSettings::default()
-    };
-    let ctx = BridgeContext::new(
-        Arc::new(FakeSettings::with_settings(settings)),
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData::default()),
-    );
 
-    let result = handle_bridge_request(ctx, "/settings/get", json!({})).await;
-
-    assert!(result.get("codexAppStepwiseApiKey").is_none());
-    assert_eq!(
-        result["codexAppStepwiseApiKeyEnv"],
-        json!("CODEX_STEPWISE_API_KEY")
-    );
-}
 
 #[tokio::test]
 async fn settings_set_notifies_external_settings_change_listener() {
@@ -967,62 +762,7 @@ async fn bridge_context_core_with_app_dir_exposes_runtime_codex_app_version() {
     assert_eq!(result["codexAppVersion"], json!("26.601.21317.0"));
 }
 
-#[tokio::test]
-async fn stepwise_routes_use_settings_service() {
-    let settings = BackendSettings {
-        codex_app_stepwise_enabled: false,
-        codex_app_stepwise_generation_mode: "manual".to_string(),
-        codex_app_stepwise_direct_send: true,
-        codex_app_stepwise_model: "settings-service-stepwise".to_string(),
-        codex_app_stepwise_max_items: 3,
-        ..BackendSettings::default()
-    };
-    let ctx = BridgeContext::new(
-        Arc::new(FakeSettings::with_settings(settings)),
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData::default()),
-    );
 
-    let public_settings = handle_bridge_request(ctx.clone(), "/stepwise/settings", json!({})).await;
-    assert_eq!(public_settings["settings"]["enabled"], json!(false));
-    assert_eq!(
-        public_settings["settings"]["generationMode"],
-        json!("manual")
-    );
-    assert_eq!(
-        public_settings["settings"]["answerOutlineEnabled"],
-        json!(false)
-    );
-    assert_eq!(public_settings["settings"]["directSend"], json!(true));
-    assert_eq!(
-        public_settings["settings"]["model"],
-        json!("settings-service-stepwise")
-    );
-    assert_eq!(public_settings["settings"]["maxItems"], json!(3));
-    assert_eq!(
-        handle_bridge_request(
-            ctx.clone(),
-            "/stepwise/generate",
-            json!({"request": {"lastUserMessage": "请继续", "lastAssistantMessage": "已完成"}}),
-        )
-        .await,
-        json!({
-            "status": "ok",
-            "disabled": true,
-            "protocol": "chat_completions",
-            "items": []
-        })
-    );
-    assert_eq!(
-        handle_bridge_request(ctx, "/stepwise/test", json!({})).await,
-        json!({
-            "status": "ok",
-            "disabled": true,
-            "protocol": "chat_completions",
-            "items": []
-        })
-    );
-}
 
 #[tokio::test]
 async fn unknown_bridge_path_preserves_empty_session_id_shape() {
@@ -1050,7 +790,7 @@ async fn settings_routes_use_settings_service() {
     let updated = handle_bridge_request(
         ctx.clone(),
         "/settings/set",
-        json!({"providerSyncEnabled": true, "codexAppSessionDelete": false, "codexAppNativeFastUnlock": true, "codexAppPetRealMouseLook": true, "codexAppActivityOverlayRight": true}),
+        json!({"providerSyncEnabled": true, "codexAppSessionDelete": false, "codexAppNativeFastUnlock": true}),
     )
     .await;
     let loaded = handle_bridge_request(ctx, "/settings/get", json!({})).await;
@@ -1059,8 +799,6 @@ async fn settings_routes_use_settings_service() {
     assert_eq!(updated["codexAppSessionDelete"], false);
     assert_eq!(updated["codexAppNativeFastUnlock"], true);
     assert!(updated.get("codexAppServiceTierControls").is_none());
-    assert_eq!(updated["codexAppPetRealMouseLook"], true);
-    assert_eq!(updated["codexAppActivityOverlayRight"], true);
     assert_eq!(loaded, updated);
 }
 
@@ -1106,7 +844,7 @@ async fn runtime_status_devtools_repair_and_ads_routes_are_dispatched() {
         handle_bridge_request(ctx.clone(), "/devtools/open", json!({})).await,
         json!({"status": "ok", "opened": true})
     );
-    let manager_payload = json!({"page": "settings", "section": "stepwise"});
+    let manager_payload = json!({"page": "settings"});
     assert_eq!(
         handle_bridge_request(ctx.clone(), "/manager/open", manager_payload.clone()).await,
         json!({"status": "ok", "opened": "manager"})
@@ -1869,8 +1607,7 @@ struct FakeSettings {
     settings: Mutex<BackendSettings>,
     codex_app_version: Mutex<String>,
     agent_pet_cache: tempfile::TempDir,
-    /// 当作有启用中的拓展（Agent 桌宠）声明了桌宠 / 大肥鱼的数据路由。
-    pet_routes_declared: bool,
+    // 临时目录：测试用的 Codex home 与网关存储位置。
 }
 
 impl Default for FakeSettings {
@@ -1879,7 +1616,6 @@ impl Default for FakeSettings {
             settings: Mutex::new(BackendSettings::default()),
             codex_app_version: Mutex::new(String::new()),
             agent_pet_cache: tempfile::TempDir::new().unwrap(),
-            pet_routes_declared: false,
         }
     }
 }
@@ -1899,10 +1635,6 @@ impl FakeSettings {
         }
     }
 
-    fn declaring_pet_routes(mut self) -> Self {
-        self.pet_routes_declared = true;
-        self
-    }
 }
 
 #[async_trait]
@@ -1912,18 +1644,6 @@ impl BridgeSettingsService for FakeSettings {
     }
     fn gateway_store(&self) -> codex_plus_core::gateway::store::GatewayStore {
         codex_plus_core::gateway::store::GatewayStore::at(self.agent_pet_cache.path().join("gateway.json"))
-    }
-    fn agent_pet_cache_dir(&self) -> std::path::PathBuf {
-        self.agent_pet_cache.path().join("agent-pet-cache")
-    }
-    fn agent_pet_custom_dir(&self) -> std::path::PathBuf {
-        self.agent_pet_cache.path().join("agent-pet-custom")
-    }
-    fn whale_ledger_path(&self) -> std::path::PathBuf {
-        self.agent_pet_cache.path().join("whale.sqlite3")
-    }
-    fn extension_route_declared(&self, _route: &str) -> bool {
-        self.pet_routes_declared
     }
     async fn get_settings(&self) -> anyhow::Result<BackendSettings> {
         Ok(self.settings.lock().unwrap().clone())
@@ -2092,13 +1812,6 @@ impl Default for FakeData {
 
 #[async_trait]
 impl BridgeDataService for FakeData {
-    async fn whale_history(&self, _payload: Value) -> anyhow::Result<Value> {
-        Ok(json!({"status":"ok","complete":true,"models":[],"days":[],"records":[]}))
-    }
-    async fn whale_session(&self, session: SessionRef) -> anyhow::Result<Value> {
-        Ok(json!({"status": "ok", "sessionId": session.session_id}))
-    }
-
     async fn delete(&self, session: SessionRef) -> anyhow::Result<DeleteResult> {
         Ok(DeleteResult {
             status: DeleteStatus::LocalDeleted,

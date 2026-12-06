@@ -641,59 +641,6 @@ it("groups aggregate models by exact member identity instead of bare model name"
   );
 });
 
-const STEPWISE_FRAGMENT_PATHS = [
-  "floating-panel/runtime/state.js",
-  "floating-panel/core/appearance-runtime.js",
-  "floating-panel/runtime/dom.js",
-  "floating-panel/runtime/bridge-client.js",
-  "floating-panel/runtime/answer-context.js",
-  "floating-panel/stepwise/suggestions.js",
-  "floating-panel/stepwise/generation.js",
-  "floating-panel/runtime/lifecycle.js",
-  "floating-panel/runtime/settings.js",
-  "floating-panel/core/appearance.js",
-  "floating-panel/core/host.js",
-  "floating-panel/core/geometry.js",
-  "floating-panel/core/interaction.js",
-  "floating-panel/core/views.js",
-  "floating-panel/outline/parser.js",
-  "floating-panel/outline/navigation.js",
-  "floating-panel/outline/feature.js",
-  "floating-panel/outline/view.js",
-  "floating-panel/core/scroll-state.js",
-  "floating-panel-inject.js",
-].map((name) => new URL(`../../../assets/inject/${name}`, import.meta.url));
-
-async function readStepwiseSource() {
-  const fragments = await Promise.all(STEPWISE_FRAGMENT_PATHS.map((url) => readFile(url, "utf8")));
-  return `(() => {\n${fragments.join("\n")}\n})();\n`;
-}
-
-it("only reveals floating-panel content after the shell has settled open", async () => {
-  const source = await readFile(
-    new URL("../../../assets/inject/floating-panel/core/appearance.js", import.meta.url),
-    "utf8",
-  );
-  const panelRules = Array.from(
-    source.replace(/\$\{[^}]+\}/g, "0").matchAll(/(?:^|\n)\s*([^{}\n]*\.csw-panel)\s*\{([^}]+)\}/g),
-    ([, selector, declarations]) => ({ selector: selector.trim(), declarations }),
-  );
-  const hidden = panelRules.find((rule) => rule.selector === ".csw-panel");
-  assert.ok(hidden, "panel needs a hidden default for collapsed and interrupted states");
-  assert.match(hidden.declarations, /opacity:\s*0\s*;/);
-  assert.match(hidden.declarations, /visibility:\s*hidden\s*;/);
-  assert.match(hidden.declarations, /transition:\s*none\s*!important\s*;/);
-
-  const visible = panelRules.filter((rule) =>
-    /opacity:\s*1\s*;|visibility:\s*visible\s*;/.test(rule.declarations),
-  );
-  assert.ok(visible.length > 0, "settled content must remain visible");
-  for (const rule of visible) {
-    assert.ok(rule.selector.includes('[data-open="true"]'), rule.selector);
-    assert.ok(rule.selector.includes('[data-morphing="false"]'), rule.selector);
-  }
-});
-
 function installRendererStyle(renderer: string) {
   const start = renderer.indexOf("  function installStyle()");
   const end = renderer.indexOf("\n  function defaultCodexPlusSettings", start);
@@ -856,7 +803,7 @@ describe("renderer injection header compatibility", () => {
   it("uses the same plugin enhancement settings regardless of a legacy launch mode", async () => {
     const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
     const settingsStart = renderer.indexOf("  function defaultCodexPlusSettings()");
-    const settingsEnd = renderer.indexOf("  // Dream skin runtime", settingsStart);
+    const settingsEnd = renderer.indexOf("  function setCodexPlusSetting(key, value)", settingsStart);
     const enabledStart = renderer.indexOf("  function codexPluginMarketplacePatchEnabled()");
     const enabledEnd = renderer.indexOf("  let cachedSessionRows", enabledStart);
     assert.ok(settingsStart >= 0 && settingsEnd > settingsStart && enabledStart >= 0 && enabledEnd > enabledStart);
@@ -886,22 +833,7 @@ describe("renderer injection header compatibility", () => {
     const html = page.sections();
     assert.match(html, /data-codex-backend-setting="enhancementsEnabled"/);
     assert.match(html, /data-codex-plus-setting="pluginMarketplaceUnlock"/);
-  });
-
-  it("shows the next-step suggestion feature with its Chinese name", async () => {
-    const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
-    const generation = await readFile(new URL("../../../assets/inject/floating-panel/stepwise/generation.js", import.meta.url), "utf8");
-    // 标题来自设置项清单（与管理器同一份），注入脚本里不再写死。
-    const catalog = JSON.parse(await readFile(settingsCatalogUrl, "utf8"));
-    const stepwise = catalog.items.find((item: { key: string }) => item.key === "codexAppStepwiseEnabled");
-    assert.equal(stepwise.title, "下一步建议");
-    assert.ok(stepwise.surfaces.includes("codex"));
-    assert.doesNotMatch(renderer, /悬浮球 · Stepwise/);
-    for (const item of catalog.items) assert.doesNotMatch(`${item.title}${item.description}`, /Stepwise/);
-    assert.match(generation, /window\.prompt\("复制下一步建议提示词", prompt\)/);
-    assert.doesNotMatch(generation, /Copy Stepwise prompt/);
-    assert.match(renderer, /stepwise: "codexAppStepwiseEnabled"/);
-  });
+  });;
 
   it("纯 API 会话使用当前真实 provider，不强行改成 custom", async () => {
     const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
@@ -1125,37 +1057,7 @@ describe("renderer injection header compatibility", () => {
     assert.match(themeBody, /"--codex-plus-switch-off": read\(\s*\["--switch-track-color",/);
     assert.match(themeBody, /"--codex-plus-switch-thumb": read\(\s*\["--switch-thumb-color",/);
     assert.ok(!themeBody.includes('["--color-background-accent-solid"'), "开关不能再读 accent-solid");
-  });
-
-  it("梦皮壁纸模式下，注入页自己画遮罩 + 壁纸，不再用实色底盖住（#3152）", async () => {
-    const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
-    const scope = 'html[data-dream-skin="active"][data-dream-art-ready="true"]';
-    const rules = renderer.split("\n").filter((line) => line.includes(scope));
-    assert.ok(rules.some((line) => line.includes('[data-dream-task-mode="full"]') && line.includes(".codex-plus-modal-content {")),
-      "内容区要在梦皮下透明");
-    const start = renderer.indexOf("--codex-plus-settings-page-bg: transparent !important;");
-    assert.ok(start > 0, "页面底色变量要在梦皮下改透明");
-    const block = renderer.slice(start, renderer.indexOf("}", start));
-    assert.match(block, /--codex-plus-nav-bg: transparent !important;/);
-    assert.match(block, /var\(--dream-skin-art, none\) var\(--ds-art-position, center\) \/ cover no-repeat fixed/);
-    // 变量缺失时必须退回实色底：遮罩、底色都要带兜底，否则整条 background 失效变成全透明。
-    assert.match(block, /var\(--codex-plus-dream-veil, linear-gradient\(transparent, transparent\)\)/);
-    assert.match(block, /var\(--ds-bg, var\(--codex-plus-bg-primary\)\) !important;/);
-
-    // 引用的梦皮变量与根节点属性必须真实存在于内置梦皮（Windows / macOS 两份），改名时这里先红。
-    for (const platform of ["windows", "macos"]) {
-      const css = await readFile(new URL(`../../../assets/inject/upstream/dream-skin/${platform}/dream-skin.css`, import.meta.url), "utf8");
-      const script = await readFile(new URL(`../../../assets/inject/upstream/dream-skin/${platform}/renderer-inject.js`, import.meta.url), "utf8");
-      for (const name of ["--ds-immersive-edge", "--ds-immersive-mid", "--ds-immersive-far", "--ds-task-immersive-edge",
-        "--ds-task-immersive-mid", "--ds-task-immersive-far", "--ds-art-position", "--ds-bg", "--ds-panel"]) {
-        assert.ok(css.includes(`${name}:`), `${platform} 梦皮缺少 ${name}`);
-      }
-      assert.match(script, /"--dream-skin-art"/);
-      for (const attribute of ["data-dream-art-ready", "data-dream-task-mode", "data-dream-art-task-mode"]) {
-        assert.ok(script.includes(`"${attribute}"`), `${platform} 梦皮不再设置 ${attribute}`);
-      }
-    }
-  });
+  });;
 
   it("各分片的顶层函数不重名（同一 IIFE 里后声明的会静默覆盖前面的）", async () => {
     const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
@@ -1215,7 +1117,7 @@ describe("renderer injection header compatibility", () => {
     assert.match(renderer, /postJson\("\/script-market\/list", \{\}\)/);
     assert.match(renderer, /postJson\("\/script-market\/install", \{ id \}\)/);
     // 分栏与管理器「拓展」页一致：精选 / 社区 / 本地 / 我发布的 / dsh 插件。
-    assert.match(renderer, /\["market", "精选"\],\s*\["community", "社区"\],\s*\["installed", "本地"\],\s*\["mine", "我发布的"\],\s*\["dsh", "dsh 插件"\]/);
+    assert.match(renderer, /\["market", "精选"\],\s*\["community", "社区"\],\s*\["installed", "本地"\]/);
     const start = renderer.indexOf("  function refreshCodexPlusExtensionsView()");
     const end = renderer.indexOf("  function codexPlusExtensionsSelectionDetail()", start);
     assert.ok(start >= 0 && end > start);
@@ -1468,25 +1370,7 @@ return (loaded) => { codexPlusBackendSettingsLoaded = loaded; renderCodexPlusMen
     // 降级状态有专属样式（指示灯与文本）
     assert.match(renderer, /\.codex-plus-backend-indicator\[data-status="degraded"\]/);
     assert.match(renderer, /\.codex-plus-backend-label\[data-status="degraded"\]/);
-  });
-
-  it("keeps Windows Dream Skin compatible with the modern Codex main surface", async () => {
-    const dreamSkinRenderer = await readFile(
-      new URL("../../../assets/inject/upstream/dream-skin/windows/renderer-inject.js", import.meta.url),
-      "utf8",
-    );
-    const cidalaRenderer = await readFile(
-      new URL("../../../assets/inject/upstream/cidala-tiger/windows/renderer-inject.js", import.meta.url),
-      "utf8",
-    );
-
-    assert.match(dreamSkinRenderer, /codex-dream-skin-selectors\/1/);
-    assert.match(dreamSkinRenderer, /MainContentSurface/);
-    assert.match(dreamSkinRenderer, /data-ds-part/);
-    assert.match(cidalaRenderer, /MainContentSurface/);
-    assert.match(cidalaRenderer, /data-codex-plus-dream-surface/);
-    assert.match(cidalaRenderer, /ensureShellMain/);
-  });
+  });;
 });
 
 /** 从注入脚本里取出 `shouldScheduleScan`，配上可控的依赖来跑。 */
@@ -1544,7 +1428,7 @@ const showToast = () => {}; const reloadUserScriptsAfterChange = async () => { c
 const window = { addEventListener() {}, removeEventListener() {} }; const document = { querySelector: () => null };
 const codexPlusConfirmPreparedInstall = async (prepared) => { asks.push(prepared); return askAnswer; };
 ${segment(renderer, "  const codexPlusExtensionSources = {", "  // ── 事件 ──")}
-${segment(renderer, "  function codexPlusDshPluginById(", "  // ── 拓展页分栏到此为止 ──")}`
+${segment(renderer, "  function handleCodexPlusExtensionSourcesClick(target, event)", "  // ── 拓展页分栏到此为止 ──")}`
       : `const codexPlusExtensionSources = null, calls = [], responses = {}, asks = []; let askAnswer = null;`;
     return new Function(`${icon}\n${escapeSource(renderer)}
 let codexPlusUserScripts = { scripts: [] }, codexPlusUserScriptsLoaded = false;
@@ -1893,80 +1777,7 @@ return codexPlusNavEntryReusable(node);`)({ __codexPlusBackendGeneration: latest
     await settle(); await settle();
     assert.deepEqual(runtime.calls.find((call) => (call[1] as { action?: string })?.action === "deleteRepo")?.[1], { action: "deleteRepo", payload: { repo: "me/codexpp-a" } });
     assert.equal(runtime.sources.mine.notice, "已删除仓库 me/codexpp-a");
-  });
-
-  it("renders dsh 插件 with expandable rows, JSON config and import confirmation", async () => {
-    const runtime = extensionRuntime(await readFile(rendererPath, "utf8"), { sources: true });
-    const plugin = {
-      id: "word", name: "dsh-word", version: "1.2.0", source: { type: "npm", spec: "dsh-word" }, root: "/x", managed: true, enabled: true,
-      disabledRows: [], configs: { main: { lang: "zh" } }, importedSkills: [], toolCount: 2, mcpJson: "{}",
-      report: { title: "字数 <统计>", description: "count", rows: [
-        { id: "main", module: "main", status: "compatible", kind: "plugin", reasons: [], notes: [], tools: [{ name: "count_words", description: "数字数" }], mappings: ["instructions"] },
-        { id: "loop", module: "agent", status: "incompatible", kind: "plugin", reasons: ["依赖 dsh agent 循环"], notes: [], tools: [] },
-      ], skills: [{ name: "writing", description: "" }] },
-      companion: { id: "dsh-word-companion", hooks: ["PreToolUse"], instructions: true, staticPrompt: true, installed: true, enabled: true, scriptsEnabled: true },
-    };
-    const snapshot = (message = "") => ({ message, plugins: [plugin], integration: { status: "missing", registered: false, message: "" }, toolchain: { node: "22", npm: "10" }, pluginDir: "/p" });
-    runtime.responses["/extension-market/dsh:snapshot"] = snapshot();
-    runtime.load("dsh");
-    await settle();
-    runtime.configure([], [], { filter: "dsh" });
-    let html = runtime.overview();
-    assert.match(html, /dsh 插件 MCP 未接入 Codex/);
-    assert.match(html, /data-codex-dsh-action="connect_codex"/);
-    assert.match(html, /字数 &lt;统计&gt;/);
-    assert.match(html, /2 个工具/);
-    assert.match(html, /1 个 skill/);
-    assert.match(html, /1 项不兼容/);
-    assert.doesNotMatch(html, /count_words/, "rows stay collapsed until the plugin is opened");
-
-    runtime.click(fakeTarget({ "data-codex-dsh-expand": "word" }));
-    html = runtime.overview();
-    assert.match(html, /<code>count_words<\/code><span>数字数<\/span>/);
-    assert.match(html, /提示词 → instructions/);
-    assert.match(html, /依赖 dsh agent 循环/);
-    assert.match(html, /配套拓展「dsh-word-companion」/);
-    assert.match(html, /data-codex-dsh-edit-config="word" data-codex-dsh-row="main"/);
-    assert.doesNotMatch(html, /data-codex-dsh-row="loop"/, "incompatible rows cannot be configured");
-
-    runtime.click(fakeTarget({ "data-codex-dsh-edit-config": "word", "data-codex-dsh-row": "main" }));
-    assert.equal(runtime.sources.dsh.draft, JSON.stringify({ lang: "zh" }, null, 2));
-    runtime.sources.dsh.draft = "[1]";
-    runtime.click(fakeTarget({ "data-codex-dsh-save-config": "word", "data-codex-dsh-row": "main" }));
-    await settle();
-    assert.equal(runtime.sources.dsh.draftError, "配置必须是 JSON 对象");
-    runtime.responses["/extension-market/dsh:set_config"] = snapshot("配置已保存并重新分析。");
-    runtime.sources.dsh.draft = '{"lang":"en"}';
-    runtime.click(fakeTarget({ "data-codex-dsh-save-config": "word", "data-codex-dsh-row": "main" }));
-    await settle(); await settle();
-    assert.deepEqual(runtime.calls.at(-1)?.[1], { action: "set_config", payload: { id: "word", rowId: "main", config: { lang: "en" } } });
-    assert.equal(runtime.sources.dsh.editing, null);
-    assert.deepEqual(runtime.sources.dsh.notice, { tone: "ok", text: "配置已保存并重新分析。" });
-
-    runtime.responses["/extension-market/dsh:set_enabled"] = snapshot();
-    runtime.click(fakeTarget({ "data-codex-dsh-toggle": "word", "data-enabled": "true" }));
-    await settle(); await settle();
-    assert.deepEqual(runtime.calls.at(-1)?.[1], { action: "set_enabled", payload: { id: "word", enabled: false } });
-
-    // 导入会在本机跑插件代码：先确认；取消就不调。
-    runtime.sources.dsh.source = " dsh-new ";
-    runtime.answer(null);
-    runtime.click(fakeTarget({ "data-codex-dsh-import": "true" }));
-    await settle(); await settle();
-    assert.notEqual((runtime.calls.at(-1)?.[1] as { action: string }).action, "import");
-    runtime.responses["/extension-market/dsh:import"] = snapshot("已导入 dsh-new：1 个工具。");
-    runtime.answer({ value: "import" });
-    runtime.click(fakeTarget({ "data-codex-dsh-import": "true" }));
-    await settle(); await settle();
-    assert.deepEqual(runtime.calls.at(-1)?.[1], { action: "import", payload: { source: "dsh-new" } });
-    assert.equal(runtime.sources.dsh.source, "");
-
-    // 老版本管理器没有这条宿主路由：说清楚要新版。
-    runtime.responses["/extension-market/dsh:reinspect"] = { status: "failed", message: "Unknown bridge path" };
-    runtime.click(fakeTarget({ "data-codex-dsh-action": "reinspect", "data-codex-dsh-id": "word" }));
-    await settle(); await settle();
-    assert.match(runtime.sources.dsh.notice.text, /需要新版 Codex\+\+ 管理工具/);
-  });
+  });;
 
   it("installs curated packages through prepare → confirm → install and discards on cancel", async () => {
     const renderer = await readFile(rendererPath, "utf8");
@@ -2618,194 +2429,9 @@ describe("relay pureApi provider resolution", () => {
 
     assert.equal(runtime.codexRemoteSessionTargetProvider(), "deepseek");
   });
-});
+});;
 
-it("opens Stepwise service settings in the Codex++ settings page, not the manager", async () => {
-  const source = await readFile(new URL("../../../assets/inject/floating-panel/core/views.js", import.meta.url), "utf8");
-  const begin = source.indexOf("  async function openManager()");
-  assert.ok(begin >= 0);
-  assert.doesNotMatch(source, /\/manager\/open-transient/);
-  const state = { runtimeGeneration: 3, settingsStatus: "pending" };
-  const opened: string[] = [];
-  let renders = 0;
-  const fakeWindow: { __codexPlusOpenServiceSettings?: (section: string) => void } = {};
-  const openManager = new Function("isCurrentRuntime", "state", "renderFloat", "window",
-    source.slice(begin) + "\nreturn openManager;",
-  )(
-    (generation?: number) => generation === undefined || generation === state.runtimeGeneration,
-    state,
-    () => { renders += 1; },
-    fakeWindow,
-  );
-  // 主注入脚本没加载：提示不可用，不打开任何东西。
-  await openManager();
-  assert.equal(state.settingsStatus, "Codex++ 设置页不可用");
-  fakeWindow.__codexPlusOpenServiceSettings = (section) => opened.push(section);
-  await openManager();
-  assert.deepEqual(opened, ["stepwise"]);
-  assert.equal(state.settingsStatus, "");
-  assert.equal(renders, 2);
-});
-
-describe("Stepwise generation mode contracts", () => {
-  it("exposes automatic and manual generation in the Codex settings page", async () => {
-    const app = readAppSource();
-    const renderer = await readFile(
-      new URL("../../../assets/inject/renderer-inject.js", import.meta.url),
-      "utf8",
-    );
-
-    assert.match(app, /type StepwiseGenerationMode = "auto" \| "manual";/);
-    assert.match(app, /type StepwiseProtocol = "auto" \| "chat_completions" \| "responses" \| "anthropic_messages";/);
-    assert.match(app, /codexAppStepwiseProtocol: "chat_completions",/);
-    assert.match(app, /codexAppStepwiseGenerationMode: "auto",/);
-    assert.match(app, /codexAppAnswerOutlineEnabled: false,/);
-    assert.match(renderer, /answerOutline: false,/);
-    // 服务配置只在 Codex 的 Codex++ 设置页里改（46-service-settings.js），管理器只保留类型与默认值。
-    const service = await readFile(new URL("../../../assets/inject/renderer-inject/46-service-settings.js", import.meta.url), "utf8");
-    assert.match(service, /renderCodexPlusServiceRow\("生成方式", "", renderCodexPlusServiceSelect\('data-codex-plus-stepwise-select="codexAppStepwiseGenerationMode"'/);
-    assert.match(service, /\["auto", "自动生成"\],\n\s*\["manual", "手动刷新"\],/);
-    assert.match(service, /\["auto", "自动兼容"\],/);
-    assert.match(service, /\["anthropic_messages", "Anthropic Messages"\],/);
-    assert.ok(renderer.includes(service.trim().split("\n")[0]), "service settings are assembled into the bundle");
-    assert.match(app, /function normalizeStepwiseProtocol\(/);
-    assert.match(app, /return value === "manual" \? "manual" : "auto";/);
-  });
-
-  it("defers manual generation until refresh and rejects stale mode results", async () => {
-    const stepwise = await readStepwiseSource();
-
-    assert.match(stepwise, /const manualRequestPending = generationMode === "manual"/);
-    assert.match(stepwise, /if \(generationMode === "manual" && !manualResultVisible && !manualRequestPending\)/);
-    assert.match(stepwise, /\} else if \(manualRequestPending\) \{/);
-    assert.match(stepwise, /state\.bridgeStatus = "manual-ready";/);
-    assert.match(
-      stepwise,
-      /requestBridgeStepwise\(bridgeKey, userText, assistantText, generationMode, \{ userInitiated: true \}\)/,
-    );
-    assert.match(stepwise, /requestBridgeStepwise\(bridgeKey, userText, assistantText, "auto"\)/);
-    assert.match(stepwise, /normalizedMode === "manual" && options\.userInitiated !== true/);
-    assert.match(stepwise, /stepwiseGenerationMode\(\) === normalizedMode/);
-    assert.match(stepwise, /state\.bridgePendingMode === normalizedMode/);
-    assert.match(stepwise, /Object\.prototype\.hasOwnProperty\.call\(normalizedPatch, "generationMode"\)/);
-    assert.match(stepwise, /if \(!Object\.prototype\.hasOwnProperty\.call\(nextSettings, "generationMode"\)\)/);
-    assert.match(stepwise, /nextSettings\.generationMode = stepwiseGenerationMode\(\);/);
-    const appearanceStart = stepwise.indexOf("function appearanceSettingsHtml()");
-    const settingsStart = stepwise.indexOf("function settingsHtml()", appearanceStart);
-    const appearanceMarkup = stepwise.slice(appearanceStart, settingsStart);
-    assert.doesNotMatch(appearanceMarkup, /data-action="generation-mode"/);
-    const footerStart = stepwise.indexOf('<div class="csw-runtime-grid"', settingsStart);
-    const generationModeControl = stepwise.indexOf('data-action="generation-mode"', footerStart);
-    const promptClickControl = stepwise.indexOf('data-action="prompt-click-mode"', footerStart);
-    assert.ok(footerStart >= 0 && generationModeControl > footerStart && promptClickControl > generationModeControl);
-    assert.match(stepwise, /<span class="csw-metric-label">模式<\/span>/);
-    assert.match(stepwise, /return normalizeGenerationMode\(value\) === "manual" \? "手动刷新" : "自动生成";/);
-    assert.match(stepwise, /return setGenerationMode\(nextGenerationMode\(\)\);/);
-    assert.match(stepwise, /return writePromptClickMode\(nextPromptClickMode\(\)\);/);
-    assert.match(stepwise, /button\.csw-metric-action\s*\{[^}]*padding:\s*0;/s);
-    assert.match(
-      stepwise,
-      /\.csw-click-mode,[\s\S]*?\.csw-generation-mode\s*\{[^}]*min-width:\s*0;/,
-    );
-    assert.match(stepwise, /\.csw-generation-mode\s*\{[^}]*white-space:\s*nowrap;/s);
-    assert.match(
-      stepwise,
-      /\.csw-metric-value,[\s\S]*?\.csw-metric-action\s*\{[^}]*overflow:\s*visible;[^}]*text-overflow:\s*clip;/,
-    );
-    assert.match(
-      stepwise,
-      /\.csw-metric-value,[\s\S]*?\.csw-generation-mode \.csw-metric-action\s*\{[^}]*white-space:\s*nowrap;/,
-    );
-    assert.match(
-      stepwise,
-      /\.csw-click-mode \.csw-metric-action\s*\{[^}]*overflow-wrap:\s*anywhere;[^}]*white-space:\s*normal;/,
-    );
-    assert.match(
-      stepwise,
-      /@container csw-panel \(max-width: 440px\)[\s\S]*?\.csw-settings-footer\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(max-content, 1fr\) auto;/,
-    );
-    assert.match(
-      stepwise,
-      /@container csw-panel \(max-width: 440px\)[\s\S]*?\.csw-runtime-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0, max-content\) minmax\(0, 1fr\);[^}]*width:\s*100%;/,
-    );
-    assert.match(
-      stepwise,
-      /@container csw-panel \(max-width: 440px\)[\s\S]*?\.csw-command-button\s*\{[^}]*flex:\s*0 0 30px;[^}]*height:\s*30px;[^}]*padding:\s*0;[^}]*width:\s*30px;/,
-    );
-    assert.match(
-      stepwise,
-      /@container csw-panel \(max-width: 440px\)[\s\S]*?\.csw-command-label\s*\{[^}]*display:\s*none;/,
-    );
-    assert.match(
-      stepwise,
-      /class="csw-command-button"[^>]*title="\$\{escapeAttr\(title\)\}"[^>]*aria-label="\$\{escapeAttr\(title\)\}"/,
-    );
-    assert.match(
-      stepwise,
-      /@container csw-panel \(max-width: 360px\)[\s\S]*?\.csw-runtime-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/,
-    );
-    assert.match(
-      stepwise,
-      /@container csw-panel \(max-width: 360px\)[\s\S]*?\.csw-generation-mode,[\s\S]*?\.csw-click-mode\s*\{[^}]*width:\s*100%;/,
-    );
-    assert.match(
-      stepwise,
-      /@container csw-panel \(max-width: 320px\)[\s\S]*?\.csw-metric\s*\{[^}]*white-space:\s*nowrap;/,
-    );
-    assert.match(
-      stepwise,
-      /@container csw-panel \(max-width: 320px\)[\s\S]*?\.csw-command-button\s*\{[^}]*flex:\s*0 0 28px;[^}]*height:\s*28px;[^}]*width:\s*28px;/,
-    );
-    const toggleStart = stepwise.indexOf("async function setGenerationMode(value)");
-    const immediateCancel = stepwise.indexOf(
-      "applyRuntimeSettings({ ...(state.settings || {}), generationMode: nextMode });",
-      toggleStart,
-    );
-    const settingsSave = stepwise.indexOf('bridgeCall("/settings/set", {', toggleStart);
-    assert.ok(toggleStart >= 0 && immediateCancel > toggleStart && settingsSave > immediateCancel);
-
-    const progressStart = stepwise.indexOf("function nextProgressState()");
-    const manualProgressGuard = stepwise.indexOf('if (stepwiseGenerationMode() === "manual") return null;', progressStart);
-    const localScanProgress = stepwise.indexOf('state.scanStatus === "assistant-changed"', progressStart);
-    assert.ok(progressStart >= 0 && manualProgressGuard > progressStart && localScanProgress > manualProgressGuard);
-    assert.match(stepwise, /title: "当前为手动模式"/);
-    assert.doesNotMatch(stepwise, /title: "待生成"/);
-
-    const outlineExpressionStart = stepwise.indexOf("function usesOutlineExpression(");
-    const outlineExpressionEnd = stepwise.indexOf("function resolveFabExpression(", outlineExpressionStart);
-    const outlineExpression = stepwise.slice(outlineExpressionStart, outlineExpressionEnd);
-    assert.match(outlineExpression, /stepwiseWaitingForManualRefresh\(\)/);
-
-    const runtimePresentationStart = stepwise.indexOf("function settingsRuntimePresentation(");
-    const runtimePresentationEnd = stepwise.indexOf("function settingsCommandHtml(", runtimePresentationStart);
-    const runtimePresentation = stepwise.slice(runtimePresentationStart, runtimePresentationEnd);
-    assert.match(runtimePresentation, /!outlineExpression && stepwiseWaitingForManualRefresh\(settings\)/);
-
-    const scanStart = stepwise.indexOf("function scan(");
-    const outlineRefresh = stepwise.indexOf("void refreshOutline({ message, assistantHash: hash });", scanStart);
-    const manualScanBranch = stepwise.indexOf('if (generationMode === "manual" && !manualResultVisible && !manualRequestPending)', scanStart);
-    const cachedScanBranch = stepwise.indexOf('else if (hasSuccessfulCache)', scanStart);
-    const automaticGenerate = stepwise.indexOf('requestBridgeStepwise(bridgeKey, userText, assistantText, "auto")', scanStart);
-    assert.ok(scanStart >= 0 && outlineRefresh > scanStart && manualScanBranch > outlineRefresh);
-    assert.ok(cachedScanBranch > manualScanBranch);
-    assert.ok(automaticGenerate > cachedScanBranch);
-  });
-
-  it("keeps feature tab order draggable and persistent", async () => {
-    const stepwise = await readStepwiseSource();
-
-    assert.match(stepwise, /const VIEW_ORDER_KEY = "codex-stepwise-view-order-v1";/);
-    assert.match(stepwise, /function normalizeViewOrder\(value\)/);
-    assert.match(stepwise, /function persistViewOrder\(order\)/);
-    assert.match(stepwise, /function installViewTabReorder\(\)/);
-    assert.match(stepwise, /data-reorderable="true"/);
-    assert.match(stepwise, /state\.viewReorderCleanup\?\.\(\)/);
-    assert.match(stepwise, /syncViewTabSelection\(state\.activeTab, true\);/);
-    assert.match(stepwise, /dataset\.codexStepwiseStyleVersion === SCRIPT_VERSION/);
-    assert.match(stepwise, /style\.dataset\.codexStepwiseStyleVersion = SCRIPT_VERSION/);
-    assert.match(stepwise, /VIEW_SLIDE_MS = 240/);
-    assert.match(stepwise, /VIEW_INDICATOR_MS = 220/);
-  });
+describe("Stepwise generation mode contracts", () => {;;;
 
 });
 
@@ -3877,9 +3503,8 @@ describe("Codex++ 设置页按设置项清单生成", () => {
       if (!entry.setting || entry.setting.includes(".")) assert.match(row, new RegExp(`data-codex-builtin-extension="${entry.id}"`));
       else assert.doesNotMatch(row, /data-codex-builtin-extension=/);
     }
-    assert.match(html, /data-codex-plus-builtin="dream-skin">[\s\S]*?data-codex-plus-setting="dreamSkinEnabled"/);
     const ambientSection = sections.find((section) => section.rows.some((row) => row.key === ambientKey));
-    assert.equal(ambientSection?.title, catalog.groups.find((group) => group.id === "stepwise")!.title, "上下文感知建议应在 stepwise 组");
+    assert.equal(ambientSection?.title, catalog.groups.find((group) => group.id === "chat")!.title, "上下文感知建议应在 chat 组");
     const ambientRow = ambientSection!.rows.find((row) => row.key === ambientKey)!;
     assert.match(ambientRow.title, /Context-aware suggestions/);
     assert.match(ambientRow.control, /data-codex-app-ambient-suggestions="true" role="switch"/);
@@ -3907,7 +3532,7 @@ describe("Codex++ 设置页按设置项清单生成", () => {
     // 第一组最前面固定是后端连接状态，它不是设置项。
     assert.match(sections[0].rows[0].control, /data-codex-backend-status="true"/);
     // 能映射到本页 key 的走 setCodexPlusSetting，其余直接写后端字段。
-    assert.match(html, /data-codex-plus-setting="stepwise"/);
+    assert.match(html, /data-codex-plus-setting="capacityAutoRetry"/);
     assert.match(html, /data-codex-plus-setting="markdownExport"/);
     assert.match(html, /data-codex-backend-setting="providerSyncEnabled"/);
     assert.match(html, /data-codex-plus-capacity-retry-interval="true" min="0" max="600"/);

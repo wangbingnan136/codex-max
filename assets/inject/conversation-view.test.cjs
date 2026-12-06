@@ -130,7 +130,6 @@ for (const modern of [false, true]) {
   const content = scroll.append(new Element("div", "", { "data-thread-user-message-navigation-content": "" }));
   const footer = pane.append(new Element("div", widthClasses, { "data-thread-scroll-footer": "true" }));
   const composer = footer.append(new Element("div", widthClasses));
-  composer.append(new Element("button", "", { "data-codex-plus-ext": "builtin-dictation" }));
   assert.equal(api.content(), content); assert.equal(api.composer(), composer);
   api.resolve(); assert.equal(api.state.composerEl, composer, "layout consumers receive the same scoped composer");
 }

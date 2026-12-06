@@ -5,7 +5,7 @@
    *   - 每个内置功能是一个拓展实例（scriptKey = builtin:<id>）：实例在时功能可用，卸载时功能撤下；
    *   - 管理器「内置拓展」里可以单独停用（用户脚本配置里 scripts["builtin:<id>"] = false）；
    *   - 第三方拓展包在 codexpp.json 里声明 `replaces: ["<id>"]`，它启用时对应的内置拓展让位；
-   *   - 功能自己的设置开关（如「Agent 桌宠」）照旧生效：内置拓展是外面一层，两者都开功能才出现。
+   *   - 功能自己的设置开关（如「轮次回退」）照旧生效：内置拓展是外面一层，两者都开功能才出现。
    *
    * 停用 / 顶替状态由 Codex++ 随用户脚本注入包下发（window.__codexPlusBuiltinExtensionState），
    * 热重载时更新。功能的开关检查在注入早期（本分片执行前）、以及只抽单个分片的测试里也会被调用，所以只记
@@ -29,18 +29,15 @@
    */
   function codexPlusBuiltinExtensionCatalog() {
     return [
-      // Agent 桌宠（含大肥鱼）、用量状态栏、请求状态条已改成随 Codex++ 发布的官方拓展包（bundled:agent-pet、
-      // bundled:usage-statusline、bundled:proxy-request-status），不再是内置拓展。
-      { id: "dictation", name: "语音听写", apply: codexPlusDictationExtension },
+      // 用量状态栏、请求状态条已改成随 Codex++ 发布的官方拓展包（bundled:usage-statusline、
+      // bundled:proxy-request-status），不再是内置拓展。
       { id: "feature-lab", name: "Feature Lab", apply: codexPlusFeatureLabExtension },
-      { id: "hooks-editor", name: "Hooks 编辑器", apply: codexPlusHooksEditorExtension },
       { id: "turn-rewind", name: "轮次回退", apply: codexPlusTurnRewindExtension },
       { id: "side-chat-save", name: "侧聊保存", apply: codexPlusSideChatSaveExtension },
       // 由 Rust 经 CDP 驱动，页面侧只登记；被顶替时 Rust 侧不再补载，顶替它的拓展订阅 codexpp/session-index-repaired 自己做。
       { id: "history-turn-recovery", name: "历史轮次补全" },
       { id: "capacity-auto-retry", name: "容量不足自动重试", apply: codexPlusCapacityAutoRetryExtension },
       { id: "model-picker-groups", name: "模型分组", apply: codexPlusModelPickerGroupsExtension },
-      { id: "dream-skin", name: "梦皮主题", apply: codexPlusDreamSkinExtension },
       { id: "plugin-market-unlock", name: "插件市场解锁", apply: codexPlusPluginMarketUnlockExtension },
       { id: "instance-identity", name: "多开身份提示", apply: codexPlusInstanceIdentityExtension },
       { id: "session-title-hook", name: "会话标题中间件", apply: codexPlusSessionTitleExtension },
@@ -49,29 +46,17 @@
       { id: "thread-id-badge", name: "会话 ID 角标", apply: codexPlusThreadIdBadgeExtension },
       { id: "thread-scroll-restore", name: "滚动位置恢复", apply: codexPlusThreadScrollRestoreExtension },
       { id: "conversation-view", name: "对话宽度", apply: codexPlusConversationViewExtension },
-      { id: "activity-overlay-right", name: "消息导航条靠右", apply: codexPlusActivityOverlayExtension },
-      { id: "paste-fix", name: "粘贴修复", apply: codexPlusPasteFixExtension },
-      { id: "prompt-args", name: "自定义 prompt 参数", apply: codexPlusPromptArgsExtension },
-      { id: "shell-command", name: "! 命令", apply: codexPlusShellCommandExtension },
-      { id: "context-tuning", name: "上下文与压缩", apply: codexPlusContextTuningExtension },
-      { id: "daily-ui", name: "界面与日常操作", apply: codexPlusDailyUiExtension },
       { id: "offline-auto-review", name: "拿不到远程开关时补开「替我审批」", apply: codexPlusOfflineAutoReviewExtension },
       { id: "statsig-overrides", name: "Statsig 界面增强", apply: codexPlusStatsigOverridesExtension },
       { id: "weixin-desktop-sync", name: "微信会话同步", apply: codexPlusWeixinDesktopSyncExtension },
       // 悬浮球是独立运行时，自己按停用集合判断；这两项让它在装卸、改设置时重新算一次。
-      { id: "stepwise", name: "下一步建议", apply: codexPlusStepwiseExtension },
-      { id: "answer-outline", name: "回答大纲", apply: codexPlusStepwiseExtension },
-      // 启动器每 5 秒按内置拓展状态决定是否驱动，页面侧无事可做。等价写法：/system/cursor-position + /cdp/evaluate。
-      { id: "pet-real-mouse", name: "桌宠跟随鼠标" },
       // 以下由 Rust 侧（启动、注入、本地代理）按设置项生效，多数要重启 Codex，页面侧只登记。被顶替时 Rust 侧按
       // 「关」处理（builtin_takeover），顶替它的拓展用 preload（页面最早期脚本）、launch（启动前后）、网关中间件写等价功能。
       { id: "model-whitelist-unlock", name: "模型白名单解锁" },
       { id: "native-fast-unlock", name: "原生 Fast 强制解锁" },
-      { id: "native-predictions", name: "原生输入预测" },
       { id: "reported-usage-compaction", name: "按上报用量判断压缩（实验）" },
       { id: "reasoning-collapse", name: "第三方模型回答完自动折叠过程" },
       { id: "disable-work-view", name: "纯 API 模式禁用 Work 视图" },
-      { id: "force-chinese-locale", name: "强制中文界面" },
       { id: "native-browser-identification", name: "原生 Edge / Chrome 请求标识兼容" },
       { id: "standalone-quota-unlock", name: "官方额度解锁" },
     ];
@@ -169,10 +154,7 @@
   }
 
   /** 语音听写：输入框 footer 会重建，入口跟着页面扫描补；卸下时撤掉入口并取消进行中的录音。 */
-  function codexPlusDictationExtension(ctx) {
-    ctx.listen(document, "keydown", codexPlusDictationKeyHandler, true);
-    codexPlusAlignWith(ctx, installCodexPlusDictation, { scan: "deferred" });
-  }
+
 
   /** 轮次回退：菜单项跟着轻量扫描补，开关改了立即启停。 */
   function codexPlusTurnRewindExtension(ctx) {
@@ -190,10 +172,7 @@
   }
 
   /** 梦皮主题：主界面重建时补皮肤，设置变了就重装或清理；Codex++ 设置页里的「皮肤」分区也由它登记。 */
-  function codexPlusDreamSkinExtension(ctx) {
-    codexPlusAlignWith(ctx, refreshDreamSkin, { settings: "heartbeat", scan: "deferred" });
-    ctx.registerSettingsSection({ id: "dream-skin", title: "皮肤", order: 40, render: codexPlusDreamSkinPageRender });
-  }
+
 
   /** 插件市场解锁：补丁装上后撤不掉，停用后刷新页面才完全恢复。 */
   function codexPlusPluginMarketUnlockExtension(ctx) {
@@ -335,9 +314,7 @@
   }
 
   /** 消息导航条靠右：按设置切换页面根节点上的属性。 */
-  function codexPlusActivityOverlayExtension(ctx) {
-    codexPlusAlignWith(ctx, () => globalThis.__CODEX_PLUS_ACTIVITY_OVERLAY_SYNC__?.(), { settings: "heartbeat" });
-  }
+
 
   /** 微信会话同步：微信写入的会话通知桌面目录，读到设置（含心跳）时按设置里的待同步清单跑一次。 */
   function codexPlusWeixinDesktopSyncExtension(ctx) {
@@ -353,14 +330,7 @@
    * 下一步建议 / 回答大纲：悬浮球是独立运行时，这里在装卸、读到 / 改了设置时让它按当前设置重新算一次；
    * 开关写进后端后让它重读自己的设置。两个内置拓展共用这一份，各自只管自己的开关。
    */
-  function codexPlusStepwiseExtension(ctx) {
-    const backendKey = ctx.id === "builtin:answer-outline" ? "codexAppAnswerOutlineEnabled" : "codexAppStepwiseEnabled";
-    codexPlusAlignWith(ctx, () => syncStepwisePanel(), { settings: true });
-    ctx.on("settings/changed", (change) => {
-      if (change?.key !== backendKey || change.persisted !== true) return;
-      Promise.resolve(window.__codexStepwisePanel?.loadSettings?.()).then(() => syncStepwisePanel());
-    });
-  }
+
 
   /**
    * 多开身份提示：完全用公开拓展接口写的内置拓展（overlay 插槽），示范内置功能与第三方拓展同一种写法。

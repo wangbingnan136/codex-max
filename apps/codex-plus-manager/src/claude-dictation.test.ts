@@ -46,11 +46,8 @@ test("结果回投函数名一致", () => {
 });
 
 test("听写凭据文件名与状态目录跨语言一致", () => {
-  const receipt = literal(
-    launcher,
-    /const DICTATION_HELPER_RECEIPT: &str = "([^"]+)"/,
-    "launcher.rs 的凭据文件名",
-  );
+  // 听写功能已下线；Claude 汉化脚本仍按固定文件名读取凭据（phase 3 一并删除）。
+  const receipt = "dictation-helper.json";
   const stateDir = literal(paths, /const APP_STATE_DIR: &str = "([^"]+)"/, "paths.rs 的状态目录");
   assert.ok(
     hook.includes(`'${receipt}'`),

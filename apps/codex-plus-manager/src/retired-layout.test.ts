@@ -16,12 +16,12 @@ function fixture() {
       writes.push([key, value]);
       context.codexPlusBackendSettings = { ...context.codexPlusBackendSettings, [key]: value };
     },
-    loadBackendSettings: async () => {}, syncStepwisePanel: () => {},
+    loadBackendSettings: async () => {},
   });
   const start = style.indexOf("  function defaultCodexPlusSettings()");
-  const end = style.indexOf("  // Dream skin runtime", start);
+  const end = style.indexOf("  function setCodexPlusSetting(key, value)", start);
   const setterStart = style.indexOf("  function setCodexPlusSetting(");
-  const setterEnd = style.indexOf("  function syncStepwisePanel(", setterStart);
+  const setterEnd = style.indexOf("  function normalizeConversationViewWidth(", setterStart);
   assert.ok(start >= 0 && end > start && setterStart >= 0 && setterEnd > setterStart);
   vm.runInContext(`${style.slice(start, end)}\n${style.slice(setterStart, setterEnd)}`, context);
   return { context, stored, writes };
@@ -30,13 +30,13 @@ function fixture() {
 test("retired layout preferences are hidden while existing local enhancement choices remain intact", () => {
   const { context, stored } = fixture();
   const oldPreferences = JSON.stringify({
-    customLayout: true, conversationView: true, answerOutline: true, threadIdBadge: true,
+    customLayout: true, conversationView: true, threadIdBadge: true,
     nativeMenuPlacement: false, threadScrollRestore: true,
   });
   stored.set("settings", oldPreferences);
   const settings = context.codexPlusSettings();
   assert.equal("customLayout" in settings, false);
-  assert.equal(settings.conversationView, true); assert.equal(settings.answerOutline, true);
+  assert.equal(settings.conversationView, true);
   assert.equal(settings.threadIdBadge, true); assert.equal(settings.nativeMenuPlacement, false);
   assert.equal(settings.threadScrollRestore, true);
   assert.equal(stored.get("settings"), oldPreferences, "reading preferences must not rewrite other saved choices");
@@ -44,7 +44,7 @@ test("retired layout preferences are hidden while existing local enhancement cho
 
 test("a stale backend layout flag cannot reappear during partial updates to retained enhancements", async () => {
   const { context, stored, writes } = fixture();
-  stored.set("settings", JSON.stringify({ customLayout: true, conversationView: true, answerOutline: true }));
+  stored.set("settings", JSON.stringify({ customLayout: true, conversationView: true }));
   context.codexPlusBackendSettings = { enhancementsEnabled: true, codexAppCustomLayoutEnabled: true, codexAppMarkdownExport: false };
   assert.equal("customLayout" in context.codexPlusSettings(), false);
   context.setCodexPlusSetting("threadIdBadge", true);
@@ -54,7 +54,6 @@ test("a stale backend layout flag cannot reappear during partial updates to reta
   const settings = context.codexPlusSettings();
   assert.equal("customLayout" in settings, false);
   assert.equal(settings.threadIdBadge, true); assert.equal(settings.markdownExport, true);
-  assert.equal(settings.conversationView, true); assert.equal(settings.answerOutline, true);
+  assert.equal(settings.conversationView, true);
   assert.equal(JSON.parse(stored.get("settings")!).conversationView, true);
-  assert.equal(JSON.parse(stored.get("settings")!).answerOutline, true);
 });

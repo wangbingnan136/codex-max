@@ -10,7 +10,148 @@ use super::types::{
     UpstreamWorktreeError, UpstreamWorktreeRequest, UpstreamWorktreeResult,
     UpstreamWorktreeSourceRequest,
 };
-use crate::zed_remote::{SshTarget, resolve_ssh_target_for_host_id};
+
+
+/// Codex 管理的远端 SSH 连接（原 zed_remote 解析器，Zed 远程已下线，仅保留上游 worktree 需要的部分）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SshTarget {
+    pub user: String,
+    pub host: String,
+    pub port: Option<u16>,
+}
+
+fn ssh_string_field(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(value)) => value.trim().to_string(),
+        Some(Value::Number(value)) => value.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn parse_ssh_port(value: &str) -> anyhow::Result<Option<u16>> {
+    if value.is_empty() {
+        return Ok(None);
+    }
+    anyhow::ensure!(value.chars().all(|ch| ch.is_ascii_digit()), "Invalid SSH port");
+    let port: u16 = value.parse()?;
+    anyhow::ensure!(port > 0, "Invalid SSH port");
+    Ok(Some(port))
+}
+
+fn split_ssh_authority(value: &str) -> anyhow::Result<(String, String, Option<u16>)> {
+    let mut authority = value.trim();
+    if authority.is_empty() {
+        return Ok((String::new(), String::new(), None));
+    }
+    let mut user = "";
+    if let Some(index) = authority.rfind('@') {
+        user = &authority[..index];
+        authority = &authority[index + 1..];
+    }
+    if authority.starts_with('[') {
+        if let Some(close_index) = authority.find(']') {
+            let host = authority[..=close_index].trim().to_string();
+            let suffix = &authority[close_index + 1..];
+            let port = if let Some(raw_port) = suffix.strip_prefix(':') {
+                parse_ssh_port(raw_port)?
+            } else {
+                None
+            };
+            return Ok((user.trim().to_string(), host, port));
+        }
+        return Ok((user.trim().to_string(), authority.trim().to_string(), None));
+    }
+    if authority.matches(':').count() == 1 {
+        let (host, raw_port) = authority.rsplit_once(':').unwrap_or((authority, ""));
+        if !raw_port.is_empty() && raw_port.chars().all(|ch| ch.is_ascii_digit()) {
+            return Ok((user.trim().to_string(), host.trim().to_string(), parse_ssh_port(raw_port)?));
+        }
+    }
+    Ok((user.trim().to_string(), authority.trim().to_string(), None))
+}
+
+fn validate_ssh_host(host: &str) -> anyhow::Result<String> {
+    let host = host.trim();
+    anyhow::ensure!(!host.is_empty(), "Cannot determine remote SSH host for this file");
+    anyhow::ensure!(
+        !host
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace() || matches!(ch, '/' | '?' | '#' | '@')),
+        "Invalid SSH host"
+    );
+    if host.starts_with('[') || host.ends_with(']') {
+        anyhow::ensure!(host.starts_with('[') && host.ends_with(']'), "Invalid SSH host");
+        host[1..host.len() - 1]
+            .parse::<std::net::Ipv6Addr>()
+            .map_err(|_| anyhow::anyhow!("Invalid SSH host"))?;
+        return Ok(host.to_string());
+    }
+    anyhow::ensure!(!host.contains('[') && !host.contains(']'), "Invalid SSH host");
+    Ok(host.to_string())
+}
+
+fn parse_ssh_port_value(value: Option<&Value>) -> anyhow::Result<Option<u16>> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) if value.trim().is_empty() => Ok(None),
+        Some(Value::String(value)) => parse_ssh_port(value.trim()),
+        Some(Value::Number(value)) => {
+            let port = value.as_u64().ok_or_else(|| anyhow::anyhow!("Invalid SSH port"))?;
+            let port = u16::try_from(port).map_err(|_| anyhow::anyhow!("Invalid SSH port"))?;
+            anyhow::ensure!(port > 0, "Invalid SSH port");
+            Ok(Some(port))
+        }
+        _ => Err(anyhow::anyhow!("Invalid SSH port")),
+    }
+}
+
+fn resolve_ssh_target_for_host_id(
+    host_id: &str,
+    state_path: Option<&Path>,
+) -> anyhow::Result<SshTarget> {
+    anyhow::ensure!(!host_id.is_empty(), "Remote host id is required");
+    let path = state_path
+        .map(Path::to_path_buf)
+        .unwrap_or_else(codex_global_state_path);
+    let data = std::fs::read_to_string(path)?;
+    let state: Value = serde_json::from_str(&data)?;
+    let connection = state
+        .get("codex-managed-remote-connections")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+        .find(|connection| ssh_string_field(connection.get("hostId")) == host_id)
+        .ok_or_else(|| anyhow::anyhow!("Cannot resolve remote SSH host for this file"))?;
+    let ssh_host = ssh_string_field(connection.get("sshHost"));
+    let ssh_host = if ssh_host.is_empty() {
+        ssh_string_field(connection.get("hostname"))
+    } else {
+        ssh_host
+    };
+    let ssh_alias = ssh_string_field(connection.get("sshAlias"));
+    let ssh_alias = if ssh_alias.is_empty() {
+        ssh_string_field(connection.get("alias"))
+    } else {
+        ssh_alias
+    };
+    let (authority_user, authority_host, authority_port) = split_ssh_authority(&ssh_host)?;
+    let host = if authority_host.is_empty() { ssh_alias } else { authority_host };
+    let user = [ssh_string_field(connection.get("sshUser")), ssh_string_field(connection.get("user")), authority_user]
+        .into_iter()
+        .find(|value| !value.is_empty())
+        .unwrap_or_default();
+    let port = match connection.get("sshPort") {
+        Some(Value::Null) | None => authority_port,
+        Some(Value::String(value)) if value.trim().is_empty() => authority_port,
+        value => parse_ssh_port_value(value)?,
+    };
+    Ok(SshTarget {
+        user,
+        host: validate_ssh_host(&host)?,
+        port,
+    })
+}
 
 pub fn codex_global_state_path() -> PathBuf {
     crate::codex_home::default_codex_home_dir().join(".codex-global-state.json")

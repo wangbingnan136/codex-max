@@ -138,7 +138,6 @@ fn permissions_cover_every_capability_a_manifest_can_declare() {
         (json!({ "launch": { "after": "launch/after.mjs" } }), "launchAfter", json!("launch/after.mjs")),
         (json!({ "launch": { "args": ["--force-dark-mode"] } }), "launchArgs", json!(["--force-dark-mode"])),
         (json!({ "mcpServers": { "files": { "command": "node", "args": ["server.mjs"] } } }), "mcpServers", json!(["files"])),
-        (json!({ "dsh": "plugin" }), "dsh", json!("plugin")),
         (json!({ "hooks": { "Stop": [{ "script": "hooks/stop.mjs" }] } }), "hooks", json!([{ "event": "Stop", "matcher": "" }])),
         (json!({ "toolPipeline": { "preExecute": [{ "script": "a.mjs" }], "postExecute": [{ "script": "b.mjs" }] } }), "toolPipeline", json!(2)),
         (json!({ "gateway": { "request": [{ "script": "g.mjs" }] } }), "gatewayRequest", json!(1)),

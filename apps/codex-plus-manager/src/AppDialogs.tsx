@@ -1,5 +1,5 @@
-// 主界面的全局对话框：更新、通知、配置冲突、会话索引清理、待导入供应商、梦幻皮肤社区链接。
-import { CheckCircle2, Copy, Download, Info, Loader2, Trash2, TriangleAlert, CircleX, X } from "lucide-react";
+// 主界面的全局对话框：更新、通知、配置冲突、会话索引清理、待导入供应商。
+import { CheckCircle2, Copy, Download, Info, Trash2, TriangleAlert, CircleX, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { noticeDuration, noticeTone } from "./notice-model";
@@ -270,60 +270,6 @@ export function PendingProviderImportDialog({
           </Button>
           <Button onClick={onDismiss} variant="secondary">{t("取消")}</Button>
         </Toolbar>
-      </div>
-    </div>
-  );
-}
-
-export function DreamSkinCommunityLinkDialog({
-  versionId,
-  installPending,
-  onConfirm,
-  onDismiss,
-}: {
-  versionId: string;
-  installPending: boolean;
-  onConfirm: () => void;
-  onDismiss: () => void;
-}) {
-  return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
-      <div className="modal-card provider-import-modal">
-        <div className="modal-head">
-          <div>
-            <h2>{t("从 DreamSkin.cc 安装主题")}</h2>
-            <p>{t("检测到网页一键换肤请求。确认后会从固定社区 API 下载，并在本机重新校验大小、SHA-256、ZIP 清单与 Safe CSS。")}</p>
-          </div>
-          <button aria-label={t("关闭")} className="toast-close" disabled={installPending} onClick={onDismiss} type="button">×</button>
-        </div>
-        <div className="metric-list">
-          <Metric label={t("主题版本 ID")} value={versionId} />
-          <Metric label={t("来源")} value="api.dreamskin.cc" />
-        </div>
-        <div className="hint-line" role="note">
-          {t("链接不能携带任意下载地址、文件路径或命令；安装后主题会进入“我的主题”，不会自动重启 Codex。")}
-        </div>
-        <Toolbar>
-          <Button aria-busy={installPending} disabled={installPending} onClick={onConfirm}>
-            {installPending
-              ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-              : <Download className="h-4 w-4" />}
-            {installPending ? t("安装中…") : t("下载并安装")}
-          </Button>
-          <Button disabled={installPending} onClick={onDismiss} variant="secondary">{t("取消")}</Button>
-        </Toolbar>
-        {installPending ? <DreamSkinInstallProgress /> : null}
-      </div>
-    </div>
-  );
-}
-
-function DreamSkinInstallProgress({ label = t("正在下载、校验并安装主题包…") }: { label?: string }) {
-  return (
-    <div aria-live="polite" className="dream-skin-install-progress" role="status">
-      <span>{label}</span>
-      <div aria-label={label} className="dream-skin-install-progress-bar" role="progressbar">
-        <div />
       </div>
     </div>
   );

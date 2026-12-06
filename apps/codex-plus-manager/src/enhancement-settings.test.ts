@@ -109,7 +109,6 @@ const ENHANCEMENT_COMPONENTS = ["EnhanceScreen", "EnhancementSettingControl"];
 // 管理器里只留增强总开关、独立模式补丁（应急）和会话维护页的两个开关；其余都在 Codex 的 Codex++ 设置页里。
 const MANAGER_KEYS = ["enhancementsEnabled", "sessionIndexRepairEnabled", "providerSyncEnabled", "threadModelFollowSwitchEnabled", "keepProjectsWithoutAccount", "codexAppStandaloneQuotaUnlock"];
 
-const servicePage = await readFile(new URL("../../../assets/inject/renderer-inject/46-service-settings.js", import.meta.url), "utf8");
 const catalogPage = await readFile(new URL("../../../assets/inject/renderer-inject/40-backend-settings.js", import.meta.url), "utf8");
 
 function settingControls(node: ts.Node) {
@@ -142,35 +141,6 @@ test("unified enhancements use the master switch and Chinese suggestion labels",
     assert.equal(item.masterGated !== false, !standalone && !unmanaged, `${item.key} master gating`);
   }
 
-  const petGroup = enhancementGroup("pet");
-  assert.equal(petGroup.title, "桌宠与活动");
-  assert.equal(petGroup.description, "调整 Codex 原生桌宠与活动进度条。可点按的 Agent 桌宠在「工具 → Agent 桌宠」里设置。");
-  const visible = (platform: EnhancementPlatform) => enhancementCatalog.items
-    .filter((item) => item.group === "pet" && isEnhancementItemVisible(item, "codex", platform)).map((item) => item.key);
-  for (const platform of ["windows", "macos"] as const) {
-    assert.ok(visible(platform).includes("codexAppPetRealMouseLook"), "native pet mouse tracking must be available on Windows and macOS");
-  }
-  assert.ok(!visible("linux").includes("codexAppPetRealMouseLook"));
-  for (const platform of ["windows", "macos", "linux"] as const) {
-    assert.ok(visible(platform).includes("codexAppActivityOverlayRight"), "the native activity overlay mirror belongs with the pet layout settings");
-  }
-  // Agent 桌宠是独立页面，原「Codex 用量挂件」也已移出增强页，清单里不能再出现。
-  assert.ok(!component("EnhanceScreen").getText(app).includes("agentPet"), "Agent 桌宠是独立页面，不再放在 Codex 增强里");
-  assert.ok(!enhancementCatalog.items.some((item) => /WhaleWidget|AgentPet/.test(item.key)));
-
-  const visibleEnglish = descendants(app).filter((node) => ts.isStringLiteral(node)
-    || ts.isNoSubstitutionTemplateLiteral(node) || ts.isJsxText(node)).filter((node) => /Stepwise/.test(node.getText(app)));
-  assert.deepEqual(visibleEnglish.map((node) => node.getText(app)), [], "internal Stepwise fields stay compatible but visible names must use Chinese");
-  for (const text of enhancementCatalogStrings()) assert.doesNotMatch(text, /Stepwise/);
-  assert.match(servicePage, /<h2 class="codex-plus-settings-section-title">下一步建议服务<\/h2>/);
-  // 页面上看得到的字符串（带空格或中文的字面量）不出现 Stepwise；字段名、函数名不算。
-  const pageSource = ts.createSourceFile("46-service-settings.js", servicePage, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const pageTexts = descendants(pageSource).filter((node) => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)
-    || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)).map((node) => (node as ts.LiteralLikeNode).text);
-  assert.ok(pageTexts.length > 50);
-  assert.deepEqual(pageTexts.filter((text) => /[\s\u4e00-\u9fff]/.test(text) && /Stepwise/.test(text.replace(/data-codex-plus-stepwise-[\w-]+|codexAppStepwise\w+/g, ""))), []);
-  assert.equal(enhancementGroup("stepwise").title, "下一步建议");
-  assert.equal(enhancementItem("codexAppStepwiseDirectSend").title, "建议直接发送");
 });
 
 test("enhancement switches come only from the settings catalog", () => {
@@ -245,60 +215,8 @@ test("every catalog string the manager shows has an English translation", () => 
   assert.deepEqual(missing, []);
 });
 
-test("voice and Stepwise service settings live in the Codex settings page, not the manager", () => {
-  for (const name of ["EnhanceScreen", "GlobalSettingsScreen", "AgentSettingsScreen"]) {
-    const screen = component(name);
-    assert.ok(!descendants(screen).some((node) => ts.isPropertyAccessExpression(node)
-      && (/^form\.dictation(?:\.|$)/.test(node.getText(app)) || /^form\.codexApp(?:Stepwise|AnswerOutline)/.test(node.getText(app)))), name);
-  }
-  assert.ok(!appSource.includes("testStepwiseSettings"));
-  // Codex 设置页里两节跟在对应清单分组后面。
-  const afterGroup = functionBody(servicePage, "renderCodexPlusServiceSettingsAfterGroup");
-  assert.match(afterGroup, /groupId === "input"[\s\S]*renderCodexPlusDictationServiceSection\(\)/);
-  assert.match(afterGroup, /groupId === "stepwise"\) return renderCodexPlusStepwiseServiceSection\(\)/);
-  assert.match(catalogPage, /typeof renderCodexPlusServiceSettingsAfterGroup === "function" \? renderCodexPlusServiceSettingsAfterGroup\(group\.id\) : ""/);
-});
 
-test("local speech download requires a button click and rendering only reads status", () => {
-  assert.match(servicePage, /data-codex-plus-dictation-local-model-download="true"\$\{downloading \? " disabled" : ""\}/);
-  const click = functionBody(servicePage, "handleCodexPlusServiceSettingsClick");
-  assert.match(click, /\[data-codex-plus-dictation-local-model-download\][\s\S]*?startCodexPlusLocalModelDownload\(\)/);
-  assert.equal(servicePage.match(/postJson\("\/dictation\/local-model\/download"/g)?.length, 1);
-  assert.match(functionBody(servicePage, "startCodexPlusLocalModelDownload"), /\/dictation\/local-model\/download/);
-  for (const name of ["codexPlusEnsureServiceSettingsLoaded", "refreshCodexPlusLocalModelStatus", "codexPlusSyncLocalModelPolling", "renderCodexPlusDictationServiceSection"]) {
-    assert.doesNotMatch(functionBody(servicePage, name), /local-model\/download|startCodexPlusLocalModelDownload/, name);
-  }
-});
 
-test("the Codex service sections keep every service field, private key input and the Stepwise connection test", () => {
-  const dictation = functionBody(servicePage, "renderCodexPlusDictationServiceSection");
-  for (const field of ["baseUrl", "apiKeyEnv", "model", "language", "timeoutSeconds"]) {
-    assert.match(dictation, new RegExp(`renderCodexPlusServiceInput\\("dictation", "${field}"`), field);
-  }
-  assert.match(dictation, /renderCodexPlusServiceSecret\("dictation", "apiKey"/);
-  // Key 不回页面：只看 apiKeyConfigured，输入框是 password 且不带 value。
-  assert.match(functionBody(servicePage, "renderCodexPlusServiceSecret"), /type="password" value=""/);
-  // 页面从不读 Key 本身（删本地副本那一处除外）。
-  assert.doesNotMatch(servicePage, /(?<!delete )dictation\.apiKey(?![CE])/);
-  assert.doesNotMatch(servicePage, /settings\.codexAppStepwiseApiKey(?![CE])|codexPlusBackendSettings\.codexAppStepwiseApiKey(?![CE])/);
-
-  // 「下一步建议」「回答大纲」是 Codex 设置页里的两个内置拓展开关，「建议直接发送」是前者的子选项。
-  assert.deepEqual(enhancementCatalog.items.filter((item) => item.group === "stepwise").map((item) => item.key),
-    ["codexAppStepwiseEnabled", "codexAppAnswerOutlineEnabled", "codexAppStepwiseDirectSend"]);
-  assert.equal(enhancementItem("codexAppStepwiseDirectSend").parent, "stepwise");
-  const stepwise = functionBody(servicePage, "renderCodexPlusStepwiseServiceSection");
-  for (const field of ["codexAppStepwiseBaseUrl", "codexAppStepwiseModel", "codexAppStepwiseApiKeyEnv"]) {
-    assert.match(stepwise, new RegExp(`field\\("${field}"`), field);
-  }
-  for (const field of ["codexAppStepwiseMaxItems", "codexAppStepwiseMaxInputChars", "codexAppStepwiseMaxOutputTokens", "codexAppStepwiseTimeoutMs"]) {
-    assert.match(stepwise, new RegExp(`number\\("${field}"`), field);
-  }
-  for (const field of ["codexAppStepwiseProtocol", "codexAppStepwiseGenerationMode"]) {
-    assert.match(stepwise, new RegExp(`data-codex-plus-stepwise-select="${field}"`), field);
-  }
-  assert.match(stepwise, /renderCodexPlusServiceSecret\("stepwise", "codexAppStepwiseApiKey", settings\.codexAppStepwiseApiKeyConfigured === true/);
-  assert.match(functionBody(servicePage, "testCodexPlusStepwiseConnection"), /postJson\("\/stepwise\/test", \{\}\)/);
-});
 
 test("manager deep links only pick the route", () => {
   const navigation = descendants(app).find((node) => ts.isVariableDeclaration(node)
@@ -374,17 +292,13 @@ test("native Fast unlock is the only Fast enhancement toggle and keeps the provi
   assert.match(appSource, /codexAppNativeFastUnlock: false,/);
 });
 
-test("启动急救页集中所有能让 Codex 恢复启动的开关，皮肤急救不再单独占页签", () => {
+test("启动急救页集中所有能让 Codex 恢复启动的开关", () => {
   const enhance = component("EnhanceScreen");
   const calls = descendants(enhance).filter(ts.isCallExpression).map((node) => node.expression.getText(app));
-  for (const name of ["actions.setUserScriptsEnabled", "actions.setUserScriptsSkipNextStart", "actions.restoreDreamSkin"]) {
+  for (const name of ["actions.setUserScriptsEnabled", "actions.setUserScriptsSkipNextStart"]) {
     assert.ok(calls.includes(name), name);
   }
   assert.ok(!app.statements.some((node) => ts.isFunctionDeclaration(node) && node.name?.text === "DreamSkinRescueScreen"));
   const sections = appSource.slice(appSource.indexOf("const navigationSections"), appSource.indexOf("const routeTool"));
   assert.doesNotMatch(sections, /"dreamSkin"/, "皮肤急救并进启动急救页，不再单独占页签");
-  // 旧 dreamSkin 路由（深链、网页一键换肤）仍落到启动急救页。
-  assert.match(appSource, /route === "enhance" \|\| route === "dreamSkin" \? \(\n\s*<EnhanceScreen/);
-  const confirm = appSource.slice(appSource.indexOf("const confirmPendingDreamSkinCommunity"), appSource.indexOf("const dismissPendingDreamSkinCommunity"));
-  assert.match(confirm, /setRoute\("enhance"\)/);
 });

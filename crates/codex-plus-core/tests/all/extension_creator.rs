@@ -588,7 +588,7 @@ if (/\.(innerHTML|outerHTML|textContent)\s*=[^=]|\.remove\(|\.append|setAttribut
 
 #[tokio::test]
 async fn extension_declared_tools_are_listed_and_callable() {
-    if codex_plus_core::dsh_plugins::locate_node().is_none() {
+    if codex_plus_core::extension_node::locate_node().is_none() {
         eprintln!("跳过：本机没有 Node");
         return;
     }
@@ -701,7 +701,7 @@ async fn extension_config_defaults_validation_and_delivery() {
     assert_eq!(stored["configs"]["user:pomo"], json!({"minutes": 40, "theme": "green", "token": "sk-secret"}));
 
     // 工具脚本从 context.config 读到同一份。
-    if codex_plus_core::dsh_plugins::locate_node().is_some() {
+    if codex_plus_core::extension_node::locate_node().is_some() {
         let response = handle_request(&creator, json!({"jsonrpc": "2.0", "id": 21, "method": "tools/call", "params": {"name": "pomo__minutes", "arguments": {}}})).await.unwrap();
         assert_eq!(response["result"]["content"][0]["text"], "40|green");
     }
@@ -993,7 +993,7 @@ async fn guide_covers_the_public_extension_surface() {
 /// 本机文件经 sourcePath 复制：图片按资源复制，其余按文本复制（打包产物，单个上限 4 MiB，不受逐字写的 256 KiB 限制）；
 /// 逐字写的 content 仍守 256 KiB。instances 与 dsh 写进清单。
 #[tokio::test]
-async fn write_copies_large_text_files_and_passes_instances_and_dsh() {
+async fn write_copies_large_text_files_and_passes_instances() {
     let temp = tempfile::tempdir().unwrap();
     let creator = creator(&temp);
     let source = temp.path().join("dist");
@@ -1012,7 +1012,6 @@ async fn write_copies_large_text_files_and_passes_instances_and_dsh() {
             "id": "bundled", "name": "打包产物",
             "config": {"label": {"type": "string", "default": "默认"}},
             "instances": [{"id": "work", "name": "工作", "config": {"label": "工作区"}}, {"id": "home"}],
-            "dsh": "dsh-plugin",
             "files": [
                 {"path": "renderer.js", "sourcePath": source.join("renderer.js").to_string_lossy()},
                 {"path": "assets/logo.png", "sourcePath": source.join("logo.png").to_string_lossy()},
@@ -1029,7 +1028,6 @@ async fn write_copies_large_text_files_and_passes_instances_and_dsh() {
     assert_eq!(fs::read(root.join("assets/logo.png")).unwrap(), b"\x89PNG\r\n\x1a\n");
     let manifest: Value = serde_json::from_str(&fs::read_to_string(root.join("codexpp.json")).unwrap()).unwrap();
     assert_eq!(manifest["instances"][0]["id"], "work");
-    assert_eq!(manifest["dsh"], "dsh-plugin");
 
     // 逐字写的 content 仍守 256 KiB，报错里提示改用 sourcePath。
     let (error, message) = call(&creator, "codexpp_extension_write", json!({"id": "inline", "name": "逐字", "newExtension": true, "files": [{"path": "renderer.js", "content": "x".repeat(300 * 1024)}]})).await;

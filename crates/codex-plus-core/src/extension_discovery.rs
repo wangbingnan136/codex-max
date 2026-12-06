@@ -269,7 +269,6 @@ pub fn manifest_permissions(manifest: &Value) -> Value {
         "launchAfter": launch.and_then(|launch| launch.get("after")).and_then(Value::as_str),
         "launchArgs": strings(launch.and_then(|launch| launch.get("args"))),
         "mcpServers": mcp_servers,
-        "dsh": manifest.get("dsh").and_then(Value::as_str),
         "hooks": hooks,
         "toolPipeline": pipeline_steps,
         "gatewayRequest": count(gateway.and_then(|gateway| gateway.get("request"))),
@@ -896,15 +895,14 @@ impl CommunityStore {
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or(Value::Null);
         // 装上后要不要同步 Codex 配置（调用方看 `hooks` 这一项决定）。不只是清单里的 hooks：工具管线的
-        // preExecute / execute 也是经钩子分发的，MCP 服务器、Skills、子 Agent、全局指令、提示词、dsh 插件
+        // preExecute / execute 也是经钩子分发的，MCP 服务器、Skills、子 Agent、全局指令、提示词
         // 同样要写进 Codex 配置才生效。以前只看 hooks，只带这些的包要等下次启停拓展才同步。
         let permissions = package_permissions(&manifest, &target);
         let listed = |key: &str| permissions[key].as_array().is_some_and(|items| !items.is_empty());
         let has_hooks = listed("hooks")
             || permissions["toolPipeline"].as_u64().unwrap_or(0) > 0
             || ["mcpServers", "skills", "agents", "prompts"].iter().any(|key| listed(key))
-            || permissions["instructions"] == true
-            || permissions["dsh"].is_string();
+            || permissions["instructions"] == true;
         Ok(json!({
             "id": id,
             "key": key,

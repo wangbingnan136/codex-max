@@ -190,12 +190,12 @@ test("the in-app switch maps saved settings and persists only its backend partia
     codexPlusBackendSettings: {} as Record<string, unknown>, codexPlusBackendSettingsLoaded: true,
     localStorage: { getItem: (key: string) => stored.get(key) || null, setItem: (key: string, value: string) => stored.set(key, value) },
     setBackendSetting: async (key: string, value: unknown) => { writes.push([key, value]); },
-    loadBackendSettings: async () => {}, syncStepwisePanel: () => {},
+    loadBackendSettings: async () => {},
   });
   const start = style.indexOf("  function defaultCodexPlusSettings()");
-  const end = style.indexOf("  // Dream skin runtime", start);
+  const end = style.indexOf("  function setCodexPlusSetting(key, value)", start);
   const setter = style.indexOf("  function setCodexPlusSetting(");
-  const setterEnd = style.indexOf("  function syncStepwisePanel(", setter);
+  const setterEnd = style.indexOf("  function normalizeConversationViewWidth(", setter);
   assert.ok(start >= 0 && end > start && setter >= 0 && setterEnd > setter);
   vm.runInContext(`${style.slice(start, end)}\n${style.slice(setter, setterEnd)}`, context);
   assert.equal(context.codexPlusSettings().historyTurnRecovery, false);

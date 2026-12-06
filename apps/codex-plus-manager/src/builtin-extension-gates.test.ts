@@ -21,12 +21,6 @@ function settingsContext() {
     codexAppThreadIdBadge: true,
     codexAppThreadScrollRestore: true,
     codexAppConversationView: true,
-    codexAppActivityOverlayRight: true,
-    codexAppPasteFix: true,
-    codexAppPromptArgs: true,
-    codexAppStepwiseEnabled: true,
-    codexAppAnswerOutlineEnabled: true,
-    codexAppPetRealMouseLook: true,
     codexAppReportedUsageCompaction: true,
   };
   const context = vm.createContext({
@@ -46,12 +40,6 @@ const gated = {
   threadIdBadge: "thread-id-badge",
   threadScrollRestore: "thread-scroll-restore",
   conversationView: "conversation-view",
-  activityOverlayRight: "activity-overlay-right",
-  pasteFix: "paste-fix",
-  promptArgs: "prompt-args",
-  stepwise: "stepwise",
-  answerOutline: "answer-outline",
-  petRealMouseLook: "pet-real-mouse",
   reportedUsageCompaction: "reported-usage-compaction",
 };
 
@@ -81,21 +69,4 @@ test("设置页的开关读原始设置，不受内置拓展停用影响", () =>
 test("每个改设置项的内置拓展都登记在内置拓展清单里", () => {
   const catalog = read("renderer-inject/96-builtin-extensions.js");
   for (const id of Object.values(gated)) assert.match(catalog, new RegExp(`id: "${id}"`), id);
-});
-
-test("悬浮球的下一步建议 / 回答大纲按停用集合现查", () => {
-  const state = read("floating-panel/runtime/state.js");
-  const sandbox = vm.createContext({ state: { settings: { enabled: true, answerOutlineEnabled: true } } });
-  vm.runInContext(["stepwiseEnabled", "outlineEnabled", "runtimeEnabled"].map((name) => {
-    const body = state.match(new RegExp(`^  function ${name}\\([^]*?^  \\}`, "m"))?.[0];
-    assert.ok(body, name);
-    return body;
-  }).join("\n"), sandbox);
-  assert.equal(sandbox.runtimeEnabled(), true);
-  sandbox.__codexPlusBuiltinInactive = new Set(["stepwise"]);
-  assert.equal(sandbox.stepwiseEnabled(), false);
-  assert.equal(sandbox.outlineEnabled(), true);
-  sandbox.__codexPlusBuiltinInactive = new Set(["stepwise", "answer-outline"]);
-  assert.equal(sandbox.runtimeEnabled(), false);
-
 });

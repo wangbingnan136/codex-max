@@ -1012,7 +1012,7 @@ describe("native thread goal renderer integration", () => {
       });
       for (const name of [
         "installAppServerModelRequestPatch", "installCodexAppServerClientCapture",
-        "installDictationSupportPatch", "installModelJsonResponsePatch", "patchAppServerModelMessages",
+        "installModelJsonResponsePatch", "patchAppServerModelMessages",
         "loadCodexModelCatalog", "patchStatsigModelWhitelist", "syncCodexPlusGroupModelQueries",
       ]) {
         f.context[name] = () => { calls.push(name); return Promise.resolve(); };
@@ -1028,7 +1028,6 @@ describe("native thread goal renderer integration", () => {
       assert.equal(f.rendererState.posts[0].request.params, params);
       assert.ok(calls.includes("installAppServerModelRequestPatch"));
       assert.ok(calls.includes("installCodexAppServerClientCapture"));
-      assert.ok(calls.includes("installDictationSupportPatch"));
       assert.ok(calls.includes("installModelJsonResponsePatch"));
       assert.ok(calls.includes("patchAppServerModelMessages"));
       assert.ok(calls.includes(catalogPresent ? "patchStatsigModelWhitelist" : "loadCodexModelCatalog"));

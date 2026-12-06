@@ -97,11 +97,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "Command::new(",
         "停用模块，未编译",
     ),
-    (
-        "crates/codex-plus-core/src/zed_remote",
-        "Command::new(",
-        "停用模块，未编译",
-    ),
 ];
 
 fn repo_root() -> PathBuf {

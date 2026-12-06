@@ -307,7 +307,7 @@ test("Claude 页只显示已声明适配的本地包，并按 Claude 开关排�
   const market = elements(h.render("UserScriptsScreen", props));
   assert.equal(market.find((node) => node.type === "ClaudePageExtensions")?.props.pane, "market", "胶囊那排还在");
   assert.equal(market.some((node) => node.type === h.context.ScriptRow), false);
-  for (const component of ["ExtensionCreatorCard", "CuratedPackagesSection", "CommunityExtensionsPanel", "MyPublishedPanel", "DshPluginsPanel", "BuiltinExtensionsSummary"]) {
+  for (const component of ["ExtensionCreatorCard", "CuratedPackagesSection", "CommunityExtensionsPanel", "MyPublishedPanel", "BuiltinExtensionsSummary"]) {
     assert.equal(nodes.some((node) => node.type === component), false, component);
   }
   assert.equal(nodes.some((node) => node.type === "MenuItem" && elementText(node) === "下次启动跳过拓展"), false);
@@ -331,10 +331,10 @@ test("切换回 Codex 保留原市场和本地列表，包括只声明旧能力�
   assert.ok(skip);
   assert.equal(skip.props.checked, true);
   assert.ok(nodes.some((node) => node.type === "button" && elementText(node).includes("热重载拓展")));
-  // 来源筛选是一排胶囊（精选 / 社区 / 本地 / 我发布的 / dsh 插件）。
+  // 来源筛选是一排胶囊（精选 / 社区 / 本地 / 我发布的）。
   const filters = nodes.find((node) => node.type === "CxFilters");
   assert.ok(filters);
-  assert.deepEqual(Array.from(filters.props.items, (item: { id: string }) => item.id), ["market", "community", "local", "mine", "dsh"]);
+  assert.deepEqual(Array.from(filters.props.items, (item: { id: string }) => item.id), ["market", "community", "local", "mine"]);
   assert.equal(filters.props.value, "market");
   filters.props.onChange("local");
   nodes = elements(h.render("UserScriptsScreen", props));

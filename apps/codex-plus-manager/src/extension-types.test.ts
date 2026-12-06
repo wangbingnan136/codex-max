@@ -86,8 +86,7 @@ describe("拓展公开类型契约", () => {
       ts.isFunctionDeclaration(node) && node.name?.text === "buildCodexPlusExtensionApi");
     const result = build.body?.statements.find(ts.isReturnStatement)?.expression;
     assert.ok(result && ts.isObjectLiteralExpression(result));
-    // dshClient 仅供生成的 dsh 配套拓展包调用，不属于普通脚本公开契约。
-    const runtime = result.properties.map(memberName).filter((name) => name !== "dshClient");
+    const runtime = result.properties.map(memberName);
     assert.deepEqual(interfaceMembers("CodexPlusExtensionApi").sort(), runtime.sort());
   });
 
@@ -187,8 +186,6 @@ describe("拓展公开类型契约", () => {
       ctx.effect(async () => 42);
       // @ts-expect-error 设置面板的 render 只支持同步返回清理函数。
       api.registerSettingsPanel({ async render() {} });
-      // @ts-expect-error 生成器专用接口不属于普通脚本契约。
-      api.dshClient;
       // @ts-expect-error 配置更新试探方法仅供内核调用。
       ctx.__tryConfigUpdate;
     `);

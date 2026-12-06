@@ -50,8 +50,6 @@
     // 显式开放：给拓展注入 overlay 等独立 Codex 页面，不暴露任意 CDP 方法。
     "/cdp/targets",
     "/cdp/evaluate",
-    // 只读：系统鼠标位置，写「桌宠跟随鼠标」这类功能用。
-    "/system/cursor-position",
     // 只读：最近已完成的模型请求（模型、耗时、供应商、token、成败），写「请求提示」这类功能用。
     "/request-log/recent",
     // 只读：进行中的模型请求（阶段、首字耗时、重试），与内置请求状态条同源。
@@ -66,18 +64,6 @@
     "/provider-prices/public",
     // 只读：模型目录（模型列表与每模型元数据，含上下文窗口），去掉了来源地址与本机路径。
     "/model-catalog/public",
-    // Agent 桌宠（官方拓展包）的数据服务：图片 / 音效下载、大肥鱼的素材、挂件数据、本机用量。
-    // 只有启用中的拓展在清单里声明了才干活；供应商 Key 只在 Codex++ 里用。
-    "/agent-pet/catalog",
-    "/agent-pet/image",
-    "/agent-pet/sound",
-    "/agent-pet/import-sound",
-    "/whale/media",
-    "/whale/full",
-    "/whale/history",
-    "/whale/session",
-    // 背景图（官方拓展包）的读图路由：只读这个拓展配置里的那张本机图片。
-    "/image-overlay/image",
   ]);
 
   /** 单次调用的默认超时，略短于桥接自身的 26s，让拓展先拿到可读的错误。 */
@@ -401,7 +387,7 @@
         const [member, detail] = String(name || "").split(":");
         if (member === "registerSlot" && detail !== undefined) return codexPlusUiSlotNames.includes(detail);
         // 从挂好的对象上查，不靠 this：拓展可能把 supports 解构出来单独调。
-        return member !== "dshClient" && typeof window.codexPlus?.[member] === "function";
+        return typeof window.codexPlus?.[member] === "function";
       },
       constants: codexPlusExtensionConstants,
       // 用 getter 而不是快照：脚本初始化结束后再读也能拿到自己的 key。
@@ -418,14 +404,6 @@
       /** 当前已提供的服务：[{ name, owner }]。取值请在拓展里 inject 或 ctx.get。 */
       services() {
         return [...codexPlusServices.entries()].map(([name, entry]) => ({ name, owner: entry.owner }));
-      },
-
-      /**
-       * 在拓展实例里运行 dsh 前端插件（由 Codex++ 生成的 dsh 配套拓展包调用）：modules 是截住的
-       * __ModuleLoader__.load 参数，dsh 插槽映射到 Codex++ 的插槽，见 96-dsh-client.js。
-       */
-      dshClient(ctx, modules, options) {
-        return codexPlusRunDshClient(ctx, modules, options);
       },
 
       /** 当前打开的 Codex 会话 id；首页、新对话还没有 id 时为空串。 */
@@ -521,9 +499,9 @@
       registerSlot(definition, options = {}) {
         return codexPlusRegisterExtensionSlot(definition, options);
       },
-      /** 右下角悬浮球面板里加一个页签：render({ container, close })，可返回清理函数。 */
-      registerFloatingTab(definition, options = {}) {
-        return codexPlusRegisterFloatingTab(definition, options);
+      /** 悬浮球页签已下线；保留空实现以兼容 Claude 页面的公开契约，调用方不会看到界面。 */
+      registerFloatingTab() {
+        return () => {};
       },
       /** 对话里的工具调用 / 命令条目末尾挂内容：tools / kinds 过滤，render({ container, call })。 */
       registerToolView(definition, options = {}) {

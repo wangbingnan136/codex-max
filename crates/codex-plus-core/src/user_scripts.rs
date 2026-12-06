@@ -296,22 +296,8 @@ impl UserScriptManager {
         self
     }
 
-    /// 原来的内置桌宠改成了官方拓展包「Agent 桌宠」：第一次见到它时，把设置里的 `agentPet` 与
-    /// `codexAppWhaleBalance*` 换算成它的配置，启停也照原来的开关。已经迁移过（配置或开关里有它）就不再动。
-    pub fn migrate_bundled_agent_pet(&self, settings: &crate::settings::BackendSettings) -> anyhow::Result<bool> {
-        self.migrate_bundled(
-            crate::bundled_extensions::AGENT_PET_KEY,
-            crate::bundled_extensions::agent_pet_config_from_settings(settings),
-            settings.agent_pet.enabled_for("codex"),
-        )
-    }
-
-    /// 原来的打字特效、背景图、用量状态栏、请求状态条也改成了官方拓展包：第一次见到时按旧设置写入配置与启停，迁移过就不再动。
+    /// 原来的用量状态栏、请求状态条改成了官方拓展包：第一次见到时按旧设置写入配置与启停，迁移过就不再动。
     pub fn migrate_bundled_builtins(&self, settings: &crate::settings::BackendSettings) -> anyhow::Result<()> {
-        let (config, enabled) = crate::bundled_extensions::typing_effects_migration(settings);
-        self.migrate_bundled(crate::bundled_extensions::TYPING_EFFECTS_KEY, config, enabled)?;
-        let (config, enabled) = crate::bundled_extensions::image_overlay_migration(settings);
-        self.migrate_bundled(crate::bundled_extensions::IMAGE_OVERLAY_KEY, config, enabled)?;
         let (config, enabled) = crate::bundled_extensions::usage_statusline_migration(settings);
         self.migrate_bundled(crate::bundled_extensions::USAGE_STATUSLINE_KEY, config, enabled)?;
         let (config, enabled) = crate::bundled_extensions::proxy_request_status_migration(settings);
@@ -781,7 +767,7 @@ impl UserScriptManager {
 
     /// 拓展的设置页 / 管理器面板经 `codexPlusManager.call(route, payload)` 调数据路由：
     /// 只认 [`EXTENSION_PAGE_ROUTES`] 里的、且这个拓展在清单 `permissions.routes` 里声明过的。
-    pub async fn extension_page_route(&self, key: &str, route: &str, payload: &Value) -> anyhow::Result<Value> {
+    pub async fn extension_page_route(&self, key: &str, route: &str, _payload: &Value) -> anyhow::Result<Value> {
         if !EXTENSION_PAGE_ROUTES.contains(&route) {
             anyhow::bail!("设置页不能调用路由 {route}");
         }
@@ -789,9 +775,7 @@ impl UserScriptManager {
         if !package.routes.iter().any(|item| item == route) {
             anyhow::bail!("拓展没有在清单 permissions.routes 里声明 {route}");
         }
-        crate::agent_pet::route(route, payload, &crate::agent_pet::default_cache_dir(), &crate::agent_pet::default_custom_dir())
-            .await
-            .with_context(|| format!("设置页不能调用路由 {route}"))
+        anyhow::bail!("设置页不能调用路由 {route}")
     }
     /// 拓展包 `assets/` 里的资源（data URL），给管理器面板的 `codexPlusManager.asset(path)`。
     pub fn extension_asset(&self, key: &str, path: &str) -> anyhow::Result<String> {
@@ -1405,7 +1389,7 @@ impl UserScriptManager {
             manifest["providers"] = providers.clone();
         }
         for (key, item) in &write.extra {
-            if matches!(key.as_str(), "skills" | "agents" | "mcpServers" | "instructions" | "schedules" | "prompts" | "resources" | "manager" | "preload" | "launch" | "replaces" | "instances" | "dsh" | "claudeDesktop") {
+            if matches!(key.as_str(), "skills" | "agents" | "mcpServers" | "instructions" | "schedules" | "prompts" | "resources" | "manager" | "preload" | "launch" | "replaces" | "instances" | "claudeDesktop") {
                 manifest[key.as_str()] = item.clone();
             }
         }
@@ -1525,20 +1509,6 @@ impl UserScriptManager {
                     && script.package.is_some_and(|package| package.error.is_none() && package.routes.iter().any(|item| item == route))
             })
         })
-    }
-
-    /// 声明了 `dsh` 的拓展包：(脚本 key, 拓展 id, dsh 插件目录, 是否启用, 版本)。不合法的包跳过。
-    pub fn extension_dsh_plugins(&self) -> anyhow::Result<Vec<(String, String, PathBuf, bool, String)>> {
-        let config = self.load_config();
-        Ok(self
-            .scan_script_files(&config)?
-            .into_iter()
-            .filter_map(|script| {
-                let package = script.package.as_ref().filter(|package| package.error.is_none())?;
-                let root = package.dsh.clone()?;
-                Some((script.key.clone(), package.id.clone(), root, config.enabled && script.enabled, package.version.clone()))
-            })
-            .collect())
     }
 
     /// 内置拓展的停用 / 顶替状态：`{ disabled: [id], replacedBy: { id: 拓展 key } }`。
@@ -1959,8 +1929,6 @@ struct ExtensionPackage {
     codex: crate::extension_codex::ExtensionCodexAssets,
     /// 顶替的内置拓展 id（codexpp.json 的 `replaces`）：本拓展启用时，这些内置拓展让位。
     replaces: Vec<String>,
-    /// 包内按 dsh 插件写法写的插件目录（codexpp.json 的 `dsh`）：启用时由 dsh 兼容宿主运行。
-    dsh: Option<PathBuf>,
     /// 管理器里的拓展面板（codexpp.json 的 `manager`）：包内 HTML 文件、标题、侧栏入口、顶替的管理器页面、可读的数据。
     manager_page: Option<ExtensionManagerPage>,
     /// 拓展自己的设置页（codexpp.json 的 `settings.page`）：管理器里「设置」打开它，代替通用配置表单。
@@ -2102,7 +2070,7 @@ pub(crate) fn default_user_script_manager_for_settings(settings_path: PathBuf) -
     let manager = UserScriptManager::new(builtin_dir, config_dir.join("user_scripts"), config_dir.join("user_scripts.json"))
         .with_settings_path(settings_path.clone())
         .with_bundled_dir(bundled_dir.clone());
-    // 每个进程第一次用到时写出官方拓展包、迁移旧的内置桌宠 / 打字特效 / 背景图 / 用量状态栏 / 请求状态条设置；失败只记日志，不影响别的拓展。
+    // 每个进程第一次用到时写出官方拓展包、迁移旧的用量状态栏 / 请求状态条设置；失败只记日志，不影响别的拓展。
     static BUNDLED_READY: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     BUNDLED_READY.get_or_init(|| {
         if let Err(error) = crate::bundled_extensions::materialize(&bundled_dir) {
@@ -2112,12 +2080,6 @@ pub(crate) fn default_user_script_manager_for_settings(settings_path: PathBuf) -
             );
         }
         let settings = crate::settings::SettingsStore::new(settings_path).load().unwrap_or_default();
-        if let Err(error) = manager.migrate_bundled_agent_pet(&settings) {
-            let _ = crate::diagnostic_log::append_diagnostic_log(
-                "bundled_extensions.agent_pet_migration_failed",
-                json!({ "error": format!("{error:#}") }),
-            );
-        }
         if let Err(error) = manager.migrate_bundled_builtins(&settings) {
             let _ = crate::diagnostic_log::append_diagnostic_log(
                 "bundled_extensions.builtin_migration_failed",
@@ -2338,7 +2300,6 @@ impl ExtensionPackage {
             "providers": self.providers.iter().map(|provider| json!({ "id": provider.id, "name": provider.name, "models": provider.models })).collect::<Vec<_>>(),
             "codex": self.codex.summary(),
             "replaces": self.replaces,
-            "dsh": self.dsh.is_some(),
             "settingsPage": self.settings_page.is_some(),
             "readme": self.root.as_deref().and_then(find_extension_readme).is_some(),
             "managerPage": self.manager_page.as_ref().map(|page| json!({
@@ -2625,7 +2586,6 @@ fn load_extension_package(directory: &std::path::Path) -> ExtensionPackage {
         skipped_assets: Vec::new(),
         codex: Default::default(),
         replaces: Vec::new(),
-        dsh: None,
         manager_page: None,
         settings_page: None,
         preload: Default::default(),
@@ -2649,13 +2609,13 @@ const EXTENSION_MANAGER_PAGE_MAX_BYTES: u64 = 1024 * 1024;
 pub const MANAGER_REPLACEABLE_PAGES: &[&str] = &[
     "hub", "gatewayProviders", "gateway", "gatewayRouting", "gatewayUsage", "gatewaySettings", "requestLog",
     "overview", "relay", "multiLaunch", "relayEnvironment", "claude", "sessions", "context", "skills", "weixin",
-    "dreamSkin", "pluginMarket", "recommendations", "agentCache", "agentCollaboration", "computerUse",
+    "pluginMarket", "recommendations", "agentCache", "agentCollaboration", "computerUse",
 ];
 /// 已经并进别的页面的旧 id（代理设置并进「连接与供应商」、推荐内容并进首页、皮肤急救并进「启动急救」）。
 /// 清单里写了不报错，但也不再顶替任何页面：不记进 `replaces`，界面上就不会声称它顶替了什么。
 pub const MANAGER_RETIRED_PAGES: &[&str] = &["relayEnvironment", "recommendations", "dreamSkin"];
 /// 拓展的设置页 / 管理器面板经 `codexPlusManager.call(route, payload)` 能调的数据路由（还要清单声明）。
-pub const EXTENSION_PAGE_ROUTES: &[&str] = &crate::agent_pet::ROUTES;
+pub const EXTENSION_PAGE_ROUTES: &[&str] = &[];
 /// 拓展页面经 `codexPlusManager.data(name, params)` 能读的管理器数据（都是只读、不含凭据）。
 pub const MANAGER_DATA_SOURCES: &[&str] = &[
     "requestFlow", "requestLogs", "gatewayUsage", "localSessions",
@@ -2760,7 +2720,8 @@ fn parse_extension_manager_page(
         let mut list: Vec<String> = Vec::new();
         for item in items {
             let name = item.as_str().with_context(|| format!("manager.{key} 只能是字符串数组"))?;
-            if !allowed.contains(&name) {
+            let retired = key == "replaces" && MANAGER_RETIRED_PAGES.contains(&name);
+            if !allowed.contains(&name) && !retired {
                 anyhow::bail!("manager.{key} 里的 {name} 不认识（可用：{}）", allowed.join("、"));
             }
             if !list.iter().any(|existing| existing == name) {
@@ -2829,7 +2790,6 @@ fn parse_extension_manifest(
             .context("renderer 只能是字符串或字符串数组")?,
         Some(_) => anyhow::bail!("renderer 只能是字符串或字符串数组"),
     };
-    let dsh_declared = raw.get("dsh").is_some();
     let hooks_declared = raw.get("hooks").is_some_and(|hooks| hooks.as_object().is_some_and(|map| !map.is_empty()));
     let gateway_declared = raw.get("gateway").is_some();
     let tools_declared = raw.get("tools").is_some_and(|tools| tools.as_array().is_some_and(|list| !list.is_empty()));
@@ -2846,7 +2806,7 @@ fn parse_extension_manifest(
         .with_context(|| format!("无法解析拓展目录 {}", directory.display()))?;
     package.root = Some(root.clone());
     package.codex = crate::extension_codex::parse(&root, &raw)?;
-    if entries.is_empty() && !dsh_declared && !hooks_declared && !gateway_declared && !tools_declared && !backend_declared && !pipeline_declared && !providers_declared && !manager_declared && !preload_declared && !launch_declared && !claude_declared && package.codex.is_empty() {
+    if entries.is_empty() && !hooks_declared && !gateway_declared && !tools_declared && !backend_declared && !pipeline_declared && !providers_declared && !manager_declared && !preload_declared && !launch_declared && !claude_declared && package.codex.is_empty() {
         anyhow::bail!("清单没有声明 renderer 入口，也没有声明 hooks、gateway、tools、toolPipeline、providers、backend、manager、preload、launch、skills、agents、mcpServers、instructions 或 claudeDesktop");
     }
     package.preload = crate::extension_launch::parse_preload(&root, raw.get("preload"))?;
@@ -2907,17 +2867,6 @@ fn parse_extension_manifest(
         anyhow::bail!("claudeDesktop 调用后台方法，需要同时声明 backend.script");
     }
     package.replaces = parse_extension_replaces(raw.get("replaces"))?;
-    package.dsh = match raw.get("dsh") {
-        None => None,
-        Some(Value::String(entry)) => {
-            let path = resolve_package_path(&root, entry)?;
-            if !path.join("package.json").is_file() {
-                anyhow::bail!("dsh 指向的目录 {entry} 里没有 package.json");
-            }
-            Some(path)
-        }
-        Some(_) => anyhow::bail!("dsh 只能是包内目录（里面放按 dsh 插件写法写的 package.json）"),
-    };
     package.schedules = parse_extension_schedules(raw.get("schedules"))?;
     if !package.schedules.is_empty() && package.backend.is_none() {
         anyhow::bail!("schedules 调用的是后台方法，需要同时声明 backend");

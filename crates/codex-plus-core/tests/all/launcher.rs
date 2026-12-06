@@ -1281,16 +1281,12 @@ async fn launch_lifecycle_runs_enabled_maintenance_without_applying_relay_profil
 #[tokio::test]
 async fn native_module_reload_runs_only_after_successful_opt_in_launch_injection() {
     let _state = crate::common::IsolatedTestState::new();
-    // Fast 与输入预测共用一次启动重载；任一开启都要重载，两者都关时不碰页面。
-    for (enhancements, native_fast, native_predictions, injection_ok) in [
-        (true, true, false, true),
-        (true, false, false, true),
-        (false, true, false, true),
-        (true, true, false, false),
-        (true, false, true, true),
-        (false, false, true, true),
-        (true, true, true, true),
-        (true, false, true, false),
+    // Fast 需要一次启动重载；关着时不碰页面。
+    for (enhancements, native_fast, injection_ok) in [
+        (true, true, true),
+        (true, false, true),
+        (false, true, true),
+        (true, false, false),
     ] {
         let temp = tempfile::tempdir().unwrap();
         let app_dir = temp.path().join("Codex.app");
@@ -1299,7 +1295,6 @@ async fn native_module_reload_runs_only_after_successful_opt_in_launch_injection
         let mut hooks = FakeHooks::new(events.clone()).with_settings(BackendSettings {
             enhancements_enabled: enhancements,
             codex_app_native_fast_unlock: native_fast,
-            codex_app_native_predictions: native_predictions,
             relay_profiles_enabled: false,
             ..BackendSettings::default()
         });
@@ -1323,7 +1318,7 @@ async fn native_module_reload_runs_only_after_successful_opt_in_launch_injection
         let reload = events.iter().position(|event| event == "native-modules:9229");
         assert_eq!(
             reload.is_some(),
-            enhancements && (native_fast || native_predictions) && injection_ok
+            enhancements && native_fast && injection_ok
         );
         if let Some(reload) = reload {
             let injection = events
@@ -2771,14 +2766,6 @@ async fn default_launch_hooks_provider_sync_enabled_returns_explicit_error() {
             .to_string()
             .contains("provider sync requires launcher hooks")
     );
-}
-
-#[test]
-fn paused_dream_skin_does_not_reapply_the_native_base_theme_on_launch() {
-    let source =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/launcher.rs")).unwrap();
-
-    assert!(source.contains("!settings.codex_app_dream_skin_paused"));
 }
 
 #[tokio::test]

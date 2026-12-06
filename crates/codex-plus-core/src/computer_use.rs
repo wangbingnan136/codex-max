@@ -987,7 +987,7 @@ fn locate_claude_node() -> Option<(PathBuf, bool)> {
     {
         return Some((path, false));
     }
-    if let Some(node) = crate::dsh_plugins::locate_program("node")
+    if let Some(node) = crate::extension_node::locate_program("node")
         && !is_openai_cua_node(&node)
     {
         return Some((node, false));

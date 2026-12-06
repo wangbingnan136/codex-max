@@ -672,36 +672,6 @@ async fn handle_connection(
     let method = parts.next().unwrap_or("GET").to_string();
     let path = parts.next().unwrap_or("/").to_string();
     let path_only = path.split('?').next().unwrap_or(&path);
-    // 原生语音听写（`POST /backend-api/transcribe`）：复用 Codex++ 语音转写后端
-    // （同时支持云端 OpenAI 兼容 ASR 与本地 SenseVoice 多格式解码）。音频与文本不落日志。
-    if method.eq_ignore_ascii_case("POST") && path_only.ends_with("/transcribe") {
-        let (status, reply_body) = if req.body_too_large {
-            (
-                413,
-                json!({
-                    "detail": {
-                        "code": "transcription_failed",
-                        "message": "语音上传超过 25 MiB 限制",
-                    }
-                })
-                .to_string(),
-            )
-        } else {
-            transcribe_reply(&request, &body).await
-        };
-        write_json(&mut stream, status, &reply_body).await?;
-        stream.shutdown().await?;
-        let _ = crate::diagnostic_log::append_diagnostic_log(
-            "chatgpt_compat.request",
-            json!({
-                "method": method,
-                "path": path_only,
-                "source": "Dictation",
-                "status": status,
-            }),
-        );
-        return Ok(());
-    }
     // 插件目录和插件包用 Codex++ 的缓存现答（见 [`plugins`]），其余走录制 / 合成应答。
     if let Some(reply) = plugins::reply(&method, &path, &request, &body).await {
         write_body(&mut stream, reply.status, reply.content_type, &reply.body).await?;
@@ -740,82 +710,16 @@ fn request_header<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
-async fn transcribe_reply(headers: &str, body: &[u8]) -> (u16, String) {
-    let settings = match crate::settings::SettingsStore::default().load() {
-        Ok(settings) => settings,
-        Err(_) => {
-            return (
-                500,
-                json!({
-                    "detail": {
-                        "code": "transcription_failed",
-                        "message": "无法读取 Codex++ 语音输入设置",
-                    }
-                })
-                .to_string(),
-            );
-        }
-    };
-    let effective = crate::dictation::effective_settings(&settings);
-    transcribe_reply_with_settings(&effective, headers, body).await
-}
-
-async fn transcribe_reply_with_settings(
-    settings: &crate::settings::DictationSettings,
-    headers: &str,
-    body: &[u8],
-) -> (u16, String) {
-    if !settings.enabled {
-        return (
-            403,
-            json!({
-                "detail": {
-                    "code": "transcription_failed",
-                    "message": "请先在 Codex++「设置 → 语音输入」中启用并配置语音服务",
-                }
-            })
-            .to_string(),
-        );
-    }
-    let content_type = request_header(headers, "content-type").unwrap_or("");
-    match crate::dictation::transcribe(settings, body, content_type).await {
-        Ok(value) => (200, value.to_string()),
-        Err(error) => (
-            error.status,
-            json!({
-                "detail": {
-                    "code": "transcription_failed",
-                    "message": error.message,
-                }
-            })
-            .to_string(),
-        ),
-    }
-}
-
 /// 普通接口正文最多读这么多（插件批量查询的 id 列表用得到，别的应答不看正文）。
 const BODY_LIMIT: usize = 1024 * 1024;
-/// 原生语音听写上传的音频正文上限（25 MiB 音频 + multipart 头部余量）。
-const TRANSCRIBE_BODY_LIMIT: usize = crate::dictation::MAX_AUDIO_BODY_BYTES + 256 * 1024;
 
 struct IncomingRequest {
     headers: String,
     body: Vec<u8>,
-    body_too_large: bool,
 }
 
-fn body_limit_for_headers(headers: &str) -> usize {
-    let path = headers
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .unwrap_or("/");
-    let path_only = path.split('?').next().unwrap_or(path);
-    if path_only.ends_with("/transcribe") {
-        TRANSCRIBE_BODY_LIMIT
-    } else {
-        BODY_LIMIT
-    }
+fn body_limit_for_headers(_headers: &str) -> usize {
+    BODY_LIMIT
 }
 
 async fn read_chunked_body<S>(
@@ -905,12 +809,8 @@ async fn read_request(
     let is_chunked = request_header(&headers, "transfer-encoding")
         .is_some_and(|value| value.to_ascii_lowercase().contains("chunked"));
     if is_chunked {
-        let (body, body_too_large) = read_chunked_body(stream, initial, limit).await?;
-        return Ok(Some(IncomingRequest {
-            headers,
-            body,
-            body_too_large,
-        }));
+        let (body, _body_too_large) = read_chunked_body(stream, initial, limit).await?;
+        return Ok(Some(IncomingRequest { headers, body }));
     }
     let length = request_header(&headers, "content-length")
         .and_then(|value| value.parse::<usize>().ok())
@@ -919,7 +819,6 @@ async fn read_request(
         return Ok(Some(IncomingRequest {
             headers,
             body: Vec::new(),
-            body_too_large: true,
         }));
     }
     let mut body = initial;
@@ -931,11 +830,7 @@ async fn read_request(
         body.extend_from_slice(&chunk[..read]);
     }
     body.truncate(length);
-    Ok(Some(IncomingRequest {
-        headers,
-        body,
-        body_too_large: false,
-    }))
+    Ok(Some(IncomingRequest { headers, body }))
 }
 
 async fn write_json(
@@ -1265,62 +1160,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn transcribe_endpoint_forwards_native_multipart_and_handles_disabled() {
-        use wiremock::matchers::{method, path};
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/v1/audio/transcriptions"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "text": "你好世界" })))
-            .mount(&server)
-            .await;
-
-        let boundary = "----codex-transcribe-test-1234";
-        let mut body = Vec::new();
-        body.extend_from_slice(
-            format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"codex.webm\"\r\nContent-Type: audio/webm;codecs=opus\r\n\r\n"
-            )
-            .as_bytes(),
-        );
-        body.extend_from_slice(b"fake-webm-bytes");
-        body.extend_from_slice(
-            format!(
-                "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nzh\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"dictation_session_id\"\r\n\r\nsess-1\r\n--{boundary}--\r\n"
-            )
-            .as_bytes(),
-        );
-        let headers = format!(
-            "POST /backend-api/transcribe HTTP/1.1\r\nHost: localhost:8000\r\nContent-Type: multipart/form-data; boundary={boundary}\r\n\r\n"
-        );
-
-        let disabled = crate::settings::DictationSettings::default();
-        let (status, err_body) = transcribe_reply_with_settings(&disabled, &headers, &body).await;
-        assert_eq!(status, 403);
-        let err_json: Value = serde_json::from_str(&err_body).unwrap();
-        assert!(err_json["detail"]["message"].as_str().unwrap().contains("语音输入"));
-
-        let enabled = crate::settings::DictationSettings {
-            enabled: true,
-            provider: crate::settings::DictationProvider::Api,
-            base_url: format!("{}/v1", server.uri()),
-            api_key: "sk-test-asr".to_string(),
-            model: "whisper-large-v3-turbo".to_string(),
-            ..Default::default()
-        };
-        let (status, ok_body) = transcribe_reply_with_settings(&enabled, &headers, &body).await;
-        assert_eq!(status, 200, "body={ok_body}");
-        let ok_json: Value = serde_json::from_str(&ok_body).unwrap();
-        assert_eq!(ok_json["text"], "你好世界");
-    }
-
-    #[tokio::test]
     async fn chunked_body_reader_and_transcribe_limit_work() {
-        assert_eq!(
-            body_limit_for_headers("POST /backend-api/transcribe HTTP/1.1\r\n\r\n"),
-            TRANSCRIBE_BODY_LIMIT
-        );
         assert_eq!(
             body_limit_for_headers("POST /backend-api/ps/apps/batch HTTP/1.1\r\n\r\n"),
             BODY_LIMIT

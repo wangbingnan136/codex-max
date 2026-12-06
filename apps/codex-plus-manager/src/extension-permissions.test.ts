@@ -52,7 +52,7 @@ test("只带启动脚本或 MCP 的包在社区列表里也有风险徽标", () 
   const panel = read("./CommunityExtensionsPanel.tsx");
   const manager = body(panel, "export function riskBadges(", "\n}\n");
   const codex = body(read("../../../assets/inject/renderer-inject/41-extension-sources.js"), "function codexPlusRiskBadges(", "\n  }\n");
-  for (const key of ["backend", "dsh", "launchBefore", "launchAfter", "mcpServers", "hooks", "toolPipeline", "gatewayRequest", "gatewayResponse", "gatewayError", "gatewayReplaces", "providers", "tools"]) {
+  for (const key of ["backend", "launchBefore", "launchAfter", "mcpServers", "hooks", "toolPipeline", "gatewayRequest", "gatewayResponse", "gatewayError", "gatewayReplaces", "providers", "tools"]) {
     assert.match(manager, new RegExp(`permissions\\.${key}\\b`), `管理器徽标没有看 ${key}`);
     assert.match(codex, new RegExp(`permissions\\.${key}\\b`), `Codex 页内徽标没有看 ${key}`);
   }

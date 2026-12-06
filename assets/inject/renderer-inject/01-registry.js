@@ -29,7 +29,6 @@
     inputTriggers: new Map(),
     shortcuts: new Map(),
     themes: new Map(),
-    floatingTabs: new Map(),
     settingsPanels: new Map(),
     settingsSections: new Map(),
   };

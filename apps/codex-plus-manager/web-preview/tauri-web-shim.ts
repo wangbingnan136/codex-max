@@ -24,16 +24,6 @@ const demoSettings = {
   codexAppAutoTakeoverWhenActive: "defer",
   codexAppSkipCloudSession: false,
   codexExtraArgs: [],
-  dictation: {
-    enabled: false,
-    provider: "api",
-    baseUrl: "https://api.groq.com/openai/v1",
-    apiKey: "",
-    apiKeyEnv: "",
-    model: "whisper-large-v3-turbo",
-    language: "",
-    timeoutSeconds: 120,
-  },
   providerSyncEnabled: false,
   ccsDbPath: "",
   providerSyncSavedProviders: [],
@@ -50,16 +40,12 @@ const demoSettings = {
   codexAppMarkdownExport: true,
   codexAppUsageStatusLine: true,
   codexAppProxyRequestStatus: true,
-  codexAppPasteFix: false,
-  codexAppForceChineseLocale: false,
   codexAppThreadIdBadge: false,
   codexAppConversationView: false,
   codexAppThreadScrollRestore: true,
   codexAppNativeMenuPlacement: true,
   codexAppNativeBrowserRequireIdentification: false,
   codexAppNativeFastUnlock: false,
-  codexAppPetRealMouseLook: false,
-  codexAppActivityOverlayRight: false,
   protocolProxyAutoRetry: false,
   protocolProxyAutoRetryMaxAttempts: 5,
   protocolProxyAutoRetryIntervalSeconds: 2,
@@ -69,24 +55,6 @@ const demoSettings = {
   protocolProxyMapUnlistedModels: false,
   helperMaxRequestBodyMib: 128,
   codexAppCapacityAutoRetry: false,
-  codexAppStepwiseEnabled: false,
-  codexAppAnswerOutlineEnabled: false,
-  codexAppStepwiseDirectSend: false,
-  codexAppStepwiseProtocol: "chat_completions",
-  codexAppStepwiseGenerationMode: "auto",
-  codexAppStepwiseBaseUrl: "",
-  codexAppStepwiseApiKey: "",
-  codexAppStepwiseApiKeyEnv: "CODEX_STEPWISE_API_KEY",
-  codexAppStepwiseModel: "",
-  codexAppStepwiseMaxItems: 4,
-  codexAppStepwiseMaxInputChars: 6000,
-  codexAppStepwiseMaxOutputTokens: 500,
-  codexAppStepwiseTimeoutMs: 8000,
-  codexAppDreamSkinEnabled: false,
-  codexAppDreamSkinPaused: false,
-  codexAppDreamSkinTheme: "pink",
-  codexAppDreamSkinThemeConfig: {},
-  codexAppDreamSkinImagePath: "",
   codexGoalsEnabled: false,
   weixinConnectEnabled: false,
   weixinConnectBaseUrl: "https://ilinkai.weixin.qq.com",
@@ -195,24 +163,6 @@ const demoSettings = {
   relayTestModel: "gpt-5.4-mini",
   tools: {},
   activeTool: "codex",
-  codexAppWhaleBalanceProtocol: "auto",
-  codexAppWhaleBalancePath: "",
-  codexAppWhaleBalanceField: "",
-  codexAppWhaleBalanceCurrency: "USD",
-  codexAppWhaleBalanceScale: 1,
-  agentPet: {
-    enabled: false,
-    kind: "image",
-    agents: ["codex"],
-    image: "whale",
-    customImageUrl: "",
-    size: 112,
-    soundEnabled: true,
-    soundSet: "duck",
-    customSoundPress: "",
-    customSoundRelease: "",
-    volume: 0.6,
-  },
 };
 
 // `?codexMode=aggregate`：Codex 已经经本地服务（聚合），「连接与供应商」落在聚合视图；截 README 配图用。
@@ -220,49 +170,6 @@ const demoSettings = {
 if (new URLSearchParams(window.location.search).get("codexMode") === "aggregate") {
   demoSettings.relayProfiles.push({ ...demoSettings.relayProfiles[0], id: "codex-plus-gateway", name: "Codex++", baseUrl: "http://127.0.0.1:63130/v1", upstreamBaseUrl: "http://127.0.0.1:63130/v1" });
   demoSettings.activeRelayId = "codex-plus-gateway";
-}
-
-// 网页预览不走后端缓存，直接引用 jsDelivr 上的同一份图片。
-const agentPetCatalog: Array<[string, string, string]> = [
-  ["whale", "鲸鱼", "Spouting whale/3D/spouting_whale_3d.png"],
-  ["cat", "小猫", "Cat/3D/cat_3d.png"],
-  ["dog", "小狗", "Dog face/3D/dog_face_3d.png"],
-  ["fox", "狐狸", "Fox/3D/fox_3d.png"],
-  ["panda", "熊猫", "Panda/3D/panda_3d.png"],
-  ["penguin", "企鹅", "Penguin/3D/penguin_3d.png"],
-  ["hamster", "仓鼠", "Hamster/3D/hamster_3d.png"],
-  ["rabbit", "兔子", "Rabbit face/3D/rabbit_face_3d.png"],
-  ["frog", "青蛙", "Frog/3D/frog_3d.png"],
-  ["octopus", "章鱼", "Octopus/3D/octopus_3d.png"],
-  ["chick", "小鸡", "Baby chick/3D/baby_chick_3d.png"],
-  ["duck", "鸭子", "Duck/3D/duck_3d.png"],
-  ["dolphin", "海豚", "Dolphin/3D/dolphin_3d.png"],
-  ["otter", "水獭", "Otter/3D/otter_3d.png"],
-  ["unicorn", "独角兽", "Unicorn/3D/unicorn_3d.png"],
-  ["dino", "恐龙", "Sauropod/3D/sauropod_3d.png"],
-  ["robot", "机器人", "Robot/3D/robot_3d.png"],
-  ["ghost", "小幽灵", "Ghost/3D/ghost_3d.png"],
-];
-// 二次元图库是 Commons 直链，预览直接引用。
-const agentPetAnimeCatalog: Array<[string, string, string, string]> = [
-  ["chibi-bow", "蝴蝶结", "https://upload.wikimedia.org/wikipedia/commons/c/c1/Chibiw.png", "asrafil · CC0"],
-  ["chibi-girl", "Q版少女", "https://upload.wikimedia.org/wikipedia/commons/4/4c/Cute_girl.png", "dcatcherex · CC0"],
-  ["anime-girl", "马尾少女", "https://upload.wikimedia.org/wikipedia/commons/e/e7/Anime_girl_publicdomainq.png", "oksmith · CC0"],
-  ["anime-angry", "炸毛少女", "https://upload.wikimedia.org/wikipedia/commons/c/c5/Angry_anime_girl.png", "snoopingasusual · CC0"],
-];
-
-function agentPetPreviewImage(image: string, customImageUrl: string) {
-  if (image === "custom") {
-    return /^https:\/\//.test(customImageUrl)
-      ? { status: "ok", image: customImageUrl }
-      : { status: "failed", message: "自定义图片只支持 https:// 地址" };
-  }
-  const anime = agentPetAnimeCatalog.find(([id]) => id === image);
-  if (anime) return { status: "ok", image: anime[2] };
-  const entry = agentPetCatalog.find(([id]) => id === image);
-  if (!entry) return { status: "failed", message: `未知的内置桌宠图片：${image}` };
-  const path = entry[2].split("/").map(encodeURIComponent).join("/");
-  return { status: "ok", image: `https://cdn.jsdelivr.net/gh/microsoft/fluentui-emoji@1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/${path}` };
 }
 
 const overview = ok({
@@ -694,12 +601,11 @@ const demoClaudeLocal = {
 
 // 本地拓展演示数据：一个单文件脚本、一个已加载的拓展包、一个清单有误的拓展包。
 const demoBuiltins = [
-  ["agent-pet", "Agent 桌宠", true, null], ["dictation", "语音听写", false, null],
   ["turn-rewind", "轮次回退", true, "user:pomodoro_timer"],
   ["side-chat-save", "侧聊保存", true, null], ["history-turn-recovery", "历史轮次补全", true, null],
   ["capacity-auto-retry", "容量不足自动重试", true, null],
   ["model-picker-groups", "模型分组", true, null],
-  ["dream-skin", "梦皮主题", true, null], ["plugin-market-unlock", "插件市场解锁", true, null],
+["plugin-market-unlock", "插件市场解锁", true, null],
   ["instance-identity", "多开身份提示", true, null], ["session-title-hook", "会话标题中间件", true, null],
 ].map(([id, name, enabled, replacedBy]) => ({ id, key: `builtin:${id}`, name, description: "", enabled, replacedBy }));
 const demoUserScripts = { enabled: true, claude_enabled: false, skip_next_start: false, builtins: demoBuiltins, scripts: [
@@ -759,21 +665,6 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
     case "start_gateway_subscription_login": return ok({ start: { message: "", state: {} } }) as T;
     case "scan_agent_cache": return ok({ report: agentCacheReport }) as T;
     case "fetch_provider_models": return ok({ models: ["claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5"], endpoint: "https://api.anthropic.com/v1/models" }) as T;
-    case "agent_pet_catalog": return [
-      ...agentPetCatalog.map(([id, name]) => ({ id, name })),
-      ...agentPetAnimeCatalog.map(([id, name, , credit]) => ({ id, name, credit })),
-    ] as T;
-    // 演示模式没有内嵌音频，返回空表；页面照常显示，试听静音。
-    case "agent_pet_sounds": return {} as T;
-    case "agent_pet_sound_catalog": return [
-      { id: "nya", name: "猫娘「にゃ」", author: "Mike_bes", license: "CC0", sourceUrl: "https://freesound.org/people/Mike_bes/sounds/336012/" },
-      { id: "sparkle", name: "魔法闪光", author: "Hemplock / MLaudio", license: "CC0", sourceUrl: "https://freesound.org/people/Hemplock/sounds/618961/" },
-    ] as T;
-    case "agent_pet_sound": return { status: "failed", message: "网页预览不提供音效下载" } as T;
-    case "agent_pet_import_sound": return { status: "ok", file: `${String(args.slot ?? "press")}-0123456789abcdef.mp3` } as T;
-    // 网页预览不内嵌大肥鱼素材，页面会显示占位。
-    case "agent_pet_whale_image": return "" as T;
-    case "agent_pet_image": return agentPetPreviewImage(String(args.image ?? ""), String(args.customImageUrl ?? "")) as T;
     case "lookup_model_prices": return ok({ source: "models.dev", fetchedAtMs: Date.now(), prices: ((args.models as string[]) ?? []).map((model) => ({ model, price: { providerId: "anthropic", providerName: "Anthropic", modelId: model, currency: "USD", input: 3, cachedInput: 0.3, output: 15, context: 200000 } })) }) as T;
     case "list_installed_skills":
     case "refresh_skill_catalog": return demoSkills as T;
@@ -856,15 +747,6 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
     case "check_env_conflicts": return ok({ conflicts: [] }) as T;
     case "load_provider_sync_targets": return ok({ currentProvider: "deepseek", targets: [] }) as T;
     case "load_pending_provider_import": return ok({ pending: null }) as T;
-    // 皮肤管理：预览里没有本机主题、市场与社区，返回空列表，页面能正常打开。
-    case "list_dream_skin_themes": return ok({ themes: [
-      { key: "builtin:dream-skin", id: "dream-skin", name: "Dream Skin", previewPath: "", kind: "builtin", builtin: true, active: false, modified: false },
-      { key: "active", id: "dream-skin", name: "Dream Skin", previewPath: "", kind: "activeUnsaved", builtin: false, active: true, modified: true },
-      { key: "saved:aurora", id: "aurora", name: "Aurora", previewPath: "", kind: "stored", builtin: false, active: false, modified: false },
-    ] }) as T;
-    case "refresh_dream_skin_market": return ok({ schemaVersion: 1, updatedAt: "", repositoryUrl: "", cached: true, warning: "", themes: [] }) as T;
-    case "refresh_dream_skin_community": return ok({ items: [], total: 0, fetchedAt: "", cached: true }) as T;
-    case "load_pending_dream_skin_community": return ok({ versionId: "" }) as T;
     case "load_watcher_state": return ok({ enabled: false, running: false, status: "disabled", message: "演示模式" }) as T;
     case "load_auto_takeover_state": return ok({ running: false, enabled: false, message: "演示模式" }) as T;
     case "update_check": return ok({ currentVersion: "2.9.7", latestVersion: "2.9.7", updateAvailable: false }) as T;
@@ -975,35 +857,6 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
         ],
       } as T;
     }
-    // dsh 插件演示数据：一个按教程写的组合包（工具 + skill + MCP 行 + 不兼容行）。
-    case "dsh_plugins_request": if (args.action === "browse_index") return {
-      entries: [
-        { name: "@deepseek-ai/dsh-persona", title: L("人设", "Persona"), description: L("给模型加一段人设提示词", "Adds a persona prompt"), version: "0.2.0", source: "@deepseek-ai/dsh-persona@0.2.0", note: null },
-        { name: "dsh-git-demo", title: "Git demo", description: L("从 git 仓库导入", "Imported from git"), version: "1.0.0", source: "https://github.com/x/y.git#abc123&path:packages/demo", note: null },
-      ],
-    } as T; else return {
-      message: "",
-      plugins: [{
-        id: "dsh-greet-bundle", name: "dsh-greet-bundle", version: "0.1.0",
-        source: { type: "npm", spec: "dsh-greet-bundle" }, root: "", managed: true, enabled: true,
-        disabledRows: [], configs: { greet: { greeting: "Hi there" } }, importedSkills: ["greet-skill"], toolCount: 1,
-        mcpJson: JSON.stringify({ mcpServers: { demo: { command: "npx", args: ["-y", "@modelcontextprotocol/server-everything"] } } }, null, 2),
-        companion: { id: "dsh-dsh-greet-bundle", hooks: ["PreToolUse", "Stop"], instructions: true, staticPrompt: true, installed: true, enabled: true, scriptsEnabled: true },
-        report: {
-          kind: "bundle", title: L("问候工具", "Greeting tools"), description: L("给 dsh 用的问候工具。", "Greeting tools for dsh."), client: false, diagnostics: [],
-          skills: [{ name: "greet-skill", description: "How to greet people politely." }],
-          rows: [
-            { id: "greet", module: "dsh-greet-bundle", status: "compatible", kind: "plugin", reasons: [], notes: [], mappings: ["instructions", "PreToolUse", "Stop"], tools: [{ name: "greet", description: "Greet someone by name." }],
-              configSchema: { type: "object", dict: { greeting: { type: "string", meta: { default: "Hello", description: L("问候语", "Greeting") } }, punctuation: { type: "union", list: [{ type: "const", value: "!" }, { type: "const", value: "." }], meta: { default: "!" } }, times: { type: "number", meta: { default: 1, min: 1, max: 5 } } } } },
-            { id: "session-tool", module: "./session.js", status: "incompatible", kind: "plugin", reasons: [L("依赖 Codex++ 不提供的服务：sessions（属于 dsh 的 agent 循环 / 会话 / 模型等运行时）", "Needs services Codex++ does not provide: sessions")], notes: [], tools: [] },
-            { id: "demo-mcp", module: "@deepseek-ai/dsh-mcp-client", status: "compatible", kind: "mcp", reasons: [], notes: [L("MCP 配置可导入 Codex；reconnect、toolCallTimeoutMs 等 dsh 专属字段会被丢弃", "The MCP config can be imported into Codex; dsh-only fields are dropped")], tools: [] },
-          ],
-        },
-      }],
-      integration: { status: "registered", registered: true, message: "" },
-      toolchain: { node: "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node", npm: "/usr/local/bin/npm", git: "/usr/bin/git" },
-      pluginDir: "",
-    } as T;
     // Agent 协作演示数据（settings 组追加）：协作页没有快照时整页只剩报错。
     case "agent_collaboration_request": return (args.action === "mcp_config"
       ? { codexToml: "[mcp_servers.codex-plus-agents]\ncommand = \"codex-plus\"", claudeJson: "{\n  \"mcpServers\": {}\n}", command: "codex-plus", args: ["agents-mcp"] }

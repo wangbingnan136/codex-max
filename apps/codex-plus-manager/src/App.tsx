@@ -46,7 +46,6 @@ import {
 } from "./provider-sync-flow";
 import { preferredProviderSyncTarget } from "./provider-sync-target";
 import { resolveLaunchStatus, launchCompletionNotice } from "./launch-status";
-import type { DreamSkinCommunityResult, DreamSkinRuntimeResult } from "./dream-skin";
 import { subscribeLanguage, getLanguage, t, tf, toggleLanguage } from "@/i18n";
 import { relayProfileSwitchValidation, isAggregateRelayProfile, activeRelayProfile, configureRelayProfileEditing, createRelayProfile, syncLegacyRelayFields } from "./relay-profile-editing";
 import {
@@ -161,7 +160,6 @@ import { CodexMultiLaunchScreen } from "./MultiLaunchScreen";
 import { SessionRepairPanel } from "./SessionRepairPanel";
 import { HomeScreen } from "./HomeScreen";
 import {
-  DreamSkinCommunityLinkDialog,
   LiveConflictDialog,
   NoticeDialog,
   PendingProviderImportDialog,
@@ -203,10 +201,8 @@ const RequestLogScreen = lazyNamed(() => import("./RequestLogScreen"), "RequestL
 const MULTI_LAUNCH_POLL_INTERVAL_MS = 3000;
 const MULTI_LAUNCH_POLL_TIMEOUT_MS = 120_000;
 
-type PendingDreamSkinCommunityResult = CommandResult<{ versionId: string }>;
 
 /// activate_installed_dream_skin_theme（dream_skin_bridge.rs）的结果：需要重启 Codex 才完整切换时 savedForNextLaunch 为 true。
-type DreamSkinInstalledThemeActivationResult = CommandResult<{ savedForNextLaunch?: boolean }>;
 
 type LaunchCommandResult = CommandResult<{
   launchStartedAtMs?: number;
@@ -496,10 +492,6 @@ export function App() {
   const [diagnostics, setDiagnostics] = useState<DiagnosticsResult | null>(null);
   const [watcher, setWatcher] = useState<WatcherResult | null>(null);
   // 皮肤界面已移到 Codex 里；管理器只留网页一键换肤确认和「恢复默认皮肤」急救入口。
-  const [pendingDreamSkinCommunity, setPendingDreamSkinCommunity] = useState("");
-  const [dreamSkinCommunityInstalling, setDreamSkinCommunityInstalling] = useState(false);
-  const dreamSkinCommunityInstallingRef = useRef(false);
-  const [dreamSkinRestartPending, setDreamSkinRestartPending] = useState(false);
   const [update, setUpdate] = useState<UpdateResult | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   /** 正在看的拓展页面（route === "extension" 时）。 */
@@ -801,13 +793,6 @@ export function App() {
     return result;
   };
 
-  const dreamSkinRequest = () => ({
-    request: {
-      debugPort: overview?.latest_launch?.debug_port ?? parsePort(launchForm.debugPort, 9229),
-      helperPort: overview?.latest_launch?.helper_port ?? parsePort(launchForm.helperPort, 57321),
-    },
-  });
-
   /// force 只在「刷新列表」时为 true：后端跳过清单缓存重新下载；其余时候用缓存。
   const refreshScriptMarket = async (silent = false, preserveRuntime = false, force = false) => {
     const result = await run(() => call<ScriptMarketResult>("refresh_script_market", { force }));
@@ -1080,51 +1065,6 @@ export function App() {
   };
   const undoDeleteAction = (token: string | null | undefined): NoticeAction | undefined =>
     token ? { label: t("撤销"), run: () => void undoDeleteLocalSessions(token) } : undefined;
-
-  const refreshPendingDreamSkinCommunity = async () => {
-    const result = await run(() => call<PendingDreamSkinCommunityResult>("load_pending_dream_skin_community"));
-    if (result) setPendingDreamSkinCommunity(result.versionId);
-    return result;
-  };
-
-  /// 网页一键换肤（dreamskin:// 链接由系统交给管理器）：确认后下载安装，再按安装出的主题 id 应用。
-  /// 主题库和编辑界面已移到 Codex 里，这里只走安装 + 应用两条命令。
-  const confirmPendingDreamSkinCommunity = async () => {
-    if (dreamSkinCommunityInstallingRef.current) return;
-    dreamSkinCommunityInstallingRef.current = true;
-    setDreamSkinCommunityInstalling(true);
-    try {
-      const result = await run(() => call<DreamSkinCommunityResult>("confirm_pending_dream_skin_community"));
-      if (!result) return;
-      showResultNotice(t("DreamSkin 社区"), result);
-      if (!isSuccessStatus(result.status)) return;
-      setPendingDreamSkinCommunity("");
-      setRoute("enhance");
-      const themeId = result.installedThemeId?.trim();
-      if (themeId) {
-        const activation = await run(() => call<DreamSkinInstalledThemeActivationResult>(
-          "activate_installed_dream_skin_theme",
-          { id: themeId },
-        ));
-        if (activation) {
-          showResultNotice(t("主题库"), activation);
-          if (isSuccessStatus(activation.status) && activation.savedForNextLaunch) setDreamSkinRestartPending(true);
-        }
-      }
-      await refreshSettings(true);
-    } finally {
-      dreamSkinCommunityInstallingRef.current = false;
-      setDreamSkinCommunityInstalling(false);
-    }
-  };
-
-  const dismissPendingDreamSkinCommunity = async () => {
-    if (dreamSkinCommunityInstallingRef.current) return;
-    const result = await run(() => call<PendingDreamSkinCommunityResult>("dismiss_pending_dream_skin_community"));
-    if (!result) return;
-    if (isSuccessStatus(result.status)) setPendingDreamSkinCommunity("");
-    else showResultNotice(t("DreamSkin 社区"), result);
-  };
 
   const selectSessionIndexCleanupCandidates = (candidates: SessionIndexCleanupCandidate[]) =>
     new Promise<string[] | null>((resolve) => {
@@ -1582,7 +1522,6 @@ export function App() {
         completion
         && resolveLaunchStatus(completion.latest_launch, result.launchStartedAtMs ?? 0) === "success",
       );
-      if (succeeded) setDreamSkinRestartPending(false);
       return succeeded;
     } finally {
       launchPendingRef.current = false;
@@ -2678,7 +2617,6 @@ export function App() {
       refreshEnvConflicts(true),
       refreshProviderSyncTargets(true),
       refreshPendingProviderImport(true),
-      refreshPendingDreamSkinCommunity(),
     ]);
     void (async () => {
       const startup = await run(() => call<StartupResult>("startup_options"));
@@ -2726,7 +2664,6 @@ export function App() {
       void consumeNavigationRef.current();
       // 窗口被唤起或获得焦点：顺带读一次待确认的网页导入 / 一键换肤。
       void refreshPendingProviderImport(true);
-      void refreshPendingDreamSkinCommunity();
     }).then((unlisten) => {
       if (disposed) {
         unlisten();
@@ -2825,7 +2762,6 @@ export function App() {
     void listen(PENDING_IMPORT_CHANGED_EVENT, () => {
       if (disposed) return;
       void refreshPendingProviderImport(true);
-      void refreshPendingDreamSkinCommunity();
     }).then((unlisten) => {
       if (disposed) unlisten();
       else stopListening = unlisten;
@@ -2960,15 +2896,6 @@ export function App() {
     return result;
   };
 
-  /// 皮肤急救入口：关掉皮肤并恢复 Codex 原始外观；命令只记为待应用，重启 Codex 后完整生效（提示文案来自命令结果）。
-  const restoreDreamSkin = async () => {
-    const result = await run(() => call<DreamSkinRuntimeResult>("restore_dream_skin", dreamSkinRequest()));
-    if (!result) return;
-    await refreshSettings(true);
-    showResultNotice(t("皮肤管理"), result);
-    if (isSuccessStatus(result.status)) setDreamSkinRestartPending(true);
-  };
-
   // 页面拿到的操作：方法引用整个生命周期不变、调用时总读最新 state（以前是依赖列表很长的 useMemo，
   // 漏了 relaySwitching 等值，切换供应商期间按钮仍可点）；会变的数据单独列出，变了才换新对象。
   const actionCallbacks = useStableCallbacks({
@@ -3031,7 +2958,6 @@ export function App() {
           await refreshOverview(true);
         }
       },
-      restoreDreamSkin,
       saveManualCodexAppPath: async () => {
         const appPath = launchForm.appPath.trim();
         if (!appPath) {
@@ -3881,15 +3807,13 @@ export function App() {
               onCopyQr={(url) => void copyText(url, t("微信登录链接已复制。"))}
             />
           ) : null}
-          {/* 旧的 dreamSkin 路由（皮肤急救）并进了「启动急救」页；navigate 会把它改写成 enhance，这里兜底。 */}
-          {route === "enhance" || route === "dreamSkin" ? (
+          {route === "enhance" ? (
             <EnhanceScreen
               dirty={settingsDirty}
               form={settingsForm}
               onFormChange={setSettingsForm}
               settings={settings}
               launchPending={launchPending}
-              skinRestartPending={dreamSkinRestartPending}
               actions={actions}
             />
           ) : null}
@@ -4097,14 +4021,7 @@ export function App() {
           onDismiss={() => void dismissPendingProviderImport()}
         />
       ) : null}
-      {pendingDreamSkinCommunity ? (
-        <DreamSkinCommunityLinkDialog
-          installPending={dreamSkinCommunityInstalling}
-          versionId={pendingDreamSkinCommunity}
-          onConfirm={() => void confirmPendingDreamSkinCommunity()}
-          onDismiss={() => void dismissPendingDreamSkinCommunity()}
-        />
-      ) : null}
+
     </div>
     </OpenAgentConfig.Provider>
     </GatewayNavContext.Provider>

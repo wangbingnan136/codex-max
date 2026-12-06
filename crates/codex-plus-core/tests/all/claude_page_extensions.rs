@@ -133,7 +133,7 @@ fn inventory_shows_the_page_part_of_a_package() {
 /// 页面里的拓展脚本和 Code 会话里的按钮调的是同一个后台实例；各自只能调自己那份声明里的方法。
 #[tokio::test]
 async fn page_calls_and_mods_calls_share_one_backend_instance() {
-    if codex_plus_core::dsh_plugins::locate_node().is_none() {
+    if codex_plus_core::extension_node::locate_node().is_none() {
         eprintln!("跳过：本机没有 Node");
         return;
     }

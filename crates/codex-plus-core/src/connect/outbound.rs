@@ -831,10 +831,10 @@ mod tests {
                 let ctx = crate::routes::BridgeContext::with_test_settings(store, path.parent().unwrap().join("app"));
                 let result = crate::routes::handle_bridge_request(ctx, "/settings/set", json!({
                     "weixinConnectModel": "next-turn-model",
-                    "codexAppDreamSkinTheme": "pink",
+                    "codexAppThreadIdBadge": true,
                 })).await;
                 assert_eq!(result["weixinConnectModel"], "next-turn-model");
-                assert_eq!(result["codexAppDreamSkinTheme"], "pink");
+                assert_eq!(result["codexAppThreadIdBadge"], true);
             }
             mode => {
                 let payload = if mode == "connection-disabled" {
@@ -976,9 +976,9 @@ mod tests {
         });
         ready.await.unwrap();
         let mut settings = fixture.store.load().unwrap();
-        settings.codex_app_dream_skin_theme = "miku".into();
+        settings.codex_app_conversation_view = true;
         fixture.store.save(&settings).unwrap();
-        assert_eq!(fixture.store.load().unwrap().codex_app_dream_skin_theme, "miku");
+        assert!(fixture.store.load().unwrap().codex_app_conversation_view);
         assert!(permit.check().is_ok(), "full unrelated save revoked the permit");
         run_settings_writer(&fixture, "unrelated").await;
         tokio::time::sleep(Duration::from_millis(250)).await;

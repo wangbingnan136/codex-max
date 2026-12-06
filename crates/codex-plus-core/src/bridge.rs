@@ -1035,7 +1035,8 @@ async fn run_app_server_client_capture(
     }
     let socket = connect_cdp_websocket(websocket_url).await?;
     let mut session = CdpSession::new(socket);
-    let native_modules = crate::native_predictions::native_modules_requested(&settings);
+    let native_fast = crate::native_fast::runtime_settings(&settings);
+    let native_modules = native_fast.enhancements_enabled && native_fast.codex_app_native_fast_unlock;
     let probe_script = if native_modules {
         "window.__codexPlusNativeFastAssetPatchReady===true&&['armed','patched'].includes(window.__codexPlusNativeFastPatchState)&&window.__codexPlusNativeFastCompiled!=='v1'?null:JSON.stringify(window.__codexPlusAppServerClientCapture||null)"
     } else {
@@ -2971,56 +2972,6 @@ assert.equal(run(new AppServerClient(), null), false);
 #[cfg(test)]
 mod websocket_size_tests {
     use super::*;
-
-    #[test]
-    fn cdp_websocket_limits_fit_maximum_dictation_payload_and_remain_bounded() {
-        let config = cdp_websocket_config();
-        let base64_bytes = crate::dictation::MAX_AUDIO_BODY_BYTES.div_ceil(3) * 4;
-        assert_eq!(config.max_message_size, Some(40 * 1024 * 1024));
-        assert_eq!(config.max_frame_size, Some(40 * 1024 * 1024));
-        assert!(base64_bytes + 64 * 1024 < config.max_frame_size.unwrap());
-    }
-
-    #[tokio::test]
-    async fn cdp_websocket_receives_maximum_dictation_base64_in_one_frame() {
-        // 仅连接本地模拟服务器，不操作真实 app 或页面。
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .unwrap();
-        let address = listener.local_addr().unwrap();
-        let base64_bytes = crate::dictation::MAX_AUDIO_BODY_BYTES.div_ceil(3) * 4;
-        let payload = json!({
-            "method": "Runtime.bindingCalled",
-            "params": {
-                "payload": json!({
-                    "id": "dictation-smoke",
-                    "path": "/dictation/transcribe",
-                    "payload": {"audioBase64": "A".repeat(base64_bytes)}
-                }).to_string()
-            }
-        })
-        .to_string();
-        let payload_bytes = payload.len();
-        assert!(payload_bytes > 16 * 1024 * 1024);
-        assert!(payload_bytes < CDP_MAX_MESSAGE_BYTES);
-        let sender = tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.unwrap();
-            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
-            socket.send(Message::Text(payload.into())).await.unwrap();
-        });
-        let mut socket =
-            connect_cdp_websocket(&format!("ws://{address}/devtools/page/dictation-smoke"))
-                .await
-                .unwrap();
-        let received = tokio::time::timeout(Duration::from_secs(15), socket.next())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
-        assert!(received.is_text());
-        assert_eq!(received.len(), payload_bytes);
-        sender.await.unwrap();
-    }
 
     #[test]
     fn capture_generation_claim_blocks_duplicate_on_demand_debugger() {

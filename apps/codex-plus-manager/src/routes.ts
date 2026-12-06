@@ -9,7 +9,6 @@ import {
   Languages,
   House,
   List,
-  Palette,
   PackageOpen,
   FileCode2,
   MousePointerClick,
@@ -38,7 +37,7 @@ import { t } from "@/i18n";
 /** 左侧 Agent 切换栏的工具标识。后端 `list_tools` 返回同名字符串。 */
 export type ToolId = string;
 
-export type Route = "home" | "relay" | "claudeProviders" | "claudeDesktopProviders" | "multiLaunch" | "claude" | "claudePatch" | "requestLog" | "sessions" | "context" | "skills" | "weixin" | "enhance" | "dreamSkin" | "userScripts" | "claudeExtensions" | "pluginMarket" | "agentCache" | "agentCollaboration" | "computerUse" | "remoteControl" | "hub" | "gateway" | "gatewayProviders" | "gatewayRouting" | "gatewayUsage" | "gatewaySettings" | "settings" | "agentSettings" | "extension";
+export type Route = "home" | "relay" | "claudeProviders" | "claudeDesktopProviders" | "multiLaunch" | "claude" | "claudePatch" | "requestLog" | "sessions" | "context" | "skills" | "weixin" | "enhance" | "userScripts" | "claudeExtensions" | "pluginMarket" | "agentCache" | "agentCollaboration" | "computerUse" | "remoteControl" | "hub" | "gateway" | "gatewayProviders" | "gatewayRouting" | "gatewayUsage" | "gatewaySettings" | "settings" | "agentSettings" | "extension";
 /** 进来的路由可以是旧 id（见 route-aliases.ts），由 `navigate` 换成现在的页面。 */
 export type RouteTarget = Route | RouteAlias;
 export const isKnownRoute = (target: string): target is Route => routes.some((item) => item.id === target);
@@ -76,8 +75,6 @@ export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: 
   { id: "weixin", get label() { return t("微信连接"); }, icon: ScanLine, tool: "codex" },
   // 启动急救：增强总开关、独立模式补丁、本地拓展总开关、下次启动跳过拓展、恢复默认皮肤都在这一页。
   { id: "enhance", get label() { return t("启动急救"); }, icon: LifeBuoy, tool: "codex" },
-  // 旧入口：皮肤急救并进了「启动急救」页（dreamskin:// 确认与深链仍可能用到这条路由）。
-  { id: "dreamSkin", get label() { return t("皮肤管理"); }, icon: Palette, tool: "codex" },
   // Codex 的「万物皆拓展」：Codex++ 拓展。不再是侧栏里单独一项，按 Agent 拆开放进各自的页签（Claude Desktop 的是 claudeExtensions）。
   { id: "userScripts", get label() { return t("万物皆拓展"); }, icon: FileCode2, tool: "codex" },
   // Codex 官方插件目录（和 Codex++ 自己的「万物皆拓展」是两回事）。
@@ -221,8 +218,7 @@ export function routeSubtitle(route: Route) {
     context: t("同时管理 Codex、Claude Code、Grok 的 MCP 服务器：每列一个 Agent，打开即写入它的配置"),
     skills: t("从 GitHub 仓库安装 Skill，按 Agent 启用到 Codex、Claude Code 或 Grok"),
     weixin: t("通过个人微信连接本机 Codex 会话"),
-    enhance: t("Codex 打不开或显示异常时用：增强总开关、独立模式补丁、本地拓展与恢复默认皮肤"),
-    dreamSkin: t("Codex 打不开或显示异常时用：增强总开关、独立模式补丁、本地拓展与恢复默认皮肤"),
+    enhance: t("Codex 打不开或显示异常时用：增强总开关、独立模式补丁与本地拓展"),
     userScripts: t("Codex++ 拓展：内置、精选、社区和自己做的拓展"),
     claudeExtensions: t("Claude Desktop 的拓展：往 Claude 页面加的页面扩展，以及 Code 会话里的按钮和工具"),
     pluginMarket: t("Codex 官方插件目录：检索插件，按需下载并安装到 Codex"),

@@ -238,19 +238,16 @@
   /**
    * 输入区按钮插槽：拓展用 registerComposerAction 注册的按钮，插在输入区 footer 里。
    *
-   * footer 的选择沿用听写入口那套打分（同一输入框只挂一份、优先包含输入框和发送按钮的
-   * footer），Codex 改结构时两边一起修。按注册表指纹决定是否重建，避免每轮扫描都改 DOM。
+   * 同一输入框只挂一份；按注册表指纹决定是否重建，避免每轮扫描都改 DOM。
    */
   function codexPlusComposerActionHosts() {
     const hosts = new Map();
     document.querySelectorAll(".composer-footer, [data-composer-footer-responsive]").forEach((footer) => {
       if (!visibleElement(footer) || isExtensionUiNode(footer)) return;
-      const scope = codexPlusDictationScope(footer);
-      const editor = scope && codexPlusDictationEditor(scope);
+      const editor = footer.querySelector('[contenteditable="true"], textarea')
+        || footer.parentElement?.querySelector('[contenteditable="true"], textarea');
       if (!editor) return;
-      const score = codexPlusDictationFooterScore(footer, editor);
-      const current = hosts.get(editor);
-      if (!current || score >= current.score) hosts.set(editor, { footer, editor, score });
+      hosts.set(editor, { footer, editor });
     });
     return [...hosts.values()];
   }
@@ -288,9 +285,7 @@
         root = document.createElement("div");
         root.setAttribute("data-codex-plus-composer-actions", "");
         markCodexPlusExtensionNode(root, "builtin-composer-actions");
-        // 放在听写入口前面；没有听写入口就追加在末尾。
-        const dictation = [...footer.children].find((node) => node.hasAttribute?.("data-dictation-controls"));
-        footer.insertBefore(root, dictation || null);
+        footer.appendChild(root);
       }
       root.__codexPlusComposerEditor = editor;
       if (root.dataset.renderKey === renderKey) continue;

@@ -1,4 +1,4 @@
-//! 原生模块补丁通道（原生 Fast、原生输入预测）。仅修改本机应用资产，不暂停 JS，也不改写安装包。
+//! 原生模块补丁通道（原生 Fast）。仅修改本机应用资产，不暂停 JS，也不改写安装包。
 //! 多个改写器可以修改同一个块；每个改写器由各自的设置开关控制，结构不符时只放弃该改写器。
 
 use super::{
@@ -27,12 +27,6 @@ const FAST_PREFIXES: &[&str] = &[ENTRY_PREFIX];
 const ANY_MODULE: &[&str] = &[""];
 /// 入口块的执行完成标记；入口按它认，不再按文件名。
 const MODULE_COMPLETION_MARKER: &str = "window.__codexPlusNativeFastCompiled=\"v1\";";
-const PREDICTIONS_PREFIXES: &[&str] = &[
-    ENTRY_PREFIX,
-    "composer-content-",
-    "initialize-app-host-services-",
-    "general-settings-",
-];
 
 #[derive(Default)]
 struct InterceptorState {
@@ -46,53 +40,31 @@ struct InterceptorState {
 #[derive(Clone, Copy)]
 struct ModuleSettings {
     fast: crate::native_fast::RuntimeSettings,
-    predictions: crate::native_predictions::RuntimeSettings,
 }
 
 impl ModuleSettings {
     fn load(settings: &crate::settings::BackendSettings) -> Self {
         Self {
             fast: crate::native_fast::runtime_settings(settings),
-            predictions: crate::native_predictions::runtime_settings(settings),
         }
     }
 
     /// 只拦截开启的改写器需要的块；仅开 Fast 时保持原来只拦截 app-initial。
     fn prefixes(&self) -> Vec<&'static str> {
-        let mut prefixes = Vec::new();
-        let groups = [
-            (
-                self.fast.enhancements_enabled && self.fast.codex_app_native_fast_unlock,
-                FAST_PREFIXES,
-            ),
-            (
-                self.predictions.enhancements_enabled
-                    && self.predictions.codex_app_native_predictions,
-                PREDICTIONS_PREFIXES,
-            ),
-        ];
-        for (enabled, group) in groups {
-            if !enabled {
-                continue;
-            }
-            for prefix in group {
-                if !prefixes.contains(prefix) {
-                    prefixes.push(*prefix);
-                }
-            }
+        if self.fast.enhancements_enabled && self.fast.codex_app_native_fast_unlock {
+            FAST_PREFIXES.to_vec()
+        } else {
+            Vec::new()
         }
-        prefixes
     }
 }
 
 fn bootstrap_script(settings: ModuleSettings) -> String {
     // 只发送功能开关和本机 API 身份投影，不能序列化含供应商凭据的后端 settings。
     format!(
-        "{}\n;window.__codexPlusNativeFastUnlock.runtime.update({});\n{}\n;window.__codexPlusNativePredictions.runtime.update({});\nwindow.__codexPlusNativeFastPatchState='armed';\nwindow.__codexPlusNativeFastAssetPatchReady=true;",
+        "{}\n;window.__codexPlusNativeFastUnlock.runtime.update({});\nwindow.__codexPlusNativeFastPatchState='armed';\nwindow.__codexPlusNativeFastAssetPatchReady=true;",
         crate::assets::native_fast_unlock_script(),
         json!(settings.fast),
-        crate::assets::native_predictions_script(),
-        json!(settings.predictions),
     )
 }
 
@@ -100,9 +72,10 @@ pub(super) async fn install(
     websocket_url: &str,
     generation: BridgeGeneration,
 ) -> anyhow::Result<()> {
-    // 原生 Fast / 输入预测被拓展顶替时按「关」处理，交给拓展自己的 preload 脚本。
+    // 原生 Fast 被拓展顶替时按「关」处理，交给拓展自己的 preload 脚本。
     let settings = crate::builtin_takeover::load_effective_settings()?;
-    if !crate::native_predictions::native_modules_requested(&settings) {
+    let fast = crate::native_fast::runtime_settings(&settings);
+    if !(fast.enhancements_enabled && fast.codex_app_native_fast_unlock) {
         return Ok(());
     }
     let socket = connect_cdp_websocket(websocket_url).await?;
@@ -852,17 +825,12 @@ mod tests {
         }
     }
 
-    fn module_settings(fast: bool, local_api: bool, predictions: bool) -> ModuleSettings {
+    fn module_settings(fast: bool, local_api: bool) -> ModuleSettings {
         ModuleSettings {
             fast: crate::native_fast::RuntimeSettings {
                 enhancements_enabled: true,
                 codex_app_native_fast_unlock: fast,
                 native_fast_local_api_configured: local_api,
-            },
-            predictions: crate::native_predictions::RuntimeSettings {
-                enhancements_enabled: true,
-                codex_app_native_predictions: predictions,
-                native_predictions_local_api_configured: local_api,
             },
         }
     }
@@ -937,7 +905,7 @@ mod tests {
             let result = initialize_module(
                 &mut session,
                 &mut state,
-                &bootstrap_script(module_settings(true, false, true)),
+                &bootstrap_script(module_settings(true, false)),
                 &generation,
             )
             .await;
@@ -963,13 +931,8 @@ mod tests {
                 assert!(source.contains("\"url\":\"app://-/assets/app-boot-test.js\""));
                 assert!(source.contains("\"patchedSource\":\"patched-module;"));
                 assert!(source.contains("\"url\":\"app://-/assets/composer-content-test.js\""));
-                assert!(
-                    source.contains(
-                        "\"rewriters\":{\"fast\":\"patched\",\"predictions\":\"patched\"}"
-                    )
-                );
+                assert!(source.contains("\"rewriters\":{\"fast\":\"patched\""));
                 assert!(source.contains("\"codexAppNativeFastUnlock\":true"));
-                assert!(source.contains("\"codexAppNativePredictions\":true"));
             }
         }
     }
@@ -1050,7 +1013,7 @@ mod tests {
         initialize_module(
             &mut session,
             &mut state,
-            &bootstrap_script(module_settings(true, true, false)),
+            &bootstrap_script(module_settings(true, true)),
             &generation,
         )
         .await
@@ -1102,7 +1065,7 @@ mod tests {
     }
 
     async fn run_case(case: Case) -> Vec<Value> {
-        run_case_with(case, module_settings(true, false, false)).await
+        run_case_with(case, module_settings(true, false)).await
     }
 
     async fn run_case_with(case: Case, settings: ModuleSettings) -> Vec<Value> {
@@ -1307,35 +1270,11 @@ mod tests {
             "file:///Applications/ChatGPT.app/Contents/Resources/assets/app-initial-a.js",
             FAST_PREFIXES
         ));
-        for url in [
-            "app://-/assets/composer-content-a1.js",
-            "app://-/assets/initialize-app-host-services-b2.js",
-            "app://-/assets/general-settings-c3.js",
-        ] {
-            assert!(is_local_asset(url, PREDICTIONS_PREFIXES), "{url}");
-            assert!(!is_local_asset(url, FAST_PREFIXES), "{url}");
-        }
-        for url in [
-            "app://-/assets/composer-content-.js",
-            "app://-/assets/composer-content-a/b.js",
-            "https://example.com/assets/composer-content-a.js",
-            "app://-/assets/general-settings-a.css",
-        ] {
-            assert!(!is_local_asset(url, PREDICTIONS_PREFIXES), "{url}");
-        }
         assert_eq!(
-            module_settings(true, false, false).prefixes(),
+            module_settings(true, false).prefixes(),
             FAST_PREFIXES
         );
-        assert_eq!(
-            module_settings(false, false, true).prefixes(),
-            PREDICTIONS_PREFIXES
-        );
-        assert_eq!(
-            module_settings(true, false, true).prefixes(),
-            PREDICTIONS_PREFIXES
-        );
-        assert!(module_settings(false, false, false).prefixes().is_empty());
+        assert!(module_settings(false, false).prefixes().is_empty());
         // import map 模式按内容认块：任意本地资产都可以是补丁块，但仍只限本机 /assets 下的安全文件名。
         for url in [
             "app://-/assets/app-boot-a1.js",
@@ -1359,16 +1298,7 @@ mod tests {
         ] {
             assert!(!is_local_asset(url, ANY_MODULE), "{url}");
         }
-        for url in [
-            "https://example.com/assets/app-initial-a.js",
-            "file://remote/assets/app-initial-a.js",
-            "http://127.0.0.1/assets/app-initial-a.js",
-            "app://-/assets/app-shared-a.js",
-            "app://-/assets/app-initial-a.js.json",
-        ] {
-            assert!(!is_local_asset(url, PREDICTIONS_PREFIXES), "{url}");
-        }
-        let bootstrap = bootstrap_script(module_settings(false, true, true));
+        let bootstrap = bootstrap_script(module_settings(false, true));
         let (_, update) = bootstrap
             .rsplit_once("\n;window.__codexPlusNativeFastUnlock.runtime.update(")
             .unwrap();
@@ -1380,18 +1310,6 @@ mod tests {
                 "codexAppNativeFastUnlock": false,
                 "enhancementsEnabled": true,
                 "nativeFastLocalApiConfigured": true,
-            })
-        );
-        let (_, update) = bootstrap
-            .rsplit_once("\n;window.__codexPlusNativePredictions.runtime.update(")
-            .unwrap();
-        let (settings, _) = update.split_once(");\n").unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(settings).unwrap(),
-            json!({
-                "codexAppNativePredictions": true,
-                "enhancementsEnabled": true,
-                "nativePredictionsLocalApiConfigured": true,
             })
         );
         assert!(bootstrap.contains("__codexPlusNativeFastPatchState='armed'"));
@@ -1412,33 +1330,6 @@ mod tests {
                 .as_str()
                 .is_some_and(|expression| {
                     expression == "window.__codexPlusNativeFastPatchState=\"patched\""
-                })
-        }));
-    }
-
-    #[tokio::test]
-    async fn predictions_intercept_lazy_chunks_and_unmatched_variants_are_released_quietly() {
-        let commands = run_case_with(Case::Patched, module_settings(false, false, true)).await;
-        assert_eq!(
-            commands
-                .iter()
-                .filter(|command| command["method"] == "Fetch.fulfillRequest")
-                .count(),
-            1
-        );
-        let commands =
-            run_case_with(Case::LazyUnmatched, module_settings(false, false, true)).await;
-        assert!(
-            commands
-                .iter()
-                .any(|command| command["method"] == "Fetch.continueResponse")
-        );
-        // 同前缀的其它懒加载块不含目标结构是正常情况，不能把整个通道标成 unsupported。
-        assert!(!commands.iter().any(|command| {
-            command["params"]["expression"]
-                .as_str()
-                .is_some_and(|expression| {
-                    expression.starts_with("window.__codexPlusNativeFastPatchState=")
                 })
         }));
     }
@@ -1526,7 +1417,7 @@ mod tests {
         initialize(
             &mut interceptor,
             &mut state,
-            &bootstrap_script(module_settings(true, false, false)),
+            &bootstrap_script(module_settings(true, false)),
             FAST_PREFIXES,
         )
         .await

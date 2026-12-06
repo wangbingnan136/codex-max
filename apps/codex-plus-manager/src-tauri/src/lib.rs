@@ -8,12 +8,10 @@ pub mod commands;
 mod computer_use_commands;
 mod config_doctor_commands;
 mod cu_pip;
-mod dsh_plugin_commands;
 mod extension_community_commands;
 mod extension_curation_commands;
 mod extension_publish_commands;
 mod gateway_commands;
-mod global_dictation;
 pub mod install;
 mod lightweight;
 mod provider_lookup_commands;
@@ -23,7 +21,6 @@ mod skill_backup_usage;
 mod tray_panel;
 mod shutdown_watchdog;
 pub mod weixin_connect_bridge;
-pub mod dream_skin_bridge;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -220,16 +217,11 @@ fn register_codex_bridge_routes() {
     use codex_plus_core::routes::{HostRouteHandler, register_host_route};
     let community: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(extension_community_commands::bridge_request(payload)));
     let published: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(extension_publish_commands::bridge_request(payload)));
-    let dsh: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(dsh_plugin_commands::bridge_request(payload)));
     // 扫码会话和运行中的微信连接都在本进程内存里，与管理器微信页共用同一组命令函数。
     let weixin: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(weixin_connect_bridge::bridge_request(payload)));
     register_host_route("/extension-market/community", community);
     register_host_route("/extension-market/published", published);
-    register_host_route("/extension-market/dsh", dsh);
     register_host_route(codex_plus_core::connect::page::BRIDGE_ROUTE, weixin);
-    // 皮肤只在 Codex 里有界面：主题库、市场、激活、恢复都调管理器原来的命令函数。
-    let dream_skin: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(dream_skin_bridge::bridge_request(payload)));
-    register_host_route("/dream-skin", dream_skin);
 }
 
 pub fn run() {
@@ -312,17 +304,6 @@ pub fn run() {
         codex_plus_core::launcher::set_http_body_limit_bytes(
             settings.helper_max_request_body_bytes(),
         );
-        if let Err(error) = codex_plus_core::dream_skin::sync_default_dream_skin_base_theme(
-            settings.enhancements_enabled
-                && settings.codex_app_dream_skin_enabled
-                && !settings.codex_app_dream_skin_paused,
-            &settings.codex_app_dream_skin_theme_config,
-        ) {
-            let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                "manager.dream_skin_base_theme_sync_failed",
-                serde_json::json!({ "message": error.to_string() }),
-            );
-        }
     }
     let show_update = commands::startup_should_show_update();
     let autostart = std::env::args().any(|arg| arg == "--autostart");
@@ -355,7 +336,6 @@ pub fn run() {
             // Codex 页面里的「供应商」页经 bridge 调这里的保存 / 切换（core `provider_page`）。
             codex_plus_core::provider_page::set_provider_page_host(commands::provider_page_host());
             // Codex 设置页里的「全局听写热键」经 bridge 调这里保存并重新注册（热键回调在管理器进程里）。
-            codex_plus_core::global_dictation::set_apply_host(global_dictation::save_and_apply_config);
             if start_minimized {
                 set_manager_activation_policy(app.handle(), false);
             }
@@ -386,17 +366,10 @@ pub fn run() {
             auto_takeover::start_supervisor();
             // Claude 自动接管（默认关闭，只在完整功能模式下动作）：同上，开着才起守护线程。
             claude_auto_takeover::start_supervisor();
-            if let Err(error) = global_dictation::apply_config() {
-                let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                    "dictation.global_hotkey_start_failed",
-                    serde_json::json!({ "message": error.to_string() }),
-                );
-            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             agent_collaboration_commands::agent_collaboration_request,
-            dsh_plugin_commands::dsh_plugins_request,
             extension_community_commands::extension_community_request,
             extension_publish_commands::extension_publish_request,
             extension_curation_commands::extension_curation_request,
@@ -425,8 +398,6 @@ pub fn run() {
             commands::dictation_local_model_status,
             commands::enable_local_sensevoice_for_claude,
             commands::download_dictation_local_model,
-            commands::load_global_dictation_hotkey,
-            commands::set_global_dictation_hotkey,
             commands::claude_local_status,
             commands::claude_local_configure,
             commands::claude_local_action,
@@ -592,11 +563,6 @@ pub fn run() {
             commands::find_desktop_codex_cli,
             commands::query_builtin_model_metadata,
             commands::builtin_model_metadata_index,
-            commands::restore_dream_skin,
-            commands::load_pending_dream_skin_community,
-            commands::confirm_pending_dream_skin_community,
-            commands::dismiss_pending_dream_skin_community,
-            dream_skin_bridge::activate_installed_dream_skin_theme,
             commands::load_ccs_providers,
             commands::import_ccs_providers,
             commands::load_magpie_providers,
@@ -728,7 +694,6 @@ pub fn run() {
             commands::extract_relay_common_config,
             commands::test_relay_profile,
             commands::diagnose_relay_profile,
-            commands::test_stepwise_settings,
             commands::fetch_relay_profile_models,
             commands::probe_relay_billing,
             commands::switch_relay_profile,
@@ -804,9 +769,9 @@ pub fn run() {
             match event {
                 tauri::RunEvent::Opened { urls } => {
                     for url in urls {
-                        if handle_dream_skin_url(url.as_str()) || handle_provider_import_url(url.as_str()) {
+                        if handle_provider_import_url(url.as_str()) {
                             show_main_window(app_handle);
-                            // 界面收到后读一次待确认导入 / 一键换肤并弹确认框（不再轮询）。
+                            // 界面收到后读一次待确认导入并弹确认框（不再轮询）。
                             let _ = app_handle.emit(PENDING_IMPORT_CHANGED_EVENT, ());
                         }
                     }
@@ -856,28 +821,6 @@ pub fn handle_provider_import_url(url: &str) -> bool {
                 serde_json::json!({
                     "error": error.to_string()
                 }),
-            );
-            false
-        }
-    }
-}
-
-pub fn handle_dream_skin_url(url: &str) -> bool {
-    if !url.starts_with("dreamskin://") {
-        return false;
-    }
-    match codex_plus_core::dream_skin_community::save_pending_community_link(url) {
-        Ok(version_id) => {
-            let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                "manager.dream_skin_link.pending",
-                serde_json::json!({ "versionId": version_id }),
-            );
-            true
-        }
-        Err(error) => {
-            let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                "manager.dream_skin_link.failed",
-                serde_json::json!({ "error": error.to_string() }),
             );
             false
         }

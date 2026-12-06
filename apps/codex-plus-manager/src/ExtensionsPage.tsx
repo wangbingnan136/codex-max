@@ -1,9 +1,8 @@
 // 拓展页（用户脚本、脚本市场、内置拓展）与启动急救页。
 import { invoke } from "@tauri-apps/api/core";
-import { Blocks, Check, Download, Loader2, Palette, PowerOff, RefreshCw, RotateCcw, Settings, Sparkles, Trash2, AppWindow, Upload } from "lucide-react";
+import { Blocks, Check, Download, Loader2, PowerOff, RefreshCw, RotateCcw, Settings, Sparkles, Trash2, AppWindow, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isGitHubRepositoryHomepage } from "./github-repository";
-import { DshPluginsPanel } from "./DshPluginsPanel";
 import { CommunityExtensionsPanel, type CommunitySort } from "./CommunityExtensionsPanel";
 import { ExtensionCard, githubAvatar } from "./ExtensionCard";
 import { CuratedPackagesSection } from "./CuratedPackages";
@@ -40,15 +39,13 @@ const SCRIPT_MARKET_REPOSITORY_URL = "https://github.com/BigPizzaV3/CodexPlusPlu
 
 /// 「启动急救」页：把所有能让 Codex 恢复启动 / 恢复正常显示的开关放在一处——
 /// 增强总开关（关掉后 Codex 不再注入，没法在 Codex 里再打开）、总开关关掉后仍生效的独立模式补丁、
-/// 本地拓展总开关与「下次启动跳过拓展」、恢复默认皮肤。其余内置拓展的开关、语音输入与下一步建议的
-/// 服务配置都只在 Codex 里的 Codex++ 设置页里改。旧的 dreamSkin 路由也落到这一页。
+/// 本地拓展总开关与「下次启动跳过拓展」。其余内置拓展的开关只在 Codex 里的 Codex++ 设置页里改。
 export function EnhanceScreen({
   dirty,
   form,
   onFormChange: applyForm,
   settings,
   launchPending,
-  skinRestartPending,
   actions,
 }: {
   dirty: boolean;
@@ -56,8 +53,6 @@ export function EnhanceScreen({
   onFormChange: (value: BackendSettings) => void;
   settings: SettingsResult | null;
   launchPending: boolean;
-  /** 恢复默认皮肤（或网页一键换肤）已保存，重启 Codex 才完整生效。 */
-  skinRestartPending: boolean;
   actions: Actions;
 }) {
   const { CxBadge, CxBanner, CxCard, CxRow, CxSection, CxStatusIcon } = AgentCx;
@@ -78,30 +73,15 @@ export function EnhanceScreen({
   };
   const restartPending = restartItems.filter((item) => restartOriginal.current.has(item.key)
     && restartOriginal.current.get(item.key) !== builtinSettingValue(form, item.key));
-  // 皮肤的待重启状态在 App 里（重启后清掉）；「稍后」只在本页收起这一项。
-  const [skinDismissed, setSkinDismissed] = useState(false);
-  const skinPending = skinRestartPending && !skinDismissed;
-  const restartLabels = [
-    ...restartPending.map((item) => t(item.title).replace(EXPERIMENTAL_TITLE, "")),
-    ...(skinPending ? [t("恢复默认皮肤")] : []),
-  ];
+  const restartLabels = restartPending.map((item) => t(item.title).replace(EXPERIMENTAL_TITLE, ""));
   const [, setRestartDismissed] = useState(0);
-  const clearRestartPending = () => { restartOriginal.current.clear(); setSkinDismissed(true); setRestartDismissed((value) => value + 1); };
+  const clearRestartPending = () => { restartOriginal.current.clear(); setRestartDismissed((value) => value + 1); };
   const autoSave = useEnhanceAutoSave(dirty, form, actions.autoSaveSettings);
   const masterEnabled = form.enhancementsEnabled;
   const masterItem = enhancementItem("enhancementsEnabled");
   const inventory = settings?.user_scripts;
   const localEnabled = inventory?.enabled !== false;
   const skipNextStart = Boolean(inventory?.skip_next_start);
-  const skinActive = masterEnabled && form.codexAppDreamSkinEnabled && !form.codexAppDreamSkinPaused;
-  const skinState = !masterEnabled
-    ? t("内置拓展已关闭")
-    : !form.codexAppDreamSkinEnabled
-      ? t("皮肤未启用")
-      : form.codexAppDreamSkinPaused
-        ? t("已恢复原始外观")
-        : t("皮肤已启用");
-  const themeName = form.codexAppDreamSkinThemeConfig?.name?.trim() || t("未记录");
   return (
     <div className="settings-page enhance-page sectioned-page cx-enhance-page">
       <div className="cx-enhance-bar" id="enhance-page-controls">
@@ -185,31 +165,6 @@ export function EnhanceScreen({
           />
         </CxCard>
       </CxSection>
-      {/* 皮肤的界面已移到 Codex 里（Codex++ → 设置 → 皮肤，见 96-dream-skin-page.js），这里只留恢复默认皮肤。 */}
-      <CxSection className="enhance-skin-section" id="enhance-group-skin" title={t("皮肤")}>
-        <CxCard>
-          <CxRow
-            badges={<CxBadge tone={skinActive ? "ok" : "neutral"}>{skinState}</CxBadge>}
-            detail={<span role="status">{tf("当前主题：{0}", [themeName])}</span>}
-            icon={<CxStatusIcon tone={skinActive ? "ok" : "off"}><Palette /></CxStatusIcon>}
-            title={t("当前皮肤")}
-            tooltip={t("皮肤已移到 Codex 里：打开 Codex 左侧的 Codex++ → 设置 → 皮肤，可以换主题、装社区和市场主题、编辑主题。")}
-          />
-          <CxRow
-            detail={t("皮肤让 Codex 显示异常或打不开时使用：关掉皮肤并清掉当前窗口里的皮肤，主题库不受影响；重启 Codex 后完整生效。")}
-            icon={<CxStatusIcon tone="warn"><RotateCcw /></CxStatusIcon>}
-            title={t("恢复默认皮肤")}
-          >
-            <button className="cx-secondary" onClick={() => { setSkinDismissed(false); void actions.restoreDreamSkin(); }} type="button">
-              <RotateCcw />
-              {t("恢复默认皮肤")}
-            </button>
-          </CxRow>
-        </CxCard>
-        <p className="dream-skin-about">
-          {t("项目来源：Fei-Away/Codex-Dream-Skin · 原作者 Fei-Away · MIT License · 第三方图片需自行确认授权")}
-        </p>
-      </CxSection>
       </div>
     </div>
   );
@@ -288,11 +243,11 @@ export function UserScriptsScreen({ host, onHostChange, settings, market, onOpen
   const scripts = extensionsForHost(inventory?.scripts ?? [], host);
   const marketScripts = market?.market.scripts ?? [];
   const marketPackages = market?.market.packages ?? [];
-  // 参照 Cursor 的 Customize：一个搜索框管所有筛选（精选 / 社区 / 本地 / 我发布的 / dsh 插件），
+  // 参照 Cursor 的 Customize：一个搜索框管所有筛选（精选 / 社区 / 本地 / 我发布的），
   // 一排筛选胶囊切换来源，列表按「已安装」「可安装」（本地是「已启用」「未启用」）分节。
   const [search, setSearch] = useState("");
   const [communitySort, setCommunitySort] = useState<CommunitySort>("stars");
-  const [codexPane, setPane] = useState<"market" | "community" | "local" | "mine" | "dsh">("market");
+  const [codexPane, setPane] = useState<"market" | "community" | "local" | "mine">("market");
   // Claude 下「已安装」里两类一起列：装在页面扩展目录里的（页面扩展和拓展包，格式和扩展市场与 ClaudeMom 相同），
   // 和 Codex++ 拓展目录里适配 Claude 的拓展包（同一个包也给 Codex 用，开关各管各的）。
   const [claudePane, setClaudePane] = useState<"installed" | "market">("installed");
@@ -373,8 +328,6 @@ export function UserScriptsScreen({ host, onHostChange, settings, market, onOpen
     { id: "community" as const, label: t("社区") },
     { id: "local" as const, label: t("本地"), count: scripts.length },
     { id: "mine" as const, label: t("我发布的") },
-    // dsh 插件不是又一个拓展来源，而是把 dsh 插件导入成 Codex 的 MCP / Skill。
-    { id: "dsh" as const, label: t("导入 dsh 插件") },
   ];
   const sortControl = pane === "market" ? (
     <AppSelect
@@ -478,8 +431,6 @@ export function UserScriptsScreen({ host, onHostChange, settings, market, onOpen
         <CommunityExtensionsPanel onCurated={actions.refreshScriptMarket} search={search} sort={communitySort} onInstalled={actions.reloadUserScripts} onOpenUrl={(url) => void actions.openExternalUrl(url)} />
       ) : pane === "mine" ? (
         <MyPublishedPanel onOpenUrl={(url) => void actions.openExternalUrl(url)} search={search} />
-      ) : pane === "dsh" ? (
-        <DshPluginsPanel search={search} />
       ) : (
         <>
           {enabledScripts.length ? (
@@ -873,7 +824,6 @@ function ScriptRow({ host, script, globalEnabled, pageStatus, actions, managerPa
     pkg?.gatewayReplaces?.length ? { text: tf("关掉内置网关环节：{0}", [pkg.gatewayReplaces.join("、")]) } : null,
     pkg?.replaces?.length ? { text: tf("顶替内置拓展：{0}", [pkg.replaces.join("、")]) } : null,
     pkg?.managerPage?.replaces?.length ? { text: tf("顶替管理器页面：{0}", [pkg.managerPage.replaces.map(managerRouteLabel).join("、")]) } : null,
-    pkg?.dsh ? { text: t("dsh 插件") } : null,
     pkg?.routes?.length ? { text: tf("数据路由：{0}", [pkg.routes.join("、")]) } : null,
     pkg?.skippedAssets?.length
       ? { text: tf("资源超出大小上限未加载：{0}", [pkg.skippedAssets.join("、")]), tone: "warn" as const, title: pkg.skippedAssets.join("\n"), badge: t("资源超限") }

@@ -118,19 +118,11 @@ fn remove_pending_manager_navigation_if_matches_at(
 }
 
 fn normalize_navigation(
-    mut navigation: ManagerNavigationIntent,
+    navigation: ManagerNavigationIntent,
 ) -> anyhow::Result<ManagerNavigationIntent> {
-    if navigation.page == "settings"
-        && matches!(
-            navigation.section.as_deref(),
-            Some("stepwise" | "dictation")
-        )
-    {
-        navigation.page = "enhance".to_string();
-    }
     match (navigation.page.as_str(), navigation.section.as_deref()) {
         // weixin：Codex 里「微信连接」页的「在 Codex++ 管理工具里打开更多设置」。
-        ("settings" | "pluginMarket" | "weixin" | "sessions", None) | ("enhance", None | Some("stepwise" | "dictation")) => Ok(navigation),
+        ("settings" | "pluginMarket" | "weixin" | "sessions" | "enhance", None) => Ok(navigation),
         _ => anyhow::bail!(
             "不支持的管理工具导航：{}/{}",
             navigation.page,
@@ -150,12 +142,12 @@ mod tests {
     }
 
     #[test]
-    fn saves_and_consumes_stepwise_navigation_once() {
+    fn saves_and_consumes_enhance_navigation_once() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("pending-manager-navigation.json");
         let navigation = ManagerNavigationIntent {
             page: "enhance".to_string(),
-            section: Some("stepwise".to_string()),
+            section: None,
         };
 
         save_pending_manager_navigation_at(&path, &navigation).unwrap();
@@ -173,7 +165,7 @@ mod tests {
         let path = dir.path().join("pending-manager-navigation.json");
         let failed_navigation = ManagerNavigationIntent {
             page: "enhance".to_string(),
-            section: Some("stepwise".to_string()),
+            section: None,
         };
         let replacement_navigation = ManagerNavigationIntent {
             page: "settings".to_string(),
@@ -228,39 +220,13 @@ mod tests {
         }
     }
     #[test]
-    fn legacy_enhancement_navigation_is_normalized_on_save_and_consume() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("pending-manager-navigation.json");
-        for section in ["stepwise", "dictation"] {
-            let legacy = ManagerNavigationIntent {
-                page: "settings".to_string(),
-                section: Some(section.to_string()),
-            };
-            let expected = ManagerNavigationIntent {
-                page: "enhance".to_string(),
-                section: Some(section.to_string()),
-            };
-            save_pending_manager_navigation_at(&path, &legacy).unwrap();
-            let saved: ManagerNavigationIntent =
-                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-            assert_eq!(saved, expected);
-            assert!(remove_pending_manager_navigation_if_matches_at(&path, &legacy).unwrap());
-            std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
-            assert_eq!(
-                consume_pending_manager_navigation_at(&path).unwrap(),
-                Some(expected)
-            );
-        }
-    }
-
-    #[test]
-    fn supports_enhance_dictation_and_plain_settings_navigation() {
+    fn supports_enhance_and_plain_settings_navigation() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("pending-manager-navigation.json");
         for navigation in [
             ManagerNavigationIntent {
                 page: "enhance".to_string(),
-                section: Some("dictation".to_string()),
+                section: None,
             },
             ManagerNavigationIntent {
                 page: "settings".to_string(),

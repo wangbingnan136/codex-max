@@ -6,12 +6,9 @@ import type { ExtensionConfigField } from "./extension-config-form";
 import type { UsageCost } from "./gateway-model";
 import type { ExtensionHost } from "./extension-host-model";
 import type { LocalSessionFilter, SessionProjectCount } from "./management-model";
-import type { WhaleBalanceSettings } from "./whale-settings";
-import type { DictationSettings } from "./dictation-settings";
 import type { RelayModelRoute } from "./model-routes";
 import type { RelayApiKey } from "./provider-api-keys";
 import type { FrontendRecoveryReport } from "./history-recovery-report";
-import type { DreamSkinThemeConfig } from "./dream-skin";
 import type { ThemePreference } from "./theme-mode";
 import type { MultiLaunchInstance } from "./multi-launch-model";
 
@@ -65,11 +62,8 @@ export type MultiLaunchInstancesResult = CommandResult<{
   instances: MultiLaunchInstance[];
 }>;
 
-/** 顶层的 `codexAppWhaleBalance*` 是大肥鱼（Agent 桌宠类型之一）的余额配置。 */
-export type BackendSettings = WhaleBalanceSettings & {
+export type BackendSettings = {
   revision?: string;
-  /** 旧版内置桌宠的设置（与 Rust `agent_pet` 对应）。桌宠已改成拓展、设置在拓展配置里，这里只原样带回给后端。 */
-  agentPet?: unknown;
   codexAppPath: string;
   /** 自动接管官方 App（与 Rust `codex_app_auto_takeover` 对应）。 */
   codexAppAutoTakeover: boolean;
@@ -79,7 +73,6 @@ export type BackendSettings = WhaleBalanceSettings & {
   claudeAppExtensions?: boolean;
   claudeDesktopLocal?: ClaudeLocalConfig;
   codexExtraArgs: string[];
-  dictation: DictationSettings;
   providerSyncEnabled: boolean;
   /** 「启动前修复会话索引」与 providerSyncEnabled 分开（#2846）：只补投影、不改会话归属。 */
   sessionIndexRepairEnabled?: boolean;
@@ -120,9 +113,6 @@ export type BackendSettings = WhaleBalanceSettings & {
   codexAppUsageStatusLine: boolean;
   usageHistoryEnabled: boolean;
   codexAppProxyRequestStatus: boolean;
-  codexAppPasteFix: boolean;
-  codexAppPromptArgs: boolean;
-  codexAppForceChineseLocale: boolean;
   codexAppThreadIdBadge: boolean;
   codexAppConversationView: boolean;
   codexAppThreadScrollRestore: boolean;
@@ -131,7 +121,6 @@ export type BackendSettings = WhaleBalanceSettings & {
   codexAppNativeBrowserRequireIdentification: boolean;
   codexAppNativeFastUnlock: boolean;
   /** 原生输入预测（实验）：自定义 API 的本机对话使用 Codex 自带的灰字预测与 Tab 接受，默认关。 */
-  codexAppNativePredictions: boolean;
   /** 第三方模型回答完自动折叠过程（本地代理补阶段标记），默认关。 */
   codexAppThirdPartyReasoningCollapse: boolean;
   /** 拿不到远程功能开关（国内网络）时补开「替我审批」入口（#2817），默认关。 */
@@ -146,8 +135,6 @@ export type BackendSettings = WhaleBalanceSettings & {
   codexAppDisableWorkView: boolean;
   /** 启动 Codex 时透传 CODEX_APP_SERVER_FORCE_CLI=1，跳过云会话连接（#3435）。 */
   codexAppSkipCloudSession: boolean;
-  codexAppPetRealMouseLook: boolean;
-  codexAppActivityOverlayRight: boolean;
   /** 协议代理内部自动重试（与 Rust `protocol_proxy_auto_retry` 对应）。 */
   protocolProxyAutoRetry: boolean;
   protocolProxyAutoRetryMaxAttempts: number;
@@ -165,24 +152,6 @@ export type BackendSettings = WhaleBalanceSettings & {
   upstreamStreamHeaderTimeoutSecs: number | null;
   codexAppCapacityAutoRetry: boolean;
   codexAppTurnRewind: boolean;
-  codexAppStepwiseEnabled: boolean;
-  codexAppAnswerOutlineEnabled: boolean;
-  codexAppStepwiseDirectSend: boolean;
-  codexAppStepwiseProtocol: StepwiseProtocol;
-  codexAppStepwiseGenerationMode: StepwiseGenerationMode;
-  codexAppStepwiseBaseUrl: string;
-  codexAppStepwiseApiKey: string;
-  codexAppStepwiseApiKeyEnv: string;
-  codexAppStepwiseModel: string;
-  codexAppStepwiseMaxItems: number;
-  codexAppStepwiseMaxInputChars: number;
-  codexAppStepwiseMaxOutputTokens: number;
-  codexAppStepwiseTimeoutMs: number;
-  codexAppDreamSkinEnabled: boolean;
-  codexAppDreamSkinPaused: boolean;
-  codexAppDreamSkinTheme: string;
-  codexAppDreamSkinThemeConfig: DreamSkinThemeConfig;
-  codexAppDreamSkinImagePath: string;
   codexGoalsEnabled: boolean;
   weixinConnectEnabled: boolean;
   weixinConnectBaseUrl: string;
@@ -358,8 +327,6 @@ export type RelayContextSelection = {
 };
 
 export type RelayProtocol = "responses" | "chatCompletions" | "anthropicMessages" | "gemini";
-export type StepwiseProtocol = "auto" | "chat_completions" | "responses" | "anthropic_messages";
-export type StepwiseGenerationMode = "auto" | "manual";
 export type RelayMode = "official" | "mixedApi" | "pureApi" | "aggregate";
 export type RelaySessionProvider = "custom" | "openai";
 export type RelayEditorMode = "official" | "mixedApi" | "pureApi";
@@ -404,9 +371,9 @@ export type UserScriptInventory = {
       managerPage?: ManagerPageSummary | null;
       /** 拓展自己的设置页（codexpp.json 的 settings.page），「设置」打开它而不是通用表单。 */
       settingsPage?: boolean;
-      /** 顶替的内置拓展、关掉的内置网关环节、页面最早期脚本、启动前后脚本与启动参数、dsh 插件。 */
+      /** 顶替的内置拓展、关掉的内置网关环节、页面最早期脚本、启动前后脚本与启动参数。 */
       replaces?: string[]; gatewayReplaces?: string[]; preload?: { scripts?: number };
-      launch?: { args?: string[]; before?: boolean; after?: boolean }; dsh?: boolean;
+      launch?: { args?: string[]; before?: boolean; after?: boolean };
     } | null;
     enabled: boolean;
     claude_enabled?: boolean | null;
@@ -900,7 +867,6 @@ export type Actions = {
   resetSettingsPath: () => Promise<void>;
   chooseCodexAppPath: (mode: "folder" | "file") => Promise<void>;
   clearCodexAppPath: () => Promise<void>;
-  restoreDreamSkin: () => Promise<void>;
   saveManualCodexAppPath: () => Promise<void>;
   syncProvidersNow: () => Promise<void>;
   recoverProviderSync: () => Promise<void>;

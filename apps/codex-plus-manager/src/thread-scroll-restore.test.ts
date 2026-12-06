@@ -62,7 +62,7 @@ function fixture(entry?: Entry) {
     clearTimeout: (id: number) => timers.delete(id),
   });
   const settingsStart = renderer.indexOf("  function defaultCodexPlusSettings()");
-  const settingsEnd = renderer.indexOf("  // Dream skin runtime", settingsStart);
+  const settingsEnd = renderer.indexOf("  function setCodexPlusSetting(key, value)", settingsStart);
   assert.ok(settingsStart >= 0 && settingsEnd > settingsStart);
   const names = [
     "finiteNonNegativeNumber", "finiteScrollNumber", "validThreadScrollSessionKey",

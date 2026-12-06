@@ -22,7 +22,6 @@ export type Permissions = {
   launchAfter?: string | null;
   launchArgs?: string[];
   mcpServers?: string[];
-  dsh?: string | null;
   hooks: { event: string; matcher: string }[];
   toolPipeline?: number;
   gatewayRequest: number;
@@ -131,7 +130,6 @@ function describePermissions(permissions: Permissions): PermissionLine[] {
   if (permissions.launchBefore) lines.push({ risk: "high", text: tf("启动前脚本 {0}：每次启动 Codex 前在本机运行，可读写本机文件、访问网络", [permissions.launchBefore]) });
   if (permissions.launchAfter) lines.push({ risk: "high", text: tf("退出后脚本 {0}：每次 Codex 退出后在本机运行，可读写本机文件、访问网络", [permissions.launchAfter]) });
   if (permissions.mcpServers?.length) lines.push({ risk: "high", text: tf("MCP 服务器 {0}：写进 Codex 配置，由 Codex 在本机启动它指定的命令", [list(permissions.mcpServers)]) });
-  if (permissions.dsh) lines.push({ risk: "high", text: tf("dsh 插件 {0}：插件代码在本机常驻进程里运行", [permissions.dsh]) });
   for (const hook of permissions.hooks) {
     lines.push({ risk: "high", text: hook.matcher ? tf("Codex 钩子 {0}（匹配 {1}）：可拦截或改写工具调用", [hook.event, hook.matcher]) : tf("Codex 钩子 {0}：可拦截或改写工具调用", [hook.event]) });
   }
@@ -165,7 +163,7 @@ function describePermissions(permissions: Permissions): PermissionLine[] {
 
 export function riskBadges(permissions: Permissions): string[] {
   const badges: string[] = [];
-  if (permissions.backend || permissions.dsh) badges.push(t("后台进程"));
+  if (permissions.backend) badges.push(t("后台进程"));
   if (permissions.launchBefore || permissions.launchAfter) badges.push(t("启动脚本"));
   if (permissions.mcpServers?.length) badges.push("MCP");
   if (permissions.hooks.length || permissions.toolPipeline) badges.push(t("钩子"));

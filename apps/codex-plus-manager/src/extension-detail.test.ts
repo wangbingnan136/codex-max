@@ -282,6 +282,4 @@ test("拓展包清单里的图标用在侧栏、卡片和详情头部，市场�
   assert.equal(icon({ homepage: "https://github.com/bob/tool" }, null), "https://github.com/bob.png?size=64");
   assert.equal(icon({ homepage: "https://github.com/BigPizzaV3/CodexPlusPlusScriptMarket" }, null), "");
   assert.equal(icon(null, null), "");
-  const manifest = JSON.parse(readFileSync(new URL("../../../assets/extensions/agent-pet/codexpp.json", import.meta.url), "utf8"));
-  assert.equal(manifest.icon, "assets/icon.svg");
 });

@@ -16,7 +16,6 @@ import "./HubOverview.css";
 import "./ManagementPages.css";
 import "./ToolPages.css";
 import "./AgentCollaborationPage.css";
-import "./DshPluginsPanel.css";
 import "./ConfigDoctorPanel.css";
 import "./CommunityExtensionsPanel.css";
 import "./GatewayPage.css";

@@ -5,10 +5,7 @@ import { Button } from "@/components/ui/button";
 import { parseContextEntries, splitContextConfigText, type CodexContextEntries } from "./context-config-text";
 import { appConfirm } from "./app-dialog";
 import { enhancementPlatformFromUserAgent } from "./enhancement-catalog";
-import { defaultWhaleBalanceSettings, normalizeWhaleBalanceSettings } from "./whale-settings";
-import { defaultDictationSettings, normalizeDictationSettings } from "./dictation-settings";
 import { providerAvatarText } from "./provider-name";
-import { defaultDreamSkinTheme, normalizeDreamSkinTheme } from "./dream-skin";
 import { t, tf } from "@/i18n";
 import {
   syncLegacyRelayFields,
@@ -45,8 +42,6 @@ import type {
   RequestLogEntry,
   RuntimeServiceState,
   Status,
-  StepwiseGenerationMode,
-  StepwiseProtocol,
   TaskProgress,
 } from "./app-types";
 
@@ -59,14 +54,12 @@ export const enhancementPlatform = enhancementPlatformFromUserAgent(navigator.us
 export const APP_LOGO_URL = new URL("./assets/codex-plus-logo.png", import.meta.url).href;
 
 export const defaultSettings: BackendSettings = {
-  ...defaultWhaleBalanceSettings(),
   codexAppPath: "",
   codexAppAutoTakeover: false,
   codexAppAutoTakeoverWhenActive: "defer",
   claudeAppAutoTakeover: false,
   claudeDesktopLocal: { enabled: false, model: "", localization: true, voiceInput: true, computerUse: false, backgroundMode: false },
   codexExtraArgs: [],
-  dictation: defaultDictationSettings(),
   providerSyncEnabled: false,
   sessionIndexRepairEnabled: true,
   threadModelFollowSwitchEnabled: false,
@@ -92,9 +85,6 @@ export const defaultSettings: BackendSettings = {
   codexAppUsageStatusLine: true,
   usageHistoryEnabled: false,
   codexAppProxyRequestStatus: true,
-  codexAppPasteFix: false,
-  codexAppPromptArgs: true,
-  codexAppForceChineseLocale: false,
   codexAppThreadIdBadge: false,
   codexAppConversationView: false,
   codexAppThreadScrollRestore: true,
@@ -102,7 +92,6 @@ export const defaultSettings: BackendSettings = {
   codexAppNativeMenuPlacement: true,
   codexAppNativeBrowserRequireIdentification: false,
   codexAppNativeFastUnlock: false,
-  codexAppNativePredictions: false,
   codexAppThirdPartyReasoningCollapse: false,
   codexAppOfflineAutoReview: false,
   codexAppStatsigOverrides: false,
@@ -110,8 +99,6 @@ export const defaultSettings: BackendSettings = {
   codexAppReportedUsageCompaction: false,
   codexAppDisableWorkView: false,
   codexAppSkipCloudSession: false,
-  codexAppPetRealMouseLook: false,
-  codexAppActivityOverlayRight: false,
   // 「请求避震」默认关闭（#3336），与 Rust 默认值一致。
   protocolProxyAutoRetry: false,
   protocolProxyAutoRetryMaxAttempts: 5,
@@ -124,24 +111,6 @@ export const defaultSettings: BackendSettings = {
   upstreamStreamHeaderTimeoutSecs: null,
   codexAppCapacityAutoRetry: false,
   codexAppTurnRewind: false,
-  codexAppStepwiseEnabled: false,
-  codexAppAnswerOutlineEnabled: false,
-  codexAppStepwiseDirectSend: false,
-  codexAppStepwiseProtocol: "chat_completions",
-  codexAppStepwiseGenerationMode: "auto",
-  codexAppStepwiseBaseUrl: "",
-  codexAppStepwiseApiKey: "",
-  codexAppStepwiseApiKeyEnv: "CODEX_STEPWISE_API_KEY",
-  codexAppStepwiseModel: "",
-  codexAppStepwiseMaxItems: 4,
-  codexAppStepwiseMaxInputChars: 6000,
-  codexAppStepwiseMaxOutputTokens: 500,
-  codexAppStepwiseTimeoutMs: 8000,
-  codexAppDreamSkinEnabled: false,
-  codexAppDreamSkinPaused: false,
-  codexAppDreamSkinTheme: "pink",
-  codexAppDreamSkinThemeConfig: defaultDreamSkinTheme(),
-  codexAppDreamSkinImagePath: "",
   codexGoalsEnabled: false,
   weixinConnectEnabled: false,
   weixinConnectBaseUrl: "https://ilinkai.weixin.qq.com",
@@ -725,11 +694,9 @@ export function normalizeSettings(settings: BackendSettings): BackendSettings {
     ...settings,
     hiddenSidebarAgents: normalizeHiddenSidebarAgents(settings.hiddenSidebarAgents),
     usageHistoryEnabled: settings.usageHistoryEnabled === true,
-    ...normalizeWhaleBalanceSettings(settings),
     ccsDbPath: (settings.ccsDbPath || "").trim(),
     weixinConnectReasoningEffort: (settings.weixinConnectReasoningEffort || "").trim(),
     weixinConnectProjectId: (settings.weixinConnectProjectId || "").trim(),
-    dictation: normalizeDictationSettings(settings.dictation),
     relayProfilesEnabled: settings.relayProfilesEnabled !== false,
     // 「请求避震」默认关闭：只有显式开启才生效，旧设置里存过 true 的照旧开着。
     protocolProxyAutoRetry: settings.protocolProxyAutoRetry === true,
@@ -751,16 +718,7 @@ export function normalizeSettings(settings: BackendSettings): BackendSettings {
       typeof settings.upstreamStreamHeaderTimeoutSecs === "number"
         ? clampNumber(settings.upstreamStreamHeaderTimeoutSecs, 120, 3600)
         : null,
-    codexAppDreamSkinPaused: settings.codexAppDreamSkinPaused === true,
-    codexAppDreamSkinThemeConfig: normalizeDreamSkinTheme(settings.codexAppDreamSkinThemeConfig),
-    codexAppDreamSkinImagePath: (settings.codexAppDreamSkinImagePath || "").trim(),
-    codexAppStepwiseProtocol: normalizeStepwiseProtocol(settings.codexAppStepwiseProtocol),
     weixinConnectAllowOutboundAttachments: settings.weixinConnectAllowOutboundAttachments === true,
-    codexAppStepwiseGenerationMode: normalizeStepwiseGenerationMode(settings.codexAppStepwiseGenerationMode),
-    codexAppStepwiseMaxItems: clampNumber(settings.codexAppStepwiseMaxItems ?? 4, 0, 6),
-    codexAppStepwiseMaxInputChars: clampNumber(settings.codexAppStepwiseMaxInputChars || 6000, 1000, 24000),
-    codexAppStepwiseMaxOutputTokens: clampNumber(settings.codexAppStepwiseMaxOutputTokens || 500, 100, 4000),
-    codexAppStepwiseTimeoutMs: clampNumber(settings.codexAppStepwiseTimeoutMs || 8000, 1000, 60000),
     relayCommonConfigContents,
     relayContextConfigContents,
     relayProfiles: profiles,
@@ -768,13 +726,7 @@ export function normalizeSettings(settings: BackendSettings): BackendSettings {
   });
 }
 
-function normalizeStepwiseProtocol(value: StepwiseProtocol | undefined): StepwiseProtocol {
-  return value === "auto"
-    || value === "responses"
-    || value === "anthropic_messages"
-    ? value
-    : "chat_completions";
-}
+
 
 /** 与 Rust `normalize_protocol_proxy_auto_retry_status_codes` 保持一致：400~599、去重升序、最多 20 个。 */
 export function normalizeRetryStatusCodes(value: unknown): number[] {
@@ -790,9 +742,7 @@ export function clampNumber(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
-function normalizeStepwiseGenerationMode(value: StepwiseGenerationMode | undefined): StepwiseGenerationMode {
-  return value === "manual" ? "manual" : "auto";
-}
+
 
 /// 列表标签用的短协议名：卡片空间小，「转 Responses」留在编辑页里说明。
 export function relayProtocolShortLabel(protocol: RelayProtocol): string {

@@ -53,7 +53,7 @@ for (const [name, description, count] of plan) {
 
 // 校验一：分片逐个必须是顶层声明开头，不允许从函数体中间下刀
 for (const fragment of fragments) {
-  if (fragment.name === "99-tail.js" || fragment.name === "zz-paste-fix.js") continue;
+  if (fragment.name === "99-tail.js") continue;
   const first = fragment.body.split("\n")[0];
   if (first.startsWith("  ")) continue;
   if (first === "(() => {") continue;

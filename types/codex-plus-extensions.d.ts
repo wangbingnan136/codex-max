@@ -24,23 +24,13 @@ type CodexPlusExtensionRoute =
   | "/user-scripts/list"
   | "/cdp/targets"
   | "/cdp/evaluate"
-  | "/system/cursor-position"
   | "/request-log/recent"
   | "/proxy-status"
   | "/thread-usage-live"
   | "/backend/status"
   | "/settings/public"
   | "/provider-prices/public"
-  | "/model-catalog/public"
-  | "/agent-pet/catalog"
-  | "/agent-pet/image"
-  | "/agent-pet/sound"
-  | "/agent-pet/import-sound"
-  | "/whale/media"
-  | "/whale/full"
-  | "/whale/history"
-  | "/whale/session"
-  | "/image-overlay/image";
+  | "/model-catalog/public";
 
 /** 每百万 Token 的网关配置价；0 可能是未填写，也可能是免费。 */
 interface CodexPlusProviderPrice {
@@ -264,7 +254,8 @@ interface CodexPlusExtensionApi {
   registerShortcut(definition: CodexPlusShortcutDefinition, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   registerTheme(definition: CodexPlusThemeDefinition, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   ask(question: CodexPlusAskQuestion): Promise<{ value: unknown; text: string | null } | null>;
-  registerFloatingTab(definition: CodexPlusFloatingTabDefinition, options?: CodexPlusRegisterOptions): CodexPlusDispose;
+  /** 悬浮球页签已下线；保留兼容签名，调用不会产生界面。 */
+  registerFloatingTab(definition: { title: string; icon?: string; order?: number; render(context: { container: HTMLElement; close(): void }): void | (() => void) }, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   registerToolView(definition: CodexPlusToolViewDefinition, options?: CodexPlusRegisterOptions): CodexPlusSlotHandle;
   registerSettingsSection(definition: CodexPlusSettingsSectionDefinition, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   /** 「拓展」详情页的设置面板，每个拓展一个。 */
@@ -400,14 +391,6 @@ interface CodexPlusSlotDefinition {
     kind?: "command" | "toolCall" | "fileChange" | "reasoning" | "plan" | "error" | "other" | "form" | "card"; itemIds?: string[]; text?: string;
     projectId?: string; label?: string; section?: string; sampleClass?: string;
   }): void | (() => void);
-}
-
-interface CodexPlusFloatingTabDefinition {
-  title: string;
-  /** 单个字形或 SVG 字符串。 */
-  icon?: string;
-  order?: number;
-  render(context: { container: HTMLElement; close(): void }): void | (() => void);
 }
 
 interface CodexPlusToolCall {
@@ -757,8 +740,9 @@ interface CodexPlusExtensionContext {
   registerTheme(definition: CodexPlusThemeDefinition, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   /** 弹对话框问用户；取消或超时为 null。 */
   ask(question: CodexPlusAskQuestion): Promise<{ value: unknown; text: string | null } | null>;
-  registerFloatingTab(definition: CodexPlusFloatingTabDefinition, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   registerToolView(definition: CodexPlusToolViewDefinition, options?: CodexPlusRegisterOptions): CodexPlusSlotHandle;
+  /** 悬浮球页签已下线；保留兼容签名与空实现。 */
+  registerFloatingTab(definition: { title: string; icon?: string; order?: number; render(context: { container: HTMLElement; close(): void }): void | (() => void) }, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   registerSettingsSection(definition: CodexPlusSettingsSectionDefinition, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   registerSettingsPanel(definition: CodexPlusSettingsPanelDefinition, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   /** 当前打开的 Codex 会话 id；首页、新对话还没有 id 时为空串。 */
@@ -856,7 +840,7 @@ interface CodexPlusManagerPanelApi {
   data(name: "requestFlow" | "requestLogs" | "gatewayUsage" | "localSessions", params?: Record<string, unknown>): Promise<unknown>;
   /** 跳到管理器的另一个页面：路由 id（如 "hub"），或 "ext:<拓展 key>" 打开另一个拓展页面。 */
   navigate(target: string): Promise<null>;
-  /** 调本拓展清单 `permissions.routes` 声明过、且开放给拓展页面的 Codex++ 数据路由（目前是 `/agent-pet/*`）。 */
+  /** 调本拓展清单 `permissions.routes` 声明过、且开放给拓展页面的 Codex++ 数据路由。 */
   call<T = unknown>(route: string, payload?: Record<string, unknown>): Promise<T>;
 }
 

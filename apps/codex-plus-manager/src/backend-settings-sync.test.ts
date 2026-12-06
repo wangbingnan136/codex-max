@@ -15,7 +15,7 @@ test("the in-app toggle persists a backend update rather than a temporary local 
     loadBackendSettings: async () => {}, syncStepwisePanel: () => {},
   });
   const start = style.indexOf("  function defaultCodexPlusSettings()");
-  const end = style.indexOf("  // Dream skin runtime", start);
+  const end = style.indexOf("  function setCodexPlusSetting(key, value)", start);
   const setterStart = style.indexOf("  function setCodexPlusSetting(");
   const setterEnd = style.indexOf("  function syncStepwisePanel(", setterStart);
   vm.runInContext(`${style.slice(start, end)}\n${style.slice(setterStart, setterEnd)}`, context);

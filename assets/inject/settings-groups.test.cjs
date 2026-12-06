@@ -149,7 +149,7 @@ test("有拓展菜单项时左栏多出「拓展设置」，可以切过去", ()
 test("拓展注册的设置分区：左栏排在内置分组之后、带原生对应图标，选中才画，切走调清理并清空", () => {
   const calls = [];
   const hooks = {
-    id: "builtin:hooks-editor:settingsSection:hooks-editor", title: "Hooks 编辑器", icon: "hooks-editor",
+    id: "builtin:feature-lab:settingsSection:feature-lab", title: "Feature Lab", icon: "feature-lab",
     render: ({ container }) => {
       calls.push("render");
       container.innerHTML = "<div>编辑器</div>";
@@ -160,8 +160,8 @@ test("拓展注册的设置分区：左栏排在内置分组之后、带原生�
   const html = h.renderNav();
   assert.deepEqual([...html.matchAll(/data-codex-plus-settings-nav="([^"]+)"/g)].map((m) => m[1]),
     ["core", "plugins", `ext-section:${hooks.id}`, "tools"]);
-  const hooksIcon = h.context.codexPlusSettingsGroupIcon("hooks-editor");
-  assert.ok(html.includes(hooksIcon), "分区用登记的原生「钩子」图标");
+  const hooksIcon = h.context.codexPlusSettingsGroupIcon("feature-lab");
+  assert.ok(html.includes(hooksIcon), "分区用登记的原生图标");
   h.context.syncCodexPlusSettingsGroups();
   assert.deepEqual(calls, [], "没选中的分区不画");
   h.context.selectCodexPlusSettingsGroup(`ext-section:${hooks.id}`);

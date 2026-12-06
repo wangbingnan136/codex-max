@@ -81,13 +81,13 @@ fn resident_helper_stays_up_across_codex_session_lifecycle() {
         Some(port),
         "Codex 会话结束不能停止常驻 helper"
     );
-    let receipt_path = state_dir.path().join("dictation-helper.json");
+    let receipt_path = state_dir.path().join(codex_plus_core::claude_page_host::RECEIPT_FILE);
     let receipt: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&receipt_path).unwrap()).unwrap();
     assert_eq!(
         receipt["port"],
         serde_json::json!(port),
-        "复用常驻 helper 的会话收尾不能删除常驻 helper 的听写凭据"
+        "复用常驻 helper 的会话收尾不能删除常驻 helper 的凭据"
     );
     assert!(post_status(port).starts_with("HTTP/1.1 200"));
 

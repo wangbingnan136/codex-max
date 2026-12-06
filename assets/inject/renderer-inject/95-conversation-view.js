@@ -637,7 +637,7 @@
 
   /**
    * 扫描步骤登记处：登记号 → { step, phase, owner }。拓展经公开的 ctx.onScan 登记（内置拓展也一样），卸下时撤销；
-   * owner 是登记它的拓展（scriptKey，如 builtin:dictation），runCodexPlusScanStep 按 owner 点名跑。
+   * owner 是登记它的拓展（scriptKey，如 builtin:session-delete），runCodexPlusScanStep 按 owner 点名跑。
    */
   function codexPlusScanSteps() {
     globalThis.__codexPlusScanSteps ??= new Map();
@@ -680,7 +680,6 @@
       window.__codexSessionDeleteScanPending = true;
       return;
     }
-    void installDictationSupportPatch();
     runScanStep(scanLightweight);
     scheduleDeferredScan();
   }

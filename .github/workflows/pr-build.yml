@@ -64,14 +64,6 @@ jobs:
           shared-key: windows
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Check sherpa-onnx prebuilt cache
-        shell: bash
-        # 缓存可能只保留 lib 目录；同时失效 build-script 输出，确保首次测试前重新解压。
-        run: |
-          node --test scripts/tests/prepare-sherpa-cache.test.cjs
-          node scripts/prepare-sherpa-cache.mjs
-          cargo clean --package sherpa-onnx-sys
-
       - name: Install NSIS
         # 安装包只在手动触发时打，PR 和推送 main 都不需要 NSIS。
         if: github.event_name == 'workflow_dispatch'
@@ -116,7 +108,6 @@ jobs:
           assets/inject/native-fast-module.test.cjs
           assets/inject/native-fast-settings.test.cjs
           assets/inject/native-fast-rspack.test.cjs
-          assets/inject/native-predictions.test.cjs
           scripts/tests/check-native-fast.test.cjs
 
       - name: Check native browser inspector bundle
@@ -262,7 +253,6 @@ jobs:
           assets/inject/native-fast-module.test.cjs
           assets/inject/native-fast-settings.test.cjs
           assets/inject/native-fast-rspack.test.cjs
-          assets/inject/native-predictions.test.cjs
           scripts/tests/check-native-fast.test.cjs
 
       - name: Check native browser inspector bundle
@@ -344,15 +334,6 @@ jobs:
           key: linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Check sherpa-onnx prebuilt cache
-        shell: bash
-        run: |
-          node --test scripts/tests/prepare-sherpa-cache.test.cjs
-          node scripts/prepare-sherpa-cache.mjs
-          cargo clean --package sherpa-onnx-sys
-
-      # runner 默认的 azure.archive.ubuntu.com 偶尔整段连不上（2026-11-11 所有 Linux 作业在这里卡了一个多小时）：
-      # 单次尝试限时，失败后换官方源再装一次，整步到点失败，不再一直占着 runner。
       - name: Install Linux build dependencies
         timeout-minutes: 20
         run: |
@@ -398,7 +379,6 @@ jobs:
           assets/inject/native-fast-module.test.cjs
           assets/inject/native-fast-settings.test.cjs
           assets/inject/native-fast-rspack.test.cjs
-          assets/inject/native-predictions.test.cjs
           scripts/tests/check-native-fast.test.cjs
 
       - name: Check native browser inspector bundle

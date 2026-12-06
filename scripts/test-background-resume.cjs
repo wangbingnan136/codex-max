@@ -15,7 +15,7 @@ const scan = source.match(/^  function scan\(\) \{[^]*?^  \}/m)[0];
 const runStep = source.match(/^  function runScanStep\(step\) \{[^]*?^  \}/m)[0];
 const initStart = source.indexOf("  window.__codexPlusScanScheduleCleanup?.();");
 const init = initStart < 0 ? "" : source.slice(initStart, source.indexOf("  /**", initStart));
-const counters = { light: 0, deferred: 0, dictation: 0 };
+const counters = { light: 0, deferred: 0 };
 const timers = new Map(), frames = new Map(), listeners = new Set();
 let nextId = 0;
 const document = {
@@ -32,7 +32,6 @@ const context = vm.createContext({
   pruneSessionMoreMenus() {},
   pruneRemovedSessionActions() { return false; },
   pruneRemovedCodexPlusUiSlots() { return false; },
-  installDictationSupportPatch() { counters.dictation++; return Promise.resolve(); },
   scanLightweight() { counters.light++; },
   scanDeferred() { counters.deferred++; },
 });
@@ -58,12 +57,11 @@ check("foreground-scans-share-one-deferred-frame", () => {
   assert.equal(counters.deferred, 1);
 });
 timers.clear(); frames.clear();
-check("hidden-scans-do-no-layout-or-dictation-work", () => {
+check("hidden-scans-do-no-layout-work", () => {
   visibility(true);
   const before = { ...counters };
   for (let i = 0; i < 300; i++) context.scan();
   assert.equal(counters.light, before.light);
-  assert.equal(counters.dictation, before.dictation);
   assert.equal(frames.size, 0);
   visibility(false);
   flush(timers);

@@ -280,7 +280,7 @@ async fn claude_mcp_rejects_unscoped_calls_without_starting_node() {
 
 #[tokio::test]
 async fn claude_backends_keep_state_but_isolate_codex_host_and_data() {
-    if codex_plus_core::dsh_plugins::locate_node().is_none() {
+    if codex_plus_core::extension_node::locate_node().is_none() {
         eprintln!("跳过：本机没有 Node");
         return;
     }
@@ -337,7 +337,7 @@ export default (ctx) => {
 
 #[tokio::test]
 async fn claude_session_end_timeout_stops_backend_and_allows_recovery() {
-    if codex_plus_core::dsh_plugins::locate_node().is_none() {
+    if codex_plus_core::extension_node::locate_node().is_none() {
         eprintln!("跳过：本机没有 Node");
         return;
     }

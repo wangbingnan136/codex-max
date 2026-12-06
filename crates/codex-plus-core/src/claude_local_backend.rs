@@ -217,18 +217,13 @@ impl Host for CodexPlusHost {
         true
     }
 
+    /// 语音听写已下线。
     fn dictation_ready(&self, _config: &ClaudeLocalSettings) -> bool {
-        let Ok(settings) = SettingsStore::default().load() else {
-            return false;
-        };
-        let effective = crate::dictation::effective_settings(&settings);
-        crate::dictation::ensure_local_sensevoice_available(&effective).is_ok()
+        false
     }
 
-    /// 听写走常驻 helper：它在状态目录写 dictation-helper.json，本地兼容服务按凭据连过去。
     fn prepare_dictation_service(&self) -> Result<()> {
-        let port = crate::protocol_proxy::ensure_protocol_proxy_port_available();
-        crate::resident_helper::ensure_resident_helper(port)
+        Ok(())
     }
 
     fn launch_three_p(&self, source: &Path, root: &Path, config: &ClaudeLocalSettings) -> Result<()> {

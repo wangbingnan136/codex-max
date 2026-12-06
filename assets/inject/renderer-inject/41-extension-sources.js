@@ -1,8 +1,7 @@
-  // 拓展页的「社区 / 我发布的 / dsh 插件」分栏，以及精选 / 社区的排序（对齐管理器「拓展」页）。
+  // 拓展页的「社区 / 我发布的」分栏，以及精选 / 社区的排序（对齐管理器「拓展」页）。
   // 数据与操作都经桥接交给管理器进程里同一套实现（core 的宿主路由，见 routes::register_host_route）：
   //   /extension-market/community  社区拓展：列表、显示开关、prepare → 确认 → install / discard
   //   /extension-market/published  我发布的：列表、下架、重新上架、删除仓库（gh 鉴权）
-  //   /extension-market/dsh        dsh 插件：导入、启停、按行停用 / 配置、重新分析、skill、移除、接入 Codex
   // payload 统一是 `{ action, payload }`。状态放在这里，主区重画时从这里读，不缓存 DOM。
 
   const codexPlusExtensionSources = {
@@ -13,17 +12,11 @@
     sortMenu: "",
     community: { listing: null, loading: false, loaded: false, error: "", notice: "", preparing: "" },
     mine: { listing: null, loading: false, loaded: false, error: "", notice: "", busy: "" },
-    dsh: {
-      snapshot: null, loading: false, loaded: false, busy: "", notice: null,
-      open: new Set(), editing: null, draft: "", draftError: "",
-      source: "", indexUrl: "", market: null,
-    },
   };
 
   const codexPlusExtensionSourceRoutes = {
     community: "/extension-market/community",
     mine: "/extension-market/published",
-    dsh: "/extension-market/dsh",
   };
 
   /** 调宿主路由；后台返回 failed 时抛出它的说明。 */
@@ -46,8 +39,6 @@
       if (force || !codexPlusExtensionSources.community.loaded) void loadCodexPlusCommunity(force);
     } else if (filter === "mine") {
       if (force || !codexPlusExtensionSources.mine.loaded) void loadCodexPlusPublished();
-    } else if (filter === "dsh") {
-      if (force || !codexPlusExtensionSources.dsh.loaded) void runCodexPlusDsh("snapshot", {}, "");
     }
   }
 
@@ -230,7 +221,6 @@
   function renderCodexPlusExtensionSourcePane(filter) {
     if (filter === "community") return renderCodexPlusCommunityPane();
     if (filter === "mine") return renderCodexPlusPublishedPane();
-    if (filter === "dsh") return renderCodexPlusDshPane();
     return "";
   }
 
@@ -308,7 +298,7 @@
   /** 按风险列出的徽标（与管理器 riskBadges 一致）。 */
   function codexPlusRiskBadges(permissions = {}) {
     const badges = [];
-    if (permissions.backend || permissions.dsh) badges.push("后台进程");
+    if (permissions.backend) badges.push("后台进程");
     if (permissions.launchBefore || permissions.launchAfter) badges.push("启动脚本");
     if (permissions.mcpServers?.length) badges.push("MCP");
     if (permissions.hooks?.length || permissions.toolPipeline) badges.push("钩子");
@@ -500,277 +490,11 @@
     return `${renderCodexPlusExtensionSourceNotices(state)}${hint}${body}`;
   }
 
-  // ── dsh 插件 ──────────────────────────────────────────────────────────
-
-  /** 跑一个 dsh 操作：成功后换上新的快照，后台的说明显示在提示条里。返回是否成功。 */
-  async function runCodexPlusDsh(action, payload = {}, busy = action) {
-    const state = codexPlusExtensionSources.dsh;
-    if (state.busy) return false;
-    state.busy = busy || "snapshot";
-    if (action === "snapshot") state.loading = true;
-    codexPlusExtensionSourcesRefresh();
-    try {
-      const snapshot = await codexPlusExtensionSourceCall("dsh", action, payload);
-      state.snapshot = snapshot;
-      if (snapshot.message) state.notice = { tone: "ok", text: snapshot.message };
-      return true;
-    } catch (error) {
-      state.notice = { tone: "error", text: String(error?.message || error) };
-      return false;
-    } finally {
-      state.busy = "";
-      state.loading = false;
-      state.loaded = true;
-      codexPlusExtensionSourcesRefresh();
-    }
-  }
-
-  async function importCodexPlusDshSource(value) {
-    const source = String(value || "").trim();
-    if (!source) return;
-    const answer = await codexPlusAsk({
-      title: "导入 dsh 插件",
-      message: "导入时会在本机运行插件代码来列出它的工具，插件以你的用户权限运行、没有沙箱。只导入你信任的插件。继续吗？",
-      options: [{ value: "import", label: "导入" }],
-    });
-    if (!answer) return;
-    if (await runCodexPlusDsh("import", { source }, "import")) codexPlusExtensionSources.dsh.source = "";
-    codexPlusExtensionSourcesRefresh();
-  }
-
-  async function browseCodexPlusDshIndex() {
-    const state = codexPlusExtensionSources.dsh;
-    const url = state.indexUrl.trim();
-    if (!url || state.busy) return;
-    state.busy = "browse";
-    codexPlusExtensionSourcesRefresh();
-    try {
-      const result = await codexPlusExtensionSourceCall("dsh", "browse_index", { url });
-      state.market = Array.isArray(result.entries) ? result.entries : [];
-      if (!state.market.length) state.notice = { tone: "ok", text: "索引里没有能导入的插件。" };
-    } catch (error) {
-      state.notice = { tone: "error", text: String(error?.message || error) };
-    } finally {
-      state.busy = "";
-      codexPlusExtensionSourcesRefresh();
-    }
-  }
-
-  async function removeCodexPlusDshPlugin(plugin) {
-    const answer = await codexPlusAsk({
-      title: "移除 dsh 插件",
-      message: plugin.managed
-        ? `移除 ${plugin.name}？下载的包会移入 Codex++ 的备份目录。`
-        : `移除 ${plugin.name}？只解除登记，不会删除你的本地目录。`,
-      options: [{ value: "remove", label: "移除" }],
-    });
-    if (answer) await runCodexPlusDsh("remove", { id: plugin.id }, `${plugin.id}:remove`);
-  }
-
-  async function saveCodexPlusDshConfig(plugin, rowId) {
-    const state = codexPlusExtensionSources.dsh;
-    let config = null;
-    if (state.draft.trim()) {
-      try {
-        config = JSON.parse(state.draft);
-      } catch (error) {
-        state.draftError = `不是有效 JSON：${error?.message || error}`;
-        codexPlusExtensionSourcesRefresh();
-        return;
-      }
-    }
-    if (config !== null && (typeof config !== "object" || Array.isArray(config))) {
-      state.draftError = "配置必须是 JSON 对象";
-      codexPlusExtensionSourcesRefresh();
-      return;
-    }
-    if (await runCodexPlusDsh("set_config", { id: plugin.id, rowId, config }, `${plugin.id}:config`)) {
-      state.editing = null;
-      codexPlusExtensionSourcesRefresh();
-    }
-  }
-
-  function codexPlusDshSourceText(source = {}) {
-    if (source.type === "local") return source.path || "";
-    if (source.type === "npm") return `npm: ${source.spec}${source.registry ? `（${source.registry}）` : ""}`;
-    if (source.type === "git") return `git: ${source.url}${source.reference ? `#${source.reference}` : ""}${source.path ? ` (${source.path})` : ""}`;
-    return "";
-  }
-
-  const codexPlusDshStatusLabel = {
-    compatible: "完全兼容", partial: "部分兼容", incompatible: "不兼容", error: "加载失败", disabled: "已停用", skills: "按 skill 导入",
-  };
-
-  function codexPlusDshMappingLabel(target) {
-    return {
-      instructions: "提示词 → instructions",
-      mirror: "会话镜像（钩子 → dsh 会话日志）",
-      commands: "斜杠命令",
-      connection: "前端请求路由",
-      "gateway:request": "每一步的请求 → 网关",
-      "gateway:step": "每一步的请求 → 网关",
-      "gateway:response": "回复流 → 网关",
-      "gateway:instructions": "提示词组装 → 网关",
-      "gateway:error": "失败重试 → 网关",
-    }[target] || `钩子 ${target}`;
-  }
-
-  function renderCodexPlusDshCompanion(companion) {
-    const parts = [];
-    if (companion.instructions) parts.push(companion.staticPrompt ? "系统提示词追加到每次请求的 instructions" : "系统提示词（含动态片段）每次请求求值后追加到 instructions");
-    if (companion.hooks?.length) parts.push(`事件转成 Codex 钩子 ${companion.hooks.join("、")}`);
-    if (companion.gatewayStep) parts.push("每一步的模型请求经网关交给插件（换模型、按步准入、改写工具结果）");
-    if (companion.gatewayResponse) parts.push("回复流经网关交给插件（llm/stream、agent/assistant-stream）");
-    if (companion.gatewayError) parts.push("agent/request-error 经网关决定失败重试");
-    if (companion.commands?.length) parts.push(`斜杠命令 ${companion.commands.map((command) => `/${command.name}`).join(" ")}`);
-    const state = !companion.installed ? "配套拓展包未生成，点「重新分析」重试。"
-      : !companion.scriptsEnabled ? "拓展总开关已关闭，配套拓展包不会运行。"
-      : !companion.enabled ? "配套拓展包已停用。" : "";
-    const notes = [
-      companion.instructions ? "提示词只对经 Codex++ 本地代理 / 网关发出的请求生效。" : "",
-      companion.hooks?.length ? "钩子需在 Codex 的 Hooks 设置里信任「Codex++ 拓展钩子」；插件在常驻进程里运行，内存状态跨事件保留。" : "",
-    ].join("");
-    return `<div class="codex-plus-dsh-companion">配套拓展「${escapeHtml(companion.id)}」：${escapeHtml(parts.join("；"))}。${escapeHtml(notes)}${state ? `<div class="codex-plus-dsh-warning">${escapeHtml(state)}</div>` : ""}</div>`;
-  }
-
-  function renderCodexPlusDshPlugin(plugin) {
-    const state = codexPlusExtensionSources.dsh;
-    const report = plugin.report || {};
-    const rows = report.rows || [];
-    const open = state.open.has(plugin.id);
-    const skillCount = report.skills?.length || 0;
-    const problems = rows.filter((row) => row.status === "incompatible" || row.status === "error").length + (report.diagnostics?.length || 0);
-    const busy = !!state.busy;
-    const id = escapeHtml(plugin.id);
-    const badges = [
-      plugin.version ? codexPlusExtensionBadge(`v${plugin.version}`) : "",
-      report.kind === "bundle" ? codexPlusExtensionBadge("组合包") : "",
-      codexPlusExtensionBadge(`${plugin.toolCount || 0} 个工具`),
-      skillCount ? codexPlusExtensionBadge(`${skillCount} 个 skill`) : "",
-      problems ? codexPlusExtensionBadge(`${problems} 项不兼容`, "warn") : "",
-    ].join("");
-    const source = codexPlusDshSourceText(plugin.source);
-    const head = `
-        <article class="codex-plus-extension-card codex-plus-dsh-plugin"${plugin.enabled ? "" : ' data-dimmed="true"'}>
-          <button type="button" class="codex-plus-extension-card-select" data-codex-dsh-expand="${id}" aria-expanded="${String(open)}" title="${escapeHtml(source)}">
-            <span class="codex-plus-extension-card-icon" data-tone="${plugin.enabled ? "ok" : "off"}" aria-hidden="true">${codexPlusExtensionSourceIcons.plug}</span>
-            <span class="codex-plus-extension-card-copy">
-              <span class="codex-plus-extension-card-heading"><span class="codex-plus-extension-card-title">${escapeHtml(report.title || plugin.name)}</span>${badges}</span>
-              <span class="codex-plus-extension-card-description">${escapeHtml(report.description || source)}</span>
-            </span>
-            <span class="codex-plus-dsh-chevron" data-open="${String(open)}" aria-hidden="true">${codexPlusExtensionSourceIcons.chevron}</span>
-          </button>
-          <div class="codex-plus-extension-card-actions">
-            <button type="button" class="codex-plus-toggle" data-codex-dsh-toggle="${id}" data-enabled="${String(!!plugin.enabled)}" role="switch" aria-checked="${String(!!plugin.enabled)}" aria-label="启用插件 ${escapeHtml(plugin.name)}" title="停用后 Codex 里不再提供这个插件的工具"${busy ? " disabled" : ""}><span></span></button>
-          </div>
-        </article>`;
-    if (!open) return head;
-    const disabled = busy ? " disabled" : "";
-    const actions = [
-      `<button type="button" class="codex-plus-extensions-text-button" data-codex-dsh-action="reinspect" data-codex-dsh-id="${id}"${disabled}>重新分析</button>`,
-      skillCount ? `<button type="button" class="codex-plus-extensions-text-button" data-codex-dsh-action="import_skills" data-codex-dsh-id="${id}"${disabled}>${plugin.importedSkills?.length ? "重新导入 skill" : "导入 skill"}</button>` : "",
-      plugin.mcpJson ? `<button type="button" class="codex-plus-extensions-text-button" data-codex-dsh-copy-mcp="${id}">复制 MCP JSON</button>` : "",
-      `<button type="button" class="codex-plus-extensions-text-button" data-tone="danger" data-codex-dsh-action="remove" data-codex-dsh-id="${id}"${disabled}>移除</button>`,
-    ].join("");
-    const rowHtml = rows.map((row) => {
-      const rowId = escapeHtml(row.id);
-      const configurable = (row.kind === "plugin" && row.status !== "incompatible") || row.status === "disabled";
-      const rowDisabled = (plugin.disabledRows || []).includes(row.id);
-      const editing = state.editing?.plugin === plugin.id && state.editing?.row === row.id;
-      const editor = editing ? `
-              <div class="codex-plus-dsh-config">
-                <textarea data-codex-dsh-draft="true" rows="6" spellcheck="false" aria-label="插件配置（JSON）">${escapeHtml(state.draft)}</textarea>
-                <small>浅合并到组合包里的配置之上；留空表示清除。</small>
-                ${state.draftError ? `<div class="codex-plus-dsh-warning">${escapeHtml(state.draftError)}</div>` : ""}
-                <div class="codex-plus-dsh-config-actions">
-                  <button type="button" class="codex-plus-extensions-detail-button codex-plus-extensions-detail-primary" data-codex-dsh-save-config="${id}" data-codex-dsh-row="${rowId}"${disabled}>保存并重新分析</button>
-                  <button type="button" class="codex-plus-extensions-text-button" data-codex-dsh-cancel-config="true">取消</button>
-                </div>
-              </div>` : "";
-      return `
-            <div class="codex-plus-dsh-row">
-              <div class="codex-plus-dsh-row-head">
-                <span class="codex-plus-dsh-status" data-status="${escapeHtml(row.status)}">${escapeHtml(codexPlusDshStatusLabel[row.status] || row.status)}</span>
-                <strong>${rowId}</strong>
-                ${row.module && row.module !== row.id ? `<code>${escapeHtml(row.module)}</code>` : ""}
-                <span class="codex-plus-dsh-row-actions">${configurable ? `
-                  <button type="button" class="codex-plus-extensions-text-button" data-codex-dsh-edit-config="${id}" data-codex-dsh-row="${rowId}"${disabled}>配置</button>
-                  <button type="button" class="codex-plus-extensions-text-button" data-codex-dsh-row-toggle="${id}" data-codex-dsh-row="${rowId}" data-enabled="${String(rowDisabled)}"${disabled}>${rowDisabled ? "启用此行" : "停用此行"}</button>` : ""}
-                </span>
-              </div>
-              ${row.mappings?.length ? `<div class="codex-plus-dsh-mappings">${row.mappings.map((target) => `<span>${escapeHtml(codexPlusDshMappingLabel(target))}</span>`).join("")}</div>` : ""}
-              ${row.tools?.length ? `<ul class="codex-plus-dsh-tools">${row.tools.map((tool) => `<li><code>${escapeHtml(tool.name)}</code><span>${escapeHtml(tool.description || "")}</span></li>`).join("")}</ul>` : ""}
-              ${[...(row.reasons || []), ...(row.notes || [])].map((text) => `<div class="codex-plus-dsh-reason">${escapeHtml(text)}</div>`).join("")}
-              ${editor}
-            </div>`;
-    }).join("");
-    const skills = skillCount
-      ? `<div class="codex-plus-dsh-line">${escapeHtml(plugin.importedSkills?.length ? `已导入 Skills：${plugin.importedSkills.join("、")}` : `包含 skill：${(report.skills || []).map((skill) => skill.name).join("、")}`)}</div>`
-      : "";
-    const mcp = plugin.mcpJson ? '<div class="codex-plus-dsh-line">包里有 MCP 配置，复制后可在 MCP 设置里用 JSON 导入。</div>' : "";
-    return `${head}
-        <div class="codex-plus-dsh-detail">
-          <div class="codex-plus-dsh-source">${escapeHtml(source)}</div>
-          <div class="codex-plus-dsh-actions">${actions}</div>
-          ${(report.diagnostics || []).map((text) => `<div class="codex-plus-dsh-warning">${escapeHtml(text)}</div>`).join("")}
-          ${rowHtml}
-          ${plugin.companion ? renderCodexPlusDshCompanion(plugin.companion) : ""}
-          ${skills}${mcp}
-        </div>`;
-  }
-
-  function renderCodexPlusDshPane() {
-    const state = codexPlusExtensionSources.dsh;
-    const snapshot = state.snapshot;
-    const plugins = snapshot?.plugins || [];
-    const integration = snapshot?.integration;
-    const busy = state.busy ? " disabled" : "";
-    let banner = "";
-    if (snapshot && !snapshot.toolchain?.node) {
-      banner = '<div class="codex-plus-extensions-banner" data-tone="warn"><div class="codex-plus-extensions-banner-text"><strong>没有找到 Node 运行时</strong><span>请安装 Codex App（自带 Node）或 Node.js 后再导入。</span></div></div>';
-    } else if (integration && !integration.registered) {
-      banner = `<div class="codex-plus-extensions-banner" data-tone="warn"><div class="codex-plus-extensions-banner-text"><strong>dsh 插件 MCP 未接入 Codex</strong><span>${escapeHtml(integration.status === "conflict" ? integration.message : "工具插件需要先把 dsh 插件 MCP 接入 Codex（只写入 Codex++ 托管的一条 MCP 配置）。")}</span></div><button type="button" class="codex-plus-extensions-detail-button" data-codex-dsh-action="connect_codex"${busy || integration.status === "conflict" ? " disabled" : ""}>${state.busy === "connect_codex" ? "正在接入…" : "接入 Codex"}</button></div>`;
-    }
-    const shown = plugins.filter((plugin) => codexPlusExtensionSourceMatches([plugin.name, plugin.id, plugin.report?.title, plugin.report?.description]));
-    const toolTotal = plugins.filter((plugin) => plugin.enabled).reduce((sum, plugin) => sum + (plugin.toolCount || 0), 0);
-    const aside = integration?.registered ? ` <span class="codex-plus-extensions-pane-meta" title="改动在新开 Codex 对话后生效">已接入 Codex · ${toolTotal} 个工具</span>` : "";
-    const list = shown.length
-      ? `<div class="codex-plus-dsh-list">${shown.map(renderCodexPlusDshPlugin).join("")}</div>`
-      : renderCodexPlusExtensionSourceEmpty(state.loading || !state.loaded ? "正在读取 dsh 插件…" : plugins.length ? "没有匹配的插件。" : "还没有导入 dsh 插件。在下面填 npm 包名、git 地址或本地目录。");
-    const intro = "导入 dsh（deepseek-harness）插件：工具插件经 Codex++ 托管的 MCP 在 Codex 里调用，skill 导入 Codex Skills，MCP 配置可一键复制导入；系统提示词与工具前后、回合前后的事件经自动生成的配套拓展转成网关 instructions 与 Codex 钩子。依赖 dsh agent 循环、会话或模型服务的插件无法在 Codex 里运行，会逐项说明原因。";
-    const market = state.market?.length
-      ? `<ul class="codex-plus-dsh-tools codex-plus-dsh-market">${state.market.map((entry, index) => `<li><code>${escapeHtml(entry.title || entry.name)}${entry.version ? ` ${escapeHtml(entry.version)}` : ""}</code><span>${escapeHtml(entry.description || "")}${entry.note ? `（${escapeHtml(entry.note)}）` : ""}</span><button type="button" class="codex-plus-extensions-text-button" data-codex-dsh-import-index="${index}"${busy}>导入</button></li>`).join("")}</ul>`
-      : "";
-    const npmHint = snapshot && !snapshot.toolchain?.npm ? '<div class="codex-plus-extensions-pane-meta">未找到 npm：只能导入本地目录，或不需要额外依赖的 git 仓库。</div>' : "";
-    return `${banner}${renderCodexPlusExtensionSourceNotices(state)}
-      <h2 class="codex-plus-discovery-section-title">已导入 <span class="codex-plus-discovery-section-count">${plugins.length}</span>${aside}</h2>
-      ${list}
-      <h2 class="codex-plus-discovery-section-title" title="${escapeHtml(intro)}">导入插件</h2>
-      <div class="codex-plus-dsh-import">
-        <input type="text" data-codex-dsh-source="true" value="${escapeHtml(state.source)}" spellcheck="false" aria-label="插件来源" placeholder="npm 包名（如 @scope/dsh-tool-x，可加 #registry:地址）、git 地址（可加 #分支&path:子目录）或本地目录绝对路径"${busy} />
-        <button type="button" class="codex-plus-extensions-detail-button codex-plus-extensions-detail-primary" data-codex-dsh-import="true"${busy}>${state.busy === "import" ? "正在导入…" : "导入"}</button>
-      </div>
-      ${npmHint}
-      <details class="codex-plus-dsh-index"${state.market?.length ? " open" : ""}>
-        <summary>从插件市场索引导入</summary>
-        <div class="codex-plus-dsh-import">
-          <input type="text" data-codex-dsh-index-url="true" value="${escapeHtml(state.indexUrl)}" spellcheck="false" aria-label="插件市场索引地址" placeholder="dsh 插件市场索引地址（格式 1 的 JSON），列出后可逐个导入"${busy} />
-          <button type="button" class="codex-plus-extensions-detail-button" data-codex-dsh-browse="true"${busy}>${state.busy === "browse" ? "正在读取…" : "浏览索引"}</button>
-        </div>
-        ${market}
-      </details>`;
-  }
-
   // ── 事件 ──────────────────────────────────────────────────────────────
-
-  function codexPlusDshPluginById(id) {
-    return (codexPlusExtensionSources.dsh.snapshot?.plugins || []).find((plugin) => plugin.id === id) || null;
-  }
 
   /** 拓展页的点击：命中这些分栏的按钮就处理并返回 true。 */
   function handleCodexPlusExtensionSourcesClick(target, event) {
     if (!target?.closest) return false;
-    const dsh = codexPlusExtensionSources.dsh;
     const sortToggle = target.closest("[data-codex-extensions-sort-toggle]");
     if (sortToggle) {
       const filter = sortToggle.getAttribute("data-codex-extensions-sort-toggle");
@@ -807,108 +531,6 @@
       if (action === "deleteRepo") void deleteCodexPlusPublishedRepo(repo);
       else if (action === "unlist") void runCodexPlusPublished(repo, "unlist", `已下架 ${repo}`);
       else if (action === "relist") void runCodexPlusPublished(repo, "relist", `已重新上架 ${repo}，社区列表刷新后可见`);
-      return true;
-    }
-    const expand = target.closest("[data-codex-dsh-expand]");
-    if (expand) {
-      const id = expand.getAttribute("data-codex-dsh-expand");
-      if (dsh.open.has(id)) dsh.open.delete(id);
-      else dsh.open.add(id);
-      codexPlusExtensionSourcesRefresh();
-      return true;
-    }
-    const toggle = target.closest("[data-codex-dsh-toggle]");
-    if (toggle) {
-      const id = toggle.getAttribute("data-codex-dsh-toggle");
-      if (!toggle.disabled) void runCodexPlusDsh("set_enabled", { id, enabled: toggle.getAttribute("data-enabled") !== "true" }, `${id}:toggle`);
-      return true;
-    }
-    const action = target.closest("[data-codex-dsh-action]");
-    if (action) {
-      if (action.disabled) return true;
-      const name = action.getAttribute("data-codex-dsh-action");
-      const id = action.getAttribute("data-codex-dsh-id") || "";
-      if (name === "remove") {
-        const plugin = codexPlusDshPluginById(id);
-        if (plugin) void removeCodexPlusDshPlugin(plugin);
-      } else if (name === "connect_codex") {
-        void runCodexPlusDsh("connect_codex", {}, "connect_codex");
-      } else if (name === "reinspect" || name === "import_skills") {
-        void runCodexPlusDsh(name, { id }, `${id}:${name}`);
-      }
-      return true;
-    }
-    const copy = target.closest("[data-codex-dsh-copy-mcp]");
-    if (copy) {
-      const plugin = codexPlusDshPluginById(copy.getAttribute("data-codex-dsh-copy-mcp"));
-      if (plugin?.mcpJson) {
-        Promise.resolve(navigator.clipboard?.writeText(plugin.mcpJson))
-          .then(() => showToast("MCP JSON 已复制", null), () => showToast("复制失败", { type: "error" }));
-      }
-      return true;
-    }
-    const rowToggle = target.closest("[data-codex-dsh-row-toggle]");
-    if (rowToggle) {
-      const id = rowToggle.getAttribute("data-codex-dsh-row-toggle");
-      const rowId = rowToggle.getAttribute("data-codex-dsh-row");
-      if (!rowToggle.disabled) void runCodexPlusDsh("set_row_enabled", { id, rowId, enabled: rowToggle.getAttribute("data-enabled") === "true" }, `${id}:row:${rowId}`);
-      return true;
-    }
-    const edit = target.closest("[data-codex-dsh-edit-config]");
-    if (edit) {
-      const plugin = codexPlusDshPluginById(edit.getAttribute("data-codex-dsh-edit-config"));
-      const rowId = edit.getAttribute("data-codex-dsh-row");
-      if (plugin) {
-        const current = plugin.configs?.[rowId];
-        dsh.editing = { plugin: plugin.id, row: rowId };
-        dsh.draft = current === undefined ? "{\n  \n}" : JSON.stringify(current, null, 2);
-        dsh.draftError = "";
-        codexPlusExtensionSourcesRefresh();
-      }
-      return true;
-    }
-    if (target.closest("[data-codex-dsh-cancel-config]")) {
-      dsh.editing = null;
-      codexPlusExtensionSourcesRefresh();
-      return true;
-    }
-    const save = target.closest("[data-codex-dsh-save-config]");
-    if (save) {
-      const plugin = codexPlusDshPluginById(save.getAttribute("data-codex-dsh-save-config"));
-      if (plugin && !save.disabled) void saveCodexPlusDshConfig(plugin, save.getAttribute("data-codex-dsh-row"));
-      return true;
-    }
-    if (target.closest("[data-codex-dsh-import]")) {
-      void importCodexPlusDshSource(dsh.source);
-      return true;
-    }
-    if (target.closest("[data-codex-dsh-browse]")) {
-      void browseCodexPlusDshIndex();
-      return true;
-    }
-    const indexImport = target.closest("[data-codex-dsh-import-index]");
-    if (indexImport) {
-      const entry = dsh.market?.[Number(indexImport.getAttribute("data-codex-dsh-import-index"))];
-      if (entry?.source && !indexImport.disabled) void importCodexPlusDshSource(entry.source);
-      return true;
-    }
-    return false;
-  }
-
-  /** 输入框：只记进状态，不重画（重画会丢光标）。 */
-  function handleCodexPlusExtensionSourcesInput(target) {
-    if (!target?.closest) return false;
-    const dsh = codexPlusExtensionSources.dsh;
-    if (target.closest("[data-codex-dsh-source]")) {
-      dsh.source = target.value;
-      return true;
-    }
-    if (target.closest("[data-codex-dsh-index-url]")) {
-      dsh.indexUrl = target.value;
-      return true;
-    }
-    if (target.closest("[data-codex-dsh-draft]")) {
-      dsh.draft = target.value;
       return true;
     }
     return false;

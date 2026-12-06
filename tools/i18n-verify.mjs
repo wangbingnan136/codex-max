@@ -23,9 +23,6 @@ const SRC_FILES = [
   "src/App.tsx",
   "src/AgentCollaborationPage.tsx",
   "src/agent-cache.tsx",
-  "src/components/ProviderPresetSelector.tsx",
-  "src/ClaudeProviderPage.tsx",
-  "src/vlm-test-translation.ts",
 ];
 
 // ── Collect the keys referenced by t()/tf() across the source. ──────────────

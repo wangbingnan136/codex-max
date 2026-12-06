@@ -16,8 +16,6 @@ use serde_json::{Value, json};
 
 use crate::user_scripts::{EXTENSION_API_VERSION, EXTENSION_MANIFEST_FILE, UserScriptManager, validate_extension_id};
 
-/// dsh 导入生成的配套包带这个标记文件，不提供发布入口。
-const DSH_COMPANION_MARKER: &str = "dsh-bridge.json";
 const PUBLISH_DIR: &str = "extension_publish";
 const PUBLISH_STATE: &str = "extension_publish.json";
 const MAX_FILES: usize = crate::extension_discovery::PACKAGE_MAX_FILES;
@@ -59,9 +57,6 @@ fn package_dir(manager: &UserScriptManager, id: &str) -> anyhow::Result<(PathBuf
     let manifest_path = dir.join(EXTENSION_MANIFEST_FILE);
     if std::fs::symlink_metadata(&dir).map(|meta| !meta.is_dir()).unwrap_or(true) || !manifest_path.is_file() {
         bail!("{id} 不是用户拓展包（单文件脚本请先转成拓展包，内置拓展不能发布）");
-    }
-    if dir.join(DSH_COMPANION_MARKER).exists() {
-        bail!("{id} 是 dsh 插件导入生成的配套包，请发布原来的 dsh 插件");
     }
     let manifest: Value = serde_json::from_str(&std::fs::read_to_string(&manifest_path)?)
         .with_context(|| format!("{EXTENSION_MANIFEST_FILE} 不是合法的 JSON"))?;
@@ -281,7 +276,7 @@ pub fn generate_readme(manifest: &Value, repo: &str) -> String {
     if number("schedules") > 0 {
         rows.push(format!("| 定时任务 | {} 条 |", number("schedules")));
     }
-    for (key, label) in [("launchBefore", "启动前脚本"), ("launchAfter", "退出后脚本"), ("dsh", "dsh 插件")] {
+    for (key, label) in [("launchBefore", "启动前脚本"), ("launchAfter", "退出后脚本")] {
         if let Some(script) = permissions.get(key).and_then(Value::as_str) {
             rows.push(format!("| {label} | `{script}` |"));
         }
@@ -296,17 +291,12 @@ pub fn generate_readme(manifest: &Value, repo: &str) -> String {
     }
     for (key, label) in [
         ("toolPipeline", "工具调用管线"),
-        ("gatewayRequest", "网关请求中间件"),
-        ("gatewayResponse", "网关响应中间件"),
-        ("gatewayError", "网关失败重试"),
     ] {
         if number(key) > 0 {
             rows.push(format!("| {label} | {} 个 |", number(key)));
         }
     }
     for (key, label) in [
-        ("gatewayReplaces", "关掉的内置网关环节"),
-        ("providers", "模型供应商"),
         ("tools", "模型工具"),
         ("skills", "Skills"),
         ("agents", "子 Agent"),
@@ -783,7 +773,7 @@ impl Publisher {
                 continue;
             }
             // 旧发布记录没有名称；只读本机清单，不为列表逐个请求 GitHub。
-            // 本机清单读不出来（写坏了、是 dsh 配套包等）时退回显示 ID，不让整个列表报错。
+            // 本机清单读不出来（写坏了等）时退回显示 ID，不让整个列表报错。
             let mut name = record.and_then(|(_, record)| record["name"].as_str().map(str::to_owned));
             if let Some((id, _)) = record
                 && name.is_none()

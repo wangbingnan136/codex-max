@@ -4,7 +4,6 @@ import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { Languages, Moon, Rocket, Sun, AppWindow } from "lucide-react";
 import { keepUserScriptRuntime, managerExtensionPages, managerPageOverrideConflicts, managerPageOverrides, type ManagerExtensionPage } from "./extension-manager-pages";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type SetStateAction } from "react";
-import { Badge as UiBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { rebaseSettingsEdits } from "./settings-rebase";
 import { contextEntriesByKind, type CodexContextEntries } from "./context-config-text";
@@ -62,8 +61,6 @@ import {
   isSuccessStatus,
   normalizeSettings,
   SettingsAutoSave,
-  statusClass,
-  statusLabel,
   stringifyError,
 } from "./app-shared";
 import {
@@ -1282,14 +1279,6 @@ export function App() {
     setNotice({ title, message: t(message), status, action });
   };
 
-  const exitManagerApp = async () => {
-    await call<void>("manager_exit_app");
-  };
-
-  const hideManagerToTray = async () => {
-    await call<void>("manager_hide_to_tray");
-  };
-
   const showResultNotice = (
     title: string,
     result: Pick<CommandResult<unknown>, "message" | "status">,
@@ -1724,7 +1713,6 @@ export function App() {
   };
   // Codex 专属页面提供启动入口。
   const onCodexPage = routeTool(route) === "codex";
-  const activeToolName = toolEntries.find((entry) => entry.id === activeTool)?.name ?? t("当前 Agent");
   // 「Codex 插件」页「本机配置」：config.toml 里的 [plugins.*] 条目（原来在 MCP 页的「管理插件配置」里）。
   const pluginConfigEntries = useMemo(
     () => (liveContextEntries ? contextEntriesByKind(liveContextEntries, "plugin") : []),
@@ -2015,33 +2003,16 @@ export function App() {
   );
 }
 
-/// 清单时间是 ISO 字符串（UTC），按本地时区显示成「2026-10-17 17:46」；解析失败原样返回。
-function formatMarketUpdatedAt(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 /** 某张设置卡片所在的分类（深链「滚到版本与更新」之类）。 */
 function settingsSectionsFor(sectionId: string): string[] {
   const entry = settingsNavEntries(true).find((candidate) => candidate.sections?.includes(sectionId));
   return entry?.sections ?? ["app-settings-general"];
 }
 
-function Badge({ status }: { status: string }) {
-  return <UiBadge className={statusClass(status)} variant="secondary">{statusLabel(status)}</UiBadge>;
-}
-
 function backendSettingsEqual(left: BackendSettings, right: BackendSettings): boolean {
   const { revision: _leftRevision, ...leftValues } = normalizeSettings(left);
   const { revision: _rightRevision, ...rightValues } = normalizeSettings(right);
   return JSON.stringify(leftValues) === JSON.stringify(rightValues);
-}
-
-function parsePort(value: string, fallback: number): number {
-  const parsed = Number.parseInt(value, 10);
-  return Number.isInteger(parsed) && parsed >= 1 && parsed <= 65535 ? parsed : fallback;
 }
 
 function numberOrDefault(value: string, fallback: number) {

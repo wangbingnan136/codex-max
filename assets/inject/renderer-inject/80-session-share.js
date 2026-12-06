@@ -1,27 +1,3 @@
-  function normalizeWorkspacePath(path) {
-    const normalized = String(path || "").trim().replace(/\\/g, "/").replace(/\/+$/, "");
-    return normalized || String(path || "").trim();
-  }
-
-  function sameWorkspacePath(left, right) {
-    const leftPath = normalizeWorkspacePath(left);
-    const rightPath = normalizeWorkspacePath(right);
-    return !!leftPath && !!rightPath && leftPath === rightPath;
-  }
-
-  function displayProjectName(path) {
-    const trimmed = String(path || "").replace(/\/+$/, "");
-    return trimmed.split(/[\\/]+/).filter(Boolean).pop() || trimmed || "未命名项目";
-  }
-
-  function normalizeProjectLabel(value) {
-    return String(value || "").replace(/\s+/g, " ").trim();
-  }
-
-  function projectsSection() {
-    return document.querySelector('[data-app-action-sidebar-section-heading="Projects"]');
-  }
-
   async function refreshRecentConversationsForHost() {
     try {
       const signals = await loadOptionalCodexAppModule("app-server-manager-signals-");
@@ -163,10 +139,6 @@
     if (!(node instanceof Element)) return false;
     const rect = node.getBoundingClientRect?.();
     return !!rect && rect.width > 0 && rect.height > 0;
-  }
-
-  function normalizedElementText(node) {
-    return (node?.innerText || node?.textContent || "").replace(/\s+/g, " ").trim();
   }
 
   function escapeHtml(value) {

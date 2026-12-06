@@ -33,7 +33,6 @@ import {
   autoTakeoverView,
   SettingsAutoSave,
   StatusBadge,
-  statusLabel,
   stringifyError,
   TaskProgressBox,
   ToggleVisual,

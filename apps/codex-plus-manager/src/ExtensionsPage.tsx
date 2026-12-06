@@ -1,7 +1,7 @@
 // 拓展页（用户脚本、脚本市场、内置拓展）与启动急救页。
 import { invoke } from "@tauri-apps/api/core";
-import { Blocks, Check, Download, Loader2, PowerOff, RefreshCw, RotateCcw, Settings, Sparkles, Trash2, AppWindow, Upload } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Blocks, Check, Download, PowerOff, RefreshCw, Settings, Sparkles, Trash2, AppWindow, Upload } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { isGitHubRepositoryHomepage } from "./github-repository";
 import { CommunityExtensionsPanel, type CommunitySort } from "./CommunityExtensionsPanel";
 import { AppSelect } from "./AppSelect";
@@ -15,10 +15,7 @@ import { TopbarActions } from "./TopbarActions";
 import { defaultMarketSort, localScriptState, parseMarketTime, relativeAge, sortMarketScripts, type LocalScriptState, type ScriptMarketSort } from "./script-market-model";
 import { Menu, MenuItem } from "./ManagementPages";
 import {
-  builtinSettingValue,
   enhancementItem,
-  isEnhancementItemMasterGated,
-  type EnhancementSettingItem,
 } from "./enhancement-catalog";
 import { getLanguage, t, tf } from "@/i18n";
 import { CxBadge, CxBanner, CxCard, CxEmpty, CxFilters, CxRow, CxSection, CxStatusIcon, CxToolbar } from "./cx-layout";
@@ -27,7 +24,7 @@ import * as AgentCx from "./cx-layout"; // cx-pages:agents：Agent 页面在函�
 import type { Actions, BackendSettings, BuiltinExtension, ScriptMarketItem, ScriptMarketResult, SettingsResult, UserScriptInventory } from "./app-types";
 import type { ManagerExtensionPage, ManagerPageConflict } from "./extension-manager-pages";
 import { isKnownRoute, routeTitle } from "./routes";
-import { AutoSaveStatus, enhancementPlatform, ToggleVisual, useEnhanceAutoSave } from "./app-shared";
+import { AutoSaveStatus, ToggleVisual, useEnhanceAutoSave } from "./app-shared";
 
 const SCRIPT_MARKET_REPOSITORY_URL = "https://github.com/BigPizzaV3/CodexPlusPlusScriptMarket";
 
@@ -49,7 +46,7 @@ export function EnhanceScreen({
   launchPending: boolean;
   actions: Actions;
 }) {
-  const { CxBadge, CxBanner, CxCard, CxRow, CxSection, CxStatusIcon } = AgentCx;
+  const { CxBanner, CxCard, CxSection } = AgentCx;
   const onFormChange = applyForm;
   const autoSave = useEnhanceAutoSave(dirty, form, actions.autoSaveSettings);
   const masterEnabled = form.enhancementsEnabled;
@@ -398,17 +395,6 @@ function MarketScriptCard({
   );
 }
 
-// 增强页的一组开关：卡片外的小标题（分组说明收进悬停）+ 一张卡，卡里一行一项。
-function FeatureGroup({ title, detail, children, id, hidden = false }: { title: string; detail: string; children: ReactNode; id?: string; hidden?: boolean }) {
-  const { CxCard, CxSection } = AgentCx;
-  if (hidden) return null;
-  return (
-    <CxSection className="cx-feature-group" id={id} title={<span title={detail || undefined}>{title}</span>}>
-      <CxCard className="cx-feature-card">{children}</CxCard>
-    </CxSection>
-  );
-}
-
 function FeatureToggle({
   title,
   detail,
@@ -633,12 +619,8 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
     pkg?.tools?.length ? { text: tf("模型工具：{0}", [pkg.tools.join("、")]) } : null,
     pkg?.backend ? { text: t("常驻后台") } : null,
     pkg?.services?.length ? { text: tf("提供服务：{0}", [pkg.services.join("、")]) } : null,
-    pkg?.providers?.length ? { text: tf("模型供应商：{0}", [pkg.providers.map((provider) => provider.name || provider.id).join("、")]) } : null,
     pkg?.toolPipeline && (pkg.toolPipeline.preExecute || pkg.toolPipeline.execute || pkg.toolPipeline.postExecute)
       ? { text: tf("工具管道：{0}", [joined([pkg.toolPipeline.preExecute && t("改参数"), pkg.toolPipeline.execute && t("代为执行"), pkg.toolPipeline.postExecute && t("改结果")])]) }
-      : null,
-    pkg?.gatewayRequest || pkg?.gatewayResponse || pkg?.gatewayError
-      ? { text: tf("网关中间件：{0}", [joined([!!pkg.gatewayRequest && t("请求"), !!pkg.gatewayResponse && t("响应流"), !!pkg.gatewayError && t("失败重试")])]) }
       : null,
     pkg?.codex?.skills?.length ? { text: tf("技能：{0}", [pkg.codex.skills.join("、")]) } : null,
     pkg?.codex?.agents?.length ? { text: tf("子 agent：{0}", [pkg.codex.agents.join("、")]) } : null,
@@ -653,7 +635,6 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
       ? { text: tf("启动前后：{0}", [joined([!!pkg.launch.before && t("启动前脚本"), !!pkg.launch.after && t("退出后脚本"), !!pkg.launch.args?.length && tf("启动参数 {0}", [pkg.launch.args.join(" ")])])]) }
       : null,
     pkg?.preload?.scripts ? { text: t("页面最早期脚本") } : null,
-    pkg?.gatewayReplaces?.length ? { text: tf("关掉内置网关环节：{0}", [pkg.gatewayReplaces.join("、")]) } : null,
     pkg?.replaces?.length ? { text: tf("顶替内置拓展：{0}", [pkg.replaces.join("、")]) } : null,
     pkg?.managerPage?.replaces?.length ? { text: tf("顶替管理器页面：{0}", [pkg.managerPage.replaces.map(managerRouteLabel).join("、")]) } : null,
     pkg?.routes?.length ? { text: tf("数据路由：{0}", [pkg.routes.join("、")]) } : null,

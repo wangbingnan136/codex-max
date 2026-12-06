@@ -18,12 +18,12 @@
     {
       "name": "20-menu.js",
       "description": "Codex++ 菜单、Codex 资源模块定位、原生设置读写与服务层级判定",
-      "lines": 541
+      "lines": 522
     },
     {
       "name": "30-service-tier.js",
       "description": "请求桥接（拓展 codex/request 中间件入口）、原生调度器定位与后端设置读取",
-      "lines": 231
+      "lines": 233
     },
     {
       "name": "40-backend-settings.js",
@@ -48,7 +48,7 @@
     {
       "name": "60-session-runtime.js",
       "description": "会话身份与行读取、滚动位置恢复、后端桥接等共用运行时",
-      "lines": 1445
+      "lines": 1427
     },
     {
       "name": "60-app-server-runtime.js",
@@ -58,7 +58,7 @@
     {
       "name": "80-session-share.js",
       "description": "会话运行时工具：提示条、会话删除与撤销、Markdown 导出",
-      "lines": 710
+      "lines": 682
     },
     {
       "name": "81-capacity-auto-retry.js",

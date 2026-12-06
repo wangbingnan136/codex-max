@@ -143,15 +143,6 @@ export function managerBuiltinCards(
   ];
 }
 
-/** 设置字段的值；嵌套字段用点号（tools.codex.enabled）。 */
-export function builtinSettingValue(settings: object, path: string): unknown {
-  return path.split(".").reduce<unknown>((value, key) => (value && typeof value === "object" ? (value as Record<string, unknown>)[key] : undefined), settings);
-}
-
-export function isEnhancementItemMasterGated(item: EnhancementSettingItem): boolean {
-  return item.masterGated !== false;
-}
-
 /** 清单里所有会经 t() 翻译的中文文案，供 i18n 校验使用。 */
 export function enhancementCatalogStrings(catalog = enhancementCatalog): string[] {
   const strings = new Set<string>();

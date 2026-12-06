@@ -41,20 +41,6 @@
     return rows;
   }
 
-  function archivedSessionRows() {
-    if (!archivePageHintVisible()) return [];
-    return sessionRows().filter((row) => row.querySelector('button[aria-label="取消归档对话"]') || row.outerHTML.includes("取消归档") || row.outerHTML.includes("unarchive"));
-  }
-
-  function archivedRows() {
-    if (!archivePageHintVisible()) return [];
-    return [...archivedSessionRows(), ...archivedPageRows()];
-  }
-
-  function archivedPageVisible() {
-    return archivePageHintVisible() && archivedRows().length > 0;
-  }
-
   function isClientNewThreadId(value) {
     return /^(?:local:)?client-new-thread:/i.test(String(value || "").trim());
   }
@@ -1439,7 +1425,3 @@
     return await call(method, params);
   }
 
-  async function getCodexGlobalState(key) {
-    const result = await codexStateCall("get-global-state", { params: { key } });
-    return result && Object.prototype.hasOwnProperty.call(result, "value") ? result.value : result;
-  }

@@ -242,7 +242,6 @@ pub fn manifest_permissions(manifest: &Value) -> Value {
             }
         }
     }
-    let gateway = manifest.get("gateway");
     let backend = manifest.get("backend");
     let launch = manifest.get("launch");
     let pipeline = manifest.get("toolPipeline");
@@ -271,11 +270,6 @@ pub fn manifest_permissions(manifest: &Value) -> Value {
         "mcpServers": mcp_servers,
         "hooks": hooks,
         "toolPipeline": pipeline_steps,
-        "gatewayRequest": count(gateway.and_then(|gateway| gateway.get("request"))),
-        "gatewayResponse": count(gateway.and_then(|gateway| gateway.get("response"))),
-        "gatewayError": count(gateway.and_then(|gateway| gateway.get("error"))),
-        "gatewayReplaces": strings(gateway.and_then(|gateway| gateway.get("replaces"))),
-        "providers": names(manifest.get("providers")),
         "tools": names(manifest.get("tools")),
         "skills": strings(manifest.get("skills")),
         "agents": names(manifest.get("agents")),

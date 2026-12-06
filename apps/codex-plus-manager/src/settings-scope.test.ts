@@ -59,7 +59,6 @@ test("标题：设置模式用分类名，Agent 自己的页面和其余页面�
   // Agent 自己的页面：Agent 名字在侧栏，标题直接是页面名（概览、内置拓展…）。
   assert.match(entry, /\?\.label \?\? routeTitle\(route\)\r?\n\s*: routeTitle\(route\);/);
   assert.match(entry, /<h1 title=\{[^\n]*\}>\{pageTitle\}<\/h1>/);
-  assert.match(entry, /const activeToolName = toolEntries\.find/);
 });
 
 test("使用模式已经取消：页面不再按模式隐藏，也没有顺带关掉供应商配置切换的逻辑", () => {

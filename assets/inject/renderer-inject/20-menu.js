@@ -273,21 +273,6 @@
       : null;
   }
 
-  async function codexSettingStorageModule() {
-    const errors = [];
-    for (const assetPrefix of ["setting-storage-", "app-initial-"]) {
-      try {
-        const module = await loadCodexAppModule(assetPrefix);
-        const settingStorage = codexSettingStorageFromModule(module, assetPrefix);
-        if (settingStorage) return settingStorage;
-        errors.push(`${assetPrefix}: setting exports unavailable`);
-      } catch (error) {
-        errors.push(`${assetPrefix}: ${error?.message || String(error)}`);
-      }
-    }
-    throw new Error(`Codex setting-storage 接口不可用 (${errors.join("; ")})`);
-  }
-
   // issue #686：Codex 设置页「主页建议」（旧名 Context-aware suggestions）只对 ChatGPT 订阅 /
   // API Key 登录显示，中转模式下整行隐藏，用户关不掉，后台仍按这个设置持续生成建议、耗 token。
   // 设置键是 `ambient-suggestions-enabled`（默认开启）：Codex 自己的开关、首页取建议、主进程的
@@ -501,10 +486,6 @@
       if (oldest === undefined) break;
       codexServiceTierThreadModels.delete(oldest);
     }
-  }
-
-  function codexServiceTierModelForRequest(params, modelHint = "") {
-    return codexServiceTierModelFromValue(params) || codexServiceTierModelFromValue(modelHint) || codexServiceTierCurrentModelName();
   }
 
   function codexServiceTierFastSupportedForModel(modelName) {

@@ -60,12 +60,6 @@ export const VERSION_FILES = [
     read: (text) => JSON.parse(text).version,
     bump: (text, from, to) => text.replace(`"version": "${from}"`, `"version": "${to}"`),
   },
-  {
-    // 浏览器演示页里写死的「当前版本」，不影响打包，但发版时一直跟着改。
-    file: "apps/codex-plus-manager/web-preview/tauri-web-shim.ts",
-    read: (text) => text.match(/current_version: "([^"]+)"/)?.[1],
-    bump: (text, from, to) => text.replaceAll(`"${from}"`, `"${to}"`),
-  },
 ];
 
 function isWorkspaceLockBlock(block) {

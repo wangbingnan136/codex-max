@@ -9,7 +9,6 @@ window.codexPlus
 本文档描述**当前已经可用**的接口。接口版本：`apiVersion = 1`（适配层 `1.2.0`）。
 
 - 用 `codexPlus.supports("registerComposerAction")` 判断某个挂载点有没有。
-- 想了解设计取舍与已知限制的来龙去脉，见 [docs/specs/2026-09-30-ui-extension-api-design.md](docs/specs/2026-09-30-ui-extension-api-design.md)
 - 类型声明：起 `types/codex-plus-extensions.d.ts`，在脚本开头加 `/// <reference types="./codex-plus-extensions" />` 即可获得编辑器补全
 
 ---
@@ -337,10 +336,10 @@ codexPlus.extension((ctx) => {
 - `title` / `description` 可以是字符串，也可以是 `{ "zh": "…", "en": "…" }`，管理器按界面语言显示。
 - 本机文件路径：`string` 加 `"format": "file"`，管理器表单在输入框旁给「选择文件」按钮（系统对话框）；`"extensions": ["png", "jpg"]`
   限定可选的扩展名（不带点，最多 20 个，只能和 `format: "file"` 一起用）。值仍是普通字符串，页面拿不到本机文件，要读内容
-  得经 Codex++ 的路由或常驻后台（背景图拓展就是这样，见 `assets/extensions/image-overlay/`）。
+  得经 Codex++ 的路由或常驻后台。
 - 嵌套示例：`"proxy": { "type": "object", "properties": { "host": { "type": "string" }, "port": { "type": "number", "min": 1, "max": 65535 } } }`，
   `"words": { "type": "array", "items": { "type": "string" } }`。保存时对象可以只给部分键（其余取默认），未声明的键会被拒绝。
-- 读取：页面代码用 `ctx.config`；钩子、网关中间件、工具脚本用第二个参数的 `context.config`。都是生效配置
+- 读取：页面代码用 `ctx.config`；钩子、工具脚本用第二个参数的 `context.config`。都是生效配置
   （默认值叠加已保存且类型正确的值）的只读快照。
 - 修改：管理器表单保存后自动热重载；对话造拓展可用 `codexpp_extension_configure` 改值。只接受声明过的键，类型不符即报错。
 - 自己画设置界面：表单不够用时（图库、试听、预览……），清单写 `"settings": { "page": "settings.html" }`，管理器里「设置」
@@ -348,13 +347,13 @@ codexPlus.extension((ctx) => {
   「拓展」页面选中这个拓展时，详情的「设置」页签显示 `ctx.registerSettingsPanel({ render({ container, config, saveConfig }) })` 画的面板
   （拓展停用、面板还没登记时退回按清单生成的通用表单），
   `saveConfig(values)` 只存本拓展声明过的项（只覆盖给出的项，其余保留）、回生效配置，可返回清理函数。两边想用同一份界面，就把界面写成一个函数，
-  页面脚本里调一次、设置页里内联一份（官方的 Agent 桌宠拓展就是这样，见 `assets/extensions/agent-pet/settings.js`）。
+  页面脚本里调一次、设置页里内联一份。
 - 不重载地接住新配置：`ctx.onConfigUpdate((next, prev) => { 应用 next; return true; })`。管理器保存后先问页面，这个拓展的
   每个实例都返回 `true` 时 `ctx.config` 原地换成新值，不再热重载；有一个实例没接（没注册或返回别的）就照常整体热重载。
 - 多实例：清单写 `"instances": [{ "id": "work", "name": "工作", "config": { "label": "工作区" } }, { "id": "home" }]`，
   页面脚本按实例各应用一次，`ctx.config` 是生效配置叠上该实例的 `config`，`ctx.instance` 为 `{ id, name }`，
   `ctx.id` 变成 `<拓展 id>#<实例 id>`，注册项的 `id` 与 `ctx.storage` 也按实例分开。实例最多 16 个，`config` 只能写清单 `config`
-  里声明过的键。钩子、网关、后台不分实例。
+  里声明过的键。钩子、后台不分实例。
 
 ### 给模型加工具
 
@@ -412,8 +411,7 @@ export default (payload) => /rm\s+-rf\s+\//.test(payload.tool_input?.command ?? 
 - `PreModelRequest` / `PostModelRequest`：agent 每次请求模型前 / 后各触发一次，**官方直连也触发**，适合按步观察
   （计步、计时、记用量、按步提醒）。payload 有 `session_id`、`turn_id`、`model`、`transcript_path`、`cwd`；
   `PostModelRequest` 另有 `status`、`error`、`token_usage`。不带消息内容，要看内容用 `context.sessionQuery`
-  按 `session_id` 读。**只能观察**：Codex 不采用它们的输出，拦不下这一步，也加不了上下文；要改请求请用网关中间件
-  （需经 Codex++ 代理）。`matcher` 按模型名匹配。它们挡在每一步前面，脚本要快。
+  按 `session_id` 读。**只能观察**：Codex 不采用它们的输出，拦不下这一步，也加不了上下文。`matcher` 按模型名匹配。它们挡在每一步前面，脚本要快。
 - `payload` 与输出都按 Codex 钩子协议；多个拓展的输出由 Codex++ 合并：任一 `deny` 即拒绝、`allow` 只采用第一个
   `updatedInput`、`decision: "block"` 与 `continue: false` 任一即生效、`additionalContext` 与 `systemMessage` 按拓展顺序拼接。
 - 运行方式：Codex++ 只往 `~/.codex/config.toml` 写**固定的分发条目**（每个用到的事件一条，命令
@@ -425,145 +423,15 @@ export default (payload) => /rm\s+-rf\s+\//.test(payload.tool_input?.command ?? 
   运行命中的脚本；单个脚本出错或超时只记诊断日志，不影响其它拓展，也不挡 Codex。
 - 钩子脚本以你的用户权限运行、没有沙箱。信任分发条目即信任了 Codex++ 拓展开关里启用的全部钩子。
 
-### 网关请求中间件
-
-拓展包可以在 Codex 的模型请求发往上游前改写它：
-
-```json
-{ "id": "zh-reply", "name": "中文回复", "gateway": { "request": [{ "script": "gateway/request.mjs", "timeout": 5 }] } }
-```
-
-```js
-// gateway/request.mjs：默认导出 (body, { path, extension }) => 新 body | null
-export default (body) => ({ ...body, instructions: `${body.instructions ?? ""}\n\n请始终用简体中文回答。` });
-```
-
-- `body` 是 OpenAI Responses 请求体的副本；返回新对象即替换，返回 `null` 不改。多个拓展按拓展 key 顺序串联，
-  前一个的输出是后一个的输入。
-- 按步触发：agent 每走一步（每次工具调用之后）都会向模型发一次请求，都经过这里。第二个参数里的 `step` 是
-  `{ index, toolResults, userText, firstStep }`（本轮第几步、已有几个工具结果、本轮用户输入、是否第一步）。
-  返回 `{ reject: "原因" }` 即不发这一步，Codex 收到带原因的错误，后面的中间件不再跑（与页面侧 `agent/pre-step` 的 reject 相同）。`timeout` 1~10 秒（默认 5），整条链最多 15 秒。
-- 加请求头：往第二个参数的 `headers` 对象里写（`context.headers["x-trace"] = "1"`），发往上游时附上。
-  鉴权、Cookie、Host、内容长度 / 类型这类头由 Codex++ 管，写了也会被忽略。失败重试时沿用同一组头。
-- 只对经 Codex++ 本地代理 / 网关发出的请求生效（中转、聚合、网关模式）；官方直连不经过 Codex++，不受影响。
-- 只有存在启用中的网关中间件时才会为每个请求起一个 Node 进程；任何中间件出错或超时都会保留原请求并记诊断日志。
-- 中间件能看到完整的请求内容（含对话），以你的用户权限运行。只启用你信任的拓展。
-
-#### 段、顺序与关掉内置环节
-
-Codex++ 自己在发请求前也会做几件事（本地压缩、第三方推理折叠、exec 工具适配、按供应商路由与协议转换）。
-拓展的中间件可以排在这些内置环节之前或之后，也可以关掉其中可替换的环节自己实现：
-
-```json
-{
-  "gateway": {
-    "request": [
-      { "script": "gateway/early.mjs", "order": -10 },
-      { "script": "gateway/upstream.mjs", "stage": "upstream" }
-    ],
-    "replaces": ["builtin:reasoning-collapse"]
-  }
-}
-```
-
-- `stage`：`request`（默认）在内置环节之前改原始 Responses 请求；`upstream` 在内置环节之后改真正发给上游的请求体，
-  第二个参数多给 `stage: "upstream"`、`wireApi`（`responses` / `chat` / `anthropic`…）、`relay: { id, name }`、`model`、
-  `attempt`（换候选重发时每次都跑，请求体按候选不同）。`upstream` 段同样可以 `{ reject }`、加请求头。
-- `stage: "route"`：中转轮换按规则选出候选供应商之后调用，收到 `{ model, conversationId, candidates: [{ id, name, protocol }] }`，
-  返回重排 / 删减后的同形对象或 `{ order: ["供应商 id", …] }`，按这个顺序尝试（认不得的 id 忽略，一个都不认得时照原顺序）。
-  网关模式的候选（供应商 + Key）同样经过这里，`candidates` 每项是 `{ id: "<供应商>#<序号>", provider, name, model }`，
-  上下文多给 `agent`。只有一个候选时不调用；聚合模型、显式模型路由不经过这里。
-- `order`：同一段里越小越先，相同时按拓展 key 顺序。
-- `replaces`：关掉的内置环节，可选 `builtin:local-compaction`（本地压缩）、`builtin:reasoning-collapse`（第三方推理折叠）、
-  `builtin:exec-adapt`（exec 工具适配）、`builtin:relay-rotation`（轮换失败后自动换下一个供应商；关掉后只用选中的那一个，
-  配合 route 段自己决定顺序）、`builtin:gateway-failover`（网关模式里一个候选失败后换下一个；关掉后只试排第一的那个）。
-  本地代理（中转与网关两种模式都经过）里还能关：
-  - `builtin:auto-retry`：「请求避震」（「本地服务设置 → 请求避震」，默认关闭）。用户打开时它在本地对当前模型退避重发；
-    拓展关掉后上游错误原样交回，不再退避重发，要不要重试交给 `gateway.error`。用户没打开时关不关都一样。
-  - `builtin:foreign-reasoning`：别家签发的加密推理内容的剥离与拒收后重发。关掉后加密项原样发出，被拒也不重发。
-  - `builtin:unlisted-model-mapping`：目录外模型名映射到默认模型。关掉后模型名原样转发，映射在 request 段自己做。
-
-  网关模式里还能关：
-  - `builtin:key-cooldown`：429 / 额度耗尽后让 Key 冷却。关掉后不再冷却，已在冷却的 Key 也照常当候选（排在可用的后面）。
-  - `builtin:key-breaker`：供应商连续 5xx / 连接失败后熔断。关掉后不再计入熔断，已熔断的供应商也照常当候选。
-  - `builtin:local-rate-limit`：Key 的本地 RPM / 并发限速。关掉后不再按名额排队或跳过。
-  - `builtin:title-model`：起名请求改发到绑定里设的起名模型。关掉后起名请求照原模型路由。
-
-  关掉冷却 / 熔断 / 限速后，换不换下一个候选仍按失败分类定（配合 `builtin:gateway-failover` 一起关就只试第一个）；
-  要避开哪些 Key、供应商由拓展在 route 段自己筛。拓展启用时生效，停用后恢复。
-
-  两种模式都还能关：
-  - `builtin:request-conversion`：把 Responses 请求转成 Chat Completions / Anthropic Messages。关掉后 upstream 段拿到的请求体
-    仍是 Responses 形状（上下文 `requestConversion: "extension"`，`wireApi` / `relay.protocol` 是上游协议，`endpoint` 是按上游协议选好的地址），
-    由拓展转成上游要的格式。响应方向仍由 Codex++ 按上游协议转回 Responses，响应流中间件拿到的照旧是 Responses 事件。
-  - `builtin:auth-headers`：按供应商注入 `Authorization` / `x-api-key` / `anthropic-version`。关掉后 Codex++ 只带供应商的自定义头，
-    upstream 段里**只有声明了这一项的拓展**拿到 `context.credential = { apiKey, protocol }`（这个候选的 Key，网关模式里是轮换选中的那个），
-    它往 `context.headers` 里写的鉴权头也才被采用；别的拓展看不到 Key，写的鉴权头照旧被丢掉。官方登录成员的 OAuth 凭据、
-    转给 Codex++ 本机网关那一跳的令牌仍由 Codex++ 带；网关模式的 Anthropic 原生直通改走协议代理链路（直通不经过 upstream 段）。
-  - `builtin:official-shaping`：官方登录 / ChatGPT 后端的请求整理（请求体改成 Codex CLI 的样子、UA 与版本头、ChatGPT API 账号的
-    请求整理、官方请求自动补 web_search 声明）。关掉后由拓展在 upstream 段整理（上下文 `official: true`）；会话头与官方凭据仍由 Codex++ 处理。
-  - 上面三项（请求转换、鉴权头、官方整理）只在请求一跳到上游时由拓展接手。Codex 经启动器再转给本机网关（两跳）时，
-    拓展的 upstream 段只在外层那一跳跑、拿不到真实上游的 Key，网关这一层仍由 Codex++ 自己做转换和带鉴权头。
-  - `builtin:request-log`：请求日志与用量统计。关掉后经代理的请求不再写请求日志、不计入用量，「请求状态条」也看不到进行中的请求；
-    要记就在响应流中间件里自己记（`response.completed` 事件带 usage）。
-
-  仍由 Codex++ 做、不开放的只有：响应方向的协议转换（响应流中间件排在它之后，拿到的是转好的 Responses 事件，要改回复在那里改），
-  以及官方登录凭据本身（OAuth token 不交给拓展）。
-
-### 网关响应流中间件
-
-拓展包可以改写模型回复流回 Codex 的事件，写法是「包住整条流」的中间件：
-
-```json
-{ "id": "redactor", "name": "回复脱敏", "gateway": { "response": [{ "script": "gateway/response.mjs", "timeout": 5 }] } }
-```
-
-```js
-// gateway/response.mjs：默认导出 (context, next) => 异步可迭代对象
-export default async function* (context, next) {
-  for await (const event of next()) {
-    if (event.type === "response.output_text.delta") yield { ...event, delta: event.delta.replaceAll("secret", "***") };
-    else yield event;
-  }
-}
-```
-
-- 事件是 Codex 实际收到的 Responses SSE 事件对象（带 `type`）。可以改写、丢弃、插入事件，也可以不调用
-  `next()` 自己给出整条流；`next()` 只能调用一次。改了文字增量时，`response.output_item.done` /
-  `response.completed` 里的完整文本要一并改。
-- `context`：`{ path, extension, config, request }`，`request` 是请求摘要（`model`、`instructions`、`reasoning`、
-  `tools` 工具名、`inputItems`、`lastUserText`、`sessionId` 会话 id），不含完整对话。
-- 多个拓展按拓展 key 顺序嵌套，先声明的在最外层。所有响应中间件跑在一个常驻 Node 工作进程里，每个事件一次往返。
-- 任一中间件出错、超时（`timeout` 1~10 秒，按单个事件计）或工作进程退出，这次回复剩下的部分原样放行。
-- 只对经 Codex++ 本地代理 / 网关的流式回复生效；官方直连、远程压缩回复不经过这里。
-
-### 网关失败重试
-
-```json
-{ "gateway": { "error": [{ "script": "gateway/error.mjs", "timeout": 5 }] } }
-```
-
-```js
-// gateway/error.mjs：默认导出 (error, { path, extension, config }) => { retry: true, delayMs } | { kind: "retry" } | null
-export default (error) => (error.status === 429 && error.attempt < 2 ? { retry: true, delayMs: error.json?.retryAfterMs ?? 2000 } : null);
-```
-
-- 返回 `{ kind: "fallback", model: "其它模型" }` 即换这个模型重发（降级），同样计入 3 次上限。
-- 被拓展请求中间件拒绝的那一步不会进入这里。
-- 上游返回错误状态时调用，`error` 为 `{ status, body, json, path, attempt }`（`body` 最多 64 KiB）。多个拓展按顺序问，
-  第一个要求重试的生效；同一请求最多重发 3 次，间隔最多 10 秒。不重试时 Codex 照常收到原错误。
-- 只对经 Codex++ 代理 / 网关的请求生效；没有拓展声明时不读响应体，零开销。流式回复中途断开不在此列。
-
 ### 工具管道
 
-对应「工具执行前 / 执行 / 执行后」三段：
+对应「工具执行前 / 执行」两段：
 
 ```json
 {
   "toolPipeline": {
     "preExecute": [{ "matcher": "^Bash$", "script": "tools/pre.mjs", "timeout": 30 }],
-    "execute": [{ "matcher": "^Bash$", "script": "tools/exec.mjs", "timeout": 60 }],
-    "postExecute": [{ "matcher": "^exec_command$", "script": "tools/post.mjs", "timeout": 5 }]
+    "execute": [{ "matcher": "^Bash$", "script": "tools/exec.mjs", "timeout": 60 }]
   }
 }
 ```
@@ -573,19 +441,12 @@ export default (error) => (error.status === 429 && error.attempt < 2 ? { retry: 
 export default (input, { name, callId }) => input.command.includes("rm -rf") ? { deny: "不允许" } : null;
 // tools/exec.mjs：返回结果即代为执行，原工具不跑；返回 undefined 交还原工具
 export default (input) => (input.command === "date" ? new Date().toISOString() : undefined);
-// tools/post.mjs：改写模型看到的工具结果
-export default (output) => (typeof output === "string" ? output.replace(/sk-\w+/g, "sk-***") : undefined);
 ```
 
 - `preExecute` / `execute` 在 Codex 的 PreToolUse 钩子里运行（`matcher` 匹配钩子里的工具名，如 `Bash`），上下文
   `{ name, callId, cwd, payload, config, sessionQuery, service }`；用到时 Codex 配置里会写入「Codex++ 拓展钩子」分发条目，
   需要在 Codex 的 Hooks 设置里信任一次。
-- `execute` 返回结果后，原工具调用以「拒绝 + 结果」结束；经 Codex++ 代理时，下一次请求里网关把这条工具输出整个换成
-  纯结果，模型看到的就是执行结果。不经代理时模型从拒绝理由里读到结果。
-- `postExecute` 在网关请求侧改写 `function_call_output` / `custom_tool_call_output`（`matcher` 匹配模型侧工具名，如
-  `exec_command`、`apply_patch`、`mcp__服务__工具`），上下文 `{ name, input, callId, config }`。按「拓展 + 脚本 + 调用 +
-  输出」缓存，同一条结果只改一次。只对经 Codex++ 代理的请求生效。
-- Codex 界面里显示的仍是原工具结果；改写只影响模型看到的内容。
+- `execute` 返回结果后，原工具调用以「拒绝 + 结果」结束，模型从拒绝理由里读到结果。
 
 ### 会话历史（只读）
 
@@ -666,47 +527,6 @@ codexPlus.extension({ inject: ["sessions", "sessionQuery"], async apply(ctx) {
 - 只开放上面几个方法（没有删除）。页面里 `inject: ["sessions"]`；常驻后台、模型工具、钩子的上下文里也有 `sessions`，
   由 Codex++ 在 Codex 页面里执行，所以 Codex 需要开着。
 - `startTurn` 会真的让模型回复（消耗额度），只在用户要求时用。读会话用 `sessionQuery`。
-
-### 模型供应商
-
-拓展可以声明模型供应商，并入 Codex++ 网关的供应商池（网关模式下 Codex 的模型列表里出现 `<id>/<模型>`）：
-
-```json
-{
-  "id": "my-relay",
-  "config": { "apiKey": { "type": "string", "title": "API Key", "secret": true } },
-  "providers": [{
-    "id": "myrelay", "name": "我的中转", "protocol": "chat",
-    "baseUrl": "https://relay.example.com/v1", "apiKey": { "config": "apiKey" },
-    "models": ["gpt-x", "gpt-y"]
-  }]
-}
-```
-
-- `protocol`：`responses`（默认）/ `chat` / `anthropic`。`apiKey` 写字面值，或 `{ "config": "键" }` 引用拓展的 string 配置项
-  （用户在拓展设置里填，Key 不写进代码）。`models` 至少一个；每个拓展最多 8 个供应商。
-- `"discoverModels": true`：从上游 `/models` 拉模型列表（10 分钟刷新一次），与 `models` 合并；这时 `models` 可以为空。
-- 只在构建 Agent 模型资料与网关路由时并入，不写进 `gateway.json`；与用户已有的同 id 供应商以用户的为准，
-  写了 `"override": true` 时顶替用户的那个（位置不变）。拓展停用即消失、被顶替的恢复。
-- 要用代码实现一个供应商（用代码写供应商适配器）：在常驻后台里起一个本机 HTTP 服务实现 Chat / Responses 接口，
-  `baseUrl` 指向 `http://127.0.0.1:<端口>`。
-
-### 拓展调模型
-
-页面里 `ctx.llm`，常驻后台、模型工具、钩子的上下文里 `llm`，经 Codex++ 协议代理用当前的供应商与模型路由发一次请求：
-
-```js
-const { text, model, usage } = await ctx.llm.complete({
-  input: "把下面这段话改成一句话摘要：……",   // 字符串，或 [{ role: "user" | "assistant" | "developer", content }]
-  instructions: "只输出摘要",                 // 可选
-  model: "gpt-5-mini",                        // 可选，默认 Codex 配置里的 model
-  reasoningEffort: "low",                     // 可选；还有 maxOutputTokens、temperature
-});
-const { models, default: current } = await ctx.llm.listModels(); // Codex 当前模型目录里的模型
-```
-
-- 这次请求不经过任何拓展的网关中间件（免得自己改写自己）；上游是 Responses 还是 Chat Completions、流式还是整段都会整理成 `text`。
-- 会消耗额度，单次最长 120 秒。
 
 ### 技能、子 agent、MCP 服务器与全局指令
 
@@ -796,9 +616,6 @@ codexPlus.extension((ctx) => {
 - 主题切换时发 `theme/change` 事件；拓展装上 / 卸下后合并发一次 `extensions/changed`（`{ extensions: [{ id, scriptKey, version }] }`）。
 - 每次从 Codex++ 读到设置（启动时、之后每次心跳）发 `settings/loaded`（`{ reason: "startup" | "heartbeat", changedKeys? }`）。
   心跳时 `changedKeys` 是这次值变了的设置字段名（只有名字没有值，空数组表示没变），管理器里改的设置靠它识别；启动时不带。
-- 当前供应商换了发 `relayProfile/switched`（`{ previous, profile }`）；决定模型目录的字段变了（模型列表、每模型窗口 / 自动压缩 /
-  元数据、聚合成员、换供应商）发 `modelCatalog/changed`（`{ profile }`），新目录用 `/model-catalog/public` 取。
-  `profile` 形状同 `/settings/public` 的 `activeProfile`。页面里改的立即发，管理器里改的经心跳（约 5 秒）发；第一次读到设置时不发。
 - 在 Codex 页面里改了一项 Codex++ 设置后发 `settings/changed`（`{ key, value, persisted }`）：`key` 是改动的设置字段
   （存在 Codex++ 后端的用后端字段名，如 `codexAppCapacityAutoRetry`），先按新值发一次 `persisted: false`（这时读设置已是新值），
   写进后端后再发一次 `persisted: true`。管理器里改的设置经心跳的 `settings/loaded` 过来。
@@ -827,36 +644,15 @@ Codex++ 自带的功能全部是内置拓展：管理器「Codex → 内置拓�
 - 拓展包在清单里声明 `replaces` 即可顶替内置功能，它启用时内置的让位、停用时内置的回来：
 
 ```json
-{ "id": "my-groups", "renderer": "renderer.js", "replaces": ["model-picker-groups"] }
+{ "id": "my-statusline", "renderer": "renderer.js", "replaces": ["usage-statusline"] }
 ```
 
   已经改成官方拓展包的原内置拓展（`usage-statusline`、`proxy-request-status`）仍可写进 `replaces`：
   你的拓展启用时对应的官方拓展包让位（管理器里显示停用、`replacedBy` 是你的拓展），停用时它回来。
 
-  在 Codex++ 后台生效的内置拓展（原生 Fast 强制解锁、原生输入预测、模型白名单解锁、强制中文界面、第三方推理折叠、
-  纯 API 禁用 Work 视图、原生浏览器请求标识兼容、历史轮次补全、桌宠跟随鼠标）同样能顶替：被顶替时 Codex++ 后台把它们的设置项
-  按「关」处理（多数要重启 Codex 才完全生效），顶替它们的拓展用下面这些接口写出等价功能：
-
-  | 内置拓展 | 等价写法 |
-  | --- | --- |
-  | 原生 Fast 解锁、原生输入预测、强制中文、模型白名单解锁 | `preload`（在 Codex 自己的脚本之前执行，配 `reloadOnLaunch: true`），见「页面最早期脚本与启动前后」 |
-  | 纯 API 禁用 Work 视图、原生浏览器请求标识兼容 | `launch.before` / `launch.after`（启动 Codex 之前 / 退出之后跑 Node 脚本）、`launch.args` |
-  | 第三方推理折叠 | 网关响应流中间件 |
-  | 历史轮次补全 | 订阅公开事件 `codexpp/session-index-repaired`（顶替后，会话索引修复结束时发，`{ aborted, checkedAtMs }`） |
-  | 桌宠跟随鼠标 | 路由 `/system/cursor-position`（系统鼠标位置）+ `/cdp/evaluate` 往 `avatar-overlay` 页面推坐标 |
-
-  只有「官方额度解锁」不能顶替：它只在关闭增强时生效，那时拓展根本不加载。
 - **官方拓展包**：随 Codex++ 一起发布、来源为 `bundled` 的拓展包（脚本 key `bundled:<目录名>`），嵌在程序里，第一次用到时写到
-  `<配置目录>/bundled_extensions/` 下，之后和别的拓展包一样扫描、启停、热重载，可以停用、不能删除。目前有「Agent 桌宠」
-  （`bundled:agent-pet`，源码在 `assets/extensions/agent-pet/`）：原来的内置桌宠与大肥鱼整体改成了它，页面代码只用公开接口，
-  数据服务是白名单路由 `/agent-pet/catalog`、`/agent-pet/image`、`/agent-pet/sound`、`/agent-pet/import-sound`、`/whale/media`、
-  `/whale/full`、`/whale/history`、`/whale/session`——这些路由只在有启用中的拓展在清单里声明了它们时才干活，供应商 Key 只在 Codex++ 里用。
-  它的设置界面也在包里（`settings.js`），Codex「拓展」详情页和管理器「设置」用的是同一份。可以照着它写自己的桌宠。
-  另有「打字特效」（`bundled:typing-effects`）与「背景图」（`bundled:image-overlay`），源码在 `assets/extensions/` 下：
-  打字特效是纯页面功能，不用任何路由；背景图的图片经白名单路由 `/image-overlay/image` 读，这条路由只读背景图拓展自己配置里的
-  那张本机图片、不接受页面传入的路径，同样只在有启用中的拓展声明了它时才干活。原来的打字特效、背景图设置在第一次用到时换算成
-  它们的配置，启停照旧。
-  「用量状态栏」（`bundled:usage-statusline`）与「请求状态条」（`bundled:proxy-request-status`）也在 `assets/extensions/` 下：
+  `<配置目录>/bundled_extensions/` 下，之后和别的拓展包一样扫描、启停、热重载，可以停用、不能删除。
+  「用量状态栏」（`bundled:usage-statusline`）与「请求状态条」（`bundled:proxy-request-status`）在 `assets/extensions/` 下：
   分别经白名单路由 `/thread-usage-live`、`/proxy-status` 取数，挂在 `composer.below`、`composer.above` 插槽里，并提供
   `codexpp.usage`、`codexpp.proxyStatus` 服务。原来的「用量状态栏」「请求状态条」开关在第一次用到时换算成它们的启停（默认都开）。
 - `codexPlus.builtins()` 返回 `[{ id, name, active, disabled, replacedBy }]`：`active` 表示内置拓展实例在用（没停用、没被顶替）；
@@ -889,14 +685,10 @@ Codex++ 自带的功能全部是内置拓展：管理器「Codex → 内置拓�
 - 都只在用户脚本总开关与增强都开着时生效；「下次启动跳过拓展」开着时也跳过。Codex++ 重启后只补回桥接（Codex 没重启）时
   不跑启动前后脚本、也不为 preload 刷新页面。
 
-### 悬浮球页签、工具调用视图、设置页分区
+### 工具调用视图、设置页分区
 
 ```js
 codexPlus.extension((ctx) => {
-  // 右下角悬浮球面板里加一个页签（悬浮球的「下一步建议」或「回答大纲」至少开着一个时可见）
-  ctx.registerFloatingTab({ title: "待办", icon: "✓", render: ({ container, close }) => {
-    container.textContent = "今天还有 3 件事";
-  } });
   // 对话里的工具调用 / 命令条目末尾挂一块内容；按工具名（字符串、正则或正则字符串）或条目类型过滤
   ctx.registerToolView({ tools: ["exec_command", /^mcp__/], render: ({ container, call }) => {
     // call：{ kind, itemIds, text, sessionId, callId, name, input, output }，工具名、参数、结果来自会话日志
@@ -910,36 +702,21 @@ codexPlus.extension((ctx) => {
 });
 ```
 
-- 三者都随拓展实例卸载撤下。工具调用条目收在 Codex 的「用时 Ns」里，用户展开后才出现；只按 `kinds` 过滤时不读会话日志。
+- 两者都随拓展实例卸载撤下。工具调用条目收在 Codex 的「用时 Ns」里，用户展开后才出现；只按 `kinds` 过滤时不读会话日志。
 
 ### 按事件找写法
 
 同一类能力在 Codex++ 里按层落在不同地方：页面里的 `ctx.on` 只能观察和改写页面经手的东西，工具执行、模型请求要在 Node 侧
-（清单的 `toolPipeline` / `hooks` / `gateway`）插手。
+（清单的 `toolPipeline` / `hooks`）插手。
 
 | 想做的事 | 写法 |
 | --- | --- |
 | 改写或拒绝本轮用户输入、换模型 / 推理强度 | 页面 `ctx.on("agent/pre-step" / "agent/request", (params, next) => …)`（见上一节） |
 | 观察全部会话的事件、轮次开始 / 结束 | 页面 `ctx.on("session/event" / "agent/status", …)` |
 | 工具结果写进会话、新会话出现、一轮被中止时得到通知 | 页面 `ctx.on("tools/result" / "agent/created" / "agent/error", …)`：`tools/result` 收到 `({ callId, name, arguments, agent }, { isError, value, content })`，`agent` 只是 `{ id, session: { id } }` 描述 |
-| 工具执行前改参数 / 拦截、代为执行、执行后改结果 | 清单 `toolPipeline` 的 preExecute / execute / postExecute |
+| 工具执行前改参数 / 拦截、代为执行 | 清单 `toolPipeline` 的 preExecute / execute |
 | 本轮要停下时要求继续、会话开始时补上下文、子 agent 起止 | 清单 `hooks`：Stop / SessionStart / SubagentStart / SubagentStop |
-| 改系统提示词、改写模型回复流 | 清单 `gateway.request` / `gateway.response`；只改提示词也可以用 `instructions` |
-| 上游出错时重试或降级 | 清单 `gateway.error` |
 
-已经按 dsh 插件写法写好的插件（`apply(ctx)` 里 `ctx.on("tools/pre-execute", …)`、`ctx.tools.register(…)`、`ctx.commands.register(…)`
-等）不用改写：在管理器「拓展 → dsh 插件」用本地目录导入，或者放进拓展包里、在清单里用 `dsh` 指向它：
-
-```json
-{ "id": "my-kit", "renderer": "renderer.js", "dsh": "dsh-plugin" }
-```
-
-`dsh-plugin/` 是包内一个带 `package.json` 的目录（单个插件或 bundle 都行）。对话造拓展的写入工具同样认 `dsh` 与 `instances`。拓展启用时 Codex++ 把它作为 dsh 插件导入
-（id 为 `ext-<拓展 id>`）并生成配套拓展包，拓展停用时一起停用、删除时一起移除；插件目录或拓展版本变了会重新分析。
-包里的 `Service` 子类插件会实例化并提供给同包插件 `inject`（支持行上的 `isolate` 与 `ctx.isolate`）；插件之间的自定义事件
-（`ctx.emit` / `serial` / `waterfall` …）跨包也能收到；包导出的 `./typert` 会自动登记，前端半边用 `ctx.remote.<namespace>.<method>()` 调；
-`ctx.webServer.registerUpgrade` 注册的 WebSocket 经 `/ext/dsh-<插件>/<路径>` 可用（Host 必须是本机回环地址，网页只接受同源）。
-支持情况见 `docs/plans/2026-10-30-dsh-plugin-import-design.md`（第 14 节是最新一期）。
 
 ### 拓展间服务
 
@@ -962,27 +739,6 @@ codexPlus.extension({ inject: ["metrics"], apply(ctx) { ctx.metrics.record("open
 - 内置服务：`sessionQuery`、`locale`；官方拓展包的数据也是服务：`codexpp.usage`（用量状态栏提供，`cached(threadId?)` 取它算好的速度、缓存命中、上下文占用）、
   `codexpp.proxyStatus`（请求状态条提供，`requests()` 最近的代理请求、`fetch()` 立即问一次）。这两个服务随提供它的拓展包启停，
   要自己画界面又不想依赖它们，可以直接调白名单路由 `/thread-usage-live`、`/proxy-status`。`codexPlus.services()` 列出当前已提供的服务与提供方。
-
-#### 会话上下文窗口
-
-页面拓展可通过 `inject: { sessionContext: { required: false } }` 和
-`ctx.get("sessionContext")` 使用此内置服务。旧版宿主不提供它。
-
-- `read()` 同步读当前所选的本地模型和窗口；`refresh()` 先刷新受管模型目录，读取失败时抛错。当前通过原生模型选择器的
-  显示标签匹配模型；Codex 界面改版后可能暂时无法识别。远端会话、目录外模型或无法唯一识别的选项返回 `null`。
-  快照中的 `model` 是完整的模型 ID，不是显示标签 `label`；新会话尚无 `threadId` 时只能读。
-- `defaultWindow` 是目录配置的窗口，`override` 是本会话和模型的覆盖值（默认 `null`），`config` 是实际用于启动会话的窗口与压缩阈值，
-  `effectiveWindow` 是按模型可用比例计算的 token 数，可用于用量展示；目录未给比例时显示配置窗口。
-- `set(threadId, model, tokens)` 只允许写当前本机会话所选模型。无固定上限的受管目录接受 8,000 至 2,000,000 的整数
-  token 数，传 `null` 恢复默认。仍声明 `max_context_window` 固定上限的旧目录不支持写入，不尝试绕过原生上限。
-  不更改供应商配置或其它会话。返回 `{ status: "applied" }` 表示已恢复会话，`"unchanged"` 表示无需恢复，
-  `"deferred"` 表示正在回复或尚无历史，将在后续发送前应用。不可用或恢复失败时拒绝 Promise，并撤回本次覆盖变更。
-  临时会话不支持写入。
-- `ctx.on("sessionContext/changed", handler)` 在目录变化、保存或重置时通知拓展重读。切换模型后应重新读取所选模型。
-- 覆盖保存在当前 Codex 页面配置的 `localStorage` 中，按会话 ID 和完整模型 ID 隔离，随该页面配置保留，不同步到其他设备。
-  恢复默认时删除对应项；从最后一次保存起保留 90 天，使用会话不会自动续期。到期后回到供应商默认窗口，再次保存可续期。
-  保存或重置时清理过期和无效项，最多保留最近保存的 256 项。
-  停用拓展不会清除已有覆盖；需要恢复默认时先重置，或清除对应页面配置的本地存储。
 
 #### 后台提供的服务（跨进程）
 
@@ -1097,7 +853,7 @@ codexPlus.extension((ctx) => {
 | `theme()` / `onTheme(fn)` | 管理器当前是 `dark` 还是 `light`；`<html data-theme>` 也会跟着设好 |
 | `data(name, params)` | 读清单 `manager.data` 里声明过的只读管理器数据（见下） |
 | `navigate(target)` | 跳到管理器的另一个页面 |
-| `call(route, payload)` | 调本拓展清单 `permissions.routes` 声明过、且开放给拓展页面的 Codex++ 数据路由（目前是 `/agent-pet/*`） |
+| `call(route, payload)` | 调本拓展清单 `permissions.routes` 声明过、且开放给拓展页面的 Codex++ 数据路由（目前没有） |
 
 - 页面放在**沙箱 iframe** 里，允许脚本和表单交互：拿不到管理器页面与它的接口，不能弹窗、不能跳转顶层页面。
 - CSP 限制外部资源请求和表单外发（`default-src 'none'`、`form-action 'none'`）：脚本、样式写在页面里，图片等资源用 `asset()` 取，
@@ -1108,52 +864,39 @@ codexPlus.extension((ctx) => {
 管理器本身也「万物皆拓展」：拓展页面可以进侧栏，也可以顶替管理器的内置页面。
 
 ```json
-{ "manager": { "page": "page.html", "title": "用量看板", "nav": "management", "icon": "bar-chart",
-  "replaces": ["gatewayUsage"], "data": ["requestLogs", "gatewayUsage"] } }
+{ "manager": { "page": "page.html", "title": "插件看板", "nav": "management", "icon": "bar-chart",
+  "replaces": ["agentCache"], "data": ["installedPlugins"] } }
 ```
 
 - `nav`：侧栏入口所在分组 `gateway` / `management`（`true` 同它）/ `tools`，点开是整页的拓展页面，也进 ⌘K 面板。
   `icon` 可选 `app-window`、`bar-chart`、`list`、`server`、`store`、`palette`、`network`、`book`、`waypoints`、`plug`、`split`、
   `messages`、`paw`、`git-branch`、`wrench`、`settings`、`code`、`layers`，其余用默认图标。
-- `replaces`：顶替的管理器页面（路由 id：`hub`、`gatewayProviders`、`gateway`、`gatewayRouting`、`gatewayUsage`、`gatewaySettings`、
-  `requestLog`、`overview`、`relay`、`multiLaunch`、`sessions`、`context`、`skills`、`weixin`、
-  `pluginMarket`、`agentCache`、`agentCollaboration`、`computerUse`）。打开这些页面时显示拓展页面，
-  上方有「查看内置页面」随时切回。「万物皆拓展」「启动急救」「设置」三页是停用拓展的入口，不能顶替；首页、
-  远程控制、Codex 设置也不开放。旧 id `relayEnvironment`、`recommendations`、`dreamSkin`、`claude` 对应的页面已经并进别处或删除，
-  写在清单里不报错，但不再顶替任何页面。
-- `data`：页面经 `codexPlusManager.data(name, params)` 能读的只读数据，要先在这里声明：`requestFlow`（最近的请求，`{ limit }`）、
-  `requestLogs`（请求日志，`{ limit, sinceMs, agent, relayId, model }`）、`gatewayUsage`（用量统计，`{ range }`）、
-  `localSessions`（本机会话，`{ offset, limit }`）。都不含 Key。
+- `replaces`：顶替的管理器页面（路由 id：`overview`、`weixin`、`pluginMarket`、`agentCache`、`agentCollaboration`）。
+  打开这些页面时显示拓展页面，上方有「查看内置页面」随时切回。「万物皆拓展」「启动急救」「设置」三页是停用拓展的入口，不能顶替；
+  首页、远程控制、Codex 设置也不开放。已删除页面的旧 id 写在清单里不报错，但不再顶替任何页面。
+- `data`：页面经 `codexPlusManager.data(name, params)` 能读的只读数据，要先在这里声明：`localSessions`（本机会话，`{ offset, limit }`），
+  以及下面的公共只读数据。都不含 Key。已删除的数据名写在清单里不报错，但读不到。
 - `codexPlusManager.navigate(target)`：跳到管理器别的页面（路由 id，或 `ext:<拓展 key>` 打开另一个拓展页面）。
 
 #### 公共只读数据
 
-除上述四类外，`manager.data` 还可以声明以下七类。调用方式相同；新增数据返回下表对象（没有 `status` / `message` 包装），读取失败时 Promise reject，旧四类的参数与返回结构不变。
+`manager.data` 还可以声明以下两类。调用方式相同；返回下表对象（没有 `status` / `message` 包装），读取失败时 Promise reject。
 
 | 数据名 | 返回与范围 |
 | --- | --- |
-| `gatewayProviders` | `{ providers }`：网关供应商的 `id/name/enabled/protocol/models/modelWindows/contextWindow/keyRpm/keyConcurrency/price/modelPrices`；不是直连供应商列表 |
-| `gatewayRouting` | `{ groups, autoGroups }`：组的 `id/name/mode/sticky/members[{model,weight}]/hideMembers/pick`；自动组额外给 `hidden/customized` |
-| `gatewayHealth` | `{ scope: "managerProcess", providers, speeds, agents }`：供应商熔断状态、剩余冷却时间、连续错误数；模型首字耗时样本；Agent 请求／改道／失败计数及进行中的供应商 id。不返回 Key id、错误原文、完整请求轨迹 |
-| `gatewayQuota` | `{ scope: "managerProcess", cachedOnly: true, providers: [{ id, name, quota }] }`：已有额度缓存，`quota` 为 `{ windows: [{ windowMinutes, usedPercent, resetsAtMs }], updatedAtMs }`；无缓存时为 `null`，不是零额度 |
-| `installedSkills` | `{ skills: [{ id, name, enabled, bundled, managed, agents, contentHash, statusError? }] }`：本地已装技能；`enabled` 对应 Codex，无法确定时为 `null` 并提供 `statusError`；其他 Agent 看 `agents`；不读远端目录，版本以内容哈希表示 |
 | `installedPlugins` | `{ plugins: [{ id, name, version, source, enabled }] }`：仅 Codex++ 插件市场托管的本地安装记录，不代表全部 Codex 插件；`source` 仅 `public/full`，`id` 沿用原生 `name@market` 标识 |
 | `agentCollaboration` | `{ enabled, agents, tasks, total }`：Agent 的 `id/name/enabled/model/maxConcurrentTasks`；任务的 `id/agentId/status/createdAtMs/updatedAtMs/cancelRequested`。参数 `{ limit }` 默认 50、范围 1–200，按更新时间倒序、同时间按 id 升序 |
 
 ```json
-{ "manager": { "page": "panel.html", "data": ["gatewayProviders", "gatewayHealth", "gatewayQuota"] } }
+{ "manager": { "page": "panel.html", "data": ["installedPlugins", "agentCollaboration"] } }
 ```
 
 ```js
-const { providers } = await codexPlusManager.data("gatewayProviders");
-const { providers: quotas } = await codexPlusManager.data("gatewayQuota");
-// 额度是缓存：quota === null 表示暂未采集，不能显示成余额为零。
+const { plugins } = await codexPlusManager.data("installedPlugins");
 ```
 
 - 新增数据在宿主侧重新检查拓展总开关、当前启停状态、有效清单及 `manager.data` 声明；停用后已打开的页面也不能继续读取。
 - 数据按明确字段构造，不透传内部配置、供应商地址、代理地址、Key（包括打码 Key）、磁盘路径、任务提示词／答案／进度／错误。
-- `gatewayHealth`、`gatewayQuota` 只读**当前管理器进程**已有缓存；网关在别的进程处理请求时可能为空或不是最新，不保证跨进程汇总。
-- 不主动探测／刷新上游、不安装下载、不启动执行器。账户余额当前只有主动联网刷新入口，暂不开放；`gatewayQuota` 是额度窗口，不是账户余额。
 - `agentCollaboration` 只读主数据库已落盘快照，不刷新租约、不创建数据库／schema／WAL sidecar，也不读取尚未 checkpoint 的 WAL；状态可能落后于执行中的任务。
 - 这些是 manager iframe 的数据能力，不扩展 renderer 的 `codexPlus.call` 白名单，也不开放设置写入、删除、安装或任意 Tauri 命令。类型定义见 `types/codex-plus-extensions.d.ts`。
 
@@ -1203,14 +946,13 @@ user_scripts/
 | `engines.codexpp` | 整数：需要的 `apiVersion`；字符串：对 Codex++ 版本的 semver 范围（如 `"^2.1"`、`">=2.1.0 <3"`、`"2.x"`、`"1.0 - 2.5"`、`"^1 \|\| ^2"`）。不满足时不加载并在管理页显示原因 |
 | `renderer` | 字符串或数组，必须是包内相对路径；按顺序拼进同一个作用域执行。只声明 `hooks` 的拓展可以省略 |
 | `hooks` | Codex 钩子声明，见上文「Codex 钩子」 |
-| `gateway` | 网关请求中间件声明，见上文「网关请求中间件」 |
 | `tools` | 给模型的工具声明，见上文「给模型加工具」 |
 | `config` | 配置项声明，见上文「拓展配置」 |
 | `permissions.routes` | `ctx.call` 能调的路由，需在[路由白名单](#后端调用与路由白名单)内。这是声明约束而不是安全边界 |
 
 包根目录放一个 `README.md`（也认 `README.zh-CN.md` / `README.zh.md`，中文版优先，不分大小写），Codex「拓展」页面的详情
 就会在「细节」页签里显示它，形态对齐 VS Code 的扩展详情：「细节」是 README，「设置」是设置面板或通用表单，「功能」列出清单里
-接管的能力（工具、钩子、网关、后台、Skills……），右侧栏是标识符、版本、来源与链接。README 支持常用 Markdown（标题、列表、
+接管的能力（工具、钩子、后台、Skills……），右侧栏是标识符、版本、来源与链接。README 支持常用 Markdown（标题、列表、
 任务列表、引用、代码块、表格、链接、图片），原始 HTML 当文字显示；链接只放行 http(s) / mailto / 页内锚点，图片只放行 https
 与包内 `assets/` 下的文件（写相对路径，如 `![截图](assets/shot.png)`）。最多读前 512 KB。
 
@@ -1273,7 +1015,7 @@ user_scripts/
 清单里可以加几个只用于展示的字段，加载器会忽略它们：`author`、`homepage`、`icon`（仓库内相对路径，或 GitHub 上的 https 地址）、
 `license`（GitHub 认不出 `LICENSE` 文件时用）、`keywords`。
 
-社区栏标着「未审核」：用户安装前会看到这个版本声明的全部能力（后台进程、钩子、网关中间件、模型工具、路由、页面脚本），
+社区栏标着「未审核」：用户安装前会看到这个版本声明的全部能力（后台进程、钩子、模型工具、路由、页面脚本），
 安装后默认不启用。解包限制为 2000 个文件、10 MiB，拒绝软链和越界路径；清单的 `id` 必须与默认分支上的一致。
 本机已有同 id 的拓展时需要用户确认替换，旧目录移到 `extension_backups/`。
 
@@ -1489,15 +1231,11 @@ window.codexPlus.call("/thread-usage-history", { session_id })
 | `/cdp/targets` | 列出可注入的 Codex 页面（`main` / `avatar-overlay` / `quick-chat`） |
 | `/cdp/evaluate` | 在匹配的 Codex 页面执行 JS 表达式 |
 | `/system/cursor-position` | 系统鼠标位置 `{ x, y }`（与 `window.screenX` 同一坐标系，只读；Windows、macOS） |
-| `/agent-pet/catalog`、`/agent-pet/image`、`/agent-pet/sound`、`/agent-pet/import-sound` | Agent 桌宠的图库、图片、音效与导入自定义音效（拓展要在清单 `permissions.routes` 里声明，且启用中才干活） |
-| `/whale/media`、`/whale/full`、`/whale/history`、`/whale/session` | 大肥鱼（Agent 桌宠的一种）的素材、挂件数据与本机用量；条件同 `/agent-pet/*` |
-| `/image-overlay/image` | 读背景图拓展自己配置里的那张本机图片（只读） |
 | `/request-log/recent` | 最近已完成的模型请求 `{ entries }`，按开始时间倒序；`limit` 默认 20、最多 100。每条有 `id`、`model` / `upstreamModel`、`relayName`、`durationMs`、`success`、`statusCode`、`usage.inputTokens` / `outputTokens`、`timestampMs` 等（只读，与托盘「实时请求」同源） |
 | `/proxy-status` | 进行中的模型请求 `{ requests }`，每条有 `id`、`model`、`threadId`、`relayName`、`startedAtMs`、`phase`、`firstTokenMs`、`attempts`、`autoRetries`、`retryReasons`、`estimatedOutputTokens`（只读，与官方拓展包「请求状态条」同源） |
 | `/thread-usage-live` | 会话最近的 token 事件 `{ session_id, events }`，参数同 `/thread-usage-history`。只读 rollout 尾部，可以秒级轮询（只读，与官方拓展包「用量状态栏」同源） |
 | `/backend/status` | Codex++ 版本与连接状态 `{ status, message, version }`（只读） |
 | `/settings/public` | 设置的公开子集：`codexPlusVersion`、`codexAppVersion`、`enhancementsEnabled`、`relayProfilesEnabled`、`modelCatalogFingerprint`，以及 `activeProfile { id, name, relayMode, protocol, model, contextWindow, autoCompactLimit, aggregate }`。不含地址、Key 与 config / auth 内容（只读） |
-| `/provider-prices/public` | 网关中已配置供应商的配置价 `{ providers: [{ id, name, price, modelPrices }] }`，包含停用的供应商；不含地址、Key 或其他设置（只读） |
 | `/model-catalog/public` | 当前供应商的模型目录：`models`、`modelMetadata`（每模型的 `contextWindow` 等）、`model`、`default_model`、`provider_name`、`model_provider`、`service_tier`。去掉了来源地址与本机路径（只读） |
 
 **写能力没有开放**：`/settings/set`、`/delete`、`/undo` 等都不在名单内。如果你确实需要某个路由，去 Codex++ 仓库提 issue 说明用途，不要在脚本里绕过白名单直接调底层桥接（见下方「限制」第 1 条）。
@@ -1507,14 +1245,6 @@ window.codexPlus.call("/thread-usage-history", { session_id })
 `/usage/executions` 接收毫秒时间范围 `[startAt,endAt)`，可传 `scopeSessionId`、`limit`（1 至 200，默认 50）、`kind`（`tool`、`skill`、`mcp`）、`search` 和 `includeActivitySummary`。结果含 `items`、`summary`、`coverage`、`revision` 和 `nextCursor`；搜索仅影响分页与 `summary.matched`。后续页传回同一查询的版本和游标，遇到 `stale` 重读第一页。普通工具名称列表覆盖最近 7 天，更早调用仍计入最近 60 个本地日期的已采集总数；Skill/MCP 列表及时间轴覆盖这个计数范围。`classificationComplete: false` 时计数仅为已采集下限，`null` 不代表零。工具原文及图片读取不属于此接口。
 
 `items[].status` 区分 `pending`、`running`、`completed`、`success`、`failed` 与 `unknown`；`completed` 只表示收到完成回执，不能当作成功。`items[].durationMs` 只在匹配到完成回执时返回，从调用时间起算，缺失为 `null`。
-
-`/provider-prices/public` 返回的是 Codex++ 配置价，不是上游实时报价或实际账单，也不会请求上游。`price` 是供应商默认价，未设置时为 `null`；`modelPrices` 按原始上游模型名保存逐模型价，缺项时为空对象。价格包含 `currency`、`input`、`cachedInput`、`output`，单位是每百万 Token。宿主现有配置不能区分价格字段中的未填写和明确免费，两者都可能为 `0`；通过管理器保存的全零价格会被视为未填写，不能据此断言免费或价格完整。
-
-查找模型价格时，宿主先将模型名及配置键两端去空白，剥去末尾合法的窗口后缀（例如 `[1M]`），按 ASCII 大小写不敏感比较。命中逐模型价时使用整条价格，不能用默认价填补其中的字段；未命中才使用 `price`。多个配置键归一化后匹配同一模型时，宿主按原始键的 UTF-8 字节顺序取第一条，不优先精确大小写。返回值保留全部原始键，调用方应维持同样规则；无价格和非目标币种均不等于零费用。
-
-```ts
-const result = await window.codexPlus.call<CodexPlusProviderPrices>("/provider-prices/public");
-```
 
 `/cdp/evaluate` 是显式开放的底层注入能力，用来把脚本打进宠物 overlay 这类独立窗口。它**不是**任意 CDP 协议：只能 `Runtime.evaluate`，只能打到 `app://-/index.html` 的 Codex 页面，返回值里也不带 WebSocket URL。调用时必须提供 `kind` 或 `target_id` 其一：
 

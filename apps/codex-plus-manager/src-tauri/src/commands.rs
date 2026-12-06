@@ -82,11 +82,6 @@ where
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct VersionPayload {
-    pub version: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
 pub struct PathState {
     pub status: String,
     pub path: Option<String>,
@@ -484,16 +479,6 @@ pub fn list_tools() -> CommandResult<ToolsPayload> {
         active_tool: settings.active_tool.as_str().to_string(),
     };
     ok("工具列表已加载。", payload)
-}
-
-#[tauri::command]
-pub fn backend_version() -> CommandResult<VersionPayload> {
-    ok(
-        "后端版本已读取。",
-        VersionPayload {
-            version: codex_plus_core::version::VERSION.to_string(),
-        },
-    )
 }
 
 #[tauri::command]
@@ -2131,18 +2116,6 @@ pub async fn uninstall_plugin_market_item(source: String, id: String) -> Value {
 }
 
 #[tauri::command]
-pub fn plugin_market_install_status(source: String, id: String) -> Value {
-    match codex_plus_core::plugin_market::install_status(
-        &codex_plus_core::codex_home::default_codex_home_dir(),
-        &source,
-        &id,
-    ) {
-        Ok(payload) => payload,
-        Err(error) => json!({"status": "failed", "message": error.to_string(), "busy": false}),
-    }
-}
-
-#[tauri::command]
 pub async fn refresh_user_script_inventory() -> CommandResult<SettingsPayload> {
     let debug_port = StatusStore::default()
         .load_latest()
@@ -3748,14 +3721,6 @@ mod tests {
         assert_eq!(status.progress, None);
     }
 
-    #[test]
-    fn backend_version_returns_structured_payload() {
-        let result = backend_version();
-
-        assert_eq!(result.status, "ok");
-        assert!(!result.payload.version.is_empty());
-    }
-
     /// #3191：首选端口被别的程序占着、Codex 实际跑在备用端口时，重启和停止要认备用端口。
     #[test]
     fn running_port_follows_the_owned_session_when_it_moved_off_the_requested_port() {
@@ -4391,7 +4356,6 @@ mod tests {
         );
         assert!(debug.local_addr().is_ok() && helper.local_addr().is_ok());
     }
-
 
     #[cfg(windows)]
     #[test]

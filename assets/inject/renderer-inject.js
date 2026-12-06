@@ -2386,21 +2386,6 @@
       : null;
   }
 
-  async function codexSettingStorageModule() {
-    const errors = [];
-    for (const assetPrefix of ["setting-storage-", "app-initial-"]) {
-      try {
-        const module = await loadCodexAppModule(assetPrefix);
-        const settingStorage = codexSettingStorageFromModule(module, assetPrefix);
-        if (settingStorage) return settingStorage;
-        errors.push(`${assetPrefix}: setting exports unavailable`);
-      } catch (error) {
-        errors.push(`${assetPrefix}: ${error?.message || String(error)}`);
-      }
-    }
-    throw new Error(`Codex setting-storage 接口不可用 (${errors.join("; ")})`);
-  }
-
   // issue #686：Codex 设置页「主页建议」（旧名 Context-aware suggestions）只对 ChatGPT 订阅 /
   // API Key 登录显示，中转模式下整行隐藏，用户关不掉，后台仍按这个设置持续生成建议、耗 token。
   // 设置键是 `ambient-suggestions-enabled`（默认开启）：Codex 自己的开关、首页取建议、主进程的
@@ -2616,10 +2601,6 @@
     }
   }
 
-  function codexServiceTierModelForRequest(params, modelHint = "") {
-    return codexServiceTierModelFromValue(params) || codexServiceTierModelFromValue(modelHint) || codexServiceTierCurrentModelName();
-  }
-
   function codexServiceTierFastSupportedForModel(modelName) {
     const normalized = normalizeCodexServiceTierModelName(modelName);
     if (!normalized) return false;
@@ -2804,6 +2785,8 @@
     const patch = async () => {
       try {
         const { dispatcher, assetPrefix } = await loadDispatcher();
+        // 拓展的会话事件（ctx.on("session/event" / "agent/status" …)）订阅同一个分发器；幂等，分发器不变时不重复订阅。
+        if (typeof installCodexExtensionEventBridge === "function") installCodexExtensionEventBridge(dispatcher);
         if (!codexServiceTierDispatcherPatchable(dispatcher)) {
           throw new Error(`dispatcher is a non-writable RPC stub (${assetPrefix})`);
         }
@@ -6117,20 +6100,6 @@
     return rows;
   }
 
-  function archivedSessionRows() {
-    if (!archivePageHintVisible()) return [];
-    return sessionRows().filter((row) => row.querySelector('button[aria-label="取消归档对话"]') || row.outerHTML.includes("取消归档") || row.outerHTML.includes("unarchive"));
-  }
-
-  function archivedRows() {
-    if (!archivePageHintVisible()) return [];
-    return [...archivedSessionRows(), ...archivedPageRows()];
-  }
-
-  function archivedPageVisible() {
-    return archivePageHintVisible() && archivedRows().length > 0;
-  }
-
   function isClientNewThreadId(value) {
     return /^(?:local:)?client-new-thread:/i.test(String(value || "").trim());
   }
@@ -7515,10 +7484,6 @@
     return await call(method, params);
   }
 
-  async function getCodexGlobalState(key) {
-    const result = await codexStateCall("get-global-state", { params: { key } });
-    return result && Object.prototype.hasOwnProperty.call(result, "value") ? result.value : result;
-  }
   // app-server 请求补丁、会话上下文与模型目录运行时。
   // 原先和「模型白名单解锁」同在一个分片；解锁删除后保留会话/拓展/服务层级都依赖的这部分。
   function dispatchCodexPlusMessage(dispatcher, type, payload) {
@@ -8238,30 +8203,6 @@
     const timestamp = Number.parseInt(id.slice(0, 12), 16);
     return Number.isFinite(timestamp) ? timestamp : 0;
   }
-  function normalizeWorkspacePath(path) {
-    const normalized = String(path || "").trim().replace(/\\/g, "/").replace(/\/+$/, "");
-    return normalized || String(path || "").trim();
-  }
-
-  function sameWorkspacePath(left, right) {
-    const leftPath = normalizeWorkspacePath(left);
-    const rightPath = normalizeWorkspacePath(right);
-    return !!leftPath && !!rightPath && leftPath === rightPath;
-  }
-
-  function displayProjectName(path) {
-    const trimmed = String(path || "").replace(/\/+$/, "");
-    return trimmed.split(/[\\/]+/).filter(Boolean).pop() || trimmed || "未命名项目";
-  }
-
-  function normalizeProjectLabel(value) {
-    return String(value || "").replace(/\s+/g, " ").trim();
-  }
-
-  function projectsSection() {
-    return document.querySelector('[data-app-action-sidebar-section-heading="Projects"]');
-  }
-
   async function refreshRecentConversationsForHost() {
     try {
       const signals = await loadOptionalCodexAppModule("app-server-manager-signals-");
@@ -8403,10 +8344,6 @@
     if (!(node instanceof Element)) return false;
     const rect = node.getBoundingClientRect?.();
     return !!rect && rect.width > 0 && rect.height > 0;
-  }
-
-  function normalizedElementText(node) {
-    return (node?.innerText || node?.textContent || "").replace(/\s+/g, " ").trim();
   }
 
   function escapeHtml(value) {

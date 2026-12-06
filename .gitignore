@@ -14,13 +14,11 @@ apps/codex-plus-manager/src-tauri/gen/
 .codex_asar_extract_latest/
 .superpowers/
 .claude/
-docs/superpowers/
 
 *.log
 .DS_Store
 Thumbs.db
 .env
-tools/codex-wechat/config.local.json
 
 # pnpm artifacts (project uses npm)
 pnpm-lock.yaml
@@ -54,9 +52,6 @@ stepfun-*-stall-bugreport.md
 
 # 设计 / 验收截图等本地产物，不入库
 /artifacts/
-
-# 2026-10 官网改版草稿，已被 site/ 的正式实现取代，暂留本地不入库
-/site-next/
 
 # Cloudflare Wrangler 本地缓存，不随源码提交
 /.wrangler/

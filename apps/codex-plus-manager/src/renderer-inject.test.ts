@@ -4099,3 +4099,13 @@ return { call: codexPlusExtensionCall, routes: codexPlusExtensionRoutes };`,
     assert.equal(h.calls.length, 0);
   });
 });
+
+describe("extension event bridge wiring", () => {
+  it("subscribes the extension event bridge to the dispatcher the request patch loads", async () => {
+    const source = await readFile(new URL("../../../assets/inject/renderer-inject/30-service-tier.js", import.meta.url), "utf8");
+    const patch = source.slice(source.indexOf("function installCodexServiceTierDispatcherPatch()"));
+    const loaded = patch.indexOf("await loadDispatcher();");
+    const bridged = patch.indexOf("installCodexExtensionEventBridge(dispatcher)");
+    assert.ok(loaded > 0 && bridged > loaded, "ctx.on(\"session/event\") 等拓展事件要挂到加载到的分发器上");
+  });
+});

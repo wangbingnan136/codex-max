@@ -138,8 +138,7 @@ export type UserScriptInventory = {
     package?: {
       id: string; version: string; description: string; engine: number; routes: string[]; hookEvents?: string[]; tools?: string[];
       configSchema?: ExtensionConfigField[]; config?: Record<string, unknown>; backend?: boolean;
-      gatewayRequest?: number; gatewayResponse?: number; gatewayError?: number; services?: string[];
-      providers?: Array<{ id: string; name: string; models: string[] }>;
+      services?: string[];
       toolPipeline?: { preExecute?: number; execute?: number; postExecute?: number }; skippedAssets?: string[];
       locales?: Record<string, { title?: string | null; description?: string | null }>;
       http?: boolean; schedules?: Array<{ method: string; everyMinutes?: number | null; at?: string | null }>;
@@ -148,8 +147,8 @@ export type UserScriptInventory = {
       managerPage?: ManagerPageSummary | null;
       /** 拓展自己的设置页（codexpp.json 的 settings.page），「设置」打开它而不是通用表单。 */
       settingsPage?: boolean;
-      /** 顶替的内置拓展、关掉的内置网关环节、页面最早期脚本、启动前后脚本与启动参数。 */
-      replaces?: string[]; gatewayReplaces?: string[]; preload?: { scripts?: number };
+      /** 顶替的内置拓展、页面最早期脚本、启动前后脚本与启动参数。 */
+      replaces?: string[]; preload?: { scripts?: number };
       launch?: { args?: string[]; before?: boolean; after?: boolean };
     } | null;
     enabled: boolean;

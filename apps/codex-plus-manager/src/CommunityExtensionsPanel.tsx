@@ -24,11 +24,6 @@ export type Permissions = {
   mcpServers?: string[];
   hooks: { event: string; matcher: string }[];
   toolPipeline?: number;
-  gatewayRequest: number;
-  gatewayResponse: number;
-  gatewayError?: number;
-  gatewayReplaces?: string[];
-  providers?: string[];
   tools: string[];
   skills?: string[];
   agents?: string[];
@@ -134,18 +129,6 @@ function describePermissions(permissions: Permissions): PermissionLine[] {
     lines.push({ risk: "high", text: hook.matcher ? tf("Codex 钩子 {0}（匹配 {1}）：可拦截或改写工具调用", [hook.event, hook.matcher]) : tf("Codex 钩子 {0}：可拦截或改写工具调用", [hook.event]) });
   }
   if (permissions.toolPipeline) lines.push({ risk: "high", text: tf("工具调用管线 {0} 个：可改参数、拦截、代为执行工具调用或改写结果", [permissions.toolPipeline]) });
-  if (permissions.gatewayRequest) lines.push({ risk: "high", text: tf("网关请求中间件 {0} 个：可读取并改写发往模型的完整请求", [permissions.gatewayRequest]) });
-  if (permissions.gatewayResponse) lines.push({ risk: "high", text: tf("网关响应中间件 {0} 个：可读取并改写模型回复", [permissions.gatewayResponse]) });
-  if (permissions.gatewayError) lines.push({ risk: "high", text: tf("网关失败重试 {0} 个：请求失败后可改写并重发", [permissions.gatewayError]) });
-  if (permissions.gatewayReplaces?.length) {
-    lines.push({
-      risk: "high",
-      text: permissions.gatewayReplaces.includes("builtin:auth-headers")
-        ? tf("关掉内置网关环节 {0}：由它接管，其中鉴权头会把供应商 Key 交给它", [list(permissions.gatewayReplaces)])
-        : tf("关掉内置网关环节 {0}：由它接管", [list(permissions.gatewayReplaces)]),
-    });
-  }
-  if (permissions.providers?.length) lines.push({ risk: "high", text: tf("模型供应商 {0}：并入供应商池，选用时请求发往它指定的地址", [list(permissions.providers)]) });
   if (permissions.tools.length) lines.push({ risk: "medium", text: tf("模型工具：{0}", [permissions.tools.join("、")]) });
   if (permissions.launchArgs?.length) lines.push({ risk: "medium", text: tf("Codex 启动参数：{0}", [permissions.launchArgs.join(" ")]) });
   if (permissions.instructions) lines.push({ risk: "medium", text: t("全局指令：追加到 Codex 的系统指令") });
@@ -167,7 +150,6 @@ export function riskBadges(permissions: Permissions): string[] {
   if (permissions.launchBefore || permissions.launchAfter) badges.push(t("启动脚本"));
   if (permissions.mcpServers?.length) badges.push("MCP");
   if (permissions.hooks.length || permissions.toolPipeline) badges.push(t("钩子"));
-  if (permissions.gatewayRequest || permissions.gatewayResponse || permissions.gatewayError || permissions.gatewayReplaces?.length || permissions.providers?.length) badges.push(t("网关"));
   if (permissions.tools.length) badges.push(t("模型工具"));
   return badges;
 }

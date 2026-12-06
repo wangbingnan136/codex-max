@@ -54,9 +54,7 @@ fn checks_manifest_secrets_and_package_shape() {
     assert!(hits.contains(&("main.js", 1)) && hits.contains(&(".env", 0)) && hits.contains(&("certs/server.pem", 0)), "{hits:?}");
     assert!(!serde_json::to_string(&report).unwrap().contains("aaaaaaaa"), "不回传命中内容");
 
-    // dsh 配套包、单文件脚本不能发布。
-    write_package(root, "dsh-companion", good_manifest(), &[("dsh-bridge.json", "{}")]);
-    assert!(check(&manager, root, "dsh-companion").unwrap_err().to_string().contains("dsh"));
+    // 单文件脚本不能发布。
     fs::write(root.join("user_scripts/single.js"), "// 单文件").unwrap();
     assert!(check(&manager, root, "single").is_err());
 }

@@ -408,7 +408,6 @@ impl UserScriptManager {
         Ok(UserScriptConfig::default())
     }
 
-
     pub fn save_config(&self, config: &UserScriptConfig) -> anyhow::Result<()> {
         let _guard = self.lock_for_update()?;
         self.save_config_unlocked(config)
@@ -511,7 +510,6 @@ impl UserScriptManager {
         self.save_config_unlocked(&config)?;
         Ok(config)
     }
-
 
     pub fn delete_user_script(&self, key: &str) -> anyhow::Result<UserScriptConfig> {
         self.delete_user_script_with_trash(key, &default_extension_trash_dir())
@@ -806,11 +804,6 @@ impl UserScriptManager {
         Ok((package.id, backend, package.config))
     }
 
-
-
-
-
-
     /// 启用中、清单无误的拓展包声明的模型工具，附带拓展 id。
     pub fn enabled_extension_tools(&self) -> anyhow::Result<Vec<(String, ExtensionTool)>> {
         let config = self.load_config();
@@ -829,52 +822,6 @@ impl UserScriptManager {
                 package.tools.into_iter().map(move |mut tool| {
                     tool.config = config.clone();
                     (id.clone(), tool)
-                })
-            })
-            .collect())
-    }
-
-    /// 启用中、清单无误的拓展包声明的网关请求中间件，按拓展 key 排序（即执行顺序）。
-    pub fn enabled_gateway_middlewares(&self) -> anyhow::Result<Vec<(String, ExtensionGatewayMiddleware)>> {
-        self.enabled_gateway_list(|package| &package.gateway_request)
-    }
-
-    /// 启用中的拓展关掉的内置网关环节：(拓展 id, 环节名)。
-    pub fn enabled_gateway_replaces(&self) -> anyhow::Result<Vec<(String, String)>> {
-        let config = self.load_config();
-        if !config.enabled {
-            return Ok(Vec::new());
-        }
-        Ok(self
-            .scan_script_files(&config)?
-            .into_iter()
-            .filter(|script| script.enabled)
-            .filter_map(|script| script.package)
-            .filter(|package| package.error.is_none())
-            .flat_map(|package| package.gateway_replaces.iter().map(|name| (package.id.clone(), name.clone())).collect::<Vec<_>>())
-            .collect())
-    }
-
-    /// 启用中、清单无误的拓展声明的模型供应商：(拓展 id, 供应商)，Key 已按配置解析好。
-    pub fn enabled_extension_providers(&self) -> anyhow::Result<Vec<(String, ExtensionProvider)>> {
-        let config = self.load_config();
-        if !config.enabled {
-            return Ok(Vec::new());
-        }
-        Ok(self
-            .scan_script_files(&config)?
-            .into_iter()
-            .filter(|script| script.enabled)
-            .filter_map(|script| script.package)
-            .filter(|package| package.error.is_none())
-            .flat_map(|package| {
-                let id = package.id.clone();
-                let config = package.config.clone();
-                package.providers.into_iter().map(move |mut provider| {
-                    if let Some(key) = &provider.api_key_config {
-                        provider.api_key = config.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
-                    }
-                    (id.clone(), provider)
                 })
             })
             .collect())
@@ -956,34 +903,6 @@ impl UserScriptManager {
         Ok(services)
     }
 
-    /// 启用中、清单无误的拓展包声明的失败重试中间件（gateway.error），附带拓展 id。
-    pub fn enabled_gateway_error_middlewares(&self) -> anyhow::Result<Vec<(String, ExtensionGatewayMiddleware)>> {
-        self.enabled_gateway_list(|package| &package.gateway_error)
-    }
-
-    /// 启用中、清单无误的拓展包声明的工具结果改写（toolPipeline.postExecute），附带拓展 id。
-    pub fn enabled_tool_post_execute(&self) -> anyhow::Result<Vec<(String, ExtensionHook)>> {
-        let config = self.load_config();
-        if !config.enabled {
-            return Ok(Vec::new());
-        }
-        Ok(self
-            .scan_script_files(&config)?
-            .into_iter()
-            .filter(|script| script.enabled)
-            .filter_map(|script| script.package)
-            .filter(|package| package.error.is_none())
-            .flat_map(|package| {
-                let id = package.id.clone();
-                let config = package.config.clone();
-                package.tool_post_execute.into_iter().map(move |mut hook| {
-                    hook.config = config.clone();
-                    (id.clone(), hook)
-                })
-            })
-            .collect())
-    }
-
     /// 拓展的工具代执行结果存放目录（钩子进程写、网关读）。
     pub fn tool_exec_dir(&self) -> PathBuf {
         self.user_dir
@@ -992,36 +911,6 @@ impl UserScriptManager {
             .unwrap_or_else(|| self.user_dir.clone())
             .join("extension-data")
             .join(".tool-exec")
-    }
-
-    /// 启用中、清单无误的拓展包声明的网关响应流中间件，附带拓展 id，按拓展 key 顺序。
-    pub fn enabled_gateway_response_middlewares(&self) -> anyhow::Result<Vec<(String, ExtensionGatewayMiddleware)>> {
-        self.enabled_gateway_list(|package| &package.gateway_response)
-    }
-
-    fn enabled_gateway_list(
-        &self,
-        pick: impl Fn(&ExtensionPackage) -> &Vec<ExtensionGatewayMiddleware>,
-    ) -> anyhow::Result<Vec<(String, ExtensionGatewayMiddleware)>> {
-        let config = self.load_config();
-        if !config.enabled {
-            return Ok(Vec::new());
-        }
-        Ok(self
-            .scan_script_files(&config)?
-            .into_iter()
-            .filter(|script| script.enabled)
-            .filter_map(|script| script.package)
-            .filter(|package| package.error.is_none())
-            .flat_map(|package| {
-                let id = package.id.clone();
-                let config = package.config.clone();
-                pick(&package).clone().into_iter().map(move |mut item| {
-                    item.config = config.clone();
-                    (id.clone(), item)
-                })
-            })
-            .collect())
     }
 
     /// 用户脚本配置文件（启停、配置值都存在这里）。
@@ -1106,7 +995,7 @@ impl UserScriptManager {
         let renderer = if !write.renderer.is_empty() {
             write.renderer.clone()
         } else if write.files.contains_key("renderer.js")
-            || (write.hooks.is_none() && write.gateway.is_none() && write.tools.is_none() && write.backend.is_none() && write.tool_pipeline.is_none() && write.providers.is_none())
+            || (write.hooks.is_none() && write.tools.is_none() && write.backend.is_none() && write.tool_pipeline.is_none())
         {
             vec!["renderer.js".to_string()]
         } else {
@@ -1189,9 +1078,6 @@ impl UserScriptManager {
         if let Some(hooks) = &write.hooks {
             manifest["hooks"] = hooks.clone();
         }
-        if let Some(gateway) = &write.gateway {
-            manifest["gateway"] = gateway.clone();
-        }
         if let Some(tools) = &write.tools {
             manifest["tools"] = tools.clone();
         }
@@ -1203,9 +1089,6 @@ impl UserScriptManager {
         }
         if let Some(pipeline) = &write.tool_pipeline {
             manifest["toolPipeline"] = pipeline.clone();
-        }
-        if let Some(providers) = &write.providers {
-            manifest["providers"] = providers.clone();
         }
         for (key, item) in &write.extra {
             if matches!(key.as_str(), "skills" | "agents" | "mcpServers" | "instructions" | "schedules" | "prompts" | "resources" | "manager" | "preload" | "launch" | "replaces" | "instances") {
@@ -1709,15 +1592,6 @@ struct ExtensionPackage {
     routes: Vec<String>,
     renderer: Vec<PathBuf>,
     hooks: Vec<ExtensionHook>,
-    gateway_request: Vec<ExtensionGatewayMiddleware>,
-    /// 关掉的内置网关环节（codexpp.json 的 `gateway.replaces`）。
-    gateway_replaces: Vec<String>,
-    /// 网关响应流中间件（codexpp.json 的 `gateway.response`）。
-    gateway_response: Vec<ExtensionGatewayMiddleware>,
-    /// 工具结果改写（codexpp.json 的 `toolPipeline.postExecute`），由网关请求侧执行。
-    tool_post_execute: Vec<ExtensionHook>,
-    /// 请求失败时决定是否重试（codexpp.json 的 `gateway.error`）。
-    gateway_error: Vec<ExtensionGatewayMiddleware>,
     tools: Vec<ExtensionTool>,
     config_schema: Vec<ExtensionConfigField>,
     /// 页面脚本按实例各应用一次（codexpp.json 的 `instances`）：`[{ id, name, config }]`。
@@ -1730,8 +1604,6 @@ struct ExtensionPackage {
     backend_http: bool,
     /// 定时调用后台方法（codexpp.json 的 `schedules`）。
     schedules: Vec<ExtensionSchedule>,
-    /// 拓展声明的模型供应商（codexpp.json 的 `providers`），并入网关的共享供应商。
-    providers: Vec<ExtensionProvider>,
     /// 包内 `locale/<语言>.json`：语言 id → 词条（`meta.title` / `meta.description` 是本地化的名称与描述）。
     locales: std::collections::BTreeMap<String, Value>,
     /// 包内 `assets/` 的资源：包内路径 → data URL，交给页面的 `ctx.asset(path)`。
@@ -1800,49 +1672,6 @@ pub const EXTENSION_TOOL_MAX_TIMEOUT_SECS: u64 = 300;
 pub fn extension_tool_public_name(extension_id: &str, tool: &str) -> String {
     format!("{extension_id}__{tool}")
 }
-
-/// 拓展声明的一条网关请求中间件（codexpp.json 的 `gateway.request[]`）。
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ExtensionGatewayMiddleware {
-    /// 包内脚本的绝对路径：默认导出 `async (body, context) => 新 body | null`。
-    pub script: PathBuf,
-    pub timeout_secs: u64,
-    /// 所属拓展的生效配置，作为 context.config 交给脚本。
-    pub config: Value,
-    /// 请求中间件跑在哪一段：`request`（默认，Codex++ 自己的转换之前，改原始 Responses 请求）、
-    /// `upstream`（Codex++ 的压缩、路由、协议转换之后，改真正发给上游的请求体）或
-    /// `route`（轮换选好候选供应商之后，按拓展给的顺序重排 / 筛选候选）。
-    #[serde(default)]
-    pub stage: String,
-    /// 同一段里的先后：越小越先，相同时按拓展顺序。
-    #[serde(default)]
-    pub order: i64,
-}
-
-/// 拓展能用 `gateway.replaces` 关掉的 Codex++ 内置网关环节（关掉后拓展自己在 request / route / upstream /
-/// error / response 段里实现）。内置环节都能关；仍由 Codex++ 做的只有响应方向的协议转换（响应流中间件拿到的是
-/// 转好的 Responses 事件）和官方登录凭据本身，原因见 EXTENSIONS.md「网关中间件」一节。
-pub const BUILTIN_GATEWAY_SEGMENTS: &[&str] = &[
-    "builtin:local-compaction",
-    "builtin:reasoning-collapse",
-    "builtin:exec-adapt",
-    "builtin:relay-rotation",
-    "builtin:gateway-failover",
-    // 本地代理（中转与网关两种模式都经过）：
-    "builtin:auto-retry",
-    "builtin:foreign-reasoning",
-    "builtin:unlisted-model-mapping",
-    // 网关模式：
-    "builtin:key-cooldown",
-    "builtin:key-breaker",
-    "builtin:local-rate-limit",
-    "builtin:title-model",
-    // 原先不开放的四个：关掉后由拓展在 upstream / response 段自己做，见 EXTENSIONS.md「网关中间件」。
-    "builtin:request-conversion",
-    "builtin:auth-headers",
-    "builtin:official-shaping",
-    "builtin:request-log",
-];
 
 /// 网关请求中间件的超时上限（秒）：它挡在每一次模型请求前面，不能太久。
 pub const EXTENSION_GATEWAY_MAX_TIMEOUT_SECS: u64 = 10;
@@ -1916,29 +1745,6 @@ pub struct ExtensionHook {
     pub adapter: Option<String>,
 }
 
-/// 拓展声明的一个模型供应商（codexpp.json 的 `providers[]`）。
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExtensionProvider {
-    /// 供应商短名，模型名写成 `<id>/<模型>`；只能是字母、数字、- 和 _。
-    pub id: String,
-    pub name: String,
-    /// responses / chat / anthropic
-    pub protocol: String,
-    pub base_url: String,
-    /// 字面值，或空串（这时取 api_key_config 指向的配置项）。
-    #[serde(skip_serializing)]
-    pub api_key: String,
-    /// 从拓展配置的哪个键取 Key（`{ "config": "apiKey" }`）。
-    pub api_key_config: Option<String>,
-    pub models: Vec<String>,
-    /// `discoverModels: true`：定期从上游 `/models` 拉模型列表，与 `models` 合并。
-    pub discover_models: bool,
-    /// `override: true`：与已有供应商同 id 时顶替它（拓展停用后恢复）；默认以已有的为准。
-    #[serde(rename = "override")]
-    pub override_existing: bool,
-}
-
 /// 拓展的一条定时任务：每隔 `every_minutes` 分钟（或每天 `at` 时刻）调用后台方法 `method`。
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1990,62 +1796,6 @@ fn parse_extension_schedules(value: Option<&Value>) -> anyhow::Result<Vec<Extens
         .collect()
 }
 
-/// 解析 `providers`：`[{ id, name, protocol, baseUrl, apiKey: "字面值" | { config: "键" }, models: [...], discoverModels? }]`。
-fn parse_extension_providers(value: Option<&Value>, schema: &[ExtensionConfigField]) -> anyhow::Result<Vec<ExtensionProvider>> {
-    let Some(value) = value else {
-        return Ok(Vec::new());
-    };
-    let items = value.as_array().context("providers 必须是数组")?;
-    if items.len() > 8 {
-        anyhow::bail!("providers 最多 8 个");
-    }
-    items
-        .iter()
-        .map(|item| {
-            let item = item.as_object().context("providers 的每一项必须是对象")?;
-            let text = |key: &str| item.get(key).and_then(Value::as_str).map(str::trim).unwrap_or_default().to_string();
-            let id = text("id");
-            if id.is_empty() || id.len() > 48 || !id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_') {
-                anyhow::bail!("providers 的 id 必填，只能是字母、数字、- 和 _：{id:?}");
-            }
-            let protocol = match text("protocol").as_str() {
-                "" | "responses" => "responses",
-                "chat" => "chat",
-                "anthropic" => "anthropic",
-                other => anyhow::bail!("providers.{id}.protocol 只能是 responses、chat、anthropic，不认识 {other}"),
-            }
-            .to_string();
-            let base_url = text("baseUrl");
-            if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
-                anyhow::bail!("providers.{id}.baseUrl 必须是 http(s) 地址");
-            }
-            let (api_key, api_key_config) = match item.get("apiKey") {
-                None => (String::new(), None),
-                Some(Value::String(key)) => (key.clone(), None),
-                Some(Value::Object(reference)) => {
-                    let key = reference.get("config").and_then(Value::as_str).context("providers.apiKey 写成 { \"config\": \"配置键\" }")?;
-                    if !schema.iter().any(|field| field.key == key && field.kind == "string") {
-                        anyhow::bail!("providers.{id}.apiKey 引用的配置项 {key} 没有声明，或不是 string");
-                    }
-                    (String::new(), Some(key.to_string()))
-                }
-                Some(_) => anyhow::bail!("providers.{id}.apiKey 只能是字符串或 {{ \"config\": \"配置键\" }}"),
-            };
-            let models = item
-                .get("models")
-                .and_then(Value::as_array)
-                .map(|list| list.iter().filter_map(Value::as_str).map(str::trim).filter(|model| !model.is_empty()).map(str::to_string).collect::<Vec<_>>())
-                .unwrap_or_default();
-            let discover_models = item.get("discoverModels").and_then(Value::as_bool).unwrap_or(false);
-            if models.is_empty() && !discover_models {
-                anyhow::bail!("providers.{id}.models 至少要有一个模型（或设 discoverModels: true 从上游拉）");
-            }
-            let override_existing = item.get("override").and_then(Value::as_bool).unwrap_or(false);
-            Ok(ExtensionProvider { name: if text("name").is_empty() { id.clone() } else { text("name") }, id, protocol, base_url, api_key, api_key_config, models, discover_models, override_existing })
-        })
-        .collect()
-}
-
 /// 拓展可以挂的 Codex 钩子事件。SessionEnd / Interrupt 的超时只有 1~3 秒，起 Node 来不及，不开放。
 /// PreModelRequest / PostModelRequest 在 agent 每次请求模型前后触发（官方直连也触发），只能观察：
 /// Codex 不采用它们的输出，拦不下请求，也加不了上下文。
@@ -2092,14 +1842,9 @@ impl ExtensionPackage {
             "routes": self.routes,
             "renderer": self.renderer.len(),
             "hookEvents": self.hooks.iter().map(|hook| hook.event.as_str()).collect::<std::collections::BTreeSet<_>>(),
-            "gatewayRequest": self.gateway_request.len(),
-            "gatewayReplaces": self.gateway_replaces,
-            "gatewayResponse": self.gateway_response.len(),
-            "gatewayError": self.gateway_error.len(),
             "toolPipeline": {
                 "preExecute": self.hooks.iter().filter(|hook| hook.adapter.as_deref() == Some("preExecute")).count(),
                 "execute": self.hooks.iter().filter(|hook| hook.adapter.as_deref() == Some("execute")).count(),
-                "postExecute": self.tool_post_execute.len(),
             },
             "tools": self.tools.iter().map(|tool| tool.name.as_str()).collect::<Vec<_>>(),
             "configSchema": self.config_schema,
@@ -2107,7 +1852,6 @@ impl ExtensionPackage {
             "http": self.backend_http,
             "schedules": self.schedules,
             "services": self.backend_provides,
-            "providers": self.providers.iter().map(|provider| json!({ "id": provider.id, "name": provider.name, "models": provider.models })).collect::<Vec<_>>(),
             "codex": self.codex.summary(),
             "replaces": self.replaces,
             "settingsPage": self.settings_page.is_some(),
@@ -2164,8 +1908,6 @@ pub struct ExtensionWrite {
     pub renderer: Vec<String>,
     /// 原样写进清单的 `hooks`，加载时校验。
     pub hooks: Option<Value>,
-    /// 原样写进清单的 `gateway`，加载时校验。
-    pub gateway: Option<Value>,
     /// 原样写进清单的 `tools`，加载时校验。
     pub tools: Option<Value>,
     /// 原样写进清单的 `config`（配置 schema），加载时校验。
@@ -2174,8 +1916,6 @@ pub struct ExtensionWrite {
     pub backend: Option<Value>,
     /// 原样写进清单的 `toolPipeline`，加载时校验。
     pub tool_pipeline: Option<Value>,
-    /// 原样写进清单的 `providers`，加载时校验。
-    pub providers: Option<Value>,
     /// 原样写进清单的其余键：`skills`、`agents`、`mcpServers`、`instructions`、`schedules`、`prompts`、`resources`，加载时校验。
     pub extra: Map<String, Value>,
     pub files: BTreeMap<String, String>,
@@ -2377,15 +2117,9 @@ fn load_extension_package(directory: &std::path::Path) -> ExtensionPackage {
         routes: Vec::new(),
         renderer: Vec::new(),
         hooks: Vec::new(),
-        gateway_request: Vec::new(),
-        gateway_replaces: Vec::new(),
-        gateway_response: Vec::new(),
-        tool_post_execute: Vec::new(),
-        gateway_error: Vec::new(),
         backend_provides: Vec::new(),
         backend_http: false,
         schedules: Vec::new(),
-        providers: Vec::new(),
         tools: Vec::new(),
         config_schema: Vec::new(),
         instances: Vec::new(),
@@ -2606,21 +2340,19 @@ fn parse_extension_manifest(
         Some(_) => anyhow::bail!("renderer 只能是字符串或字符串数组"),
     };
     let hooks_declared = raw.get("hooks").is_some_and(|hooks| hooks.as_object().is_some_and(|map| !map.is_empty()));
-    let gateway_declared = raw.get("gateway").is_some();
     let tools_declared = raw.get("tools").is_some_and(|tools| tools.as_array().is_some_and(|list| !list.is_empty()));
     let backend_declared = raw.get("backend").is_some();
     let manager_declared = raw.get("manager").is_some();
     let preload_declared = raw.get("preload").is_some();
     let launch_declared = raw.get("launch").is_some();
     let pipeline_declared = raw.get("toolPipeline").is_some();
-    let providers_declared = raw.get("providers").is_some_and(|value| value.as_array().is_some_and(|list| !list.is_empty()));
     let root = directory
         .canonicalize()
         .with_context(|| format!("无法解析拓展目录 {}", directory.display()))?;
     package.root = Some(root.clone());
     package.codex = crate::extension_codex::parse(&root, &raw)?;
-    if entries.is_empty() && !hooks_declared && !gateway_declared && !tools_declared && !backend_declared && !pipeline_declared && !providers_declared && !manager_declared && !preload_declared && !launch_declared && package.codex.is_empty() {
-        anyhow::bail!("清单没有声明 renderer 入口，也没有声明 hooks、gateway、tools、toolPipeline、providers、backend、manager、preload、launch、skills、agents、mcpServers或 instructions");
+    if entries.is_empty() && !hooks_declared && !tools_declared && !backend_declared && !pipeline_declared && !manager_declared && !preload_declared && !launch_declared && package.codex.is_empty() {
+        anyhow::bail!("清单没有声明 renderer 入口，也没有声明 hooks、tools、toolPipeline、backend、manager、preload、launch、skills、agents、mcpServers或 instructions");
     }
     package.preload = crate::extension_launch::parse_preload(&root, raw.get("preload"))?;
     package.launch = crate::extension_launch::parse_launch(&root, raw.get("launch"))?;
@@ -2631,11 +2363,8 @@ fn parse_extension_manifest(
         .map(|entry| resolve_package_entry(&root, entry))
         .collect::<anyhow::Result<Vec<_>>>()?;
     package.hooks = parse_extension_hooks(&root, raw.get("hooks"))?;
-    let (tool_hooks, tool_post_execute) = parse_tool_pipeline(&root, raw.get("toolPipeline"))?;
+    let (tool_hooks, _post_execute) = parse_tool_pipeline(&root, raw.get("toolPipeline"))?;
     package.hooks.extend(tool_hooks);
-    package.tool_post_execute = tool_post_execute;
-    (package.gateway_request, package.gateway_response, package.gateway_error) = parse_gateway_middlewares(&root, raw.get("gateway"))?;
-    package.gateway_replaces = parse_gateway_replaces(raw.get("gateway"))?;
     package.tools = parse_extension_tools(&root, &package.id, raw.get("tools"))?;
     package.config_schema = parse_extension_config_schema(raw.get("config"))?;
     package.instances = parse_extension_instances(raw.get("instances"), &package.config_schema)?;
@@ -2678,7 +2407,6 @@ fn parse_extension_manifest(
         anyhow::bail!("schedules 调用的是后台方法，需要同时声明 backend");
     }
     package.locales = load_extension_locales(&root)?;
-    package.providers = parse_extension_providers(raw.get("providers"), &package.config_schema)?;
     (package.assets, package.skipped_assets) = load_extension_assets(&root);
     // 版本校验放在最后：清单本身的格式错误更具体，优先报。
     if let Some(range) = engine_range {
@@ -2897,66 +2625,6 @@ fn parse_tool_pipeline(
     Ok((pre, post))
 }
 
-/// 网关中间件三类：请求改写、响应流改写、请求失败时决定是否重试。
-type GatewayMiddlewareLists = (Vec<ExtensionGatewayMiddleware>, Vec<ExtensionGatewayMiddleware>, Vec<ExtensionGatewayMiddleware>);
-
-/// 解析 `gateway`：`{ request: [...], response: [...], error: [...] }`，写法相同（script + timeout）。
-fn parse_gateway_middlewares(
-    root: &std::path::Path,
-    value: Option<&Value>,
-) -> anyhow::Result<GatewayMiddlewareLists> {
-    let Some(value) = value else {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
-    };
-    let map = value.as_object().context("gateway 必须是对象：{ \"request\": [...], \"response\": [...], \"error\": [...] }")?;
-    if let Some(key) = map.keys().find(|key| !["request", "response", "error", "replaces"].contains(&key.as_str())) {
-        anyhow::bail!("gateway 只支持 request（请求中间件）、response（响应流中间件）、error（失败重试）与 replaces（关掉内置环节），不认识 {key}");
-    }
-    let parse = |kind: &str| -> anyhow::Result<Vec<ExtensionGatewayMiddleware>> {
-        let Some(list) = map.get(kind) else {
-            return Ok(Vec::new());
-        };
-        let items = list.as_array().with_context(|| format!("gateway.{kind} 必须是数组"))?;
-        items
-            .iter()
-            .map(|item| {
-                let item = item.as_object().with_context(|| format!("gateway.{kind} 的每一项必须是对象"))?;
-                let script = item
-                    .get("script")
-                    .and_then(Value::as_str)
-                    .with_context(|| format!("gateway.{kind} 缺少 script"))?;
-                let timeout_secs = match item.get("timeout") {
-                    None => 5,
-                    Some(value) => value
-                        .as_u64()
-                        .filter(|seconds| (1..=EXTENSION_GATEWAY_MAX_TIMEOUT_SECS).contains(seconds))
-                        .with_context(|| {
-                            format!("gateway.{kind} 的 timeout 必须是 1~{EXTENSION_GATEWAY_MAX_TIMEOUT_SECS} 秒")
-                        })?,
-                };
-                let stage = match item.get("stage").and_then(Value::as_str) {
-                    None | Some("request") => "request",
-                    Some("upstream") if kind == "request" => "upstream",
-                    Some("route") if kind == "request" => "route",
-                    Some(other) => anyhow::bail!("gateway.{kind} 的 stage 只能是 request、upstream 或 route（只有 request 中间件能用后两种），不认识 {other}"),
-                };
-                let order = match item.get("order") {
-                    None => 0,
-                    Some(value) => value.as_i64().with_context(|| format!("gateway.{kind} 的 order 必须是整数"))?,
-                };
-                Ok(ExtensionGatewayMiddleware {
-                    script: resolve_package_entry(root, script)?,
-                    timeout_secs,
-                    config: Value::Null,
-                    stage: stage.to_string(),
-                    order,
-                })
-            })
-            .collect()
-    };
-    Ok((parse("request")?, parse("response")?, parse("error")?))
-}
-
 /// 解析 `instances`：同一个拓展的页面脚本开几份，每份 `{ id, name?, config? }`，`config` 只能写清单 `config` 里声明过的键。
 fn parse_extension_instances(value: Option<&Value>, schema: &[ExtensionConfigField]) -> anyhow::Result<Vec<Value>> {
     let Some(value) = value else {
@@ -2984,24 +2652,6 @@ fn parse_extension_instances(value: Option<&Value>, schema: &[ExtensionConfigFie
                 anyhow::bail!("instances.{id}.config 里的 {key} 没有在清单 config 里声明");
             }
             Ok(json!({ "id": id, "name": item.get("name").and_then(Value::as_str).unwrap_or(id), "config": config }))
-        })
-        .collect()
-}
-
-/// 解析 `gateway.replaces`：要关掉的内置网关环节，只能是 [`BUILTIN_GATEWAY_SEGMENTS`] 里的名字。
-fn parse_gateway_replaces(value: Option<&Value>) -> anyhow::Result<Vec<String>> {
-    let Some(list) = value.and_then(|gateway| gateway.get("replaces")) else {
-        return Ok(Vec::new());
-    };
-    let items = list.as_array().context("gateway.replaces 必须是数组")?;
-    items
-        .iter()
-        .map(|item| {
-            let name = item.as_str().context("gateway.replaces 的每一项必须是字符串")?;
-            if !BUILTIN_GATEWAY_SEGMENTS.contains(&name) {
-                anyhow::bail!("gateway.replaces 只能是 {}，不认识 {name}", BUILTIN_GATEWAY_SEGMENTS.join("、"));
-            }
-            Ok(name.to_string())
         })
         .collect()
 }

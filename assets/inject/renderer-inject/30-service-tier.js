@@ -150,6 +150,8 @@
     const patch = async () => {
       try {
         const { dispatcher, assetPrefix } = await loadDispatcher();
+        // 拓展的会话事件（ctx.on("session/event" / "agent/status" …)）订阅同一个分发器；幂等，分发器不变时不重复订阅。
+        if (typeof installCodexExtensionEventBridge === "function") installCodexExtensionEventBridge(dispatcher);
         if (!codexServiceTierDispatcherPatchable(dispatcher)) {
           throw new Error(`dispatcher is a non-writable RPC stub (${assetPrefix})`);
         }

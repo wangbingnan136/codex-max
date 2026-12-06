@@ -265,17 +265,6 @@ fn tool_result(result: anyhow::Result<Value>) -> Value {
     }
 }
 
-/// write 工具里 gateway 字段的说明。可关的内置环节直接从 `BUILTIN_GATEWAY_SEGMENTS` 生成，新开放环节时不会漏写。
-fn gateway_schema_description() -> String {
-    format!(
-        "网关中间件声明，例如 {{\"request\": [{{\"script\": \"gateway/request.mjs\"}}], \"response\": [{{\"script\": \"gateway/response.mjs\"}}]}}；\
-         request 改写发给模型的请求（stage 为 route 时在选好候选供应商后重排 / 筛选，stage 为 upstream 时改 Codex++ 转换后真正发给上游的请求体，order 决定先后），\
-         response 改写模型回复的事件流，error 决定失败后是否重试，replaces 关掉内置环节（{}）。\
-         写法见指南「网关请求中间件」「网关响应流中间件」",
-        user_scripts::BUILTIN_GATEWAY_SEGMENTS.join(" / ")
-    )
-}
-
 fn tool_definitions() -> Value {
     let read_only = json!({"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false});
     let writes = json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false});
@@ -349,7 +338,6 @@ fn tool_definitions() -> Value {
                     "renderer": {"type": ["array", "string"], "items": {"type": "string"}, "description": "按顺序执行的页面入口文件；省略时若 files 里有 renderer.js 就用它，只声明 hooks 的拓展可以没有页面入口"},
                     "hooks": {"type": "object", "description": "Codex 钩子声明，例如 {\"PreToolUse\": [{\"matcher\": \"^Bash$\", \"script\": \"hooks/guard.mjs\", \"timeout\": 30}]}；写法见指南「Codex 钩子」"},
                     "toolPipeline": {"type": "object", "description": "工具管道声明，例如 {\"preExecute\": [{\"matcher\": \"^Bash$\", \"script\": \"tools/pre.mjs\"}], \"execute\": [...], \"postExecute\": [...]}：preExecute 改参数或拦截，execute 代为执行，postExecute 改写工具结果。写法见指南「工具管道」"},
-                    "providers": {"type": "array", "description": "模型供应商，例如 [{\"id\": \"myrelay\", \"protocol\": \"chat\", \"baseUrl\": \"https://…/v1\", \"apiKey\": {\"config\": \"apiKey\"}, \"models\": [\"m1\"]}]：并入 Codex++ 本地服务共享供应商，模型名是 <id>/<模型>。写法见指南「模型供应商」"},
                     "skills": {"type": "array", "items": {"type": "string"}, "description": "技能目录（包内含 SKILL.md 的目录），例如 [\"skills/review\"]；省略时自动收 skills/*/SKILL.md。启用后装进 ~/.codex/skills，新开对话可用"},
                     "agents": {"type": "array", "description": "子 agent 预设，例如 [{\"name\": \"reviewer\", \"description\": \"代码审查\", \"instructions\": \"prompts/reviewer.md\", \"model\": \"gpt-5\", \"reasoningEffort\": \"high\"}]：写成 Codex 的 agents 角色"},
                     "mcpServers": {"type": "object", "description": "外部 MCP 服务器，例如 {\"weather\": {\"command\": \"node\", \"args\": [\"${extensionDir}/mcp/server.mjs\"], \"env\": {\"KEY\": \"${config.apiKey}\"}}} 或 {\"docs\": {\"url\": \"https://…/mcp\"}}：写进 Codex 配置"},
@@ -358,7 +346,6 @@ fn tool_definitions() -> Value {
                     "resources": {"type": "array", "description": "只读资源，例如 [{\"name\": \"规范\", \"file\": \"docs/style.md\"}]：经 Codex++ 拓展 MCP 提供给模型读取"},
                     "instructions": {"type": "string", "description": "全局指令：包内 .md 路径或文字，合并进 ~/.codex/AGENTS.md 里 Codex++ 托管的一段（官方直连也生效）"},
                     "instances": {"type": "array", "items": {"type": "object"}, "description": "同一个拓展按多组配置各跑一份，例如 [{\"id\": \"work\", \"name\": \"工作\", \"config\": {\"minutes\": 50}}, {\"id\": \"rest\", \"name\": \"休息\", \"config\": {\"minutes\": 10}}]：页面脚本对每个实例各调用一次 apply，ctx.config 是实例自己的配置（与 config 声明合并）"},
-                    "dsh": {"type": "string", "description": "包内按 dsh 插件写法写的插件目录（如 \"dsh\"，目录里有 package.json 与插件入口）：拓展启用时由 Codex++ 的 dsh 兼容宿主导入运行。写法见指南「在拓展包里带 dsh 插件」"},
                     "replaces": {"type": "array", "items": {"type": "string"}, "description": "顶替的内置拓展 id，例如 [\"session-delete\"]：本拓展启用时这些内置拓展让位、停用时回来（写已改成官方拓展包的 usage-statusline / proxy-request-status 时让位的是对应的官方拓展包）。写法见指南「顶替 Codex++ 内置功能」"},
                     "manager": {"type": "object", "description": "管理器面板，例如 {\"page\": \"manager.html\", \"title\": \"统计\"}：管理器「本地拓展」里这一行的菜单出现「打开面板」；nav 放进侧栏分组（gateway / management / tools），replaces 顶替管理器的内置页面，data 声明能经 codexPlusManager.data() 读的只读数据。页面放在沙箱 iframe 里，经 window.codexPlusManager 读写本拓展配置、调本拓展后台（backend.call）、取 assets 资源；页面不能联网，资源要内联或用 asset()。写法见指南「管理器面板」"},
                     "preload": {"type": ["object", "array", "string"], "description": "页面最早期脚本，例如 {\"scripts\": [\"preload/patch.js\"], \"reloadOnLaunch\": true}：在 Codex 自己的脚本之前执行（拿不到 codexPlus，只读 codexPlusPreload），改了要重启 Codex。写法见指南「赶在 Codex 之前（preload）与启动前后（launch）」"},
@@ -366,7 +353,6 @@ fn tool_definitions() -> Value {
                     "backend": {"type": "object", "description": "常驻后台声明，例如 {\"script\": \"backend/main.mjs\"}；脚本默认导出 async (ctx) => ({ 方法 })，页面用 ctx.backend.call / on 调用。写法见指南「常驻后台」"},
                     "config": {"type": "object", "description": "配置项声明，例如 {\"minutes\": {\"type\": \"number\", \"title\": \"时长（分钟）\", \"default\": 25}}；type 可选 string / number / boolean / select（配 options）。用户可在管理器里改，脚本里读 ctx.config / context.config"},
                     "tools": {"type": "array", "description": "给模型用的工具声明，例如 [{\"name\": \"lookup\", \"description\": \"…\", \"inputSchema\": {\"type\": \"object\", \"properties\": {…}}, \"script\": \"tools/lookup.mjs\", \"timeout\": 30}]；写法见指南「给模型加工具」", "items": {"type": "object"}},
-                    "gateway": {"type": "object", "description": gateway_schema_description()},
                     "files": {
                         "type": "array",
                         "description": "要写入的文件，不要包含 codexpp.json。手写的文本给 content（单个最大 256 KiB）；本机已有的文件给 sourcePath（绝对路径）：图片、音频、字体放在 assets/ 下按字节复制（页面里用 ctx.asset(\"assets/xx.png\") 取地址，单个最大 1 MiB），打包产物等文本按 UTF-8 复制（单个最大 4 MiB）。用了第三方库的界面先用 esbuild 等打包成单个文件写到本机，再用 sourcePath 复制进包，不要把打包结果贴进 content。不要把 base64 写进代码",
@@ -434,8 +420,6 @@ struct WriteArguments {
     #[serde(default)]
     hooks: Option<Value>,
     #[serde(default)]
-    gateway: Option<Value>,
-    #[serde(default)]
     tools: Option<Value>,
     #[serde(default)]
     config: Option<Value>,
@@ -443,8 +427,6 @@ struct WriteArguments {
     backend: Option<Value>,
     #[serde(default, rename = "toolPipeline")]
     tool_pipeline: Option<Value>,
-    #[serde(default)]
-    providers: Option<Value>,
     #[serde(default)]
     skills: Option<Value>,
     #[serde(default)]
@@ -469,8 +451,6 @@ struct WriteArguments {
     replaces: Option<Value>,
     #[serde(default)]
     instances: Option<Value>,
-    #[serde(default)]
-    dsh: Option<Value>,
     #[serde(deserialize_with = "file_list")]
     files: Vec<WriteFile>,
 }
@@ -676,9 +656,9 @@ fn prepare_conversation_write(
         }
         // 更新只继承省略的声明；显式传值仍可替换。源码由 agent 读回后在原功能上修改。
         for key in [
-            "name", "description", "version", "renderer", "hooks", "gateway", "tools", "config",
-            "backend", "toolPipeline", "providers", "skills", "agents", "mcpServers", "instructions",
-            "schedules", "prompts", "resources", "manager", "preload", "launch", "replaces", "instances", "dsh",
+            "name", "description", "version", "renderer", "hooks", "tools", "config",
+            "backend", "toolPipeline", "skills", "agents", "mcpServers", "instructions",
+            "schedules", "prompts", "resources", "manager", "preload", "launch", "replaces", "instances",
         ] {
             if !arguments.contains_key(key) {
                 if let Some(value) = manifest.get(key) {
@@ -729,12 +709,10 @@ fn write_for_conversation(creator: &ExtensionCreator, arguments: Value, meta: &V
         routes: arguments.routes,
         renderer: arguments.renderer,
         hooks: arguments.hooks,
-        gateway: arguments.gateway,
         tools: arguments.tools,
         config: arguments.config,
         backend: arguments.backend,
         tool_pipeline: arguments.tool_pipeline,
-        providers: arguments.providers,
         extra: [
             ("skills", arguments.skills),
             ("agents", arguments.agents),
@@ -748,7 +726,6 @@ fn write_for_conversation(creator: &ExtensionCreator, arguments: Value, meta: &V
             ("launch", arguments.launch),
             ("replaces", arguments.replaces),
             ("instances", arguments.instances),
-            ("dsh", arguments.dsh),
         ]
             .into_iter()
             .filter_map(|(key, item)| item.map(|item| (key.to_string(), item)))

@@ -1,10 +1,8 @@
 use std::path::PathBuf;
-use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::{Value, json};
 
 use crate::models::{DeleteResult, DeleteStatus, ExportResult, ExportStatus, SessionRef};
@@ -78,15 +76,11 @@ pub trait BridgeSettingsService: Send + Sync {
     }
 
     fn codex_home_dir(&self) -> PathBuf {
-        crate::relay_config::default_codex_home_dir()
+        crate::codex_home::default_codex_home_dir()
     }
 
     async fn codex_app_version(&self) -> anyhow::Result<String> {
         Ok(String::new())
-    }
-
-    fn gateway_store(&self) -> crate::gateway::store::GatewayStore {
-        crate::gateway::store::GatewayStore::default()
     }
 
 }
@@ -185,12 +179,6 @@ pub trait BridgeDataService: Send + Sync {
         &self,
         title: String,
     ) -> anyhow::Result<Option<SessionRef>>;
-    async fn recover_remote_control_session(&self, _thread_id: String) -> anyhow::Result<Value> {
-        anyhow::bail!("Remote Control session recovery is unavailable")
-    }
-    async fn prepare_thread_provider(&self, _request: Value) -> anyhow::Result<Value> {
-        Ok(json!({"status": "unavailable", "changed": false, "message": "Thread provider preparation is unavailable"}))
-    }
 }
 
 /// 拓展脚本在独立 Codex 页面（例如宠物 overlay）执行表达式。
@@ -262,19 +250,6 @@ pub async fn handle_bridge_request(
     );
     let result = match path {
         "/settings/get" => settings_value(&ctx, ctx.settings.get_settings().await).await,
-        "/gateway/connection-generation" => match ctx.settings.get_settings().await {
-            Ok(settings) => {
-                let active = settings.relay_profiles_enabled
-                    && settings.active_relay_id == crate::gateway::apply::CODEX_GATEWAY_RELAY_ID;
-                if active {
-                    crate::gateway::connection_generation::read(&ctx.settings.codex_home_dir())
-                        .map(|generation| json!({ "status": "ok", "active": true, "generation": generation }))
-                } else {
-                    Ok(json!({ "status": "ok", "active": false, "generation": "" }))
-                }
-            }
-            Err(error) => Err(error),
-        },
         "/settings/set" => {
             let result = ctx.settings.set_settings(payload.clone()).await;
             if let Ok(settings) = &result
@@ -307,10 +282,6 @@ pub async fn handle_bridge_request(
             }
             Err(error) => Err(error),
         },
-        // 供应商配置价只读投影；读取失败仍返回失败，但不向页面暴露状态文件路径。
-        "/provider-prices/public" => ctx.settings.gateway_store().load()
-            .map(|gateway| crate::extension_manager_data::gateway_provider_prices(&gateway))
-            .map_err(|_| anyhow::anyhow!("无法读取供应商配置价")),
         "/user-scripts/list" => {
             ctx.runtime
                 .user_script_inventory_with_runtime_status(payload.clone())
@@ -362,9 +333,6 @@ pub async fn handle_bridge_request(
         "/extensions/backend/events" => crate::extension_backend::route_events(&payload).await,
         "/extensions/backend/stop" => crate::extension_backend::route_stop(&payload).await,
         "/extensions/services/call" => crate::extension_backend::route_service_call(&payload).await,
-        // 拓展自己调模型（ctx.llm）：经协议代理用当前供应商，不跑拓展网关中间件。
-        "/extensions/llm/complete" => crate::extension_llm::route_complete(&payload).await,
-        "/extensions/llm/models" => crate::extension_llm::route_models(),
         "/extensions/history" => {
             let payload = payload.clone();
             tokio::task::spawn_blocking(move || crate::extension_history::route(&payload))
@@ -379,11 +347,7 @@ pub async fn handle_bridge_request(
             let status = ctx.runtime.backend_status().await;
             let settings = ctx.settings.get_settings().await;
             let home = ctx.settings.codex_home_dir();
-            let is_multi_instance = std::env::var_os("CODEX_PLUS_MULTI_INSTANCE").as_deref()
-                == Some(std::ffi::OsStr::new("1"));
-            tokio::task::spawn_blocking(move || {
-                backend_status_value(status, settings, &home, is_multi_instance)
-            })
+            tokio::task::spawn_blocking(move || backend_status_value(status, settings, &home))
             .await
             .map_err(anyhow::Error::from)
             .and_then(std::convert::identity)
@@ -392,7 +356,6 @@ pub async fn handle_bridge_request(
         // 开放给拓展的模型目录：只给模型列表与每模型元数据（含上下文窗口），去掉来源地址、config 路径。
         "/model-catalog/public" => ctx.runtime.codex_model_catalog().await.map(public_model_catalog_value),
         "/diagnostics/log" => diagnostic_log_value(payload.clone()),
-        "/llm-proxy" => llm_proxy_value(payload.clone()).await,
         "/script-market/list" => ctx.runtime.script_market_list().await,
         "/script-market/install" => ctx.runtime.script_market_install(payload.clone()).await,
         // 精选 / 官方拓展包：prepare（下载校验、返回权限）→ install（用户确认后放进拓展目录）/ discard。
@@ -470,42 +433,6 @@ pub async fn handle_bridge_request(
                 .unwrap_or_default()
                 .to_string();
             archived_thread_value(ctx.data.find_archived_thread_by_title(title).await)
-        }
-        "/remote-control-session/recover" => {
-            let thread_id = payload
-                .get("thread_id")
-                .or_else(|| payload.get("threadId"))
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            ctx.data.recover_remote_control_session(thread_id).await
-        }
-        "/thread-provider/prepare" => {
-            if payload.get("host_id").and_then(Value::as_str) != Some("local")
-                || !payload.get("hostId").is_none_or(|host| host.as_str() == Some("local"))
-            {
-                Err(anyhow::anyhow!("Thread provider preparation is local-only"))
-            } else {
-                ctx.data.prepare_thread_provider(payload.clone()).await
-            }
-        }
-        "/thread-resume-model-metadata" => {
-            let request = payload.clone();
-            tokio::task::spawn_blocking(move || {
-                anyhow::ensure!(
-                    request.get("host_id").and_then(Value::as_str) == Some("local")
-                        && request.get("hostId").is_none_or(|host| host.as_str() == Some("local")),
-                    "Thread model metadata is local-only"
-                );
-                let thread_id = request.get("thread_id").and_then(Value::as_str)
-                    .ok_or_else(|| anyhow::anyhow!("Thread ID is required"))?;
-                let snapshot = crate::codex_sqlite::thread_resume_model_metadata(
-                    &crate::codex_home::default_codex_home_dir(), thread_id,
-                )?.ok_or_else(|| anyhow::anyhow!("Saved thread model settings were not found"))?;
-                let mut value = serde_json::to_value(snapshot)?;
-                value["status"] = json!("ok");
-                Ok(value)
-            }).await.unwrap_or_else(|error| Err(anyhow::anyhow!(error.to_string())))
         }
         "/side-chat/source" | "/side-chat/save" => {
             let request = payload.clone();
@@ -927,167 +854,19 @@ impl BridgeDataService for UnavailableDataService {
     }
 }
 
-fn settings_payload_value(
-    settings: BackendSettings,
-    codex_app_version: String,
-    is_multi_instance: bool,
-) -> anyhow::Result<Value> {
-    let managed_session_connection = managed_session_connection(&settings);
-    let active_relay_session_provider = settings.active_relay_session_provider();
-    let active_relay_codex_provider = crate::model_catalog::codex_model_provider_for_relay_profile(
-        &crate::relay_config::default_codex_home_dir(),
-        &settings.active_relay_profile(),
-    );
-    // 页面心跳比较这两项，发拓展事件 relayProfile/switched、modelCatalog/changed（见 40-backend-settings.js）。
-    let active_relay_profile_public = public_active_relay_profile(&settings);
-    let catalog_fingerprint = model_catalog_fingerprint(&settings);
-    let catalog_source_identity = model_catalog_source_identity(&settings);
+fn settings_payload_value(settings: BackendSettings, codex_app_version: String) -> anyhow::Result<Value> {
     let mut value = serde_json::to_value(settings)?;
-    fn remove_named_keys(value: &mut Value) {
-        match value {
-            Value::Object(object) => {
-                object.remove("apiKeys");
-                object.remove("inactiveMixedApi");
-                for child in object.values_mut() {
-                    remove_named_keys(child);
-                }
-            }
-            Value::Array(array) => {
-                for child in array {
-                    remove_named_keys(child);
-                }
-            }
-            _ => {}
-        }
-    }
-    remove_named_keys(&mut value);
     if let Some(object) = value.as_object_mut() {
         object.insert(
             "weixinDesktopSync".to_string(),
             serde_json::to_value(crate::connect::desktop_sync::pending())?,
         );
         object.insert(
-            "managedSessionConnection".to_string(),
-            managed_session_connection,
-        );
-        object.insert(
-            "activeRelaySessionProvider".to_string(),
-            Value::String(active_relay_session_provider.as_str().to_string()),
-        );
-        object.insert(
-            "activeRelayCodexProvider".to_string(),
-            Value::String(active_relay_codex_provider),
-        );
-        object.insert(
             "codexAppVersion".to_string(),
             Value::String(codex_app_version),
         );
-        object.insert("activeRelayProfilePublic".to_string(), active_relay_profile_public);
-        object.insert("modelCatalogFingerprint".to_string(), Value::String(catalog_fingerprint));
-        object.insert("modelCatalogSourceIdentity".to_string(), Value::String(catalog_source_identity));
-        object.insert("codexMultiInstance".to_string(), Value::Bool(is_multi_instance));
     }
     Ok(value)
-}
-
-/// 当前供应商里拓展能看的部分（`/settings/public` 与设置载荷的 `activeRelayProfilePublic` 共用）。
-/// 只有名称、模式、模型和窗口这类展示用字段：不含地址、Key、config.toml / auth.json 内容。
-fn public_active_relay_profile(settings: &BackendSettings) -> Value {
-    let profile = settings.active_relay_profile();
-    json!({
-        "id": profile.id,
-        "name": profile.name,
-        "relayMode": profile.relay_mode,
-        "protocol": profile.protocol,
-        "model": crate::relay_config::relay_profile_model(&profile),
-        "contextWindow": profile.context_window,
-        "autoCompactLimit": profile.auto_compact_limit,
-        "aggregate": settings.active_aggregate_relay_profile().is_some(),
-    })
-}
-
-/// 当前供应商的模型目录指纹：决定 Codex 模型目录的字段（模型列表、每模型窗口 / 压缩 / 元数据、聚合成员、换供应商）
-/// 变了它就变。页面比较前后两次的值发 `modelCatalog/changed`；只用来判断「变没变」，不承诺跨版本稳定。
-fn model_catalog_fingerprint(settings: &BackendSettings) -> String {
-    use std::hash::{Hash, Hasher};
-    let profile = settings.active_relay_profile();
-    let aggregate = settings.active_aggregate_relay_profile();
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    let hash_profile = |profile: &crate::settings::RelayProfile,
-                        hasher: &mut std::collections::hash_map::DefaultHasher| {
-        (
-            profile.id.as_str(),
-            profile.name.as_str(),
-            profile.model.as_str(),
-            crate::relay_config::relay_profile_model(profile),
-            profile.model_list.as_str(),
-            profile.model_windows.as_str(),
-            profile.model_auto_compact.as_str(),
-            profile.model_metadata.as_str(),
-            profile.context_window.as_str(),
-            profile.auto_compact_limit.as_str(),
-            crate::official_login::is_official_login_profile(profile),
-            crate::relay_config::upstream_rejects_tool_search(profile),
-        )
-            .hash(&mut *hasher);
-        crate::relay_rotation::member_relay_ready(profile).hash(hasher);
-    };
-    settings.relay_profiles_enabled.hash(&mut hasher);
-    hash_profile(&profile, &mut hasher);
-    if profile.id == crate::gateway::apply::CODEX_GATEWAY_RELAY_ID
-        || std::env::var_os("CODEX_PLUS_MULTI_INSTANCE").as_deref() == Some(std::ffi::OsStr::new("1"))
-    {
-        crate::model_catalog::gateway_catalog_revision(&crate::codex_home::default_codex_home_dir())
-            .hash(&mut hasher);
-    }
-    aggregate
-        .as_ref()
-        .and_then(|value| serde_json::to_string(value).ok())
-        .hash(&mut hasher);
-    if let Some(aggregate) = aggregate {
-        for member in &aggregate.members {
-            member.relay_id.hash(&mut hasher);
-            let member_profile = settings
-                .relay_profiles
-                .iter()
-                .find(|profile| profile.id == member.relay_id);
-            member_profile.is_some().hash(&mut hasher);
-            if let Some(member_profile) = member_profile {
-                hash_profile(member_profile, &mut hasher);
-            }
-        }
-    }
-    format!("{:016x}", hasher.finish())
-}
-
-/// 只供内部载荷比较连接来源，不向第三方拓展暴露。
-fn model_catalog_source_identity(settings: &BackendSettings) -> String {
-    use sha2::{Digest, Sha256};
-
-    let profile = settings.active_relay_profile();
-    let base_url = crate::relay_config::relay_profile_base_url(&profile);
-    let mut hasher = Sha256::new();
-    hasher.update(b"codex-plus-model-catalog-source-v1\0");
-    for value in [
-        profile.id.as_str(),
-        base_url.as_str(),
-        match profile.protocol {
-            crate::settings::RelayProtocol::Responses => "responses",
-            crate::settings::RelayProtocol::ChatCompletions => "chatCompletions",
-            crate::settings::RelayProtocol::AnthropicMessages => "anthropicMessages",
-            crate::settings::RelayProtocol::Gemini => "gemini",
-        },
-        match profile.relay_mode {
-            crate::settings::RelayMode::Official => "official",
-            crate::settings::RelayMode::MixedApi => "mixedApi",
-            crate::settings::RelayMode::PureApi => "pureApi",
-            crate::settings::RelayMode::Aggregate => "aggregate",
-        },
-    ] {
-        hasher.update(value.as_bytes());
-        hasher.update([0]);
-    }
-    format!("{:x}", hasher.finalize())
 }
 
 /// `/settings/public`：拓展可读的设置子集。
@@ -1097,9 +876,6 @@ fn public_settings_value(settings: &BackendSettings, codex_app_version: String) 
         "codexPlusVersion": crate::version::VERSION,
         "codexAppVersion": codex_app_version,
         "enhancementsEnabled": settings.enhancements_enabled,
-        "relayProfilesEnabled": settings.relay_profiles_enabled,
-        "activeProfile": public_active_relay_profile(settings),
-        "modelCatalogFingerprint": model_catalog_fingerprint(settings),
     })
 }
 
@@ -1129,68 +905,28 @@ fn public_model_catalog_value(catalog: Value) -> Value {
     Value::Object(public)
 }
 
-fn managed_session_connection(settings: &BackendSettings) -> Value {
-    // 固定所有自定义会话聚合的本地传输，模型聚合与故障转移共用这一入口。
-    // 不要把成员的真实认证信息下发给 renderer。
-    let Some(aggregate) = settings.active_aggregate_relay_profile() else {
-        return Value::Null;
-    };
-    if !settings.relay_profiles_enabled
-        || aggregate.session_provider != crate::settings::RelaySessionProvider::Custom
-        || aggregate.sync_default_member_login
-    {
-        return Value::Null;
-    }
-    json!({
-        "profileId": settings.active_relay_id,
-        "provider": "codex_plus_managed",
-        "baseUrl": crate::protocol_proxy::local_responses_proxy_base_url(
-            crate::protocol_proxy::protocol_proxy_port()
-        ),
-    })
-}
-
-
 async fn settings_value(
     ctx: &BridgeContext,
     result: anyhow::Result<BackendSettings>,
 ) -> anyhow::Result<Value> {
     let settings = result?;
     let codex_app_version = ctx.settings.codex_app_version().await.unwrap_or_default();
-    settings_payload_value(
-        settings,
-        codex_app_version,
-        std::env::var_os("CODEX_PLUS_MULTI_INSTANCE").as_deref() == Some(std::ffi::OsStr::new("1")),
-    )
+    settings_payload_value(settings, codex_app_version)
 }
 
 fn backend_status_value(
     status: anyhow::Result<Value>,
     settings: anyhow::Result<BackendSettings>,
     home: &std::path::Path,
-    is_multi_instance: bool,
 ) -> anyhow::Result<Value> {
     let mut status = status?;
     if let Some(object) = status.as_object_mut() {
         let settings = settings.ok();
-        let hide = settings
-            .as_ref()
-            .map(crate::assets::hide_official_usage_alert_config)
-            .unwrap_or(false);
-        object.insert("hideOfficialUsageAlert".to_string(), Value::Bool(hide));
         // 设置快照的版本。前端 5 秒一次的心跳靠它判断设置有没有变：没变就不用再拉一次整份
         // /settings/get（166 KB 的 JSON，编解码开销全落在渲染进程主线程上）。
         let revision = settings
             .as_ref()
-            .map(|settings| {
-                // 多开实例的设置独立保存，但 Agent 发布的网关目录仍可更新。
-                if (settings.active_relay_id == crate::gateway::apply::CODEX_GATEWAY_RELAY_ID || is_multi_instance)
-                    && let Some(catalog_revision) = crate::model_catalog::gateway_catalog_revision(home)
-                {
-                    return format!("{}:{catalog_revision:016x}", settings.settings_revision);
-                }
-                settings.settings_revision.clone()
-            })
+            .map(|settings| settings.settings_revision.clone())
             .unwrap_or_default();
         object.insert("settingsRevision".to_string(), Value::from(revision));
         match crate::connect::desktop_sync::revision(home) {
@@ -1220,182 +956,7 @@ where
 /// 结果（ready / failed 与原因）写进 `local_model_status()`，由页面轮询读取；
 /// 已经在下载时后台那次会因为拿不到锁直接返回，不影响正在进行的下载。
 
-
 /// Codex 设置页保存全局听写热键：校验后交给管理器保存并重新注册。
-
-
-
-
-
-
-
-
-async fn llm_proxy_value(payload: Value) -> anyhow::Result<Value> {
-    let url = validate_llm_proxy_url(
-        payload
-            .get("url")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-    )?;
-    let method = payload
-        .get("method")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or("POST");
-    if !method.eq_ignore_ascii_case("POST") {
-        anyhow::bail!("LLM Bridge 仅支持 POST 请求");
-    }
-
-    let timeout_ms = payload
-        .get("timeout_ms")
-        .and_then(Value::as_u64)
-        .unwrap_or(60_000)
-        .clamp(1_000, 60_000);
-    let body = payload
-        .get("body")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    if body.len() > 1_048_576 {
-        anyhow::bail!("LLM Bridge 请求体过大");
-    }
-
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_millis(timeout_ms))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?;
-    let response = client
-        .post(url)
-        .headers(llm_proxy_headers(&payload)?)
-        .body(body)
-        .send()
-        .await?;
-    let http_status = response.status().as_u16();
-    let ok = response.status().is_success();
-    let content_type = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default()
-        .to_string();
-    if let Some(length) = response.content_length() {
-        if length > 4 * 1024 * 1024 {
-            anyhow::bail!("LLM Bridge 响应体过大");
-        }
-    }
-    let bytes = response.bytes().await?;
-    if bytes.len() > 4 * 1024 * 1024 {
-        anyhow::bail!("LLM Bridge 响应体过大");
-    }
-    let body_text = String::from_utf8_lossy(&bytes).to_string();
-    let body_json = if content_type
-        .split(';')
-        .next()
-        .map(str::trim)
-        .is_some_and(|value| value.eq_ignore_ascii_case("application/json"))
-    {
-        serde_json::from_slice::<Value>(&bytes).ok()
-    } else {
-        None
-    };
-
-    Ok(json!({
-        "status": "ok",
-        "http_status": http_status,
-        "ok": ok,
-        "body_text": body_text,
-        "body_json": body_json,
-    }))
-}
-
-fn validate_llm_proxy_url(raw: &str) -> anyhow::Result<reqwest::Url> {
-    let url = reqwest::Url::parse(raw.trim()).map_err(|_| anyhow::anyhow!("Base URL 格式无效"))?;
-    if url.scheme() != "https" {
-        anyhow::bail!("Base URL 必须使用 HTTPS");
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        anyhow::bail!("Base URL 不得包含用户名或密码");
-    }
-    let host = url
-        .host_str()
-        .ok_or_else(|| anyhow::anyhow!("Base URL 缺少主机名"))?;
-    if is_blocked_llm_proxy_host(host) {
-        anyhow::bail!("Base URL 不得指向本机或私有网络");
-    }
-    Ok(url)
-}
-
-fn is_blocked_llm_proxy_host(host: &str) -> bool {
-    let host = host
-        .trim()
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .to_lowercase();
-    if host.is_empty()
-        || host == "localhost"
-        || host.ends_with(".localhost")
-        || host.ends_with(".local")
-    {
-        return true;
-    }
-    if let Ok(ip) = std::net::IpAddr::from_str(&host) {
-        return match ip {
-            std::net::IpAddr::V4(ip) => {
-                ip.is_loopback()
-                    || ip.is_private()
-                    || ip.is_link_local()
-                    || ip.is_multicast()
-                    || ip.is_broadcast()
-                    || ip.is_documentation()
-                    || ip.octets()[0] == 0
-                    || ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1])
-            }
-            std::net::IpAddr::V6(ip) => {
-                ip.is_loopback()
-                    || ip.is_unspecified()
-                    || ip.is_multicast()
-                    || (ip.segments()[0] & 0xfe00) == 0xfc00
-                    || (ip.segments()[0] & 0xffc0) == 0xfe80
-            }
-        };
-    }
-    false
-}
-
-fn llm_proxy_headers(payload: &Value) -> anyhow::Result<HeaderMap> {
-    let mut headers = HeaderMap::new();
-    let Some(raw_headers) = payload.get("headers").and_then(Value::as_object) else {
-        return Ok(headers);
-    };
-    for (name, value) in raw_headers {
-        if !is_allowed_llm_proxy_header(name) {
-            continue;
-        }
-        let Some(value) = value.as_str() else {
-            continue;
-        };
-        let header_name = HeaderName::from_bytes(name.as_bytes())?;
-        let header_value = HeaderValue::from_str(value)?;
-        headers.insert(header_name, header_value);
-    }
-    Ok(headers)
-}
-
-fn is_allowed_llm_proxy_header(name: &str) -> bool {
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "accept"
-            | "api-key"
-            | "anthropic-beta"
-            | "anthropic-version"
-            | "authorization"
-            | "content-type"
-            | "openai-organization"
-            | "openai-project"
-            | "x-api-key"
-    )
-}
 
 fn diagnostic_log_value(payload: Value) -> anyhow::Result<Value> {
     let event = payload
@@ -1491,41 +1052,5 @@ fn empty_user_script_inventory() -> Value {
         "scripts": []
     })
 }
-
-#[cfg(test)]
-mod thread_provider_prepare_route_tests {
-    use super::*;
-
-    fn context() -> BridgeContext {
-        BridgeContext::core(Arc::new(CoreRuntimeService::new(
-            0,
-            StatusStore::new(PathBuf::from("unused-thread-provider-status.json")),
-        )))
-    }
-
-    #[tokio::test]
-    async fn thread_provider_prepare_route_defaults_to_explicit_unavailable() {
-        let response = handle_bridge_request(context(), "/thread-provider/prepare", json!({
-            "host_id": "local", "thread_id": "thread-1",
-            "source_provider": "openai", "target_provider": "custom",
-        })).await;
-        assert_eq!(response["status"], "unavailable");
-        assert_eq!(response["changed"], false);
-    }
-
-    #[tokio::test]
-    async fn thread_provider_prepare_route_rejects_unknown_or_conflicting_hosts() {
-        for payload in [
-            json!({}),
-            json!({"host_id": "ssh"}),
-            json!({"host_id": "local", "hostId": "ssh"}),
-        ] {
-            let response = handle_bridge_request(context(), "/thread-provider/prepare", payload).await;
-            assert_eq!(response["status"], "failed");
-            assert!(response["message"].as_str().unwrap().contains("local-only"));
-        }
-    }
-}
-
 
 

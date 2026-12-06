@@ -71,8 +71,8 @@ impl Receipt {
 
 fn receipt_model_matches(receipt: &Receipt, actual: &str, record: &RequestEvidence) -> bool {
     let model = receipt.model.as_str();
-    if (codex_plus_core::aggregate_catalog::is_aggregate_model(&record.model)
-        || codex_plus_core::aggregate_catalog::is_aggregate_model(model))
+    if (is_aggregate_model(&record.model)
+        || is_aggregate_model(model))
         && model != record.model
         && !(receipt.request_ids.contains(&record.id)
             && receipt
@@ -84,14 +84,14 @@ fn receipt_model_matches(receipt: &Receipt, actual: &str, record: &RequestEviden
     }
     model == actual
         || (model == record.model
-            && (codex_plus_core::aggregate_catalog::is_aggregate_model(model)
+            && (is_aggregate_model(model)
                 || model.split_once('/').map(|(_, suffix)| suffix) == Some(actual)))
-        || (!codex_plus_core::aggregate_catalog::is_aggregate_model(model)
+        || (!is_aggregate_model(model)
             && model
                 .strip_prefix(&record.relay_id)
                 .and_then(|suffix| suffix.strip_prefix('/'))
                 == Some(actual))
-        || (codex_plus_core::aggregate_catalog::is_aggregate_model(actual)
+        || (is_aggregate_model(actual)
             && model == request_base_model(actual)
             && receipt.request_ids.contains(&record.id)
             && receipt
@@ -577,7 +577,7 @@ pub(super) fn match_receipts(
         } else if count == 1 {
             let record = ids[candidate_ids[0].as_str()];
             let actual_model = record.actual_model().unwrap();
-            let model = if codex_plus_core::aggregate_catalog::is_aggregate_model(actual_model)
+            let model = if is_aggregate_model(actual_model)
                 && receipt.model == request_base_model(actual_model)
                 && candidate_ids.iter().all(|id| {
                     receipt.request_ids.contains(id)

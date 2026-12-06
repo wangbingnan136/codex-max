@@ -1,13 +1,10 @@
 // 管理器主界面（App 与各页面）共用的后端载荷与设置类型。
 import type { ManagerPageSummary } from "./extension-manager-pages";
-import type { CodexContextEntries, ContextKind } from "./context-config-text";
+import type { CodexContextEntries } from "./context-config-text";
 import type { BlockedInstall, CuratedPackage } from "./CuratedPackages";
 import type { ExtensionConfigField } from "./extension-config-form";
 import type { LocalSessionFilter, SessionProjectCount } from "./management-model";
-import type { RelayModelRoute } from "./model-routes";
-import type { RelayApiKey } from "./provider-api-keys";
 import type { ThemePreference } from "./theme-mode";
-import type { MultiLaunchInstance } from "./multi-launch-model";
 
 export type Status = "ok" | "failed" | "not_implemented" | "not_checked" | string;
 
@@ -45,7 +42,6 @@ export type OverviewResult = CommandResult<{
     codex_app: RuntimeServiceState;
     local_server: RuntimeServiceState;
     debugger: RuntimeServiceState;
-    protocol_conversion_enabled: boolean | null;
     /** Codex 在运行但不是经 Codex++ 启动的（外部启动、增强脚本未挂载）；旧后端没有这个字段。 */
     codex_unattached?: boolean;
   };
@@ -55,10 +51,6 @@ export type OverviewResult = CommandResult<{
   logs_path: string;
 }>;
 
-export type MultiLaunchInstancesResult = CommandResult<{
-  instances: MultiLaunchInstance[];
-}>;
-
 export type BackendSettings = {
   revision?: string;
   codexAppPath: string;
@@ -66,30 +58,14 @@ export type BackendSettings = {
   codexAppAutoTakeover: boolean;
   codexAppAutoTakeoverWhenActive: string;
   codexExtraArgs: string[];
-  providerSyncEnabled: boolean;
-  /** 「启动前修复会话索引」与 providerSyncEnabled 分开（#2846）：只补投影、不改会话归属。 */
+  /** 「启动前修复会话索引」（#2846）：只补投影、不改会话归属。 */
   sessionIndexRepairEnabled?: boolean;
-  threadModelFollowSwitchEnabled?: boolean;
-  /** 非官方登录时保留本地项目（#2947 / #3018）：启动前挪走 Codex 的账号隔离容器，切回官方登录时放回。 */
-  /** 纯 API Key 解锁 ChatGPT 登录专属入口：本地 ChatGPT 兼容服务 + 改写 ~/.codex，关闭时还原。 */
-  chatgptCompatEnabled?: boolean;
-  /** 本地账号显示的名字、用户名、邮箱；留空用默认值。 */
-  chatgptCompatName?: string;
-  chatgptCompatUsername?: string;
-  chatgptCompatEmail?: string;
-  nativeAuthSelection?: { mode: "none" } | { mode: "account"; accountRef: string } | null;
   /** 启动时及运行期间自动检查 Codex++ 更新（#1272），默认开。 */
   updateAutoCheck?: boolean;
   /** 检查到新版本时在后台下好安装包，但不安装；点「安装」才安装。默认开。 */
   updateAutoDownload?: boolean;
   /** 更新提示里「跳过此版本」记下的版本（#1272）。 */
   updateSkippedVersion?: string;
-  ccsDbPath: string;
-  providerSyncSavedProviders: string[];
-  providerSyncManualProviders: string[];
-  providerSyncLastSelectedProvider: string;
-  relayProfilesEnabled: boolean;
-  localConfigProviderImported: boolean;
   enhancementsEnabled: boolean;
   codexAppSessionDelete: boolean;
   codexAppSessionDeleteSkipConfirm: boolean;
@@ -103,30 +79,8 @@ export type BackendSettings = {
   codexAppThreadScrollRestore: boolean;
   codexAppHistoryTurnRecovery: boolean;
   codexAppNativeMenuPlacement: boolean;
-  /** 原生输入预测（实验）：自定义 API 的本机对话使用 Codex 自带的灰字预测与 Tab 接受，默认关。 */
-  /** 第三方模型回答完自动折叠过程（本地代理补阶段标记），默认关。 */
-  codexAppThirdPartyReasoningCollapse: boolean;
-  /** 拿不到远程功能开关（国内网络）时补开「替我审批」入口（#2817），默认关。 */
-  /** Codex App 和 CLI 已经经过本地代理的请求按上报用量判断压缩，默认关。 */
-  codexAppReportedUsageCompaction: boolean;
-  /** 纯 API Key 模式启动 Codex 前把 Work 视图写回 Codex，避开 Work browser access 报错。 */
   /** 启动 Codex 时透传 CODEX_APP_SERVER_FORCE_CLI=1，跳过云会话连接（#3435）。 */
   codexAppSkipCloudSession: boolean;
-  /** 协议代理内部自动重试（与 Rust `protocol_proxy_auto_retry` 对应）。 */
-  protocolProxyAutoRetry: boolean;
-  protocolProxyAutoRetryMaxAttempts: number;
-  protocolProxyAutoRetryIntervalSeconds: number;
-  /** 命中这些上游 HTTP 状态码时由代理退避重发；空数组表示不重试。与 Rust `protocol_proxy_auto_retry_status_codes` 对应。 */
-  protocolProxyAutoRetryStatusCodes: number[];
-  protocolProxyAutoRetryMode: "streaming" | "streaming-legacy" | "buffered";
-  /** 流式避震下首段可见输出后到提交的延迟（毫秒）；0 表示一出现可见输出立即提交。与 Rust `protocol_proxy_auto_retry_commit_delay_ms` 对应。 */
-  protocolProxyAutoRetryCommitDelayMs: number;
-  /** 把不在当前供应商模型列表里的请求模型（Codex 后台任务的 gpt-* / codex-auto-review）改写为该供应商默认模型。与 Rust `protocol_proxy_map_unlisted_models` 对应。 */
-  protocolProxyMapUnlistedModels: boolean;
-  /** 本地协议代理单次请求体上限（MiB，32~512，默认 128）。与 Rust `helper_max_request_body_mib` 对应。 */
-  helperMaxRequestBodyMib: number;
-  /** 流式请求等上游响应头的上限（秒，120~3600；null 表示用默认 120）。与 Rust `upstream_stream_header_timeout_secs` 对应。 */
-  upstreamStreamHeaderTimeoutSecs: number | null;
   codexAppCapacityAutoRetry: boolean;
   codexAppTurnRewind: boolean;
   weixinConnectEnabled: boolean;
@@ -145,31 +99,8 @@ export type BackendSettings = {
   weixinConnectLinkedUserId: string;
   weixinConnectDefaultMode: "jiajia" | "direct";
   weixinConnectPushToWeixin: boolean;
-  relayBaseUrl: string;
-  relayApiKey: string;
-  relayProfiles: RelayProfile[];
-  aggregateRelayProfiles: AggregateRelayProfile[];
-  activeAggregateRelayId: string;
-  relayCommonConfigContents: string;
-  relayPreserveNonproviderSettings: boolean;
-  relayContextConfigContents: string;
-  activeRelayId: string;
-  relayTestModel: string;
-  /** 按工具分区的配置镜像，键为工具 id（codex / grok / …）。 */
-  tools?: Record<string, ToolShard>;
   /** 侧栏当前聚焦的工具。只影响管理器的展示，不影响 Codex 的启动配置。 */
   activeTool?: string;
-};
-
-/** settings.json 里单个工具的配置分片。Codex 分片由后端从扁平字段镜像生成。 */
-type ToolShard = {
-  relayProfiles?: RelayProfile[];
-  activeRelayId?: string;
-  aggregateRelayProfiles?: AggregateRelayProfile[];
-  activeAggregateRelayId?: string;
-  relayCommonConfigContents?: string;
-  relayContextConfigContents?: string;
-  relayTestModel?: string;
 };
 
 export type ToolEntry = {
@@ -178,133 +109,7 @@ export type ToolEntry = {
   homeDir: string;
   switchable: boolean;
   active: boolean;
-  activeRelayName: string | null;
-  relayCount: number;
 };
-
-export type RelayProfile = {
-  id: string;
-  name: string;
-  model: string;
-  baseUrl: string;
-  upstreamBaseUrl: string;
-  apiKey: string;
-  apiKeys?: RelayApiKey[];
-  activeApiKeyId?: string;
-  protocol: RelayProtocol;
-  relayMode: RelayMode;
-  sessionProvider?: RelaySessionProvider;
-  officialMixApiKey: boolean;
-  inactiveMixedApi?: Pick<RelayProfile, "configContents" | "upstreamBaseUrl" | "modelRoutes">;
-  officialAccountRef?: string;
-  hideOfficialUsageAlert: boolean;
-  testModel: string;
-  configContents: string;
-  authContents: string;
-  useCommonConfig: boolean;
-  contextSelection: RelayContextSelection;
-  contextSelectionInitialized: boolean;
-  contextWindow: string;
-  autoCompactLimit: string;
-  modelList: string;
-  modelWindows: string;
-  modelAutoCompact: string;
-  modelMetadata: string;
-  modelVlm: string;
-  vlmApiKey: string;
-  vlmModel: string;
-  vlmBaseUrl: string;
-  userAgent: string;
-  autoReviewModel?: string;
-  /** Multi-Agent 子代理协议（#2683）：空串=自动，v1/v2=供应商级显式选择（目录每模型兜底）。 */
-  multiAgent?: string;
-  customHeaders: { key: string; value: string }[];
-  sub2apiEnabled: boolean;
-  sub2apiMultiplier: string;
-  noAuth: boolean;
-  modelRoutes?: RelayModelRoute[];
-  standardOpenaiProtocol: boolean;
-  webSearchHistoryCompat: boolean;
-  localCompactionPromptAtEnd?: boolean;
-  trustUpstreamCatalogLite?: boolean;
-  strictResponsesReasoning?: boolean;
-  /** #228：转发前移除托管生图工具（image_generation），默认关闭。 */
-  stripImageGenerationTool?: boolean;
-  /** #2870：转发前移除 Responses 图片 `detail`，默认关闭。 */
-  stripResponsesImageDetail?: boolean;
-  /** 转发前移除 Responses `include` 里的 `output.encrypted_content`，默认关闭。 */
-  stripResponsesOutputEncryptedContent?: boolean;
-  /** 大图压缩：超过阈值的 base64 图片缩放转 JPEG，默认关闭。 */
-  imageCompress?: boolean;
-  /** #2868：不向上游发送 tool_search，默认关闭。 */
-  disableToolSearch?: boolean;
-  /** #1433：纯 API 下让 Codex 注册原生生图工具，生图请求经本地代理发给本供应商，默认关闭。 */
-  pureApiImageGeneration?: boolean;
-  /** Anthropic 上游的认证字段：`x-api-key`（默认）或 `authorization`。 */
-  anthropicAuthHeader?: string;
-  /** Anthropic 的 `max_tokens` 兜底值，0/缺省表示用内置 8192；填了则优先于请求值。 */
-  anthropicMaxTokens?: number;
-  /** 注入 Anthropic 提示缓存断点，默认开启。 */
-  anthropicPromptCache?: boolean;
-  /** 伪装 Claude Code 客户端（仅网关限制「只能通过 Claude Code 使用」时需要）。 */
-  anthropicImpersonateClaudeCode?: boolean;
-  /** 思考模式：空/auto、adaptive（等级透传）、budget（经典预算）、off。 */
-  anthropicThinkingMode?: string;
-  aggregate?: RelayAggregateConfig | null;
-};
-
-export type RelayAggregateStrategy = "failover" | "conversationRoundRobin" | "requestRoundRobin" | "weightedRoundRobin";
-export type AggregateMode = "provider" | "model";
-type RelayAggregateMember = {
-  profileId: string;
-  weight: number;
-};
-export type RelayAggregateRoute = {
-  pattern: string;
-  profileId: string;
-  priority: number;
-};
-export type RelayAggregateConfig = {
-  strategy: RelayAggregateStrategy;
-  members: RelayAggregateMember[];
-  routes?: RelayAggregateRoute[];
-  modelAggregationEnabled?: boolean;
-  /** 默认供应商：解析不到成员的普通模型请求交给该成员转发；空串表示未设置。 */
-  defaultRelayId?: string;
-  /** 把默认成员的官方登录同步进 Codex（写 auth.json 的 tokens 段）。默认关。 */
-  syncDefaultMemberLogin?: boolean;
-  /** 审批成员（#2703）：codex-auto-review 只发给它，模型取它的「自动审批模型」；空串表示未设置。 */
-  autoReviewRelayId?: string;
-};
-type AggregateRelayMember = {
-  relayId: string;
-  weight: number;
-};
-export type AggregateRelayProfile = {
-  id: string;
-  name: string;
-  sessionProvider?: RelaySessionProvider;
-  modelAggregationEnabled?: boolean;
-  strategy: RelayAggregateStrategy;
-  members: AggregateRelayMember[];
-  routes?: { pattern: string; relayId: string; priority: number }[];
-  defaultRelayId?: string;
-  /** 把默认成员的官方登录同步进 Codex（auth.json 的 tokens 段）。默认关。 */
-  syncDefaultMemberLogin?: boolean;
-  /** 审批成员（#2703），空串表示未设置。 */
-  autoReviewRelayId?: string;
-};
-
-export type RelayContextSelection = {
-  mcpServers: string[];
-  skills: string[];
-  plugins: string[];
-};
-
-export type RelayProtocol = "responses" | "chatCompletions" | "anthropicMessages" | "gemini";
-export type RelayMode = "official" | "mixedApi" | "pureApi" | "aggregate";
-export type RelaySessionProvider = "custom" | "openai";
-export type RelayEditorMode = "official" | "mixedApi" | "pureApi";
 
 export type BuiltinExtension = {
   id: string;
@@ -396,13 +201,6 @@ export type WeixinQrResult = CommandResult<{
   hasToken: boolean;
 }>;
 
-export type RelayFilesResult = CommandResult<{
-  configPath: string;
-  authPath: string;
-  configContents: string;
-  authContents: string;
-}>;
-
 export type LocalSession = {
   id: string;
   title: string;
@@ -432,115 +230,6 @@ export type LocalSessionsResult = CommandResult<{
 
 export type LiveContextEntriesResult = CommandResult<{
   entries: CodexContextEntries;
-}>;
-
-export type ExtractRelayCommonConfigResult = CommandResult<{
-  commonConfigContents: string;
-  profileConfigContents: string;
-}>;
-
-/** 冲突弹窗里的两种继续方式，对应后端 LiveConflictResolution。 */
-export type LiveConflictResolution = "importAsNewProfile" | "discardLiveChanges";
-
-type ProviderDoctorCheck = {
-  id: string;
-  title: string;
-  status: Status;
-  detail: string;
-};
-
-export type ProviderDoctorResult = CommandResult<{
-  profileName: string;
-  model: string;
-  summary: string;
-  recommendation: string;
-  checks: ProviderDoctorCheck[];
-}>;
-
-type CcsProviderImport = {
-  sourceId: string;
-  name: string;
-  baseUrl: string;
-  apiKey: string;
-  protocol: RelayProtocol;
-  configContents: string;
-  authContents: string;
-};
-
-export type CcsProvidersResult = CommandResult<{
-  dbPath: string;
-  configuredDbPath: string;
-  fallbackReason?: string | null;
-  providers: CcsProviderImport[];
-  /** 已经导入过的条目（`sourceId`）；旧版后端没有这一项。 */
-  imported?: string[];
-}>;
-
-/** 「从第三方导入」里 Magpie 的供应商（不含 Key）。 */
-export type MagpieProvidersResult = CommandResult<{
-  /** 实际读的 `providers.json`。 */
-  path: string;
-  /** 这个文件在不在（不在就是没装 Magpie）。 */
-  found: boolean;
-  providers: Array<{
-    sourceId: string;
-    name: string;
-    baseUrl: string;
-    protocol: RelayProtocol;
-    /** 在 Magpie 里关掉了。 */
-    disabled: boolean;
-    hasKey: boolean;
-    imported: boolean;
-  }>;
-  /** 把 Magpie 本身当作一个上游（指向它的本地网关）；没装 Magpie 时没有。 */
-  gateway?: { sourceId: string; baseUrl: string; imported: boolean } | null;
-}>;
-
-export type ProviderImportRequest = {
-  name: string;
-  baseUrl: string;
-  apiKey: string;
-  wireApi: string;
-  relayMode: string;
-  configContents: string;
-  authContents: string;
-  /** 空为直连模式供应商；"pool" 为网关共享供应商。 */
-  target?: string;
-};
-
-export type EnvConflict = {
-  name: string;
-  source: "process" | "user" | string;
-  valuePresent: boolean;
-};
-
-// 本机回环中转地址遇上 Codex 的 SSH 远端连接（issue #1195），后端只读检测。
-export type SshRemoteLoopbackNoticeData = {
-  loopbackEndpoints: Array<{ key: string; url: string; port: number }>;
-  ports: number[];
-  remotes: Array<{ label: string; forwardCommand: string; sshConfigLines: string[] }>;
-};
-
-export type EnvConflictsResult = CommandResult<{
-  conflicts: EnvConflict[];
-  sshRemoteLoopback?: SshRemoteLoopbackNoticeData | null;
-}>;
-
-export type RelayEnvironmentResult = CommandResult<{
-  clashVergeTun: {
-    enabled: boolean;
-    configPath: string | null;
-  };
-  proxyEnvironment: {
-    variables: Array<{
-      name: string;
-      source: "process" | "user" | "system" | string;
-    }>;
-  };
-  codexEnvFile: {
-    exists: boolean;
-    path: string;
-  };
 }>;
 
 export type TaskProgress = {
@@ -645,15 +334,7 @@ export type AutoSaveOutcome = { status: "saved" } | { status: "invalid" | "faile
 export type Actions = {
   refreshCurrent: () => Promise<void>;
   launch: () => Promise<boolean>;
-  launchMultiInstance: (profile: RelayProfile) => Promise<void>;
-  multiLaunchPending: string | null;
-  multiLaunchInstances: MultiLaunchInstance[];
-  multiLaunchInstancesLoading: boolean;
-  multiLaunchActionPending: string | null;
-  refreshMultiLaunchInstances: (silent?: boolean) => Promise<MultiLaunchInstancesResult | null>;
-  restartMultiLaunchInstance: (instance: MultiLaunchInstance) => Promise<void>;
-  stopMultiLaunchInstance: (instance: MultiLaunchInstance) => Promise<void>;
-  restart: (syncActiveRelay?: boolean) => Promise<boolean>;
+  restart: () => Promise<boolean>;
   stopCodex: () => Promise<boolean>;
   repairShortcuts: () => Promise<void>;
   checkUpdate: () => Promise<void>;
@@ -672,16 +353,7 @@ export type Actions = {
   chooseCodexAppPath: (mode: "folder" | "file") => Promise<void>;
   clearCodexAppPath: () => Promise<void>;
   saveManualCodexAppPath: () => Promise<void>;
-  refreshRelayFiles: () => Promise<RelayFilesResult | null>;
-  refreshEnvConflicts: (silent?: boolean) => Promise<EnvConflictsResult | null>;
-  refreshRelayEnvironment: (silent?: boolean) => Promise<RelayEnvironmentResult | null>;
-  removeEnvConflicts: (names: string[]) => Promise<void>;
-  refreshCcsProviders: (silent?: boolean) => Promise<CcsProvidersResult | null>;
-  /** `only` 是导入对话框里勾选的条目（`sourceId`）；不传就是全部。 */
-  importCcsProviders: (bindings?: Record<string, string>, only?: string[]) => Promise<void>;
-  importMagpieProviders: (ids: string[]) => Promise<void>;
   refreshLiveContextEntries: () => Promise<LiveContextEntriesResult | null>;
-  syncLiveContextEntries: (settings: BackendSettings, silent?: boolean) => Promise<LiveContextEntriesResult | null>;
   refreshScriptMarket: (silent?: boolean, preserveRuntime?: boolean, force?: boolean) => Promise<void>;
   refreshUserScriptInventory: () => Promise<SettingsResult | null>;
   reloadUserScripts: () => Promise<void>;
@@ -697,19 +369,8 @@ export type Actions = {
   refreshLocalSessions: (silent?: boolean, offset?: number, filter?: LocalSessionFilter) => Promise<LocalSessionsResult | null>;
   // 返回是否真正执行（用户取消时为 false），调用方据此决定是否清空选择。
   openExternalUrl: (url: string) => Promise<void>;
-  applyRelayInjection: () => Promise<boolean>;
-  applyPureApiInjection: () => Promise<boolean>;
-  clearRelayInjection: () => Promise<boolean>;
-  saveRelayFile: (kind: "config" | "auth", contents: string, silent?: boolean) => Promise<void>;
-  applyContextEntry: (settings: BackendSettings, kind: ContextKind, id: string, tomlBody: string | null) => Promise<boolean>;
-  extractRelayCommonConfig: (configContents: string) => Promise<ExtractRelayCommonConfigResult | null>;
-  testRelayProfile: (profile: RelayProfile) => Promise<void>;
-  diagnoseRelayProfile: (profile: RelayProfile) => Promise<ProviderDoctorResult | null>;
-  fetchRelayProfileModels: (profile: RelayProfile) => Promise<string[] | null>;
-  switchRelayProfile: (settings: BackendSettings, previousActiveRelayId?: string) => Promise<boolean>;
-  relaySwitching: boolean;
-  switchOfficialMode: () => Promise<void>;
-  switchPureApiMode: () => Promise<void>;
+  /** 「Codex 插件」页本机配置：直接改 live config.toml 的 [plugins.*]。tomlBody 为 null 表示删除。 */
+  applyContextEntry: (kind: "plugin", id: string, tomlBody: string | null) => Promise<boolean>;
   refreshLogs: () => Promise<void>;
   clearLogs: () => Promise<void>;
   refreshDiagnostics: () => Promise<void>;

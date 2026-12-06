@@ -111,26 +111,10 @@ export function managerNavPages(pages: ManagerExtensionPage[], group: ManagerNav
  * 都是只读、不含凭据的数据；拓展要在清单 `manager.data` 里声明才能读。
  */
 export const MANAGER_DATA_SOURCES: Record<string, { command: string; args: (params: Record<string, unknown>) => Record<string, unknown> }> = {
-  requestFlow: { command: "load_request_flow", args: (params) => ({ limit: numberParam(params.limit) }) },
-  requestLogs: {
-    command: "load_request_logs",
-    args: (params) => ({
-      limit: numberParam(params.limit),
-      sinceMs: numberParam(params.sinceMs),
-      agent: stringParam(params.agent),
-      relayId: stringParam(params.relayId),
-      model: stringParam(params.model),
-    }),
-  },
-  gatewayUsage: { command: "load_gateway_usage", args: (params) => ({ range: stringParam(params.range) ?? "today" }) },
   localSessions: {
     command: "list_local_sessions",
     args: (params) => ({ request: { offset: numberParam(params.offset) ?? 0, limit: numberParam(params.limit) ?? 50 } }),
   },
-  gatewayProviders: publicData("gatewayProviders"),
-  gatewayRouting: publicData("gatewayRouting"),
-  gatewayHealth: publicData("gatewayHealth"),
-  gatewayQuota: publicData("gatewayQuota"),
   installedPlugins: publicData("installedPlugins"),
   agentCollaboration: publicData("agentCollaboration"),
 };
@@ -161,10 +145,6 @@ export function managerDataRequest(name: string, params: Record<string, unknown>
 
 function numberParam(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function stringParam(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
 type RuntimeScript = { key: string; enabled: boolean; status: string; error: string; manifestError?: string };

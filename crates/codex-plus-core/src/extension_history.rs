@@ -239,7 +239,7 @@ fn rollout_events(path: &Path) -> anyhow::Result<Vec<Value>> {
     let content = std::fs::read_to_string(path).with_context(|| format!("无法读取 rollout {}", path.display()))?;
     let mut events = Vec::new();
     let mut turn = String::new();
-    let mut push = |events: &mut Vec<Value>, kind: &str, time: &str, data: Value| {
+    let push = |events: &mut Vec<Value>, kind: &str, time: &str, data: Value| {
         let seq = events.len();
         events.push(json!({ "type": kind, "seq": seq, "time": time, "data": data }));
     };

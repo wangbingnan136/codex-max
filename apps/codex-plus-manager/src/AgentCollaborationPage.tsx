@@ -3,11 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, ArrowRightLeft, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, Loader2, Play, RefreshCw, Square } from "lucide-react";
 import { TopbarActions } from "./TopbarActions";
 import { AppSelect } from "./AppSelect";
-import { Switch } from "./gateway-ui";
+import { Switch } from "./shared-ui";
 import { CxBadge, CxBanner, CxCard, CxRow, CxSection } from "./cx-layout";
 import { agentQueueState, DEFAULT_MAX_CONCURRENT_TASKS_LIMIT, normalizeConcurrency } from "./agent-collaboration-queue";
-import { groupDisplayName } from "./gateway-model";
-import { useGatewayPayload } from "./gateway-store";
 import { getLanguage, t, tf } from "./i18n";
 import { errorText } from "./lib/utils";
 import { usePolling } from "./use-polling";
@@ -89,7 +87,6 @@ const formatTime = (value: number) => Number.isFinite(value) && value > 0
 
 export function AgentCollaborationPage({ defaultCwd = "" }: { defaultCwd?: string } = {}) {
   // 只用来把模型组 id 显示成组名：读侧栏共用的网关数据，不另起快速轮询（60 秒只是兜底）。
-  const payload = useGatewayPayload(60_000);
   /** 子 Agent 列表里展开的那一个（空 = 全部收起）。 */
   const [openAgentId, setOpenAgentId] = useState("");
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -432,7 +429,7 @@ export function AgentCollaborationPage({ defaultCwd = "" }: { defaultCwd?: strin
           const stateText = !savedPath ? t("路径尚未保存") : availability?.recovered ? t("已保存的路径已失效（桌面版更新后版本目录会变化），本次自动使用当前 CLI；清空路径保存可一直自动查找") : available === true ? t("已找到 CLI 文件") : availability?.configuredMissing ? t("已保存的路径不存在；清空路径保存可自动查找，或重新填写") : available === false ? t("未找到 CLI 文件") : agent.executable.trim() ? t("已配置，执行任务时验证") : t("留空自动查找已安装的 CLI");
           const stateTone = available === false || availability?.configuredMissing ? "warn" : available === true && !availability?.recovered ? "ok" : availability?.recovered ? "warn" : "neutral";
           const expanded = agent.enabled && openAgentId === agent.id;
-          const summary = [groupDisplayName(payload, agent.model) ?? (agent.model.trim() || (agent.id === "deepseek" ? "" : t("默认模型"))), agent.maxConcurrentTasks > 1 ? tf("同时 {0} 个", [agent.maxConcurrentTasks]) : ""].filter(Boolean).join(" · ");
+          const summary = [agent.model.trim() || (agent.id === "deepseek" ? "" : t("默认模型")), agent.maxConcurrentTasks > 1 ? tf("同时 {0} 个", [agent.maxConcurrentTasks]) : ""].filter(Boolean).join(" · ");
           return <div className="cx-collab-agent" data-open={expanded || undefined} key={agent.id}>
             <CxRow
               badges={agent.enabled || available === false ? <CxBadge tone={stateTone} title={stateText}>{available === true && !availability?.recovered ? t("已找到 CLI") : available === false ? t("未找到 CLI") : availability?.recovered ? t("已自动改用当前 CLI") : !savedPath ? t("未保存") : t("待验证")}</CxBadge> : null}

@@ -11,11 +11,8 @@ fn this_process_runs_inside_the_home_sandbox() {
     let home = PathBuf::from(std::env::var_os("HOME").expect("HOME"));
     assert!(home.starts_with(root), "HOME 没有指到沙箱：{}", home.display());
     // 走默认路径的几处都落在沙箱里（没有测试临时改环境变量时）。
-    if std::env::var_os("CLAUDE_CONFIG_DIR").is_none() {
-        assert!(codex_plus_core::tools::default_claude_home_dir().starts_with(root));
-    }
     if std::env::var_os("CODEX_HOME").is_none() {
-        assert!(codex_plus_core::relay_config::default_codex_home_dir().starts_with(root));
+        assert!(codex_plus_core::codex_home::default_codex_home_dir().starts_with(root));
     }
     if std::env::var_os("CODEX_PLUS_STATE_DIR").is_none() {
         assert!(codex_plus_core::paths::default_app_state_dir().starts_with(root));
@@ -57,7 +54,7 @@ fn test_roots(workspace: &Path) -> Vec<PathBuf> {
 fn every_test_binary_enters_the_home_sandbox() {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let roots = test_roots(&workspace);
-    assert!(roots.len() >= 10, "没找到测试程序：{roots:?}");
+    assert!(roots.len() >= 8, "没找到测试程序：{roots:?}");
     let missing: Vec<_> = roots
         .iter()
         .filter(|path| !std::fs::read_to_string(path).unwrap_or_default().contains("test_sandbox::enter()"))

@@ -9,7 +9,7 @@ const app = readAppSource().replace(/\r\n/g, "\n");
 it("旧路由 id 换成现在的页面，其余原样返回", () => {
   assert.equal(resolveRouteAlias("maintenance"), "agentSettings");
   assert.equal(resolveRouteAlias("about"), "settings");
-  assert.equal(resolveRouteAlias("relayEnvironment"), "relay");
+  assert.equal(resolveRouteAlias("relayEnvironment"), "home");
   assert.equal(resolveRouteAlias("recommendations"), "home");
   assert.equal(resolveRouteAlias("sessions"), "sessions");
   assert.equal(isRouteAlias("toString"), false, "原型上的键不算旧 id");

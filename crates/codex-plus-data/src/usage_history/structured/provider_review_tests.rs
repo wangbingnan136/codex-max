@@ -745,64 +745,6 @@ fn sparse_observation_cannot_bridge_contradictory_receipts() {
 }
 
 #[test]
-fn ordinary_model_namespace_is_not_provider_evidence() {
-    let names = BTreeMap::from([
-        ("namespace".to_owned(), "Namespace".to_owned()),
-        ("relay/one".to_owned(), "Relay One".to_owned()),
-    ]);
-    assert!(unknown_provider(usage_provider(
-        "namespace/model",
-        "custom",
-        &names
-    )));
-    assert_eq!(
-        usage_provider("namespace/model", "supplier-b", &names),
-        "supplier-b"
-    );
-    assert_eq!(usage_provider("namespace/model", "openai", &names), "");
-
-    let aggregate =
-        codex_plus_core::aggregate_catalog::aggregate_model_id("relay/one", "upstream/model");
-    assert!(unknown_provider(usage_provider(
-        &aggregate, "custom", &names
-    )));
-    assert_eq!(
-        usage_provider(&aggregate, "supplier-b", &names),
-        "supplier-b"
-    );
-    assert!(!unknown_model(&aggregate));
-    assert!(!unknown_model("cpx-member/group/auto"));
-    assert!(unknown_provider(usage_provider(
-        "cpx-removed/model",
-        "custom",
-        &names
-    )));
-}
-
-#[test]
-fn routed_supplier_requires_successful_request_evidence() {
-    let at = Local::now().timestamp_millis();
-    let route = codex_plus_core::aggregate_catalog::aggregate_model_id("supplier-a", "model-a");
-    let names = BTreeMap::from([("supplier-a".to_owned(), "Supplier A".to_owned())]);
-    let mut routed = event(at);
-    routed.model = route;
-    routed.provider = usage_provider(&routed.model, "custom", &names).to_owned();
-    assert!(unknown_provider(&routed.provider));
-
-    let before = routed.delta;
-    let mut successful = request(at);
-    successful.model.clone_from(&routed.model);
-    successful.relay_id = "supplier-b".into();
-    successful.relay_name = "Supplier B".into();
-    let mut cache = RequestEvidenceCache::default();
-    cache.records.push(successful);
-    let mut events = vec![routed];
-    assert_eq!(attribute(&mut cache, &mut events)["recoveredEvents"], 1);
-    assert_eq!(events[0].provider, "supplier-b");
-    assert_eq!(events[0].delta, before);
-}
-
-#[test]
 fn provider_placeholders_can_be_recovered_only_by_exact_request() {
     let at = Local::now().timestamp_millis();
     for provider in [

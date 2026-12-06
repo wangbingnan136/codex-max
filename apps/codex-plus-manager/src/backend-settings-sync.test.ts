@@ -133,7 +133,7 @@ test("optimistic backend writes apply to the page before their response arrives"
   assert.equal(context.codexPlusBackendSettings.codexAppMarkdownExport, false);
 });
 
-test("heartbeat reports changed keys and relay events for settings changed outside the page", async () => {
+test("heartbeat reports changed keys for settings changed outside the page", async () => {
   const source = fragment("40-backend-settings.js");
   const events: Array<[string, any]> = [];
   // 事件参数是沙箱里建的对象，原型不同，转成普通 JSON 再比。
@@ -157,7 +157,7 @@ test("heartbeat reports changed keys and relay events for settings changed outsi
   vm.runInContext(source.slice(source.indexOf("  let syncBackendSettingsInFlight"), source.indexOf("  async function setBackendSetting(")), context);
 
   // 第一次读到设置：不带 changedKeys，也不发供应商事件。
-  next = { relayProfilesEnabled: true, activeRelayId: "a", activeRelayProfilePublic: profile("a"), modelCatalogFingerprint: "f1" };
+  next = { codexAppTurnRewind: false };
   await context.syncBackendSettingsFromHeartbeat();
   assert.deepEqual(plain(), [["settings/loaded", { reason: "heartbeat" }]]);
 
@@ -166,21 +166,12 @@ test("heartbeat reports changed keys and relay events for settings changed outsi
   await context.syncBackendSettingsFromHeartbeat();
   assert.deepEqual(plain(), [["settings/loaded", { reason: "heartbeat", changedKeys: [] }]]);
 
-  // 管理器里换了供应商：只报字段名，再发 relayProfile/switched 与 modelCatalog/changed。
+  // 管理器里改了设置：只报字段名，不再有供应商事件。
   events.length = 0;
-  next = { activeRelayId: "b", activeRelayProfilePublic: profile("b"), modelCatalogFingerprint: "f2" };
+  next = { codexAppTurnRewind: true };
   await context.syncBackendSettingsFromHeartbeat();
-  assert.deepEqual(events.map(([event]) => event), ["settings/loaded", "relayProfile/switched", "modelCatalog/changed"]);
-  assert.deepEqual(plain()[0][1].changedKeys.sort(), ["activeRelayId", "activeRelayProfilePublic", "modelCatalogFingerprint"]);
-  assert.equal(events[1][1].previous.id, "a");
-  assert.equal(events[1][1].profile.id, "b");
-  assert.equal(events[2][1].profile.id, "b");
-
-  // 同一供应商只改了模型列表：只发 modelCatalog/changed。
-  events.length = 0;
-  next = { modelCatalogFingerprint: "f3" };
-  await context.syncBackendSettingsFromHeartbeat();
-  assert.deepEqual(events.map(([event]) => event), ["settings/loaded", "modelCatalog/changed"]);
+  assert.deepEqual(events.map(([event]) => event), ["settings/loaded"]);
+  assert.deepEqual(plain()[0][1].changedKeys, ["codexAppTurnRewind"]);
 });
 
 test("backend heartbeat checks immediately, then at five-second intervals", () => {

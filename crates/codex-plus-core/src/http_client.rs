@@ -48,7 +48,7 @@ fn resolve_proxy_choice_with(
     target_url: Option<&str>,
     system_proxy: impl FnOnce(Option<&str>) -> Option<String>,
 ) -> ProxyChoice {
-    if proxy_override.is_some_and(crate::relay_proxy::is_direct_proxy) {
+    if proxy_override.is_some_and(is_direct_proxy) {
         return ProxyChoice::Direct;
     }
     proxy_override
@@ -128,117 +128,6 @@ fn build_proxied_client_with_timeouts(
     )
 }
 
-/// 转发上游用的 client 最多缓存几个（按 UA × 代理 × 环境区分，一般只有个位数）。
-const RELAY_CLIENT_CACHE_LIMIT: usize = 32;
-/// 缓存 client 里空闲连接最多留多久。比 reqwest 默认的 90 秒短：一轮对话里相邻请求
-/// 通常只隔几秒，30 秒足够复用；空闲更久的连接可能已被中转 / NAT 悄悄断开，不再拿来用。
-const RELAY_CLIENT_POOL_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// 决定 client 行为的全部输入。任何一项变了就是另一个 client，旧的自然不再被取到。
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct RelayClientKey {
-    user_agent: String,
-    /// 按目标上游求得的代理（Windows PAC 下不同上游可能不同，#3220）。按结果而不是按上游区分：
-    /// 求得同一个代理的上游共用一个 client（连接池本来就按目标主机分），求得不同的各用各的。
-    proxy: ProxyChoice,
-    /// 影响 reqwest 代理行为的环境变量：显式代理时的 NO_PROXY，`Auto` 时 reqwest 自己读的 HTTP_PROXY。
-    proxy_env: [Option<String>; 4],
-    /// CODEX_CA_CERTIFICATE 的值；是文件路径时再带上文件大小和修改时间，证书换了能感知。
-    ca_certificate: Option<(String, Option<(u64, std::time::SystemTime)>)>,
-    /// 当前所在的 tokio 运行时。连接池里的连接由建立它的运行时驱动，那个运行时结束后
-    /// （常驻 helper 换端口重启、临时运行时用完）再复用就会报 `dispatch task is gone`；
-    /// 按运行时分开缓存，每个运行时只复用自己建的连接。不在运行时里调用时为 None。
-    runtime: Option<tokio::runtime::Id>,
-}
-
-impl RelayClientKey {
-    fn current(user_agent: &str, proxy: ProxyChoice) -> Self {
-        let proxy_env = ["NO_PROXY", "no_proxy", "HTTP_PROXY", "http_proxy"]
-            .map(|name| std::env::var(name).ok());
-        let ca_certificate = std::env::var_os("CODEX_CA_CERTIFICATE")
-            .map(|value| value.to_string_lossy().trim().to_string())
-            .filter(|value| !value.is_empty())
-            .map(|value| {
-                let file = (!value.contains("BEGIN CERTIFICATE"))
-                    .then(|| std::fs::metadata(&value).ok())
-                    .flatten()
-                    .and_then(|meta| Some((meta.len(), meta.modified().ok()?)));
-                (value, file)
-            });
-        Self {
-            user_agent: user_agent.to_string(),
-            proxy,
-            proxy_env,
-            ca_certificate,
-            runtime: tokio::runtime::Handle::try_current()
-                .ok()
-                .map(|handle| handle.id()),
-        }
-    }
-}
-
-#[derive(Default)]
-struct RelayClientCache {
-    entries: std::collections::HashMap<RelayClientKey, (reqwest::Client, u64)>,
-    tick: u64,
-}
-
-fn relay_client_cache() -> &'static std::sync::Mutex<RelayClientCache> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<RelayClientCache>> =
-        std::sync::OnceLock::new();
-    CACHE.get_or_init(Default::default)
-}
-
-/// 取（或建）可复用的 client。reqwest::Client 自带连接池：每个请求都新建 client，
-/// 连接池随之丢弃，每次都要重新 DNS + TCP + TLS 握手（经代理还要多一次 CONNECT），
-/// 还要重新加载系统根证书；复用后连续请求同一上游只握手一次（#2761）。
-fn cached_relay_client(user_agent: &str, proxy: ProxyChoice) -> anyhow::Result<reqwest::Client> {
-    let key = RelayClientKey::current(user_agent, proxy);
-    let lock = || {
-        relay_client_cache()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    };
-    {
-        let mut cache = lock();
-        cache.tick += 1;
-        let tick = cache.tick;
-        if let Some((client, used)) = cache.entries.get_mut(&key) {
-            *used = tick;
-            return Ok(client.clone());
-        }
-    }
-    // 建 client 要加载系统根证书，比较慢：不持锁，别让并发请求排队等。
-    // 构建失败（代理地址无效、证书读不了）不缓存，下次照旧报错。
-    let client = build_client_with_proxy_choice(
-        user_agent,
-        &key.proxy,
-        ClientOptions {
-            pool_idle_timeout: Some(RELAY_CLIENT_POOL_IDLE_TIMEOUT),
-            ..ClientOptions::default()
-        },
-    )?;
-    let mut cache = lock();
-    cache.tick += 1;
-    let tick = cache.tick;
-    // 并发时别的请求可能先建好了：用先放进去的那个，连接池只留一份。
-    if let Some((existing, used)) = cache.entries.get_mut(&key) {
-        *used = tick;
-        return Ok(existing.clone());
-    }
-    if cache.entries.len() >= RELAY_CLIENT_CACHE_LIMIT
-        && let Some(oldest) = cache
-            .entries
-            .iter()
-            .min_by_key(|(_, (_, used))| *used)
-            .map(|(key, _)| key.clone())
-    {
-        cache.entries.remove(&oldest);
-    }
-    cache.entries.insert(key, (client.clone(), tick));
-    Ok(client)
-}
-
 fn build_proxied_client(
     user_agent: &str,
     proxy_override: Option<&str>,
@@ -305,161 +194,9 @@ pub fn proxied_client(user_agent: &str) -> anyhow::Result<reqwest::Client> {
     build_proxied_client(user_agent, None)
 }
 
-/// Provider-specific proxy override for opt-in routing. Set
-/// `CODEX_PLUS_PROXY_<PROFILE_ID>` (non-alphanumeric characters become `_`),
-/// or use `CODEX_PLUS_PROXY` as a process-wide fallback.
-pub fn proxied_client_for_profile(
-    user_agent: &str,
-    profile_id: &str,
-) -> anyhow::Result<reqwest::Client> {
-    let proxy = crate::relay_proxy::configured_proxy_for_profile(profile_id);
-    build_proxied_client(user_agent, proxy.as_deref())
-}
-
-/// 按供应商取代理：网关供应商用它自己的设置（`gateway_proxy`），直连模式的按 id 查代理表。
-///
-/// 网关和协议代理每个上游请求都走这里，返回的是按构建参数缓存的 client，
-/// 连续请求同一上游复用已建立的连接（#2761）；代理、UA、证书等输入变了自动换新的。
-pub fn proxied_client_for_relay(
-    user_agent: &str,
-    relay: &crate::settings::RelayProfile,
-) -> anyhow::Result<reqwest::Client> {
-    cached_relay_client(user_agent, resolve_relay_proxy_choice(relay))
-}
-
-/// 转发上游的代理：供应商自己的设置优先，没填时按上游地址求系统代理（#3220）。
-/// 走 [`crate::proxy::detect_system_proxy_for_relay_url`]：只认明确的 PAC 地址，
-/// 只开「自动检测设置」时不做 WPAD 探测，免得每个上游都挨一次探测超时。
-fn resolve_relay_proxy_choice(relay: &crate::settings::RelayProfile) -> ProxyChoice {
-    let proxy = crate::relay_proxy::proxy_for_relay(relay);
-    resolve_proxy_choice_with(proxy.as_deref(), relay_proxy_target_url(relay), |target_url| {
-        match target_url {
-            Some(url) => crate::proxy::detect_system_proxy_for_relay_url(url),
-            None => crate::proxy::detect_system_proxy(),
-        }
-    })
-}
-
-/// 求系统代理时用的目标地址：供应商的上游 Base URL。Windows 梯子开 PAC 模式时，
-/// 只有按实际目标地址求值才拿得到代理，不传就退回 reqwest 默认、直连上游失败（#3220）。
-/// 没填或不是 http(s) 地址时为 None，按不带地址的老办法求。
-fn relay_proxy_target_url(relay: &crate::settings::RelayProfile) -> Option<&str> {
-    let base_url = relay.base_url.trim();
-    let scheme = base_url.split_once("://")?.0;
-    (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
-        .then_some(base_url)
-}
-
-/// 代理取法与 [`proxied_client_for_relay`] 完全一致，但不进缓存，并使用调用方给的重定向策略。
-/// 中转站倍率 / 余额识别会同时带 Bearer 和 `x-api-key`，reqwest 跨主机重定向只去掉
-/// Authorization / Cookie，不去 `x-api-key`，所以识别要用不跟随跨主机重定向的 client。
-pub fn relay_client_with_redirect(
-    user_agent: &str,
-    relay: &crate::settings::RelayProfile,
-    redirect: reqwest::redirect::Policy,
-) -> anyhow::Result<reqwest::Client> {
-    build_client_with_proxy_choice(
-        user_agent,
-        &resolve_relay_proxy_choice(relay),
-        ClientOptions {
-            redirect: Some(redirect),
-            ..ClientOptions::default()
-        },
-    )
-}
-
-/// 用调用方配好的 builder（超时、UA 等不变）建 client，并按给定的供应商代理设置走代理：
-/// 填了代理就走它，`direct` 时不走任何代理，没填（None）时保持 reqwest 默认的系统代理 / 环境变量。
-/// 账号类供应商的 token 刷新、额度 / 账号查询、模型列表这些属于某个网关供应商的请求都要走这里，
-/// 否则供应商单独填的代理管不到它们，没开系统代理时直连 OpenAI 失败（#2775）。
-pub fn build_with_relay_proxy(
-    builder: reqwest::ClientBuilder,
-    proxy: Option<&str>,
-) -> anyhow::Result<reqwest::Client> {
-    let proxy = proxy.map(str::trim).filter(|value| !value.is_empty());
-    let builder = match proxy {
-        Some(proxy) if crate::relay_proxy::is_direct_proxy(proxy) => builder.no_proxy(),
-        Some(proxy) => {
-            // 与 build_proxied_client_with_timeouts 一致：补回 NO_PROXY，回环地址始终直连。
-            let no_proxy = reqwest::NoProxy::from_env()
-                .or_else(|| reqwest::NoProxy::from_string("localhost,127.0.0.1,::1"));
-            builder.proxy(
-                reqwest::Proxy::all(proxy)
-                    .context("供应商代理地址无效")?
-                    .no_proxy(no_proxy),
-            )
-        }
-        None => builder,
-    };
-    Ok(apply_configured_ca_certificate(builder)?.build()?)
-}
-
-/// 同 [`build_with_relay_proxy`]，代理取这个供应商自己的设置（[`crate::relay_proxy::proxy_for_relay`]）。
-pub fn build_for_relay(
-    builder: reqwest::ClientBuilder,
-    relay: &crate::settings::RelayProfile,
-) -> anyhow::Result<reqwest::Client> {
-    build_with_relay_proxy(builder, crate::relay_proxy::proxy_for_relay(relay).as_deref())
-}
-
-/// VLM 专用 HTTP client（带超时）。
-/// 不复用通用 proxied_client，避免 VLM 服务无响应时永久阻塞整个代理。
-pub fn vlm_http_client() -> anyhow::Result<reqwest::Client> {
-    vlm_http_client_with_timeout(
-        std::time::Duration::from_secs(5),
-        std::time::Duration::from_secs(30),
-    )
-}
-
-pub(crate) fn vlm_http_client_with_timeout(
-    connect: std::time::Duration,
-    total: std::time::Duration,
-) -> anyhow::Result<reqwest::Client> {
-    Ok(apply_configured_ca_certificate(reqwest::Client::builder()
-        .user_agent(format!("CodexPlusPlus-VLM/{}", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(connect)
-        .timeout(total))?
-        .build()?)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn relay_with_base_url(base_url: &str) -> crate::settings::RelayProfile {
-        crate::settings::RelayProfile {
-            base_url: base_url.to_string(),
-            ..crate::settings::RelayProfile::default()
-        }
-    }
-
-    #[test]
-    fn relay_proxy_target_url_is_upstream_base_url() {
-        assert_eq!(
-            relay_proxy_target_url(&relay_with_base_url(" https://api.example.com/v1 ")),
-            Some("https://api.example.com/v1")
-        );
-        assert_eq!(
-            relay_proxy_target_url(&relay_with_base_url("HTTP://10.0.0.8:8000/v1")),
-            Some("HTTP://10.0.0.8:8000/v1")
-        );
-        assert_eq!(relay_proxy_target_url(&relay_with_base_url("")), None);
-        assert_eq!(relay_proxy_target_url(&relay_with_base_url("api.example.com")), None);
-    }
-
-    /// #3220：供应商的上游地址要交给按 URL 求系统代理的那条路（Windows PAC），
-    /// 求得的代理就是 client 实际用的代理。
-    #[test]
-    fn relay_upstream_url_reaches_system_proxy_lookup() {
-        let relay = relay_with_base_url("https://api.example.com/v1");
-        let mut seen = None;
-        let choice = resolve_proxy_choice_with(None, relay_proxy_target_url(&relay), |url| {
-            seen = url.map(str::to_string);
-            Some("http://127.0.0.1:7890".to_string())
-        });
-        assert_eq!(seen.as_deref(), Some("https://api.example.com/v1"));
-        assert_eq!(choice, ProxyChoice::Explicit("http://127.0.0.1:7890".to_string()));
-    }
 
     /// 供应商自己填了代理或设成直连时，不再去求系统代理。
     #[test]
@@ -478,4 +215,9 @@ mod tests {
             ProxyChoice::Direct
         );
     }
+}
+
+/// 代理设置写 `direct` 表示不走任何代理。
+fn is_direct_proxy(value: &str) -> bool {
+    value.trim().eq_ignore_ascii_case("direct")
 }

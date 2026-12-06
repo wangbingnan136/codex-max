@@ -36,8 +36,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { managerNavPages, type ManagerExtensionPage, type ManagerNavGroup } from "./extension-manager-pages";
-import { Fragment, useEffect, useRef, useState } from "react";
-import { AgentGlyph, useGatewayPayload } from "./hub-shared";
+import { Fragment, useRef, useState } from "react";
+import { AgentGlyph } from "./shared-ui";
 import { paletteShortcut } from "./command-palette-model";
 import { agentTabGroups} from "./page-groups";
 import { getLanguage, t, tf, toggleLanguage } from "@/i18n";
@@ -51,7 +51,6 @@ import {
   routes,
   routeTool,
   settingsModeRoutes,
-  localServiceRoutes,
   type ToolId,
 } from "./routes";
 
@@ -153,7 +152,6 @@ export function AppSidebar({
   /** 设置模式左上角「返回」：回到进设置前的页面。 */
   onExitSettings?: () => void;
 }) {
-  const gateway = useGatewayPayload(10_000);
   const [settingsQuery, setSettingsQuery] = useState("");
   // 收起了页面列表的 Agent：再点一次当前 Agent 收起 / 展开它下面的页面（#2913）。切到别的 Agent 时清掉。
   const [collapsedAgent, setCollapsedAgent] = useState<string | null>(null);
@@ -161,13 +159,6 @@ export function AppSidebar({
   const onGlobalPage = globalNavigationRoutes.includes(route);
   const languageLabel = getLanguage() === "en" ? t("切换到中文") : t("切换到英文");
   const themeLabel = theme === "dark" ? t("切换到浅色") : t("切换到深色");
-  const connectedAgents = new Set((gateway?.agents ?? []).filter((agent) => agent.enabled).map((agent) => agent.agent as string));
-  // 供应商日常在 Codex 里管：没有 Agent 接入网关时，网关一组和接入方式的状态点都不显示。
-  // 网关数据要等第一次读回来：在那之前用上次记下的结果，免得网关用户每次启动都看到这一组晚一拍才冒出来。
-  const gatewayInUse = gateway ? connectedAgents.size > 0 : loadCachedGatewayInUse();
-  useEffect(() => {
-    if (gateway) storeCachedGatewayInUse(gatewayInUse);
-  }, [gateway, gatewayInUse]);
   const openSettings = (entryRoute: Route, sections?: string[]) => (onOpenSettings ? onOpenSettings(entryRoute, sections) : onNavigate(entryRoute));
   // 选中底色是一块在条目之间滑动的色块：选中项或展开状态变了就滑过去。
   const navRef = useRef<HTMLElement>(null);
@@ -245,15 +236,12 @@ export function AppSidebar({
     );
   }
 
-  // 主模式的入口：每项对应一条路由，match 里的路由都算选中。第一组是首页、本地服务。
+  // 主模式的入口：每项对应一条路由，match 里的路由都算选中。第一组是首页。
   type SideEntry = { key: string; route: Route; label: string; icon: LucideIcon; match: Route[]; tour?: string };
   const general: SideEntry[] = [
     { key: "home", route: "home", label: t("首页"), icon: House, match: ["home"] },
-    // 本地服务（原「聚合网关」一整组）只占一个入口，页内两个页签（服务与接入、路由）。
-    { key: "localService", route: "gateway", label: t("本地服务"), icon: Waypoints, match: ["gatewaySettings", ...localServiceRoutes] },
   ];
-  // 本地服务只占第一组里一个入口；声明在 gateway 分组的拓展页面并进其余拓展页面那一节。
-  // `gateway` 是已发布的清单分组名，照旧认。
+  // 声明在 gateway 分组的拓展页面并进其余拓展页面那一节：`gateway` 是已发布的清单分组名，照旧认。
   const extensionItems = (["gateway", "management", "tools"] as ManagerNavGroup[]).flatMap((group) => managerNavPages(extensionPages, group));
   const renderEntry = (item: SideEntry) => {
     const Icon = item.icon;
@@ -315,22 +303,14 @@ export function AppSidebar({
             const current = tool.id === activeTool && !onGlobalPage;
             const expanded = current && collapsedAgent !== tool.id;
             const displayName = tool.name;
-            const title = tool.switchable
-              ? tf("{0}｜{1}｜{2} 个供应商", [displayName, tool.homeDir || t("未配置目录"), tool.relayCount])
-              : tf("{0}｜{1}｜供应商配置尚未接入", [displayName, tool.homeDir || t("未配置目录")]);
-            // 状态点表示接入方式：接入网关为绿色；Codex 没接入网关时是直连，由 Codex++ 直接管理供应商配置。
-            const access = connectedAgents.has(tool.id)
-              ? { tone: "ok", label: t("已经通过 Codex++ 本地服务接入") }
-              : tool.id === "codex"
-                ? { tone: "direct", label: t("Codex 的供应商配置由 Codex++ 直接管理") }
-                : { tone: "off", label: t("未接入本地服务") };
+            const title = tf("{0}｜{1}", [displayName, tool.homeDir || t("未配置目录")]);
             return (
               <Fragment key={tool.id}>
               <div className={`cx-side-agent ${tool.id === "codex" && tool.switchable ? "has-run" : ""}`.trim()}>
                 <button
                   aria-current={current ? "true" : undefined}
                   aria-expanded={current ? expanded : undefined}
-                  aria-label={tool.switchable ? `${displayName} · ${access.label}` : `${displayName} · ${t("待接入")}`}
+                  aria-label={tool.switchable ? displayName : `${displayName} · ${t("待接入")}`}
                   className={`cx-side-item ${current ? "active" : ""} ${expanded && agentTabGroups(navigationSections, routeTool, tool.id).flatMap((entry) => entry.routes).length > 1 ? "has-subnav" : ""}`.trim()}
                   disabled={!tool.switchable}
                   onClick={() => {
@@ -342,12 +322,11 @@ export function AppSidebar({
                     setCollapsedAgent(null);
                     onOpenAgent(tool.id);
                   }}
-                  title={`${title}｜${access.label}`}
+                  title={title}
                   type="button"
                 >
                   <AgentGlyph agent={tool.id} className="cx-side-icon" />
                   <span className="cx-side-label">{displayName}</span>
-                  {!gatewayInUse ? null : <i aria-hidden="true" className="side-dot" data-tone={access.tone} />}
                 </button>
                 {tool.id === "codex" && tool.switchable ? (() => {
                   // 外部启动、没挂载增强脚本的 Codex：按钮直接变成「重启并挂载」，一步到位。
@@ -440,23 +419,6 @@ export function AppSidebar({
       </footer>
     </aside>
   );
-}
-
-/** 上次读到的「有没有 Agent 经网关接入」，侧栏在网关数据读回来之前先按它显示。 */
-const GATEWAY_IN_USE_STORAGE_KEY = "codex-plus-gateway-in-use";
-function loadCachedGatewayInUse(): boolean {
-  try {
-    return window.localStorage.getItem(GATEWAY_IN_USE_STORAGE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-function storeCachedGatewayInUse(inUse: boolean) {
-  try {
-    if (loadCachedGatewayInUse() !== inUse) window.localStorage.setItem(GATEWAY_IN_USE_STORAGE_KEY, inUse ? "1" : "0");
-  } catch {
-    // 存不了只影响下次启动时那一拍。
-  }
 }
 
 /** 拓展页面的侧栏图标（清单 manager.icon）：只认这几个名字，其余用默认图标。 */

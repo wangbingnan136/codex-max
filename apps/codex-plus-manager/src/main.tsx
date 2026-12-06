@@ -7,21 +7,15 @@ import { applyMacTitlebarClass } from "./mac-titlebar";
 /* 各窗口的界面按需加载（见文末）；样式仍在这里一次引入，并保持原来的层叠顺序：
    以前 App / 悬浮预览 / 托盘面板是静态引入的，它们各自引的样式排在 styles.css 前面。
    拆成按需加载后要在这里按原顺序先列出来，否则这些样式会跑到 cursor-ui.css 后面去，压掉覆盖规则。 */
-import "./flow-provider-colors.css";
-import "./RequestFlow.css";
-import "./ProviderQuotaPanel.css";
-import "./ProviderFormDialog.css";
-import "./NativeAuthControls.css";
 import "./ManagementPages.css";
 import "./ToolPages.css";
 import "./AgentCollaborationPage.css";
 import "./CommunityExtensionsPanel.css";
-import "./GatewayPage.css";
+import "./shared-ui.css";
 import "./PluginMarketScreen.css";
 import "./styles.css";
 // Cursor 风格层必须最后加载，压过前面的组件样式。
 import "./cursor-ui.css";
-import "./cx-pages-gateway.css";
 import "./cx-pages-resources.css";
 import "./cx-pages-agents.css";
 import "./cx-pages-settings.css";

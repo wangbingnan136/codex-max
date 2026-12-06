@@ -998,10 +998,10 @@ fn is_allowed_peer(allow_from: &str, peer: &str) -> bool {
 /// 提前探测，避免 turn 失败后只剩一句模糊的「处理失败」。
 async fn local_model_endpoint_unreachable_reason() -> Option<String> {
     let base_url =
-        std::fs::read_to_string(crate::relay_config::default_codex_home_dir().join("config.toml"))
+        std::fs::read_to_string(crate::codex_home::default_codex_home_dir().join("config.toml"))
             .ok()
             .and_then(|contents| {
-                crate::relay_config::root_key_string(&contents, "openai_base_url")
+                crate::codex_config::root_key_string(&contents, "openai_base_url")
             })?;
     let (host, port) = localhost_endpoint(&base_url)?;
     let connect = tokio::net::TcpStream::connect((host.as_str(), port));

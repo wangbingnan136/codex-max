@@ -4,10 +4,8 @@ import { ChevronDown, Copy, ExternalLink, Play, MessageCircle, FolderOpen, Power
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
-import { Switch } from "./gateway-ui";
+import { Switch } from "./shared-ui";
 import { AppSelect } from "./AppSelect";
-import { useGatewayPayload } from "./hub-shared";
-import { groupDisplayName } from "./gateway-model";
 import { remoteControlRequest, type RemoteControlStatus } from "./RemoteControlPage";
 import { Menu, MenuItem } from "./ManagementPages";
 import { usePopoverLayer } from "./use-popover-layer";
@@ -202,7 +200,6 @@ export function WeixinConnectScreen({
   onCopyQr: (url: string) => void;
 }) {
   const [selectedSessionId, setSelectedSessionId] = useState("");
-  const gatewayPayload = useGatewayPayload(10_000);
   const [catalog, setCatalog] = useState<WeixinConnectCatalog | null>(null);
   const [catalogError, setCatalogError] = useState("");
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -504,12 +501,12 @@ export function WeixinConnectScreen({
                   ariaLabel={t("模型")}
                   onChange={(next) => onFormChange({ ...form, weixinConnectModel: next })}
                   options={[
-                    { value: "", label: inheritedModel ? tf("继承 Codex 默认模型（{0}）", [groupDisplayName(gatewayPayload, inheritedModel) ?? catalog?.modelMetadata?.[inheritedModel]?.displayName ?? inheritedModel]) : t("继承 Codex 默认模型") },
+                    { value: "", label: inheritedModel ? tf("继承 Codex 默认模型（{0}）", [catalog?.modelMetadata?.[inheritedModel]?.displayName ?? inheritedModel]) : t("继承 Codex 默认模型") },
                     ...(form.weixinConnectModel && !models.includes(form.weixinConnectModel) ? [{
                       value: form.weixinConnectModel,
-                      label: `${groupDisplayName(gatewayPayload, form.weixinConnectModel) ?? form.weixinConnectModel} (${modelUnavailable ? t("不可用") : t("当前值")})`,
+                      label: `${form.weixinConnectModel} (${modelUnavailable ? t("不可用") : t("当前值")})`,
                     }] : []),
-                    ...models.map((model) => ({ value: model, label: groupDisplayName(gatewayPayload, model) ?? (catalog?.modelMetadata?.[model]?.displayName || model) })),
+                    ...models.map((model) => ({ value: model, label: catalog?.modelMetadata?.[model]?.displayName || model })),
                   ]}
                   value={form.weixinConnectModel}
                 />

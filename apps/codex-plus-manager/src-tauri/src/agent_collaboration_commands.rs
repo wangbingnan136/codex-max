@@ -7,7 +7,6 @@ use anyhow::{Context, bail};
 use codex_plus_core::agent_collaboration::{
     CollaborationConfig, Store, TaskRequest, executor, integration, mcp, native_refresh,
 };
-use codex_plus_core::settings::SettingsStore;
 use serde_json::{Value, json};
 
 #[tauri::command]
@@ -40,7 +39,6 @@ pub async fn agent_collaboration_request(
                 "connect_codex" => {
                     connect_codex(
                         &integration::SPEC,
-                        &SettingsStore::default(),
                         &home,
                         &executable,
                         &state_dir,
@@ -151,11 +149,9 @@ fn require_owned_registration(
     Ok(())
 }
 
-/// 只更新指定托管 MCP 这一条。使用既有局部更新 API，保留其他设置与供应商数据。
-/// 协作 MCP 与插件创作 MCP 共用这套「托管上下文 + live 配置」两段提交与回滚。
+/// 把托管 MCP（协作 / 拓展创作）写进 Codex 的 live config.toml。条目归属不符时不覆盖。
 pub(crate) fn connect_codex(
     spec: &codex_plus_core::managed_mcp::ManagedMcp,
-    settings_store: &SettingsStore,
     home: &Path,
     executable: &Path,
     state_dir: &Path,
@@ -164,91 +160,21 @@ pub(crate) fn connect_codex(
     if registration.status == "conflict" {
         bail!("同名{}属于其他配置，未覆盖", spec.label);
     }
-    commit_managed_change(
-        spec,
-        settings_store,
-        "接入",
-        |contents| {
-            codex_plus_core::managed_mcp::upsert_managed_context(spec, contents, executable, state_dir)
-        },
-        || codex_plus_core::managed_mcp::install(spec, home, executable, state_dir).map(|_| ()),
-    )
+    codex_plus_core::managed_mcp::install(spec, home, executable, state_dir)
+        .map(|_| ())
+        .with_context(|| format!("{}接入失败", spec.label))
 }
 
-/// 取消接入：托管上下文与 live 配置里本工具的条目都置为 `enabled = false`（切换供应商重写配置时
-/// 也不会被重新启用）。条目归属不符时什么都不改。
+/// 取消接入：live 配置里本工具的条目置为 `enabled = false`。条目归属不符时什么都不改。
 pub(crate) fn disconnect_codex(
     spec: &codex_plus_core::managed_mcp::ManagedMcp,
-    settings_store: &SettingsStore,
     home: &Path,
     executable: &Path,
     state_dir: &Path,
 ) -> anyhow::Result<()> {
-    commit_managed_change(
-        spec,
-        settings_store,
-        "取消接入",
-        |contents| codex_plus_core::managed_mcp::disable_managed_context(spec, contents),
-        || codex_plus_core::managed_mcp::disable(spec, home, executable, state_dir).map(|_| ()),
-    )
-}
-
-/// 两段提交：先写 Codex++ 托管上下文，再写 Codex live 配置；live 失败时只回滚本次写入的上下文。
-fn commit_managed_change(
-    spec: &codex_plus_core::managed_mcp::ManagedMcp,
-    settings_store: &SettingsStore,
-    verb: &str,
-    transform: impl FnOnce(&str) -> anyhow::Result<String>,
-    commit_live: impl FnOnce() -> anyhow::Result<()>,
-) -> anyhow::Result<()> {
-    let settings = settings_store
-        .load()
-        .with_context(|| format!("无法读取 Codex++ 托管配置，未{verb}"))?;
-    let before = settings.relay_context_config_contents.clone();
-    let updated = transform(&before)?;
-    let changed = updated != before;
-    let mut committed_context = updated.clone();
-    if changed {
-        let committed = settings_store
-            .update(context_patch(&settings, &updated)?)
-            .with_context(|| format!("无法保存{}托管配置，未修改 Codex live 配置", spec.label))?;
-        // 设置存储会归一化 TOML，以实际提交结果作为回滚的比较基准。
-        committed_context = committed.relay_context_config_contents;
-    }
-    if let Err(error) = commit_live() {
-        if changed {
-            // 重新读取，恢复的仅是本次写入的上下文字段，不能覆盖期间的其他设置变化。
-            let rollback = (|| -> anyhow::Result<()> {
-                let latest = settings_store.load()?;
-                if latest.relay_context_config_contents != committed_context {
-                    bail!("托管 MCP 已被其他操作修改，未覆盖新数据");
-                }
-                settings_store
-                    .update(context_patch(&latest, &before)?)
-                    .map(|_| ())
-            })();
-            if rollback.is_err() {
-                bail!("{verb} Codex 失败：{error}；托管配置未能恢复，请刷新 MCP 设置后检查");
-            }
-        }
-        return Err(error).with_context(|| format!("{}{verb}失败，托管配置已保持原状", spec.label));
-    }
-    Ok(())
-}
-
-fn context_patch(
-    settings: &codex_plus_core::settings::BackendSettings,
-    contents: &str,
-) -> anyhow::Result<Value> {
-    let mut patch = json!({"relayContextConfigContents": contents});
-    // 较新的设置存储支持条件更新；通过序列化元数据兼容已有公开 API。
-    if let Some(revision) = serde_json::to_value(settings)?
-        .get("revision")
-        .filter(|value| value.is_string())
-    {
-        patch["revision"] = revision.clone();
-    }
-    Ok(patch)
+    codex_plus_core::managed_mcp::disable(spec, home, executable, state_dir)
+        .map(|_| ())
+        .with_context(|| format!("{}取消接入失败", spec.label))
 }
 
 fn mcp_configuration(executable: &Path, state_dir: &Path) -> anyhow::Result<Value> {
@@ -344,41 +270,6 @@ mod tests {
     }
 
     #[test]
-    fn connect_codex_persists_the_same_server_in_managed_and_live_configuration() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("codex-home");
-        std::fs::create_dir(&home).unwrap();
-        let executable = std::env::current_exe().unwrap();
-        let state_dir = dir.path().join("state");
-        let settings = SettingsStore::new(dir.path().join("settings.json"));
-        let mut raw =
-            serde_json::to_value(codex_plus_core::settings::BackendSettings::default()).unwrap();
-        raw["futurePreference"] = json!({"keep": true});
-        std::fs::write(
-            dir.path().join("settings.json"),
-            serde_json::to_vec(&raw).unwrap(),
-        )
-        .unwrap();
-        connect_codex(&integration::SPEC, &settings, &home, &executable, &state_dir).unwrap();
-        let managed = settings.load().unwrap().relay_context_config_contents;
-        assert!(managed.contains("codex_plus_collaboration"));
-        assert!(managed.contains("--codex-plus-agent-mcp"));
-        assert_eq!(
-            registration_view(&home, &executable, &state_dir)["status"],
-            "connected"
-        );
-        connect_codex(&integration::SPEC, &settings, &home, &executable, &state_dir).unwrap();
-        assert_eq!(
-            settings.load().unwrap().relay_context_config_contents,
-            managed
-        );
-        let persisted: Value =
-            serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).unwrap())
-                .unwrap();
-        assert_eq!(persisted["futurePreference"], json!({"keep": true}));
-    }
-
-    #[test]
     fn refresh_rejects_missing_unowned_and_conflicting_registration_without_writing() {
         let dir = tempfile::tempdir().unwrap();
         let executable = std::env::current_exe().unwrap();
@@ -417,36 +308,4 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn failed_live_publish_restores_only_the_managed_context() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("codex-home");
-        std::fs::create_dir(&home).unwrap();
-        let settings = SettingsStore::new(dir.path().join("settings.json"));
-        let mut before = codex_plus_core::settings::BackendSettings::default();
-        before.relay_context_config_contents =
-            "[mcp_servers.existing]\ncommand = \"existing-tool\"\n".to_string();
-        settings.save(&before).unwrap();
-        let original = settings.load().unwrap().relay_context_config_contents;
-        let target = dir.path().join("not-a-lock");
-        std::fs::write(&target, "leave intact").unwrap();
-        std::os::unix::fs::symlink(&target, home.join(".codex-plus-agent-mcp.lock")).unwrap();
-        assert!(
-            connect_codex(
-                &integration::SPEC,
-                &settings,
-                &home,
-                &std::env::current_exe().unwrap(),
-                &dir.path().join("state")
-            )
-            .is_err()
-        );
-        assert_eq!(
-            settings.load().unwrap().relay_context_config_contents,
-            original
-        );
-        assert!(!home.join("config.toml").exists());
-        assert_eq!(std::fs::read_to_string(target).unwrap(), "leave intact");
-    }
 }

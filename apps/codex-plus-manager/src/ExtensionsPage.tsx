@@ -26,7 +26,7 @@ import { Puzzle } from "lucide-react";
 import * as AgentCx from "./cx-layout"; // cx-pages:agents：Agent 页面在函数内解构，避免和别的分组的具名导入重名
 import type { Actions, BackendSettings, BuiltinExtension, ScriptMarketItem, ScriptMarketResult, SettingsResult, UserScriptInventory } from "./app-types";
 import type { ManagerExtensionPage, ManagerPageConflict } from "./extension-manager-pages";
-import { isKnownRoute, localServiceRoutes, routeTitle } from "./routes";
+import { isKnownRoute, routeTitle } from "./routes";
 import { AutoSaveStatus, enhancementPlatform, ToggleVisual, useEnhanceAutoSave } from "./app-shared";
 
 const SCRIPT_MARKET_REPOSITORY_URL = "https://github.com/BigPizzaV3/CodexPlusPlusScriptMarket";
@@ -584,7 +584,7 @@ function BuiltinExtensionsSummary({ builtins }: { builtins: BuiltinExtension[] }
 /// 本地服务的几个页签带上「本地服务」，免得「设置」「路由」看不出是哪一页。
 function managerRouteLabel(id: string): string {
   if (!isKnownRoute(id)) return id;
-  return localServiceRoutes.includes(id) ? `${t("本地服务")} · ${routeTitle(id)}` : routeTitle(id);
+  return routeTitle(id);
 }
 
 /// 本地脚本一行：名称 / 来源 / 开关 + 状态 / 操作。

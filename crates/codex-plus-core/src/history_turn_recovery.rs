@@ -186,7 +186,7 @@ pub fn after_index_repair(debug_port: Option<u16>, aborted: bool, checked_at_ms:
         debug_port,
         aborted,
         crate::settings::SettingsStore::default(),
-        crate::relay_config::default_codex_home_dir(),
+        crate::codex_home::default_codex_home_dir(),
         checked_at_ms,
     );
 }

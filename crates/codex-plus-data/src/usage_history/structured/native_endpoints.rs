@@ -18,18 +18,10 @@ pub(super) fn timestamp_ms(seconds: i64, nanos: i64) -> Option<i64> {
     seconds.checked_mul(1000)?.checked_add(nanos / 1_000_000)
 }
 
-pub(super) fn gateway_config_path(settings: &Path) -> PathBuf {
-    if settings == codex_plus_core::paths::default_settings_path() {
-        codex_plus_core::gateway::store::GatewayStore::default_path()
-    } else {
-        settings.with_file_name("gateway.json")
-    }
-}
-
 pub(super) type ConfigStamp = Vec<Option<(u64, Option<SystemTime>, Option<(u64, u64)>)>>;
 
 pub(super) fn config_stamp(settings: &Path) -> ConfigStamp {
-    [settings.to_owned(), gateway_config_path(settings)]
+    [settings.to_owned()]
         .iter()
         .map(|path| {
             fs::metadata(path)
@@ -46,46 +38,10 @@ pub(super) fn config_stamp(settings: &Path) -> ConfigStamp {
         .collect()
 }
 
-pub(super) fn profiles(
-    path: &Path,
-) -> anyhow::Result<Vec<codex_plus_core::settings::RelayProfile>> {
-    #[derive(Deserialize)]
-    struct Profiles {
-        #[serde(rename = "relayProfiles", default)]
-        profiles: Vec<codex_plus_core::settings::RelayProfile>,
-    }
-    fn read<T: serde::de::DeserializeOwned>(path: &Path) -> anyhow::Result<Option<T>> {
-        let file = match File::open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-        anyhow::ensure!(
-            file.metadata()?.is_file(),
-            "supplier settings path is not a file"
-        );
-        Ok(Some(serde_json::from_reader(BufReader::new(file))?))
-    }
-    let before = config_stamp(path);
-    let mut profiles = read::<Profiles>(path)?.map_or_else(Vec::new, |value| value.profiles);
-    if let Some(gateway) =
-        read::<codex_plus_core::gateway::store::GatewaySettings>(&gateway_config_path(path))?
-    {
-        // 导入后两份配置可各自修改；source 和显示名不能证明它们仍是同一供应商。
-        // 引用 Codex 直连供应商的记录在 gateway.json 里没有地址（连接资料只在 settings.json），上面已经读过直连那份。
-        profiles.extend(
-            gateway
-                .providers
-                .into_iter()
-                .filter(|provider| provider.linked_codex_relay.is_none())
-                .map(|provider| provider.relay),
-        );
-    }
-    anyhow::ensure!(
-        before == config_stamp(path),
-        "supplier settings changed during read"
-    );
-    Ok(profiles)
+/// 供应商配置已从 Codex++ 移除：没有可用来归属原生直连请求的供应商地址。
+/// 返回 (供应商 id, 名称)。
+pub(super) fn profiles(_path: &Path) -> anyhow::Result<Vec<(String, String)>> {
+    Ok(Vec::new())
 }
 
 pub(super) fn log_paths(root: &Path) -> anyhow::Result<Vec<PathBuf>> {
@@ -372,58 +328,8 @@ fn field(text: &str, name: &str) -> Option<String> {
     found
 }
 
-fn public_endpoint(value: &str) -> bool {
-    let Some(rest) = value.strip_prefix("https://") else {
-        return false;
-    };
-    let authority = rest.split('/').next().unwrap_or("");
-    !authority.is_empty()
-        && !authority.contains('@')
-        && !value.contains(['?', '#', '\\'])
-        && !value.chars().any(char::is_control)
-        && !["localhost", "127.0.0.1", "[::1]"]
-            .iter()
-            .any(|host| authority == *host || authority.starts_with(&format!("{host}:")))
-}
-
-pub(super) fn endpoints(
-    profiles: &[codex_plus_core::settings::RelayProfile],
-) -> BTreeMap<String, Option<String>> {
-    let mut identities = BTreeMap::<&str, BTreeSet<String>>::new();
-    for profile in profiles {
-        if profile.relay_mode != codex_plus_core::settings::RelayMode::Aggregate
-            && !unknown_provider(&profile.id)
-        {
-            let base = codex_plus_core::relay_config::relay_profile_base_url(profile);
-            identities
-                .entry(&profile.id)
-                .or_default()
-                .insert(codex_plus_core::protocol_proxy::responses_url(&base));
-        }
-    }
-    let mut result = BTreeMap::new();
-    for profile in profiles {
-        if profile.relay_mode == codex_plus_core::settings::RelayMode::Aggregate
-            || unknown_provider(&profile.id)
-        {
-            continue;
-        }
-        let base = codex_plus_core::relay_config::relay_profile_base_url(profile);
-        let endpoint = codex_plus_core::protocol_proxy::responses_url(&base);
-        if !public_endpoint(&endpoint) {
-            continue;
-        }
-        let provider = (identities[profile.id.as_str()].len() == 1).then(|| profile.id.clone());
-        result
-            .entry(endpoint)
-            .and_modify(|previous: &mut Option<String>| {
-                if previous != &provider {
-                    *previous = None;
-                }
-            })
-            .or_insert(provider);
-    }
-    result
+pub(super) fn endpoints(_profiles: &[(String, String)]) -> BTreeMap<String, Option<String>> {
+    BTreeMap::new()
 }
 
 pub(super) fn request(

@@ -11,29 +11,8 @@ fn main() {
         }
         return;
     }
-    // 卸载器在删除主程序前调用：config.toml 仍指向本机代理时恢复官方配置（issue #406）。
-    // 结果只写诊断日志，失败也以 0 退出，不能让卸载器卡住。
+    // 旧版卸载器在删除主程序前调用：Codex++ 已不再改写 Codex 的供应商配置，无需清理，直接退出。
     if args.get(1).is_some_and(|arg| arg == "--codex-plus-uninstall-cleanup") {
-        // 先把走网关的 Agent（Codex / Claude Code / Grok）恢复成直连：卸载后网关不在了。
-        // 失败只记日志，万一 panic 也接住，不影响下面的清理。
-        let _ = std::panic::catch_unwind(codex_plus_manager_lib::restore_gateway_for_uninstall);
-        let home = codex_plus_core::codex_home::default_codex_home_dir();
-        let detail = match codex_plus_core::relay_config::clear_managed_proxy_config_for_uninstall(
-            &home,
-        ) {
-            Ok(changed) => serde_json::json!({
-                "home": home.to_string_lossy(),
-                "changed": changed,
-            }),
-            Err(error) => serde_json::json!({
-                "home": home.to_string_lossy(),
-                "error": format!("{error:#}"),
-            }),
-        };
-        let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-            "uninstall.proxy_config_cleanup",
-            detail,
-        );
         return;
     }
     if args.get(1).is_some_and(|arg| arg == "--codex-plus-agent-mcp") {
@@ -58,19 +37,6 @@ fn main() {
     }) {
         if let Err(error) = codex_plus_manager_lib::run_extension_creator_mcp(&args[2..]) {
             eprintln!("拓展创作 MCP 启动失败：{error:#}");
-            std::process::exit(1);
-        }
-        return;
-    }
-    if let Some(options_path) = args
-        .windows(2)
-        .find(|window| window[0] == "--codex-plus-multi-worker")
-        .and_then(|window| window.get(1))
-    {
-        if let Err(error) = codex_plus_manager_lib::commands::run_codex_multi_worker(
-            std::path::Path::new(options_path),
-        ) {
-            eprintln!("Codex 多开 worker 失败：{error:#}");
             std::process::exit(1);
         }
         return;
@@ -111,11 +77,6 @@ fn main() {
                 std::process::exit(1);
             }
             return;
-        }
-    }
-    for arg in std::env::args() {
-        if codex_plus_manager_lib::handle_provider_import_url(&arg) {
-            codex_plus_manager_lib::focus_existing_manager_window();
         }
     }
     if std::env::args().any(|arg| arg == "--show-update") {

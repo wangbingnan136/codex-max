@@ -793,7 +793,6 @@ fn spawn_takeover(actual_port: u16) {
                 .unwrap_or_default(),
             debug_port: codex_plus_core::ports::select_packaged_codex_debug_port(actual_port),
             helper_port: codex_plus_core::ports::select_platform_loopback_port(57321),
-            sync_active_relay: true,
         };
         let debug_port = request.debug_port;
         let result = crate::commands::run_auto_takeover_launch(request);

@@ -97,22 +97,23 @@ fn manager_pages_declare_nav_replacements_and_data() {
     write_package(
         &temp,
         "usage",
-        json!({ "id": "usage", "name": "用量看板", "manager": { "page": "page.html", "nav": "management", "icon": "bar-chart", "replaces": ["gatewaySettings", "gatewayRouting"], "data": ["requestLogs", "gatewayUsage"] } }),
+        json!({ "id": "usage", "name": "用量看板", "manager": { "page": "page.html", "nav": "management", "icon": "bar-chart", "replaces": ["pluginMarket", "agentCache"], "data": ["localSessions", "installedPlugins"] } }),
         &[("page.html", b"<p>hi</p>")],
     );
     write_package(&temp, "nav-true", json!({ "id": "nav-true", "manager": { "page": "page.html", "nav": true } }), &[("page.html", b"<p>hi</p>")]);
     let page = &script(&manager, "user:usage")["package"]["managerPage"];
     assert_eq!(page["nav"], "management");
     assert_eq!(page["icon"], "bar-chart");
-    assert_eq!(page["replaces"], json!(["gatewaySettings", "gatewayRouting"]));
-    assert_eq!(page["data"], json!(["requestLogs", "gatewayUsage"]));
+    assert_eq!(page["replaces"], json!(["pluginMarket", "agentCache"]));
+    assert_eq!(page["data"], json!(["localSessions", "installedPlugins"]));
     assert_eq!(script(&manager, "user:nav-true")["package"]["managerPage"]["nav"], "management");
 
     // 已经并进别处的旧页面 id：老清单不报错，但不再记为顶替。
-    write_package(&temp, "retired", json!({ "id": "retired", "manager": { "page": "page.html", "replaces": ["recommendations", "gatewayProviders", "dreamSkin", "skills"] } }), &[("page.html", b"<p>hi</p>")]);
+    write_package(&temp, "retired", json!({ "id": "retired", "manager": { "page": "page.html", "replaces": ["recommendations", "gatewayProviders", "pluginMarket", "skills"], "data": ["requestLogs", "agentCollaboration"] } }), &[("page.html", b"<p>hi</p>")]);
     let retired = script(&manager, "user:retired");
     assert_eq!(retired["error"], "", "{retired}");
-    assert_eq!(retired["package"]["managerPage"]["replaces"], json!(["gatewayProviders"]));
+    assert_eq!(retired["package"]["managerPage"]["replaces"], json!(["pluginMarket"]));
+    assert_eq!(retired["package"]["managerPage"]["data"], json!(["agentCollaboration"]));
 
     // 「万物皆拓展」「设置」这类是停用拓展的入口，不能顶替；不认识的数据名、分组也报错。
     for (id, manager_field, needle) in [

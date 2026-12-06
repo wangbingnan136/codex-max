@@ -36,11 +36,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "Command::new(\"explorer.exe\")",
         "explorer 是 GUI 程序，ShellExecute 失败时用来打开链接",
     ),
-    (
-        "apps/codex-plus-manager/src-tauri/src/gateway_commands.rs",
-        "Command::new(\"explorer\")",
-        "explorer 是 GUI 程序，用来在资源管理器里显示文件",
-    ),
     // 只构造不执行：返回的 Command 由调用方交给 git_output（其中设置标志）。
     (
         "crates/codex-plus-core/src/plugin_market.rs",

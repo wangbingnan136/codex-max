@@ -187,23 +187,6 @@ fn manager_second_instance_activates_existing_macos_bundle() {
 }
 
 #[test]
-fn manager_queues_codexplusplus_provider_urls_for_confirmation_on_startup() {
-    // 导入链接的处理抽成了 lib.rs 里的 handle_provider_import_url，启动参数与 macOS 的 Opened 事件共用。
-    let main_rs = [
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/main.rs"))
-            .expect("read manager main.rs"),
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs"))
-            .expect("read manager lib.rs"),
-    ]
-    .concat();
-
-    assert!(main_rs.contains("codexplusplus://"));
-    assert!(main_rs.contains("provider_import::save_pending_provider_import_from_url"));
-    assert!(!main_rs.contains("provider_import::import_provider_from_url"));
-    assert!(main_rs.contains("manager.provider_import_url.pending"));
-}
-
-#[test]
 fn only_the_gui_binary_is_built_with_the_codex_icon() {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let launcher_manifest = manifest_dir
@@ -357,40 +340,6 @@ fn github_release_workflow_uploads_static_latest_json() {
 }
 
 #[test]
-fn relay_settings_keeps_profile_config_and_auth_files_isolated() {
-    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let app_tsx = read_manager_app_source(manifest_dir);
-    // 供应商编辑纯函数已从 App.tsx 抽到 relay-profile-editing.ts（管理器与 Codex 供应商页共用）。
-    let editing_ts = manifest_dir.parent().unwrap().join("src/relay-profile-editing.ts");
-    let editing_ts = std::fs::read_to_string(&editing_ts).expect("read relay-profile-editing.ts");
-    let commands_rs = manifest_dir.join("src/commands.rs");
-    let commands_rs = std::fs::read_to_string(&commands_rs).expect("read manager commands.rs");
-
-    assert!(app_tsx.contains("snapshotActiveRelayFilesBeforeSwitch"));
-    assert!(app_tsx.contains("backfill_relay_profile_from_live"));
-    assert!(app_tsx.contains("relayProfileSwitchValidation(selectedBeforeSave, switchSettings)"));
-    assert!(editing_ts.contains("缺少独立 config.toml"));
-    assert!(app_tsx.contains("const command = relayProfileSwitchCommand(selectedAfterSave)"));
-    assert!(app_tsx.contains("function relayProfileSwitchCommand"));
-    assert!(app_tsx.contains("return \"apply_pure_api_injection\""));
-    assert!(app_tsx.contains("return \"apply_relay_injection\""));
-    assert!(app_tsx.contains("const createNewAggregateProfile = (mode: AggregateMode)"));
-    assert!(app_tsx.contains("onClick={() => createNewAggregateProfile("));
-    assert!(app_tsx.contains("已打开聚合供应商详情"));
-    assert!(editing_ts.contains(
-        "buildRelayConfigToml(profile, { includeBearerToken: !profile.noAuth, requiresOpenAiAuth: false })"
-    ));
-    assert!(
-        editing_ts.contains(
-            "`requires_openai_auth = ${options.requiresOpenAiAuth ? \"true\" : \"false\"}`"
-        )
-    );
-    assert!(!commands_rs.contains("缺少独立 auth.json"));
-    assert!(commands_rs.contains("backfill_relay_profile_from_live"));
-    assert!(commands_rs.contains("apply_relay_profile_to_home_with_switch_rules"));
-}
-
-#[test]
 fn plugin_config_entries_are_global_not_supplier_scoped() {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let app_tsx = read_manager_app_source(manifest_dir);
@@ -403,14 +352,10 @@ fn plugin_config_entries_are_global_not_supplier_scoped() {
     assert!(!app_tsx.contains("<strong>Codex 上下文</strong>"));
     assert!(app_tsx.contains("read_live_context_entries"));
     assert!(app_tsx.contains("refreshLiveContextEntries"));
-    // 保存 / 启停 / 删除都走 apply_context_entry：后端在同一次调用里改公共配置、保存设置、同步 live 配置。
+    // 保存 / 启停 / 删除都走 apply_context_entry：后端直接改 live config.toml。
     assert!(app_tsx.contains("\"apply_context_entry\""));
     assert!(commands_rs.contains("fn apply_context_entry_blocking("));
-    assert!(commands_rs.contains("let synced = sync_live_context_entries_blocking(ContextSettingsRequest {"));
-    assert!(app_tsx.contains("function contextEntriesWithLiveEntries"));
-    assert!(app_tsx.contains("liveByKind"));
-    assert!(app_tsx.contains("mergeLiveContextEntries"));
-    assert!(app_tsx.contains("withLiveEntryState"));
+    assert!(commands_rs.contains("upsert_context_entry_in_common_config("));
     // live 里没有该条目时必须保留它自身的启停意图，不能强制 false——否则供应商
     // 关掉「应用通用配置」或条目刚新增时，面板会把所有 MCP 显示成已停用（#1928）。
     // 后端 context_entry_enabled 的默认同样是「没有 enabled 键即启用」。
@@ -420,48 +365,19 @@ fn plugin_config_entries_are_global_not_supplier_scoped() {
 }
 
 #[test]
-fn manager_window_and_relay_detail_header_stay_usable() {
+fn manager_window_size_stays_usable() {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let app_tsx = read_manager_app_source(manifest_dir);
     let lib_rs =
         std::fs::read_to_string(manifest_dir.join("src/lib.rs")).expect("read manager lib.rs");
     let tauri_conf =
         std::fs::read_to_string(manifest_dir.join("tauri.conf.json")).expect("read tauri config");
 
-    // 供应商详情的头部要始终可见、正文自己滚动。
-    //
-    // 详情从整页改成了弹窗（.pf-modal.relay-edit-modal）：外框纵向 flex、overflow: hidden，
-    // 头部 .pf-head 在正文外面不跟着滚，正文 .pf-body 自己 overflow-y: auto。
-    // 断言真正保证该行为的结构与属性，而不是某一版的类名。
-    let dialog_css = std::fs::read_to_string(manifest_dir.parent().unwrap().join("src/ProviderFormDialog.css"))
-        .expect("read ProviderFormDialog.css");
-    assert!(app_tsx.contains("className=\"pf-modal relay-edit-modal\""));
-    assert!(app_tsx.contains("<header className=\"pf-head\">"));
-    assert!(!app_tsx.contains("CardHead title=\"供应商详情\""));
-    let rule = |selector: &str| {
-        let start = dialog_css.find(&format!("{selector} {{")).unwrap_or_else(|| panic!("{selector} rule"));
-        let end = start + dialog_css[start..].find('}').expect("rule end");
-        dialog_css[start..end].to_string()
-    };
-    let modal = rule(".pf-modal");
-    assert!(modal.contains("flex-direction: column") && modal.contains("overflow: hidden"), "{modal}");
-    assert!(rule(".pf-body").contains("overflow-y: auto"));
     assert!(lib_rs.contains(".inner_size(1180.0, 820.0)"));
     assert!(lib_rs.contains(".min_inner_size(960.0, 720.0)"));
     assert!(tauri_conf.contains("\"width\": 1180"));
     assert!(tauri_conf.contains("\"height\": 820"));
     assert!(tauri_conf.contains("\"minWidth\": 960"));
     assert!(tauri_conf.contains("\"minHeight\": 720"));
-}
-
-#[test]
-fn relay_preview_deduplicates_root_keys_when_merging_common_config() {
-    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let app_tsx = read_manager_app_source(manifest_dir);
-
-    assert!(app_tsx.contains("dedupeTomlRootLines"));
-    assert!(app_tsx.contains("rootSeen.add(key)"));
-    assert!(app_tsx.contains("joinTomlSectionsRootFirst"));
 }
 
 #[test]

@@ -317,18 +317,6 @@ describe("改写后的帧发不出去时改发原帧", () => {
     assert.equal(env.attempts.length, 2);
   });
 
-  it("resolve（带上下文刷新）：扩展参数不可克隆时，原参数仍须经过会话门禁", async () => {
-    const env = harness({ native: { context: true, chain: withCallback } });
-    const turn = turnFrame();
-    env.port.postMessage(turn);
-    await flush();
-    assert.deepEqual(env.sent, [
-      ["resolve", turn[1], { ...turn[2], conversationId: ["promise", -0.25] }],
-      ["resolve", -0.25, turn[2].conversationId],
-    ]);
-    assert.equal(env.attempts.length, 3);
-  });
-
   it("拓展拒绝本轮时，拒绝帧发不出去也不改发原帧", async () => {
     const env = harness();
     env.create((ctx: any) => ctx.on("agent/pre-step", () => ({ kind: "reject", reason: "被拓展拦下" })));
@@ -340,20 +328,6 @@ describe("改写后的帧发不出去时改发原帧", () => {
     assert.equal(env.sent.length, 0, "本该拦下的消息不能因为发送失败反而发出去");
   });
 
-  it("供应商预检的闸门：留在闸门后面的参数克隆不了时，按原帧重发并用原参数放行", async () => {
-    const env = harness({ native: { providerSync: true, chain: withCallback } });
-    env.port.postMessage(subscribeLocal());
-    const params = { threadId: "thread" };
-    env.port.postMessage(request("thread/resume", params));
-    await flush();
-    assert.equal(env.sent.some(hasFunction), false);
-    const pushes = env.sent.filter((frame) => frame[0] === "push" && frame[1][3][0] === "thread/resume");
-    assert.equal(pushes.length, 1, "这次请求只占一个序号");
-    const gate = pushes[0][1][3][1];
-    assert.equal(gate[0], "promise");
-    assert.deepEqual(env.sent.at(-1), ["resolve", gate[1], params], "预检完用原参数放行，请求不会一直挂着");
-    assert.ok(env.kernelFailures().some((message) => message.includes("已改发原帧")));
-  });
 });
 
 describe("没有归属脚本的失败进诊断日志", () => {

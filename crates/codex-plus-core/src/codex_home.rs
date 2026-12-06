@@ -366,7 +366,7 @@ mod tests {
         let _guard = CodexHomeEnvGuard::set(&codex_home);
 
         assert_eq!(default_codex_home_dir(), codex_home);
-        assert_eq!(crate::relay_config::default_codex_home_dir(), codex_home);
+        assert_eq!(crate::codex_home::default_codex_home_dir(), codex_home);
         assert_eq!(crate::codex_sqlite::default_codex_home_dir(), codex_home);
     }
 
@@ -378,7 +378,7 @@ mod tests {
         for value in ["", "   "] {
             let _guard = CodexHomeEnvGuard::set_raw(value);
             assert_eq!(default_codex_home_dir(), expected);
-            assert_eq!(crate::relay_config::default_codex_home_dir(), expected);
+            assert_eq!(crate::codex_home::default_codex_home_dir(), expected);
             assert_eq!(crate::codex_sqlite::default_codex_home_dir(), expected);
         }
     }
@@ -393,7 +393,7 @@ mod tests {
         let _guard = CodexHomeEnvGuard::set(&missing);
 
         assert_eq!(default_codex_home_dir(), missing);
-        assert_eq!(crate::relay_config::default_codex_home_dir(), missing);
+        assert_eq!(crate::codex_home::default_codex_home_dir(), missing);
         assert_eq!(crate::codex_sqlite::default_codex_home_dir(), missing);
         assert!(!missing.exists());
         let log = std::fs::read_to_string(log_path).unwrap();
@@ -422,7 +422,7 @@ mod tests {
         let _guard = CodexHomeEnvGuard::set(&file);
 
         assert_eq!(default_codex_home_dir(), file);
-        assert_eq!(crate::relay_config::default_codex_home_dir(), file);
+        assert_eq!(crate::codex_home::default_codex_home_dir(), file);
         assert_eq!(crate::codex_sqlite::default_codex_home_dir(), file);
         assert!(std::fs::create_dir_all(default_codex_home_dir()).is_err());
         let log = std::fs::read_to_string(log_path).unwrap();

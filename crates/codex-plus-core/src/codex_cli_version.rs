@@ -374,39 +374,6 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn cold_official_requests_wait_for_one_shared_version_scan() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        static MEMO: Mutex<Option<ScanMemo>> = Mutex::new(None);
-        static SCANS: AtomicUsize = AtomicUsize::new(0);
-        let scan = || {
-            SCANS.fetch_add(1, Ordering::Relaxed);
-            std::thread::sleep(Duration::from_millis(30));
-            Some("0.169.1".into())
-        };
-        let (first, concurrent) = tokio::join!(
-            installed_version_with(&MEMO, scan),
-            installed_version_with(&MEMO, scan)
-        );
-        for installed in [first, concurrent] {
-            assert_eq!(
-                crate::gateway::chatgpt_backend::select_codex_version(
-                    Some("0.124.0"),
-                    installed.as_deref()
-                ),
-                "0.169.1"
-            );
-        }
-        assert_eq!(SCANS.load(Ordering::Relaxed), 1);
-        assert_eq!(
-            installed_version_with(&MEMO, || panic!("warm cache rescanned"))
-                .await
-                .as_deref(),
-            Some("0.169.1")
-        );
-    }
-
-    #[tokio::test]
     async fn completed_negative_scan_is_cached_until_expiry() {
         static MEMO: Mutex<Option<ScanMemo>> = Mutex::new(None);
         assert_eq!(installed_version_with(&MEMO, || None).await, None);

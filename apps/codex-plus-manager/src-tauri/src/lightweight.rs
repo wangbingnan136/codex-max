@@ -31,11 +31,13 @@ struct Geometry {
     maximized: bool,
 }
 
+/// 开关单独存一个小文件（原来在已移除的 gateway.json 里）。
+fn setting_path() -> std::path::PathBuf {
+    codex_plus_core::paths::default_app_state_dir().join("lightweight-on-close")
+}
+
 fn read_enabled_from_disk() -> bool {
-    codex_plus_core::gateway::store::GatewayStore::default()
-        .load()
-        .map(|settings| settings.lightweight_on_close)
-        .unwrap_or(false)
+    std::fs::read_to_string(setting_path()).is_ok_and(|value| value.trim() == "1")
 }
 
 fn cache() -> &'static AtomicBool {
@@ -163,20 +165,19 @@ pub fn lightweight_mode_enabled() -> bool {
     enabled()
 }
 
-/// 整体设置里切换开关：写回 gateway.json 的 `lightweightOnClose`，更新缓存。返回保存后的值。
+/// 整体设置里切换开关：写回状态目录里的开关文件，更新缓存。返回保存后的值。
 #[tauri::command]
 pub fn set_lightweight_mode_enabled(enabled: bool) -> Result<bool, String> {
-    codex_plus_core::gateway::store::GatewayStore::default()
-        .update(|settings| {
-            settings.lightweight_on_close = enabled;
-            Ok(())
-        })
+    let path = setting_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| format!("保存失败：{error}"))?;
+    }
+    codex_plus_core::settings::atomic_write(&path, if enabled { b"1" } else { b"0" })
         .map_err(|error| format!("保存失败：{error:#}"))?;
     cache().store(enabled, Ordering::Relaxed);
     if !enabled {
         cancel_pending_release();
     }
-    crate::gateway_commands::notify_settings_changed();
     Ok(enabled)
 }
 

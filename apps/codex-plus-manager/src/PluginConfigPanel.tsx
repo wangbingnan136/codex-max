@@ -8,7 +8,7 @@ import { useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Download, LoaderCircle, PackageOpen } from "lucide-react";
 import { CxAddRow, CxBadge, CxCard, CxEmpty } from "./cx-layout";
 import { Action, Field, ManagementDrawer, Menu, MenuItem } from "./ManagementPages";
-import { Switch } from "./gateway-ui";
+import { Switch } from "./shared-ui";
 import type { MarketPlugin } from "./plugin-market-model";
 import { t, tf } from "./i18n";
 

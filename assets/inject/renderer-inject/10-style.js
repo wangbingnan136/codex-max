@@ -1546,7 +1546,7 @@
     // 引用 prelude 常量会直接 ReferenceError。与 00-prelude.js 里
     // capacityAutoRetryDefaultMaxAttempts / capacityAutoRetryDefaultIntervalSeconds 的一致性
     // 由 capacity-auto-retry.test.ts 的防漂移用例守住。
-    return { sideChatSave: false, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, reportedUsageCompaction: false, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, historyTurnRecovery: false, nativeMenuPlacement: true, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
+    return { sideChatSave: false, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, historyTurnRecovery: false, nativeMenuPlacement: true, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
   }
 
   const codexPlusBackendSettingMap = {
@@ -1561,7 +1561,6 @@
     nativeMenuPlacement: "codexAppNativeMenuPlacement",
     capacityAutoRetry: "codexAppCapacityAutoRetry",
     turnRewind: "codexAppTurnRewind",
-    reportedUsageCompaction: "codexAppReportedUsageCompaction",
   };
   const codexPlusBackendMappedSettings = new Set(Object.keys(codexPlusBackendSettingMap));
 
@@ -1591,7 +1590,6 @@
         threadIdBadge: "thread-id-badge",
         threadScrollRestore: "thread-scroll-restore",
         conversationView: "conversation-view",
-        reportedUsageCompaction: "reported-usage-compaction",
       };
       Object.entries(builtinSettings).forEach(([key, id]) => {
         if (inactive.has(id)) settings[key] = false;
@@ -1604,7 +1602,6 @@
         sessionDeleteSkipConfirm: false,
         markdownExport: false,
         sideChatSave: false,
-        reportedUsageCompaction: false,
         threadIdBadge: false,
         conversationView: false,
         conversationViewMaxWidth: conversationViewDefaultWidth,

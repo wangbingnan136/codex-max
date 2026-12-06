@@ -1,9 +1,7 @@
 // 管理器的路由表：页面 id、侧栏分组、按模式过滤、页面标题与说明。
 import {
-  Cable,
   GitBranch,
   LifeBuoy,
-  Layers3,
   House,
   FileCode2,
   Smartphone,
@@ -12,13 +10,8 @@ import {
   Store,
   Trash2,
   AppWindow,
-  Server,
-  Plug,
-  Split,
-  SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
-import type { GatewayTab } from "./GatewayPage";
 import { agentTabGroups, agentTarget } from "./page-groups";
 import type { RouteAlias } from "./route-aliases";
 import { t } from "@/i18n";
@@ -26,7 +19,7 @@ import { t } from "@/i18n";
 /** 左侧 Agent 切换栏的工具标识。后端 `list_tools` 返回同名字符串。 */
 export type ToolId = string;
 
-export type Route = "home" | "relay" | "multiLaunch" | "weixin" | "enhance" | "userScripts" | "pluginMarket" | "agentCache" | "agentCollaboration" | "remoteControl" | "gateway" | "gatewayProviders" | "gatewayRouting" | "gatewaySettings" | "settings" | "agentSettings" | "extension";
+export type Route = "home" | "weixin" | "enhance" | "userScripts" | "pluginMarket" | "agentCache" | "agentCollaboration" | "remoteControl" | "settings" | "agentSettings" | "extension";
 /** 进来的路由可以是旧 id（见 route-aliases.ts），由 `navigate` 换成现在的页面。 */
 export type RouteTarget = Route | RouteAlias;
 export const isKnownRoute = (target: string): target is Route => routes.some((item) => item.id === target);
@@ -42,11 +35,8 @@ export const isKnownRoute = (target: string): target is Route => routes.some((it
 export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: string; tools?: readonly string[] }> = [
   // 首页：整个程序的落脚页，放 Codex 的运行状态与快捷入口。
   { id: "home", get label() { return t("首页"); }, icon: House },
-  // 「Codex 连接」：连接方式（经网关 / 直连）+ 直连供应商 + 高级；原「旧版供应商配置」「旧版代理设置」合成这一页。
-  { id: "relay", get label() { return t("连接与供应商"); }, icon: Cable, tool: "codex" },
-  { id: "multiLaunch", get label() { return t("多开"); }, icon: Layers3, tool: "codex" },
   { id: "weixin", get label() { return t("微信连接"); }, icon: ScanLine, tool: "codex" },
-  // 启动急救：增强总开关、独立模式补丁、本地拓展总开关、下次启动跳过拓展、恢复默认皮肤都在这一页。
+  // 启动急救：增强总开关、本地拓展总开关、下次启动跳过拓展都在这一页。
   { id: "enhance", get label() { return t("启动急救"); }, icon: LifeBuoy, tool: "codex" },
   // Codex 的「万物皆拓展」：Codex++ 拓展，在 Codex 的页签里。
   { id: "userScripts", get label() { return t("万物皆拓展"); }, icon: FileCode2, tool: "codex" },
@@ -58,12 +48,6 @@ export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: 
   { id: "agentCollaboration", get label() { return t("Agent 协作"); }, icon: GitBranch },
   // 远程控制：在浏览器或手机上操控 Codex 的会话。和「微信连接」同是「在手机上用 Codex」，挂在侧栏 Codex 下面、紧跟微信连接。
   { id: "remoteControl", get label() { return t("远程控制"); }, icon: Smartphone, tool: "codex" },
-  // 本地服务页内两个页签（服务与接入、路由，见 localServiceRoutes）。
-  // 供应商统一在各 Agent 自己的页面管理，服务设置已并入「服务与接入」；`gatewayProviders` / `gatewaySettings` 仍保留以兼容拓展与旧深链。
-  { id: "gatewayProviders", get label() { return t("共享供应商"); }, icon: Server },
-  { id: "gateway", get label() { return t("服务与接入"); }, icon: Plug },
-  { id: "gatewayRouting", get label() { return t("路由"); }, icon: Split },
-  { id: "gatewaySettings", get label() { return t("设置"); }, icon: SlidersHorizontal },
   // 和侧栏底部齿轮同名；页面标题按选中的分类显示（通用、配置文件…）。
   { id: "settings", get label() { return t("设置"); }, icon: Settings },
   // Agent 专属设置：目前只有 Codex 有专属选项（启动参数等）。
@@ -77,10 +61,8 @@ export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: 
  * 每个页面仍按 `routes` 里的 `tool` 归属过滤；只有一个页面的 Agent 不显示页签。
  */
 export const navigationSections: Array<{ id: string; routes: Route[] }> = [
-  // Agent 不再有概览页：「连接与供应商」排第一，直连模式的老用户每天在这里切供应商，想改用网关也从这里开始。
-  // Codex 的启动 / 重启并挂载在侧栏 Codex 行的播放键上，用量在「用量」页，调试连接状态在设置里。
-  { id: "providers", routes: ["relay"] },
-  { id: "enhance", routes: ["enhance", "pluginMarket", "userScripts", "weixin", "remoteControl", "multiLaunch"] },
+  // Codex 的启动 / 重启并挂载在侧栏 Codex 行的播放键上；供应商由外部工具管理，Codex++ 不再配置。
+  { id: "enhance", routes: ["userScripts", "pluginMarket", "weixin", "remoteControl", "enhance"] },
   // Codex 设置（含安装维护）在齿轮的设置模式里，不再占 Agent 的页签。
 ];
 export const routeTool = (routeId: Route) => routes.find((candidate) => candidate.id === routeId)?.tool;
@@ -90,32 +72,19 @@ export const agentRoutes = (toolId: ToolId) => agentTabGroups(navigationSections
 export const lastAgentRoute = new Map<string, Route>();
 
 /**
- * 与具体 Agent 无关的应用级页面：网关、工具、关于、整体设置。打开它们时侧栏里没有 Agent 处于选中态。
+ * 与具体 Agent 无关的应用级页面：工具、关于、整体设置。打开它们时侧栏里没有 Agent 处于选中态。
  */
-export const globalNavigationRoutes: Route[] = ["home", "extension", "gatewayProviders", "gateway", "gatewayRouting", "gatewaySettings", "agentCollaboration", "agentCache", "settings"];
-/** 本地服务的几页：⌘K 里的顺序（供应商在各 Agent 页管理，服务设置已并入「服务与接入」）。 */
-export const gatewayNavigationRoutes: Route[] = ["gateway", "gatewayRouting"];
-/** 网关的各个页签由侧栏直接选中，页内不再显示标签条。 */
-export const gatewayTabByRoute: Partial<Record<Route, GatewayTab>> = {
-  gateway: "agents",
-  gatewayProviders: "providers",
-  gatewayRouting: "routing",
-  gatewaySettings: "gateway",
-};
-export const gatewayRouteByTab = Object.fromEntries(Object.entries(gatewayTabByRoute).map(([route, tab]) => [tab, route])) as Record<GatewayTab, Route>;
+export const globalNavigationRoutes: Route[] = ["home", "extension", "agentCollaboration", "agentCache", "settings"];
 /** 每个 Agent 在侧栏里的落脚页：点 Agent 名字先到这里。 */
 export const agentHomeRoute: Record<string, Route> = {
-  codex: "relay",
+  codex: "userScripts",
 };
 /** 管理器里只剩 Codex：设置里还存着旧版的 Claude Code / Claude Desktop / Grok 时回到 Codex。 */
 export const visibleActiveTool = (_toolId: string | null | undefined) => "codex";
-export const agentEntryRoute = (toolId: ToolId) => agentTarget(agentRoutes(toolId), lastAgentRoute.get(toolId), agentHomeRoute[toolId] ?? "relay");
+export const agentEntryRoute = (toolId: ToolId) => agentTarget(agentRoutes(toolId), lastAgentRoute.get(toolId), agentHomeRoute[toolId] ?? "userScripts");
 
 /** 进入设置模式的路由：侧栏切成设置目录。 */
 export const settingsModeRoutes = new Set<Route>(["settings", "agentSettings", "agentCache", "agentCollaboration"]);
-/** 「本地服务」一页的两个页签（服务与接入、路由），侧栏里只有一个「本地服务」入口；旧的设置路由也算这一页。 */
-export const localServiceRoutes: Route[] = ["gateway", "gatewayRouting"];
-export const isLocalServiceRoute = (route: Route) => route === "gatewaySettings" || localServiceRoutes.includes(route);
 export function routeTitle(route: Route) {
   return routes.find((item) => item.id === route)?.label ?? t("首页");
 }
@@ -124,19 +93,13 @@ export function routeTitle(route: Route) {
 export function routeSubtitle(route: Route) {
   const subtitles: Record<Route, string> = {
     home: t("Codex 的运行状态与快捷入口"),
-    relay: t("管理 API 供应商、协议、Key 与配置文件"),
-    multiLaunch: t("为不同供应商启动相互隔离的 Codex 实例"),
     weixin: t("通过个人微信连接本机 Codex 会话"),
-    enhance: t("Codex 打不开或显示异常时用：增强总开关、独立模式补丁与本地拓展"),
+    enhance: t("Codex 打不开或显示异常时用：增强总开关与本地拓展"),
     userScripts: t("Codex++ 拓展：内置、精选、社区和自己做的拓展"),
     pluginMarket: t("Codex 官方插件目录：检索插件，按需下载并安装到 Codex"),
     agentCache: t("扫描 Codex、Claude 与 Codex++ 的已知缓存目录，由你选择清理项目。"),
     agentCollaboration: t("连接 Codex、DeepSeek Harness、Claude Code 与 Google Antigravity，派发任务并查看结果。"),
     remoteControl: t("在浏览器里查看和操控 Codex 桌面的会话：发消息、停止、审批命令、回答提问"),
-    gateway: t("选择哪些 Agent 经 Codex++ 本地服务接入，以及它们默认用哪个模型"),
-    gatewayProviders: t("接入本地服务的 Agent 共用的供应商：多 Key 轮换、出错换下一家、协议自动转换"),
-    gatewayRouting: t("多家都有的模型怎么分、你建的组怎么走：路由方式、会话固定、出错换谁"),
-    gatewaySettings: t("本地服务的监听地址、Key 轮换方式与退出时的恢复策略"),
     settings: t("主题、配置文件、版本更新与日志诊断，不随 Agent 变化"),
     agentSettings: t("当前 Agent 的专属设置"),
     extension: t("由拓展提供的页面"),

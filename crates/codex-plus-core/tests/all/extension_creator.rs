@@ -1097,32 +1097,3 @@ fn disconnect_disables_only_owned_entry_and_reconnect_restores_it() {
     assert_eq!(managed_mcp::disable_managed_context(&SPEC, "model = 'x'\n").unwrap(), "model = 'x'\n");
 }
 
-/// 托管上下文里已停用的条目经切换供应商的 apply 流程合并后，不会在 live 配置里复活
-/// （apply 流程把停用条目整条移出 live），托管上下文仍能认出「已取消接入」。
-#[test]
-fn disabled_managed_context_survives_the_relay_apply_path() {
-    use codex_plus_core::extension_creator::{SERVER_ID, SPEC};
-    use codex_plus_core::managed_mcp;
-
-    let home = tempfile::tempdir().unwrap();
-    let executable = std::env::current_exe().unwrap();
-    let state = home.path().join("state");
-    let managed = managed_mcp::upsert_managed_context(&SPEC, "", &executable, &state).unwrap();
-    let managed = managed_mcp::disable_managed_context(&SPEC, &managed).unwrap();
-    codex_plus_core::relay_config::apply_relay_files_to_home_with_context(
-        home.path(),
-        "model = \"second\"\n",
-        "{}",
-        &managed,
-        "",
-        "",
-    )
-    .unwrap();
-    let status = managed_mcp::status(&SPEC, home.path(), &executable, &state).unwrap();
-    assert!(!status.registered);
-    let live = fs::read_to_string(home.path().join("config.toml")).unwrap();
-    assert!(!live.contains(SERVER_ID));
-    assert!(managed_mcp::disabled_in_context(&SPEC, &managed));
-    let enabled = managed_mcp::upsert_managed_context(&SPEC, &managed, &executable, &state).unwrap();
-    assert!(!managed_mcp::disabled_in_context(&SPEC, &enabled));
-}

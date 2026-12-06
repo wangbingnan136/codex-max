@@ -105,22 +105,6 @@
     }
   }
 
-  function codexPlusRpcContextEnabled() {
-    return typeof codexPerModelContextEnabled === "function" && codexPerModelContextEnabled();
-  }
-
-  function codexPlusRpcContextSendRequest(client, signal) {
-    return async (method, params, options) => {
-      signal?.throwIfAborted();
-      // Keep the desktop cache attached during native unload, so the composer does not resume
-      // the thread with its old config while we wait for thread/loaded/list.
-      const result = method === "thread/resume" && params.config
-        ? await client.resumeThread(params) : await client.sendRequest(method, params, options);
-      signal?.throwIfAborted();
-      return result;
-    };
-  }
-
   function codexPlusRpcReceiverHost(port, expr) {
     let receivers = codexPlusRpcHostReceivers.get(port);
     if (expr[2][0] === "subscribe") {
@@ -474,34 +458,21 @@
     const expr = frame[1];
     const args = expr[3];
     const method = args[0];
-    const refreshContext = hostId === "local" && codexPlusRpcContextEnabled()
-      && ["thread/start", "thread/fork"].includes(method);
-    if (typeof method !== "string" || (!codexPlusRpcWantsRequestChain() && !refreshContext)) return null;
+    if (typeof method !== "string" || !codexPlusRpcWantsRequestChain()) return null;
     const plan = async () => {
       const params = codexPlusRpcDecode(args[1]);
       const next = await codexPlusRpcRunRequestChain(method, params);
       if (next === params) return null;
       return ["push", [...expr.slice(0, 3), [method, codexPlusRpcEncode(next), ...args.slice(2)], ...expr.slice(4)], ...frame.slice(2)];
     };
-    if (refreshContext) {
-      plan.context = async (nextFrame) => {
-        const nextExpr = nextFrame[1];
-        const nextArgs = nextExpr[3];
-        const params = await prepareCodexThreadContextStart(method, codexPlusRpcDecode(nextArgs[1]), hostId);
-        return ["push", [...nextExpr.slice(0, 3), [method, codexPlusRpcEncode(params), ...nextArgs.slice(2)],
-          ...nextExpr.slice(4)], ...nextFrame.slice(2)];
-      };
-      plan.contextFailure = (reason) => codexPlusRpcRejectPush(frame, reason);
-    }
     return plan;
   }
 
   function codexPlusRpcPlanStartConversation(frame, hostId) {
     const expr = frame[1];
     const args = expr[3];
-    const refreshContext = hostId === "local" && codexPlusRpcContextEnabled();
     if (!codexPlusRpcIsPlainObject(args[0]) || !Array.isArray(args[0].input)
-        || (!codexPlusRpcWantsTurnHooks() && !refreshContext)) return null;
+        || !codexPlusRpcWantsTurnHooks()) return null;
     const plan = async (signal) => {
       let params = codexPlusRpcDecode(args[0]);
       const outcome = await codexPlusRpcProcessTurn({
@@ -515,82 +486,6 @@
         return codexPlusRpcRejectPush(frame, outcome.reject);
       }
       return ["push", [...expr.slice(0, 3), [codexPlusRpcEncode(params), ...args.slice(1)], ...expr.slice(4)], ...frame.slice(2)];
-    };
-    if (refreshContext) {
-      plan.context = async (nextFrame) => {
-        if (nextFrame[1][2][0] !== "startConversation") return nextFrame;
-        const nextExpr = nextFrame[1];
-        const nextArgs = nextExpr[3];
-        const params = await prepareCodexThreadContextStart("thread/start", codexPlusRpcDecode(nextArgs[0]), hostId);
-        return ["push", [...nextExpr.slice(0, 3), [codexPlusRpcEncode(params), ...nextArgs.slice(1)],
-          ...nextExpr.slice(4)], ...nextFrame.slice(2)];
-      };
-      plan.contextFailure = (reason) => codexPlusRpcRejectPush(frame, reason);
-    }
-    return plan;
-  }
-
-  function codexPlusRpcPlanResume(frame, hostId, plan) {
-    const expr = frame[1];
-    const method = expr[2][0];
-    const index = method === "sendRequest" ? 1 : 0;
-    const isResumeRequest = expr[3][0] === "thread/resume"
-      || (expr[3][0] === "send-cli-request-for-host" && expr[3][1]?.method === "thread/resume");
-    const options = method === "sendRequest" && isResumeRequest ? expr[3][2] : null;
-    const internalResume = options?.__codexPlusProviderResume;
-    if (internalResume !== undefined) {
-      const inner = plan;
-      plan = async (signal) => {
-        expr[3][2] = { ...options };
-        delete expr[3][2].__codexPlusProviderResume;
-        return inner ? inner(signal) : null;
-      };
-    }
-    if (hostId !== "local" || typeof prepareCodexThreadProviderResume !== "function"
-        || (method === "sendRequest" && expr[3][0] !== "thread/resume")
-        || !codexPlusRpcIsPlainObject(expr[3][index])) return plan;
-    if ([expr[3][index].hostId, expr[3][index].host_id]
-        .some((host) => typeof host === "string" && host !== "local")) return plan;
-    // 在中间件改写前识别内部恢复；它已持有会话准备锁，不能再次排队等待自己。
-    const original = expr[3][index];
-    const preparation = typeof codexThreadProviderPreparations !== "undefined"
-      ? codexThreadProviderPreparations.get(original.threadId || original.conversationId) : null;
-    const resuming = preparation?.resuming;
-    if (method === "sendRequest" && resuming && internalResume === resuming) return plan;
-    if (method === "sendRequest" && typeof codexGatewayPreparations !== "undefined"
-        && internalResume !== undefined && internalResume === codexGatewayPreparations.get(original.threadId)?.resuming) return plan;
-    const managed = typeof codexManagedSessionConnection === "function" && codexManagedSessionConnection();
-    const previousManaged = (original.modelProvider ?? original.model_provider
-      ?? original.config?.model_provider) === "codex_plus_managed";
-    const inspectManaged = typeof codexRemoteSessionActiveProfile === "function" && !!codexRemoteSessionActiveProfile();
-    if (!codexPlusBackendSettings.providerSyncEnabled && !preparation?.tail
-        && !managed && !previousManaged && !inspectManaged) return plan;
-    plan ||= async () => null;
-    plan.resumeIndex = index;
-    plan.before = async (wireParams, dataOnly, _candidate, signal) => {
-      signal?.throwIfAborted();
-      const params = codexPlusRpcDecode(wireParams);
-      if (!codexPlusBackendSettings.providerSyncEnabled && !managed && !previousManaged && !inspectManaged) {
-        await preparation.tail;
-        signal?.throwIfAborted();
-        return wireParams;
-      }
-      const client = await codexPlusAppServerClient(hostId);
-      signal?.throwIfAborted();
-      const prepared = await prepareCodexThreadProviderResume(params, hostId,
-        (method, params, options) => client.sendRequest(method, params, options), client, null, signal,
-        false, previousManaged || inspectManaged);
-      signal?.throwIfAborted();
-      if (prepared && dataOnly && method === "resumeConversation") {
-        const cached = await client.getConversation(params.conversationId);
-        signal?.throwIfAborted();
-        const error = cached?.providerBlock?.error;
-        if (error?.type === "modelProviderMismatch" && error.modelProvider === prepared.sourceProvider
-            && error.currentModelProvider === prepared.targetProvider) {
-          return { ...wireParams, intent: "open" };
-        }
-      }
-      return wireParams;
     };
     return plan;
   }
@@ -608,20 +503,8 @@
     const hasStart = codexPlusRpcIsPlainObject(value.start?.request) && Array.isArray(value.start.request.input);
     const hasSteer = codexPlusRpcIsPlainObject(value.steer) && Array.isArray(value.steer.input);
     if (!hasStart && !hasSteer) return null;
-    const localTurn = value.executionHostId === "local" && typeof value.conversationId === "string"
-      && (value.start?.request?.threadId === undefined || value.start.request.threadId === value.conversationId);
-    const refreshContext = hasStart && localTurn && codexPlusRpcContextEnabled();
-    const localResume = localTurn && codexPlusRpcIsPlainObject(value.resume)
-      && value.conversationId === value.resume.conversationId;
-    const prepareGateway = hasStart && localResume
-      && typeof codexGatewayRecoveryEnabled === "function" && codexGatewayRecoveryEnabled();
-    const prepareProvider = localResume && typeof prepareCodexThreadProviderResume === "function"
-      && (codexPlusBackendSettings.providerSyncEnabled
-        || (typeof codexRemoteSessionActiveProfile === "function" && codexRemoteSessionActiveProfile()));
-    const wantsHooks = codexPlusRpcWantsTurnHooks();
-    if (!wantsHooks && !prepareProvider && !prepareGateway && !refreshContext) return null;
-    const plan = async (signal) => {
-      if (!wantsHooks) return null;
+    if (!codexPlusRpcWantsTurnHooks()) return null;
+    return async (signal) => {
       const decoded = codexPlusRpcDecode(value);
       const conversationId = decoded.conversationId;
       const carriers = [];
@@ -656,112 +539,6 @@
       }
       return ["resolve", frame[1], codexPlusRpcEncode(decoded), ...frame.slice(3)];
     };
-    if (refreshContext || prepareGateway) {
-      plan.context = async (nextFrame, signal) => {
-        signal?.throwIfAborted();
-        if (nextFrame[0] !== "resolve") return nextFrame;
-        const decoded = codexPlusRpcDecode(nextFrame[2]);
-        let client;
-        try {
-          client = await codexPlusAppServerClient("local");
-          if (!client) throw new Error("app-server client unavailable");
-        } catch (error) {
-          signal?.throwIfAborted();
-          if (refreshContext) throw error;
-          codexPlusMarkExtensionFailure("", `本地服务连接检查不可用：${String(error?.message || error)}`);
-          return nextFrame;
-        }
-        signal?.throwIfAborted();
-        if (prepareGateway) {
-          await prepareCodexGatewayReconnect("turn/start",
-            { ...decoded.start.request, threadId: decoded.conversationId }, "local",
-            (method, params, options) => client.sendRequest(method, params, options), client, signal);
-        }
-        if (!refreshContext) return nextFrame;
-        await refreshCodexThreadModelBeforeTurn({ hostId: "local" }, codexPlusRpcContextSendRequest(client, signal),
-          "turn/start", { ...decoded.start.request, threadId: decoded.conversationId });
-        signal?.throwIfAborted();
-        return nextFrame;
-      };
-      plan.contextFailure = (reason) => ["reject", frame[1], ["error", "Error", reason]];
-    }
-    if (prepareProvider) {
-      // 暂存纯数据字段，其余候选/export 先交原生导入，失败时照常释放。
-      plan.resumeIndex = "conversationId";
-      plan.before = async (conversationId, _dataOnly, candidate, signal) => {
-        signal?.throwIfAborted();
-        if (candidate.executionHostId !== "local" || conversationId !== candidate.resume?.conversationId
-            || (candidate.start?.request?.threadId !== undefined
-              && candidate.start.request.threadId !== conversationId)) return conversationId;
-        const decoded = codexPlusRpcDecode(candidate);
-        const params = { ...decoded.resume };
-        if (prepareGateway) {
-          const start = decoded.start.request;
-          params.model = start.model ?? params.model;
-          params.effort = start.effort ?? params.effort;
-          params.collaborationMode = start.collaborationMode ?? params.collaborationMode;
-        }
-        const provider = decoded.resume.modelProvider
-          ?? decoded.resume.model_provider ?? decoded.resume.config?.model_provider
-          ?? decoded.steer?.restoreMessage?.submissionOptions?.modelProvider;
-        if (provider !== undefined) params.modelProvider = provider;
-        let inspectManaged = provider === "codex_plus_managed"
-          || !!window.__codexPlusManagedSessionStarts?.has(conversationId)
-          || (typeof codexManagedSessionConnection === "function" && !!codexManagedSessionConnection())
-          || (typeof codexThreadProviderPreparations !== "undefined"
-            && (!!codexThreadProviderPreparations.get(conversationId)?.tail
-              || codexThreadProviderPreparations.get(conversationId)?.preparedProvider === "codex_plus_managed"));
-        let client;
-        const sendRequest = async (method, requestParams, options) => {
-          signal?.throwIfAborted();
-          client ||= await codexPlusAppServerClient("local");
-          signal?.throwIfAborted();
-          return client.sendRequest(method, requestParams, options);
-        };
-        if (!codexPlusBackendSettings.providerSyncEnabled && !inspectManaged) {
-          let cacheTimer;
-          try {
-            const result = await Promise.race([
-              (async () => {
-                const found = await codexPlusAppServerClient("local");
-                return { client: found, cached: await found.getConversation(conversationId) };
-              })(),
-              new Promise((_, reject) => {
-                cacheTimer = setTimeout(() => reject(new Error("读取会话缓存超时")), codexAppServerPreparationTimeoutMs);
-              }),
-            ]);
-            signal?.throwIfAborted();
-            client = result.client;
-            const cached = result.cached;
-            inspectManaged = cached?.modelProvider === "codex_plus_managed";
-            if (!inspectManaged && cached?.threadRuntimeStatus?.type === "active") {
-              const prepared = codexThreadProviderPreparations.get(conversationId);
-              const connected = prepared?.client === client && prepared.preparedProvider
-                ? prepared.preparedProvider : cached.modelProvider;
-              const target = codexRemoteSessionTargetProvider();
-              if (connected && target && connected !== target) warnCodexActiveOldProvider();
-            }
-          } catch (error) {
-            signal?.throwIfAborted();
-            sendCodexPlusDiagnostic("thread_provider_cache_read_failed", { errorMessage: String(error?.message || error) });
-          } finally {
-            clearTimeout(cacheTimer);
-          }
-        }
-        if (!codexPlusBackendSettings.providerSyncEnabled && !inspectManaged) return conversationId;
-        client ||= await codexPlusAppServerClient("local");
-        signal?.throwIfAborted();
-        await prepareCodexThreadProviderResume(params, "local", sendRequest, client, null, signal, hasStart, inspectManaged);
-        signal?.throwIfAborted();
-        return conversationId;
-      };
-    }
-    if (refreshContext && !prepareProvider) {
-      // Required context preparation uses the per-turn gate, not the fail-open extension timeout.
-      plan.resumeIndex = "conversationId";
-      plan.before = (conversationId) => conversationId;
-    }
-    return plan;
   }
 
   /** 判断一帧要不要拦。返回 null（同步放行）或 async (signal) => 新帧 | null。 */
@@ -777,10 +554,7 @@
         // 由本层作答的请求不交给对端执行：让它带着拒绝理由被拒，回包到了再换成我们的结果。
         const answered = codexPlusRpcAnswers.frames.get(frame);
         if (answered) return async () => codexPlusRpcRejectPush(frame, answered);
-        return codexPlusRpcPlanResume(frame, hostId, codexPlusRpcPlanSendRequest(frame, hostId));
-      }
-      if (["resumeConversation", "resumeThread"].includes(expr[2][0])) {
-        return codexPlusRpcPlanResume(frame, hostId, null);
+        return codexPlusRpcPlanSendRequest(frame, hostId);
       }
       if (expr[2][0] === "startConversation") return codexPlusRpcPlanStartConversation(frame, hostId);
       return null;

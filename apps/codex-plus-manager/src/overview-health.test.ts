@@ -15,31 +15,6 @@ function functionSource(name: string) {
   return declaration.getText(app);
 }
 
-test("health items list the local server and protocol conversion separately and keep the debugger", () => {
-  const items = functionSource("healthItems");
-  assert.match(items, /t\("Codex 应用"\)/);
-  assert.doesNotMatch(items, /management_shortcut|Codex\+\+ 应用入口|actions\.(checkHealth|repairShortcuts)/);
-  // 本地服务器与协议转换拆成两项：状态互相独立（服务器在跑、转换没开是常态）。
-  for (const title of ["本地服务器状态", "协议转换", "调试连接状态"]) {
-    assert.ok(items.includes(`t("${title}")`));
-  }
-  assert.match(items, /runtime_health/);
-  // 协议转换单独一项：开 / 关都有说明，关闭时是中性的「未启用」而不是警告。
-  assert.match(items, /经本地服务器转成 Responses/);
-  assert.match(items, /当前供应商直连 Responses/);
-  assert.match(items, /"off"/);
-  assert.doesNotMatch(items, /后台服务状态|代理服务器状态|proxy_server/);
-  // Agent 没有概览页了：设置页只取协议转换、调试连接状态两项。
-  assert.match(functionSource("GlobalSettingsScreen") + text, /healthItems\(overview\)\.filter\(\(item\) => item\.title === t\("协议转换"\) \|\| item\.title === t\("调试连接状态"\)\)/);
-  const entry = functionSource("App");
-  // 顶栏不再放 Codex 状态与启动 / 重启按钮：启动、停止在侧栏 Codex 行的播放键上。
-  assert.match(entry, /runtime_health\?\.codex_app/);
-  assert.doesNotMatch(entry, /codex-app-state/);
-  assert.match(entry, /const codexRun = \{\n\s*running: codexAppRunning,/);
-  assert.match(entry, /codexRun=\{codexRun\}/);
-  assert.doesNotMatch(entry, /aria-label=\{t\("刷新状态"\)\}/);
-});
-
 test("maintenance retains application entrypoint checks and repairs", () => {
   const screen = functionSource("MaintenanceScreen");
   assert.match(screen, /management_shortcut/);

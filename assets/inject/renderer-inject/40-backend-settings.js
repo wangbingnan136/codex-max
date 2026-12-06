@@ -40,28 +40,6 @@
   }
 
   /**
-   * 供应商相关的公开事件，比较前后两份设置里 Codex++ 下发的 activeRelayProfilePublic / modelCatalogFingerprint：
-   *   - `relayProfile/switched`：({ previous, profile })，当前供应商换了
-   *   - `modelCatalog/changed`：({ profile })，决定模型目录的字段变了（模型列表、每模型窗口 / 压缩 / 元数据、换供应商……），
-   *     新目录用 /model-catalog/public 取
-   * profile 形状同 /settings/public 的 activeProfile。页面里改的立即发，管理器里改的经心跳发；第一次读到设置时不发。
-   */
-  function emitCodexPlusRelaySettingsEvents(previous, next) {
-    if (typeof codexPlusEmitExtensionEvent !== "function") return;
-    const before = previous?.activeRelayProfilePublic;
-    const after = next?.activeRelayProfilePublic;
-    if (!before || !after) return;
-    if (before.id !== after.id) {
-      codexPlusEmitExtensionEvent("relayProfile/switched", [{ previous: { ...before }, profile: { ...after } }]);
-    }
-    const beforeFingerprint = previous?.modelCatalogFingerprint;
-    const afterFingerprint = next?.modelCatalogFingerprint;
-    if (beforeFingerprint && afterFingerprint && beforeFingerprint !== afterFingerprint) {
-      codexPlusEmitExtensionEvent("modelCatalog/changed", [{ profile: { ...after } }]);
-    }
-  }
-
-  /**
    * 在 Codex 页面里改了一项设置后发公开事件 `settings/changed`，参数 `{ key, value, persisted }`：
    * key 是改动的设置字段（存在 Codex++ 后端的用后端字段名，如 codexAppCapacityAutoRetry；只存页面本地的用页面键名）；
    * 先按新值发一次 persisted: false（这时读设置已是新值），写进后端后再发一次 persisted: true。
@@ -117,7 +95,6 @@
         emitCodexPlusSettingsLoaded("heartbeat", previous && next && typeof codexPlusChangedBackendSettingKeys === "function"
           ? codexPlusChangedBackendSettingKeys(previous, next)
           : undefined);
-        if (previous && next && typeof emitCodexPlusRelaySettingsEvents === "function") emitCodexPlusRelaySettingsEvents(previous, next);
         // 管理器里改的设置：设置页开着时，开关与随总开关切换的说明也跟着变。
         syncCodexPlusBackendToggleButtons();
         renderCodexPlusMenu();
@@ -140,7 +117,6 @@
       if (seq === codexPlusBackendSettingsSeq) {
         codexPlusBackendSettings = { ...codexPlusBackendSettings, ...settings };
         if (typeof emitCodexPlusSettingsChanged === "function") emitCodexPlusSettingsChanged(key, value, true);
-        if (previous && typeof emitCodexPlusRelaySettingsEvents === "function") emitCodexPlusRelaySettingsEvents(previous, codexPlusBackendSettings);
       }
     } finally {
       refreshCodexPlusBackendToggles();
@@ -261,10 +237,6 @@
       if (nextStatus?.status === "ok") {
         codexPlusBackendFailureCount = 0;
         codexPlusBackendStatus = window.__codexPlusBackendStatus = nextStatus;
-        if (typeof nextStatus.hideOfficialUsageAlert === "boolean") {
-          window.__CODEX_PLUS_HIDE_OFFICIAL_USAGE_ALERT__ = nextStatus.hideOfficialUsageAlert;
-          syncOfficialUsagePolicy();
-        }
         // 设置没变就不拉 /settings/get：那份 JSON 有 166 KB，五秒一次的编解码本身就够把
         // 渲染进程主线程切碎。后端在 status 里带上快照版本，这里只比对字符串。
         // 老后端不带版本（空串）时退回原来的每次全量拉取，行为不变。

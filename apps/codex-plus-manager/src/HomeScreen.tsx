@@ -1,16 +1,15 @@
 // 首页：Codex 启动台 + 薄型概览状态条。
 import { ChevronRight, Play, RotateCcw } from "lucide-react";
-import { AgentGlyph, useGatewayPayload } from "./hub-shared";
-import { providerEnabled } from "./gateway-model";
-import { t, tf } from "@/i18n";
+import { AgentGlyph } from "./shared-ui";
+import { t } from "@/i18n";
 import { CxSection, CxStatusIcon } from "./cx-layout";
 import type { Actions, AutoTakeoverResult, ToolEntry } from "./app-types";
 import { autoTakeoverView, enhancementPlatform, StatusBadge, ToggleVisual } from "./app-shared";
 import { type Route, type ToolId } from "./routes";
 
 /// 首页：整个程序的落脚页。
-/// - 顶层：Codex 启动台（整合连接方式摘要与自动接管底栏）
-/// - 中层：一行 4 格薄型工作台概览（今日用量 / 本地服务 / 万物皆拓展 / 会话）
+/// - 顶层：Codex 启动台（自动接管底栏）
+/// - 中层：万物皆拓展入口
 export function HomeScreen({
   actions,
   tools,
@@ -35,11 +34,6 @@ export function HomeScreen({
   autoTakeoverOn: boolean | null;
   watcherEnabled: boolean | null;
 }) {
-  const gateway = useGatewayPayload(10_000);
-  const connected = new Set((gateway?.agents ?? []).filter((agent) => agent.enabled).map((agent) => agent.agent as string));
-  const gatewayInUse = connected.size > 0;
-  const pool = gateway?.pool ?? [];
-
   // Codex 自动接管状态与提示：收进 Codex 卡底栏，异常或未开登录自启时再展开提醒。
   const takeover = autoTakeoverView(autoTakeover);
   const takeoverNeedsLogin = autoTakeoverOn === true && watcherEnabled === false;
@@ -51,20 +45,8 @@ export function HomeScreen({
     ? [takeover.detail, takeoverNeedsLogin ? t("Codex++ 没有设为登录时打开，退出 Codex++ 后不会接管。") : ""].filter(Boolean).join(" ")
     : "";
 
-  const codexExclude = new Set(gateway?.gateway.bindings?.codex?.poolExclude ?? []);
-  const codexPoolCount = pool.filter((entry) => providerEnabled(entry) && !codexExclude.has(entry.id)).length;
-
-
   const renderAgentCard = (tool: ToolEntry) => {
-    const viaGateway = connected.has(tool.id);
-
     if (tool.id === "codex") {
-      const modeText = viaGateway
-        ? (codexPoolCount ? tf("经共享供应商 · {0} 家", [codexPoolCount]) : t("经共享供应商"))
-        : tool.activeRelayName
-          ? tf("直连 · {0}", [tool.activeRelayName])
-          : t("直连");
-
       return (
         <div className="home-agent-card" key={tool.id}>
           <div className="home-agent-top">
@@ -95,13 +77,6 @@ export function HomeScreen({
           </div>
 
           <div className="home-agent-links">
-            <button className="home-agent-link" onClick={() => onOpenAgent("codex", "relay")} type="button">
-              <span className="home-agent-link-k">{t("连接与供应商")}</span>
-              <span className="home-agent-link-v">
-                <span>{modeText}</span>
-                <ChevronRight aria-hidden="true" />
-              </span>
-            </button>
             {/* enhance 页现在是「启动急救」：只放让 Codex 恢复启动的开关，内置拓展开关在 Codex 里的 Codex++ 设置页。 */}
             <button className="home-agent-link" onClick={() => onOpenAgent("codex", "enhance")} type="button">
               <span className="home-agent-link-k">{t("启动急救")}</span>
@@ -149,42 +124,8 @@ export function HomeScreen({
       );
     }
 
-    return (
-      <div className="home-agent-card" key={tool.id}>
-        <div className="home-agent-top">
-          <div className="home-agent-identity" onClick={() => onOpenAgent(tool.id)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpenAgent(tool.id); } }}>
-            <CxStatusIcon tone={viaGateway ? "ok" : "off"}>
-              <AgentGlyph agent={tool.id} className="home-agent-glyph" />
-            </CxStatusIcon>
-            <div className="home-agent-title-wrap">
-              <div className="home-agent-title-row">
-                <strong>{tool.name}</strong>
-                <span className={`home-status-pill${viaGateway ? " is-ok" : ""}`}>
-                  <i aria-hidden="true" className="home-status-dot" />
-                  {viaGateway ? t("经本地服务") : gatewayInUse ? t("未接入") : t("直连")}
-                </span>
-              </div>
-            </div>
-          </div>
-          <button className="cx-secondary" onClick={() => onOpenAgent(tool.id)} type="button">
-            {t("进入管理")}
-            <ChevronRight aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-    );
+    return null;
   };
-
-  // 薄型概览条：复用首页已在拉的本地服务状态，不引入额外请求或大模块。
-  const serviceRunning = Boolean(gateway?.helperRunning && gatewayInUse);
-  const servicePrimary = serviceRunning
-    ? tf("端口 {0}", [gateway?.port ?? 0])
-    : t("直连模式");
-  const serviceSub = serviceRunning
-    ? tf("{0} 家供应商 · {1} 个接入", [pool.length, connected.size])
-    : pool.length
-      ? tf("{0} 家共享供应商", [pool.length])
-      : t("按需启用");
 
   return (
     <div className="tp-page home-page">
@@ -195,18 +136,6 @@ export function HomeScreen({
       </CxSection>
 
       <div className="home-metrics" role="region" aria-label={t("状态")}>
-        <button className="home-metric" onClick={() => onNavigate("gateway")} type="button">
-          <span className="home-metric-head">
-            <span>{t("本地服务")}</span>
-            <ChevronRight aria-hidden="true" />
-          </span>
-          <span className="home-metric-val">
-            <i aria-hidden="true" className={`home-status-dot${serviceRunning ? " is-ok" : ""}`} />
-            <strong>{servicePrimary}</strong>
-            <small>{serviceSub}</small>
-          </span>
-        </button>
-
         <button className="home-metric" onClick={() => onNavigate("userScripts")} type="button">
           <span className="home-metric-head">
             <span>{t("万物皆拓展")}</span>

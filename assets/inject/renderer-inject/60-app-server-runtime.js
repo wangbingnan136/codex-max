@@ -4,9 +4,6 @@
     const message = codexServiceTierRequestOverride({ ...(payload || {}), type });
     const nextType = message?.type || type;
     const { type: _type, ...nextPayload } = message || {};
-    if (nextType === "browser-use-session-route-capture") {
-      observeCodexRemoteSessionNotification({ type: nextType, params: nextPayload });
-    }
     return dispatcher.__codexServiceTierOriginalDispatchMessage(nextType, nextPayload);
   }
 
@@ -36,15 +33,9 @@
   if (window.__CODEX_PLUS_TEST_SERVICE_TIER__) {
     window.__codexPlusServiceTierTest = {
       applyServiceTierOverride: (method, params, threadIdHint = "") => applyCodexServiceTierRequestOverride(method, params, threadIdHint),
-      applyProviderOverride: (method, params) => applyCodexRemoteSessionProviderOverride(method, params),
-      remoteSessionStartedThreadId: (value) => codexRemoteSessionStartedThreadId(value),
-      observeRemoteSessionNotification: (value) => observeCodexRemoteSessionNotification(value),
-      installRemoteSessionRecoveryListener: () => installCodexRemoteSessionRecoveryListener(),
-      installRemoteSessionDispatcherSubscription: (dispatcher, assetPrefix = "test") => installCodexRemoteSessionDispatcherSubscription(dispatcher, assetPrefix),
       dispatchMessage: (dispatcher, type, payload) => dispatchCodexPlusMessage(dispatcher, type, payload),
       requestOverride: (message) => codexServiceTierRequestOverride(message),
       diagnostics: () => [...(window.__codexPlusServiceTierTestDiagnostics || [])],
-      currentModelName: () => codexServiceTierCurrentModelName(),
       fastAvailability: (modelName = codexServiceTierCurrentModelName()) => codexServiceTierFastAvailability(modelName),
       modelDescriptor: (modelName) => codexPlusModelDescriptor(modelName),
       setModelCatalog: (catalog = {}) => {
@@ -70,8 +61,6 @@
         codexPlusBackendSettings = { ...codexPlusBackendSettings, ...settings };
         codexPlusBackendSettingsLoaded = true;
       },
-      providerPatchEnabled: () => codexRemoteSessionProviderPatchEnabled(),
-      providerNormalizationEnabled: () => codexRemoteSessionProviderNormalizationEnabled(),
       settingStorageFromModule: codexSettingStorageFromModule,
       stateApiFromModule: codexStateApiFromModule,
       dispatcherFromModule: codexServiceTierDispatcherFromModule,
@@ -86,26 +75,13 @@
     return;
   }
 
-  function codexModelSettingsSource(settings) {
-    const profiles = Array.isArray(settings?.relayProfiles) ? settings.relayProfiles : [];
-    const activeProfiles = profiles.filter((entry) => entry?.id === settings?.activeRelayId);
-    return JSON.stringify([settings?.relayProfilesEnabled, settings?.activeRelayId,
-      settings?.activeAggregateRelayId, settings?.activeRelayCodexProvider, settings?.modelCatalogSourceIdentity,
-      activeProfiles.map((entry) => [entry.relayMode, entry.protocol])]);
+  // 模型目录只来自 Codex 自己的 config.toml：设置里不再有影响目录的供应商字段。
+  function codexModelSettingsSource(_settings) {
+    return "";
   }
 
-  function codexModelSettingsKey(settings) {
-    // 新后端已经提供不含凭据的目录指纹；旧后端只比较与目录相关的公开字段。
-    if (settings?.modelCatalogFingerprint) return String(settings.modelCatalogFingerprint);
-    const profiles = Array.isArray(settings?.relayProfiles) ? settings.relayProfiles : [];
-    const profile = profiles.find((entry) => entry?.id === settings?.activeRelayId);
-    const aggregates = Array.isArray(settings?.aggregateRelayProfiles) ? settings.aggregateRelayProfiles : [];
-    const aggregate = aggregates.find((entry) => entry?.id === (settings?.activeAggregateRelayId || profile?.id));
-    const fields = (entry) => entry && [entry.id, entry.name, entry.relayMode, entry.model,
-      entry.modelList, entry.modelMetadata, entry.modelWindows, entry.modelAutoCompact,
-      entry.contextWindow, entry.autoCompactLimit];
-    return JSON.stringify([fields(profile), aggregate,
-      (aggregate?.members || []).map((member) => fields(profiles.find((entry) => entry?.id === member.relayId)))]);
+  function codexModelSettingsKey(_settings) {
+    return "";
   }
 
   function codexModelCatalogIdentity(settings) {
@@ -203,7 +179,6 @@
         codexModelCatalogRuntime.failure = null;
         if (changed) {
           refreshCodexNativeModelQueries();
-          codexPlusEmitExtensionEvent("sessionContext/changed");
         }
         renderCodexPlusMenu();
         return codexModelCatalog;
@@ -335,22 +310,6 @@
     return null;
   }
 
-  function modelResponseHostId(...values) {
-    let local = false;
-    for (const value of values) {
-      let candidates;
-      try { candidates = typeof value === "string" ? [value] : [value?.hostId, value?.host_id]; }
-      catch { return ""; }
-      for (const candidate of candidates) {
-        if (typeof candidate !== "string" || !candidate.trim()) continue;
-        const host = candidate.trim();
-        if (host !== "local") return host;
-        local = true;
-      }
-    }
-    return local ? "local" : "";
-  }
-
   if (!window.__codexPlusModelSelectionRefreshInstalled) {
     window.__codexPlusModelSelectionRefreshInstalled = true;
     window.addEventListener("click", (event) => {
@@ -375,148 +334,6 @@
     return String(method || "");
   }
 
-  function codexPerModelContextEnabled() {
-    const profile = codexRemoteSessionActiveProfile();
-    // 多开 worker 关闭供应商写入开关，但仍使用实例自己的受管目录。
-    return !!window.__codexSessionDeleteBridge
-      && (!!codexModelCatalog.runtimeContext || ["pureApi", "aggregate"].includes(profile?.relayMode));
-  }
-
-  const codexThreadContextOverridePrefix = "codex-plus:thread-context:";
-  const codexThreadContextOverrideLifetime = 90 * 24 * 60 * 60 * 1000;
-  const codexThreadContextOverrideLimit = 256;
-  // 固定上限目录已由 runtimeContext 拒绝；无固定上限也不接受任意大小的会话覆盖。
-  const codexThreadContextMin = 8_000;
-  const codexThreadContextMax = 2_000_000;
-
-  function codexThreadContextOverrideKey(threadId, model) {
-    return codexThreadContextOverridePrefix + JSON.stringify([threadId, model]);
-  }
-
-  function codexThreadContextOverrideInRange(tokens) {
-    return Number.isInteger(tokens) && tokens >= codexThreadContextMin && tokens <= codexThreadContextMax;
-  }
-
-  function codexThreadContextOverrideRecord(raw, now) {
-    if (raw === null) return null;
-    const parts = raw.split(":");
-    if (parts.length !== 2) return null;
-    const [tokens, time] = parts.map(Number);
-    if (!codexThreadContextOverrideInRange(tokens) || !Number.isSafeInteger(time) || time < 1
-        || now - time >= codexThreadContextOverrideLifetime) return null;
-    return { tokens, time };
-  }
-
-  function pruneCodexThreadContextOverrides(storage, keep, now) {
-    const records = [];
-    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
-    for (const key of keys) {
-      if (!key.startsWith(codexThreadContextOverridePrefix) || key === keep) continue;
-      const record = codexThreadContextOverrideRecord(storage.getItem(key), now);
-      if (!record) storage.removeItem(key);
-      else records.push({ key, time: record.time });
-    }
-    records.sort((a, b) => b.time - a.time);
-    for (const { key } of records.slice(codexThreadContextOverrideLimit - (keep ? 1 : 0))) {
-      storage.removeItem(key);
-    }
-  }
-
-  function codexThreadContextFromCatalog(runtime, threadId, model) {
-    if (runtime?.status !== "ok" || !Object.hasOwn(runtime.models, model)) return null;
-    const defaults = runtime.models[model];
-    const defaultWindow = defaults.model_context_window;
-    const key = threadId && codexThreadContextOverrideKey(threadId, model);
-    const override = key ? codexThreadContextOverrideRecord(window.localStorage.getItem(key), Date.now())?.tokens ?? null : null;
-    const config = override === null ? { ...defaults } : {
-      model_context_window: override,
-      model_auto_compact_token_limit: Math.min(override, Math.max(1,
-        Math.floor(override * (defaults.model_auto_compact_token_limit / defaultWindow)))),
-    };
-    const percent = runtime.effectiveWindowPercents?.[model];
-    const effectiveWindow = override === null ? runtime.effectiveWindows?.[model]
-      : percent === undefined ? undefined : Math.floor(override * percent / 100);
-    return { model, config, defaultWindow, override, effectiveWindow, signature: codexThreadContextSignature(config) };
-  }
-
-  function codexSessionContextSelection() {
-    const composer = [...document.querySelectorAll("[data-codex-composer-root]")]
-      .find((node) => node.getBoundingClientRect().width > 0);
-    const trigger = [...(composer?.querySelectorAll('[data-composer-navigation-target="reasoning"]') || [])]
-      .find((node) => node.getBoundingClientRect().width > 0);
-    const label = trigger?.querySelector('[data-tooltip-overflow-target] span.truncate.whitespace-nowrap')?.textContent.trim();
-    const runtime = codexModelCatalog.runtimeContext;
-    if (!label || runtime?.status !== "ok") return null;
-    const models = Object.keys(runtime.models);
-    const exact = models.includes(label) ? [label]
-      : models.filter((model) => codexPlusModelMetadata(model)?.displayName === label);
-    const matches = exact.length ? exact : models.filter((model) =>
-      (codexPlusModelMetadata(model)?.displayName || model) === label);
-    if (matches.length !== 1) return null;
-    const threadId = composer.getAttribute("data-composer-placement") === "home" ? "" : codexPlusCurrentSessionId();
-    if (threadId) {
-      // 归属只认 currentSessionRef 对同一会话解析出的 host_id。侧栏收起或会话不在列表时它只能从地址取 ID、
-      // 没有 host_id，侧栏选中项也可能是别的会话；归属不明一律不当作本机，避免把远端会话按本机目录读写。
-      const ref = currentSessionRef();
-      const refId = normalizedCodexThreadUuid(ref?.session_id) || String(ref?.session_id || "");
-      if (refId !== threadId || ref?.host_id !== "local") return null;
-    }
-    const { signature, ...context } = codexThreadContextFromCatalog(runtime, threadId, matches[0]);
-    return { ...context, effectiveWindow: context.effectiveWindow ?? context.config.model_context_window, threadId, label };
-  }
-
-  function codexSessionContextService() {
-    async function refresh() {
-      const catalog = await loadCodexModelCatalog(true, codexBridgePreparationReadTimeoutMs);
-      if (catalog.status === "failed") throw new Error(catalog.message);
-      if (catalog.runtimeContext && catalog.runtimeContext.status !== "ok") {
-        throw new Error(catalog.runtimeContext.message);
-      }
-      return codexSessionContextSelection();
-    }
-
-    return Object.freeze({
-      read: codexSessionContextSelection,
-      refresh,
-      async set(threadId, model, value) {
-        if (!threadId || codexSessionContextSelection()?.threadId !== threadId) {
-          throw new Error("会话已切换，请重新打开上下文设置");
-        }
-        if (value !== null && !codexThreadContextOverrideInRange(value)) {
-          throw new Error("上下文窗口必须为 8K 至 2M 之间的整数 token 数");
-        }
-        return codexPlusRpcSerializeTurn(threadId, async () => {
-          if (!codexPerModelContextEnabled()) throw new Error("当前宿主未启用会话上下文设置");
-          const client = await codexPlusAppServerClient("local");
-          const selected = await refresh();
-          if (selected?.threadId !== threadId || selected.model !== model) {
-            throw new Error("会话或模型已切换，请重新打开上下文设置");
-          }
-          const storage = window.localStorage;
-          const key = codexThreadContextOverrideKey(threadId, model);
-          const previous = storage.getItem(key);
-          const now = Date.now();
-          if (value === null) storage.removeItem(key);
-          else storage.setItem(key, `${value}:${now}`);
-          let result;
-          try {
-            result = await refreshCodexThreadModelBeforeTurn({ hostId: "local" }, codexPlusRpcContextSendRequest(client),
-              "turn/start", { threadId, model }, {
-                sessionContext: codexThreadContextFromCatalog(codexModelCatalog.runtimeContext, threadId, model),
-              });
-          } catch (error) {
-            if (previous === null) storage.removeItem(key);
-            else storage.setItem(key, previous);
-            throw error;
-          }
-          pruneCodexThreadContextOverrides(storage, value === null ? null : key, now);
-          codexPlusEmitExtensionEvent("sessionContext/changed");
-          return { status: result === true ? "applied" : result ?? "unchanged" };
-        });
-      },
-    });
-  }
-
   function codexThreadModelRequestState(method, params, result) {
     if (method === "send-cli-request-for-host" && params?.method) {
       return codexThreadModelRequestState(String(params.method), params.params, result);
@@ -534,179 +351,6 @@
     return { requestMethod, threadId, model };
   }
 
-  function codexThreadContextSignature(config) {
-    // 路由别名交给原生 turn/start。热重注入时不能信任旧版未确认卸载就写下的签名。
-    return JSON.stringify(["native", config.model_context_window, config.model_auto_compact_token_limit]);
-  }
-
-  // 强制刷新失败（如桥接迟回超时，#3137）时，只有成功快照与当前供应商、目录指纹完全一致才退回它；
-  // 设置未加载、快照归属不明、换过供应商或改过目录配置，一律返回原失败，绝不混用别家的目录。
-  function codexModelCatalogSnapshotAfterFailure(failure) {
-    const snapshot = codexModelCatalog;
-    if (failure?.status !== "failed" || snapshot === failure || snapshot?.status !== "ok"
-        || !codexPlusBackendSettingsLoaded) return failure;
-    const identity = codexModelCatalogRuntime.catalogIdentity;
-    if (!identity || identity !== codexModelCatalogIdentity(codexPlusBackendSettings)) return failure;
-    sendCodexPlusDiagnostic("model_catalog_snapshot_fallback", { message: String(failure.message || "") });
-    return snapshot;
-  }
-
-  async function codexThreadRuntimeContext(params, useThreadOverride = false) {
-    const catalog = codexModelCatalogSnapshotAfterFailure(
-      await loadCodexModelCatalog(true, codexBridgePreparationReadTimeoutMs));
-    const runtime = catalog.runtimeContext;
-    if (!runtime && catalog.status === "failed") {
-      throw new Error(catalog.message || "读取上下文配置失败，请稍后重新发送");
-    }
-    if (!runtime) return null;
-    if (runtime.status !== "ok") throw new Error(runtime.message || "读取上下文配置失败，请稍后重新发送");
-    const { threadId, model } = codexThreadModelRequestState("", params);
-    return codexThreadContextFromCatalog(runtime, useThreadOverride ? threadId : "", model || catalog.model);
-  }
-
-  async function prepareCodexThreadContextStart(method, params, hostId) {
-    if (hostId !== "local" || !codexPerModelContextEnabled()) return params;
-    if (method === "send-cli-request-for-host" && params?.method) {
-      const nested = await prepareCodexThreadContextStart(String(params.method), params.params,
-        modelResponseHostId(params, hostId));
-      return nested === params.params ? params : { ...params, params: nested };
-    }
-    if (!["thread/start", "thread/fork"].includes(method)) return params;
-    const context = await codexThreadRuntimeContext(params);
-    return context ? { ...params, config: { ...params.config, ...context.config } } : params;
-  }
-
-  function noteCodexThreadRuntimeContext(method, params, result, hostId) {
-    if (hostId !== "local") return;
-    if (method === "send-cli-request-for-host" && params?.method) {
-      return noteCodexThreadRuntimeContext(String(params.method), params.params, result,
-        modelResponseHostId(params, hostId));
-    }
-    const state = codexThreadModelRequestState(method, params, result);
-    if (!state.threadId || !["thread/start", "thread/fork"].includes(method)
-        || !params?.config?.model_context_window) return;
-    const config = {
-      model_context_window: params.config.model_context_window,
-      model_auto_compact_token_limit: params.config.model_auto_compact_token_limit,
-    };
-    const contexts = window.__codexPlusThreadContexts ||= new Map();
-    contexts.set(state.threadId, codexThreadContextSignature(config));
-    if (contexts.size > 256) contexts.delete(contexts.keys().next().value);
-  }
-
-  async function refreshCodexThreadModelBeforeTurn(client, originalSendRequest, method, params, options) {
-    if (method === "send-cli-request-for-host" && params?.method) {
-      if ([params.hostId, params.host_id].some((host) => typeof host === "string" && host !== "local")) return null;
-      return refreshCodexThreadModelBeforeTurn(client,
-        (nestedMethod, nestedParams, nestedOptions) => originalSendRequest(method,
-          { ...params, method: nestedMethod, params: nestedParams }, nestedOptions),
-        String(params.method), params.params, options);
-    }
-    if (String(method || "") !== "turn/start" || client.hostId !== "local"
-        || !codexPerModelContextEnabled()) return null;
-    const { threadId } = codexThreadModelRequestState(method, params);
-    if (!threadId) return null;
-    const context = options?.sessionContext ?? await codexThreadRuntimeContext(params, true);
-    if (!context) return null;
-    const contexts = window.__codexPlusThreadContexts ||= new Map();
-    const observed = window.__codexPlusObservedContextWindows;
-    const observedWindow = observed?.get(threadId);
-    const attempts = window.__codexPlusContextRefreshAttempts ||= new Map();
-    const mismatch = observedWindow !== undefined && context.effectiveWindow !== undefined
-      && observedWindow !== context.effectiveWindow;
-    const target = mismatch ? JSON.stringify([context.signature, context.effectiveWindow]) : null;
-    if (observedWindow === context.effectiveWindow && observedWindow !== undefined) attempts.delete(threadId);
-    // 原生进程可能缓存了旧模型比例。相同目标只为实际差异额外恢复一次。
-    const needsRefresh = contexts.get(threadId) !== context.signature
-      || (mismatch && attempts.get(threadId) !== target);
-    if (!needsRefresh && !options?.sessionContext) return null;
-    if (window.__codexPlusConnectionRecoveryPending?.has(threadId)
-        || window.__codexPlusContextRefreshPending?.has(threadId)) {
-      throw new Error("此会话正在检查连接，请稍后重新发送");
-    }
-    const pending = window.__codexPlusContextRefreshPending ||= new Set();
-    pending.add(threadId);
-    try {
-      const recoveryOptions = codexManagedSessionRecoveryOptions(options);
-      const read = await originalSendRequest("thread/read", { threadId, includeTurns: false }, recoveryOptions);
-      // 侧边聊天是 ephemeral 分叉：没有 rollout、不能卸载恢复，上下文已在分叉时写入（#3041）。
-      if (read.thread?.ephemeral === true) {
-        if (options?.sessionContext) throw new Error("临时会话不能修改上下文窗口");
-        contexts.set(threadId, context.signature);
-        if (mismatch) attempts.set(threadId, target);
-        return null;
-      }
-      if (options?.sessionContext || context.override !== null) {
-        // The on-disk catalog may be newer than the native process. Its unknown-model fallback
-        // has a fixed window ceiling, so even a cold resume cannot apply this override.
-        let cursor = null;
-        do {
-          const page = await originalSendRequest("model/list", { cursor, includeHidden: true }, recoveryOptions);
-          const nativeModels = page.data;
-          if (nativeModels.some((item) => item.model === context.model)) break;
-          cursor = page.nextCursor;
-          if (!cursor) throw new Error("Codex 当前进程尚未加载此模型的上下文配置。请重启 Codex 后再应用或发送");
-        } while (cursor);
-      }
-      if (!needsRefresh) return null;
-      if (!["idle", "notLoaded", "systemError"].includes(read.thread.status.type)) {
-        if (options?.sessionContext) return "deferred";
-        throw new Error("请先等待当前回复结束，再应用上下文配置");
-      }
-      // 新建线程的 rollout 要到首轮才写入；仅路径存在不代表可以卸载恢复。
-      const turns = await originalSendRequest("thread/turns/list",
-        { threadId, limit: 1, itemsView: "notLoaded" }, recoveryOptions);
-      // 还没有历史的新线程不能卸载恢复。Codex 26.1106 起侧边聊天用 attachToSource 分叉、不再标 ephemeral（#3062），
-      // 拦下发送会让侧聊完全不可用：放行原生首轮，不记签名，等有了历史后的下一次发送再应用上下文配置。
-      if (turns.data.length === 0) {
-        if (options?.sessionContext || context.override !== null) {
-          throw new Error("会话尚未保存首轮记录，请在第一条回复结束后再修改上下文");
-        }
-        sendCodexPlusDiagnostic("thread_model_context_refresh_deferred", { threadId, reason: "no_history" });
-        return null;
-      }
-      const current = await originalSendRequest("thread/resume", { threadId, excludeTurns: true }, recoveryOptions);
-      if (!["idle", "systemError"].includes(current.thread.status.type)) {
-        if (options?.sessionContext) return "deferred";
-        throw new Error("请先等待当前回复结束，再应用上下文配置");
-      }
-      let resumeParams = codexThreadReloadParams(threadId, current, { ...params, model: context.model });
-      resumeParams.modelProvider = current.modelProvider;
-      resumeParams.config = { ...resumeParams.config, ...context.config };
-      resumeParams = applyCodexRemoteSessionProviderOverride("thread/resume", resumeParams);
-      resumeParams = applyCodexManagedSessionConnection("thread/resume", resumeParams, "local");
-      contexts.delete(threadId);
-      await originalSendRequest("thread/unsubscribe", { threadId }, recoveryOptions);
-      // Unsubscribe only drops this connection's subscription. A warm resume ignores config overrides.
-      const unloadDeadline = Date.now() + 70000;
-      for (;;) {
-        const loaded = await originalSendRequest("thread/loaded/list", {}, recoveryOptions);
-        if (!loaded.data.includes(threadId)) break;
-        if (Date.now() >= unloadDeadline) throw new Error("旧上下文会话尚未卸载，请关闭其他正在使用该会话的窗口后重试");
-        await new Promise((resolve) => setTimeout(resolve, 500));
-      }
-      const resumed = await originalSendRequest("thread/resume", resumeParams, recoveryOptions);
-      if (!["idle", "systemError"].includes(resumed.thread.status.type)) throw new Error("会话已开始其他回复，请等待结束后重新发送");
-      contexts.set(threadId, context.signature);
-      if (contexts.size > 256) contexts.delete(contexts.keys().next().value);
-      if (mismatch) attempts.set(threadId, target);
-      else attempts.delete(threadId);
-      if (observedWindow !== undefined && observed.get(threadId) === observedWindow) observed.delete(threadId);
-      sendCodexPlusDiagnostic("thread_model_context_refreshed", { threadId, model: context.model });
-      return true;
-    } catch (error) {
-      sendCodexPlusDiagnostic("thread_model_context_refresh_failed", {
-        threadId,
-        errorName: error?.name || "",
-        errorMessage: error?.message || String(error),
-      });
-      throw error;
-    } finally {
-      pending.delete(threadId);
-      if (attempts.size > 256) attempts.delete(attempts.keys().next().value);
-    }
-  }
-
   function patchAppServerModelRequestClient(client) {
     if (!client || typeof client.sendRequest !== "function") return false;
     registerNativeHostClient(client);
@@ -716,9 +360,7 @@
         "__codexPlusModelRequestPatch",
         "__codexPlusModelOriginalSendRequest",
         "__codexPlusThreadModels",
-        "__codexPlusServiceTierOriginalPrewarmThreadStart",
         "sendRequest",
-        "prewarmThreadStart",
       ]) {
         const descriptor = Object.getOwnPropertyDescriptor(client, key);
         if (descriptor && descriptor.writable === false && typeof descriptor.set !== "function") return false;
@@ -731,67 +373,17 @@
     client.__codexPlusModelOriginalSendRequest = originalSendRequest;
     client.__codexPlusThreadModels = client.__codexPlusThreadModels || new Map();
     client.sendRequest = async function codexPlusModelPatchedSendRequest(method, params, options) {
-      const requestMethod = appServerModelRequestMethod(String(method || ""), params);
-      let providerRefreshFailed = false;
-      const managedAggregateTurn = requestMethod === "turn/start"
-        && client.hostId === "local" && !!codexManagedSessionConnection();
-      if (codexRemoteSessionProviderRequestMethod(requestMethod)
-          && codexRemoteSessionProviderPatchEnabled()
-          && window.__codexSessionDeleteBridge
-          && !managedAggregateTurn) {
-        const settingsLoaded = await loadBackendSettingsState(codexAppServerPreparationTimeoutMs);
-        providerRefreshFailed = !settingsLoaded;
-        if (providerRefreshFailed) {
-          sendCodexPlusDiagnostic("remote_session_provider_refresh_failed", {});
-        }
-      } else if (codexRemoteSessionProviderRequestMethod(requestMethod)
-          && codexRemoteSessionProviderOverrideEnabled()
-          && !codexRemoteSessionTargetProvider()) {
-        providerRefreshFailed = (await loadCodexModelCatalog())?.status === "failed";
-      }
-      const providerParams = providerRefreshFailed
-        ? params
-        : applyCodexRemoteSessionProviderOverride(requestMethod, params);
-      const resumeParams = await prepareCodexPureApiResume(String(method || ""), providerParams, client.hostId,
-        providerRefreshFailed, originalSendRequest, options?.__codexPlusProviderResume, client);
-      const connectionParams = await prepareCodexManagedSessionConnection(String(method || ""),
-        resumeParams, client.hostId, originalSendRequest);
-      const nextParams = await prepareCodexThreadContextStart(String(method || ""), connectionParams, client.hostId);
-      const gatewayGeneration = await prepareCodexGatewayReconnect(String(method || ""), nextParams, client.hostId, originalSendRequest);
-      const modelContextRefresh = await refreshCodexThreadModelBeforeTurn(
-        client,
-        originalSendRequest,
-        method,
-        nextParams,
-        options
-      );
-      const managedTurn = await sendCodexManagedSessionTurn(client, originalSendRequest,
-        String(method || ""), nextParams, options, modelContextRefresh);
-      if (managedTurn) return managedTurn.result;
-      const result = await sendAppServerRequestThroughExchange(client, method, nextParams,
-        () => originalSendRequest(method, nextParams, options));
-      noteCodexGatewayThreadStart(String(method || ""), nextParams, result, client.hostId, gatewayGeneration);
-      verifyCodexPureApiResumeResult(String(method || ""), nextParams, result, client.hostId);
-      noteCodexManagedSessionStart(String(method || ""), nextParams, result, client.hostId);
-      noteCodexThreadRuntimeContext(String(method || ""), nextParams, result, client.hostId);
-      const threadState = codexThreadModelRequestState(String(method || ""), nextParams, result);
-      if (modelContextRefresh !== false && threadState.threadId && threadState.model
+      const result = await sendAppServerRequestThroughExchange(client, method, params,
+        () => originalSendRequest(method, params, options));
+      const threadState = codexThreadModelRequestState(String(method || ""), params, result);
+      if (threadState.threadId && threadState.model
           && ["thread/start", "thread/resume", "turn/start"].includes(threadState.requestMethod)) {
         client.__codexPlusThreadModels.set(threadState.threadId, threadState.model);
       }
       return result;
     };
-    if (typeof client.prewarmThreadStart === "function") {
-      const originalPrewarmThreadStart = (client.__codexPlusServiceTierOriginalPrewarmThreadStart
-        || client.prewarmThreadStart).bind(client);
-      client.__codexPlusServiceTierOriginalPrewarmThreadStart = originalPrewarmThreadStart;
-      client.prewarmThreadStart = async function codexPlusServiceTierPrewarmThreadStart(params, options) {
-        return await prewarmCodexManagedSession(client, originalPrewarmThreadStart, params, options);
-      };
-    }
     // #3036：只记录栈溢出，不改行为。
     if (typeof codexPlusTraceStackOverflow === "function") codexPlusTraceStackOverflow(client, "sendRequest", "client.sendRequest");
-    if (typeof codexPlusTraceStackOverflow === "function") codexPlusTraceStackOverflow(client, "prewarmThreadStart", "client.prewarmThreadStart");
     client.__codexPlusModelRequestPatch = codexAppServerModelRequestPatchVersion;
     return true;
   }
@@ -953,9 +545,7 @@
 
     function installCodexAppServerClientPrototypePatch() {
     if (window.__codexPlusAppServerClientPrototypePatchInstalled === codexAppServerModelRequestPatchVersion) return true;
-    const wanted = (codexPlusBackendSettingsLoaded
-        && (codexRemoteSessionProviderPatchEnabled() || codexPlusBackendSettings.providerSyncEnabled))
-      || codexPlusSettings().sessionDelete || codexPlusSettings().sideChatSave
+    const wanted = codexPlusSettings().sessionDelete || codexPlusSettings().sideChatSave
       || (typeof codexPlusExtensionWantsRequestMiddleware === "function" && codexPlusExtensionWantsRequestMiddleware());
     if (!wanted) return false;
     const klass = window.__codexPlusAppServerClientClass;
@@ -982,53 +572,12 @@
     proto.sendRequest = async function codexPlusModelPatchedSendRequest(method, params, options) {
       const client = this;
       registerNativeHostClient(client);
-      const requestMethod = appServerModelRequestMethod(String(method || ""), params);
-      let providerRefreshFailed = false;
-      const managedAggregateTurn = requestMethod === "turn/start"
-        && client.hostId === "local" && !!codexManagedSessionConnection();
-      if (codexRemoteSessionProviderRequestMethod(requestMethod)
-          && codexRemoteSessionProviderPatchEnabled()
-          && window.__codexSessionDeleteBridge
-          && !managedAggregateTurn) {
-        const settingsLoaded = await loadBackendSettingsState(codexAppServerPreparationTimeoutMs);
-        providerRefreshFailed = !settingsLoaded;
-        if (providerRefreshFailed) {
-          sendCodexPlusDiagnostic("remote_session_provider_refresh_failed", {});
-        }
-      } else if (codexRemoteSessionProviderRequestMethod(requestMethod)
-          && codexRemoteSessionProviderOverrideEnabled()
-          && !codexRemoteSessionTargetProvider()) {
-        providerRefreshFailed = (await loadCodexModelCatalog())?.status === "failed";
-      }
-      const providerParams = providerRefreshFailed
-        ? params
-        : applyCodexRemoteSessionProviderOverride(requestMethod, params);
-      const resumeParams = await prepareCodexPureApiResume(String(method || ""), providerParams, client.hostId,
-        providerRefreshFailed, originalSendRequest.bind(client), options?.__codexPlusProviderResume, client);
       // 拓展的 codex/request 中间件不在这里跑：新版 Codex 的部分请求（如 turn/start）绕过 sendRequest，
       // 直接 enqueueRequest → createRequest，所以统一挂在下面的 createRequest 上，每个请求只经过一次。
-      const connectionParams = await prepareCodexManagedSessionConnection(String(method || ""),
-        resumeParams, client.hostId, originalSendRequest.bind(client));
-      const nextParams = await prepareCodexThreadContextStart(String(method || ""), connectionParams, client.hostId);
-      const gatewayGeneration = await prepareCodexGatewayReconnect(String(method || ""), nextParams, client.hostId, originalSendRequest.bind(client));
-      const modelContextRefresh = await refreshCodexThreadModelBeforeTurn(
-        client,
-        originalSendRequest.bind(client),
-        method,
-        nextParams,
-        options
-      );
-      const managedTurn = await sendCodexManagedSessionTurn(client, originalSendRequest.bind(client),
-        String(method || ""), nextParams, options, modelContextRefresh);
-      if (managedTurn) return managedTurn.result;
-      const result = await sendAppServerRequestThroughExchange(client, method, nextParams,
-        () => originalSendRequest.call(client, method, nextParams, options));
-      noteCodexGatewayThreadStart(String(method || ""), nextParams, result, client.hostId, gatewayGeneration);
-      verifyCodexPureApiResumeResult(String(method || ""), nextParams, result, client.hostId);
-      noteCodexManagedSessionStart(String(method || ""), nextParams, result, client.hostId);
-      noteCodexThreadRuntimeContext(String(method || ""), nextParams, result, client.hostId);
-      const threadState = codexThreadModelRequestState(String(method || ""), nextParams, result);
-      if (modelContextRefresh !== false && threadState.threadId && threadState.model
+      const result = await sendAppServerRequestThroughExchange(client, method, params,
+        () => originalSendRequest.call(client, method, params, options));
+      const threadState = codexThreadModelRequestState(String(method || ""), params, result);
+      if (threadState.threadId && threadState.model
           && ["thread/start", "thread/resume", "turn/start"].includes(threadState.requestMethod)) {
         client.__codexPlusThreadModels.set(threadState.threadId, threadState.model);
       }
@@ -1048,17 +597,8 @@
         return originalCreateRequest.call(this, method, nextParams, ...rest);
       };
     }
-    if (typeof proto.prewarmThreadStart === "function") {
-      const originalPrewarmThreadStart = proto.__codexPlusServiceTierOriginalPrewarmThreadStart
-        || proto.prewarmThreadStart;
-      proto.__codexPlusServiceTierOriginalPrewarmThreadStart = originalPrewarmThreadStart;
-      proto.prewarmThreadStart = async function codexPlusServiceTierPrewarmThreadStart(params, options) {
-        return await prewarmCodexManagedSession(this, originalPrewarmThreadStart.bind(this), params, options);
-      };
-    }
     // #3036：只记录栈溢出，不改行为。
     if (typeof codexPlusTraceStackOverflow === "function") codexPlusTraceStackOverflow(proto, "sendRequest", "prototype.sendRequest");
-    if (typeof codexPlusTraceStackOverflow === "function") codexPlusTraceStackOverflow(proto, "prewarmThreadStart", "prototype.prewarmThreadStart");
     proto.__codexPlusModelRequestPatch = codexAppServerModelRequestPatchVersion;
     window.__codexPlusAppServerClientPrototypePatchInstalled = codexAppServerModelRequestPatchVersion;
     sendCodexPlusDiagnostic("app_server_client_prototype_patch_installed", {});
@@ -1066,25 +606,9 @@
   }
 
   const appServerModelRequestPatchMaxMisses = 8;
-  const appServerModelRequestPatchMaxRetryDelayMs = 30000;
   let appServerModelRequestPatchMissCount = 0;
   let appServerModelRequestPatchDisabled = false;
   let appServerModelRequestPatchPromise = null;
-  let appServerModelRequestPatchRetryTimer = 0;
-  let appServerModelRequestPatchRetryDelayMs = 250;
-
-  function scheduleAppServerModelRequestPatchRetry() {
-    if (!codexRemoteSessionProviderPatchEnabled()
-        && !(codexPlusBackendSettingsLoaded && codexPlusBackendSettings.providerSyncEnabled)) return;
-    if (appServerModelRequestPatchRetryTimer) return;
-    // issue #2256/#2255：固定 250ms 重试在 Codex 改 asset 命名后变成每秒 4 轮的全量
-    // rescan（每轮 fetch 全部 app asset）。改为指数退避， miss 计满后由熔断停掉。
-    appServerModelRequestPatchRetryTimer = window.setTimeout(() => {
-      appServerModelRequestPatchRetryTimer = 0;
-      installAppServerModelRequestPatch();
-    }, appServerModelRequestPatchRetryDelayMs);
-    appServerModelRequestPatchRetryDelayMs = Math.min(appServerModelRequestPatchRetryDelayMs * 4, appServerModelRequestPatchMaxRetryDelayMs);
-  }
 
   function noteAppServerModelRequestPatchMiss(event, detail) {
     appServerModelRequestPatchMissCount += 1;
@@ -1100,21 +624,13 @@
     if (appServerModelRequestPatchMissCount === 1) {
       sendCodexPlusDiagnostic(event, detail);
     }
-    // issue #2256：provider 重试路径以前在这里提前 return，绕过下面的 maxMisses
-    // 熔断，失败变成 250ms 无限重试（每轮全量 rescan 全部 app assets）。
-    // 现在两个路径统一计数：先按 maxMisses 熔断，未熔断时再走指数退避重试。
+    // issue #2256：按 maxMisses 熔断，避免每轮全量 rescan 全部 app assets。
     if (appServerModelRequestPatchMissCount >= appServerModelRequestPatchMaxMisses && !appServerModelRequestPatchDisabled) {
       appServerModelRequestPatchDisabled = true;
-      clearTimeout(appServerModelRequestPatchRetryTimer);
-      appServerModelRequestPatchRetryTimer = 0;
       sendCodexPlusDiagnostic("model_app_server_request_patch_skipped", {
         misses: appServerModelRequestPatchMissCount,
         lastEvent: event,
       });
-      return;
-    }
-    if (!appServerModelRequestPatchDisabled) {
-      scheduleAppServerModelRequestPatchRetry();
     }
   }
 
@@ -1136,10 +652,7 @@
           if (patchAppServerModelRequestClient(candidate)) patchedCount += 1;
         }
         if (patchedCount > 0) {
-          clearTimeout(appServerModelRequestPatchRetryTimer);
-          appServerModelRequestPatchRetryTimer = 0;
           appServerModelRequestPatchMissCount = 0;
-          appServerModelRequestPatchRetryDelayMs = 250;
           window.__codexPlusAppServerModelRequestPatchInstalled = codexAppServerModelRequestPatchVersion;
           sendCodexPlusDiagnostic("model_app_server_request_patch_installed", {
             moduleCount: modules.length,
@@ -1170,19 +683,15 @@
   }
 
   function ensureCodexAppServerRuntimeInstalls() {
-    if (codexPerModelContextEnabled()) void installCodexThreadContextObserver();
     const extensionWantsRequests = typeof codexPlusExtensionWantsRequestMiddleware === "function"
       && codexPlusExtensionWantsRequestMiddleware();
-    const providerSyncEnabled = codexPlusBackendSettingsLoaded && codexPlusBackendSettings.providerSyncEnabled;
-    if (providerSyncEnabled
-        || (codexPlusBackendSettingsLoaded && codexRemoteSessionProviderPatchEnabled())
-          || codexPlusSettings().sessionDelete || codexPlusSettings().sideChatSave
+    if (codexPlusSettings().sessionDelete || codexPlusSettings().sideChatSave
           || extensionWantsRequests) {
       installAppServerModelRequestPatch();
       void installCodexAppServerClientCapture().catch(() => {});
     }
-    // 供应商同步、网关恢复或拓展需要时，请启动器捕获客户端类（每页一次）。
-    if ((extensionWantsRequests || providerSyncEnabled || codexGatewayRecoveryEnabled())
+    // 拓展需要时，请启动器捕获客户端类（每页一次）。
+    if (extensionWantsRequests
         && !window.__codexPlusAppServerClientClass && !window.__codexPlusExtensionRequestCaptureAsked) {
       window.__codexPlusExtensionRequestCaptureAsked = true;
       void postJson("/extensions/request-capture", {}).catch(() => {});

@@ -9,21 +9,10 @@ use codex_plus_core::routes::{
     BridgeContext, BridgeDataService, BridgeRuntimeService, BridgeSettingsService,
     CoreRuntimeService, evaluate_extension_cdp, handle_bridge_request,
 };
-use codex_plus_core::settings::{BackendSettings, RelayProfile, RelayProtocol};
+use codex_plus_core::settings::BackendSettings;
 use codex_plus_core::status::StatusStore;
 use codex_plus_core::user_scripts::UserScriptManager;
 use serde_json::{Value, json};
-
-#[tokio::test]
-async fn thread_resume_metadata_requires_an_explicit_local_host_before_reading_storage() {
-    for payload in [json!({"thread_id":"a"}), json!({"thread_id":"a","host_id":"remote"}),
-        json!({"thread_id":"a","host_id":"local","hostId":"remote"})] {
-        let ctx = test_context();
-        let result = handle_bridge_request(ctx, "/thread-resume-model-metadata", payload).await;
-        assert_eq!(result["status"], "failed");
-        assert!(result["message"].as_str().unwrap().contains("local-only"));
-    }
-}
 
 #[tokio::test]
 async fn bridge_routes_cover_all_current_paths() {
@@ -31,11 +20,9 @@ async fn bridge_routes_cover_all_current_paths() {
 
     let cases = [
         ("/settings/get", json!({})),
-        ("/gateway/connection-generation", json!({})),
-        ("/settings/set", json!({"providerSyncEnabled": true})),
+        ("/settings/set", json!({"codexAppTurnRewind": true})),
         ("/settings/catalog", json!({})),
         ("/settings/public", json!({})),
-        ("/provider-prices/public", json!({})),
         ("/model-catalog/public", json!({})),
         ("/user-scripts/list", json!({})),
         ("/user-scripts/set-enabled", json!({"enabled": false})),
@@ -54,10 +41,6 @@ async fn bridge_routes_cover_all_current_paths() {
         ("/backend/status", json!({})),
         ("/codex-model-catalog", json!({})),
         ("/codex-config-model", json!({})),
-        (
-            "/llm-proxy",
-            json!({"url": "http://example.com", "method": "POST"}),
-        ),
         ("/script-market/list", json!({})),
         (
             "/script-market/install",
@@ -99,47 +82,6 @@ async fn bridge_routes_cover_all_current_paths() {
 }
 
 #[tokio::test]
-async fn gateway_connection_generation_uses_current_home_and_reports_read_errors() {
-    let service = Arc::new(FakeSettings::default());
-    let home = service.codex_home_dir();
-    let ctx = BridgeContext::new(service.clone(), Arc::new(FakeRuntime::default()), Arc::new(FakeData));
-
-    let initial = handle_bridge_request(ctx.clone(), "/gateway/connection-generation", json!({})).await;
-    assert_eq!(initial, json!({"status": "ok", "active": false, "generation": ""}));
-    let generation = codex_plus_core::gateway::connection_generation::publish(&home).unwrap();
-    {
-        let mut settings = service.settings.lock().unwrap();
-        settings.relay_profiles_enabled = true;
-        settings.active_relay_id = codex_plus_core::gateway::apply::CODEX_GATEWAY_RELAY_ID.into();
-    }
-    let active = handle_bridge_request(ctx.clone(), "/gateway/connection-generation", json!({})).await;
-    assert_eq!(active, json!({"status": "ok", "active": true, "generation": generation}));
-    service.settings.lock().unwrap().relay_profiles_enabled = false;
-    let disabled = handle_bridge_request(ctx.clone(), "/gateway/connection-generation", json!({})).await;
-    assert_eq!(disabled["active"], false);
-    service.settings.lock().unwrap().relay_profiles_enabled = true;
-    service.settings.lock().unwrap().active_relay_id = "direct".into();
-    let direct = handle_bridge_request(ctx.clone(), "/gateway/connection-generation", json!({})).await;
-    assert_eq!(direct["active"], false);
-
-    let marker = home.join("codex-plus-gateway-connection-generation");
-    std::fs::remove_file(&marker).unwrap();
-    std::fs::create_dir(&marker).unwrap();
-    let direct = handle_bridge_request(ctx.clone(), "/gateway/connection-generation", json!({})).await;
-    assert_eq!(direct, json!({"status": "ok", "active": false, "generation": ""}));
-    let settings = handle_bridge_request(ctx.clone(), "/settings/get", json!({})).await;
-    assert_eq!(settings["activeRelayId"], "direct");
-    let saved = handle_bridge_request(ctx.clone(), "/settings/set", json!({"providerSyncEnabled": true})).await;
-    assert_eq!(saved["providerSyncEnabled"], true);
-    service.settings.lock().unwrap().active_relay_id =
-        codex_plus_core::gateway::apply::CODEX_GATEWAY_RELAY_ID.into();
-    assert_eq!(
-        handle_bridge_request(ctx.clone(), "/gateway/connection-generation", json!({})).await["status"],
-        "failed"
-    );
-}
-
-#[tokio::test]
 async fn reload_route_reports_unconfirmed_result() {
     let _state = crate::common::global_state_lock();
     let temp = tempfile::tempdir().unwrap();
@@ -153,52 +95,6 @@ async fn reload_route_reports_unconfirmed_result() {
     codex_plus_core::diagnostic_log::set_diagnostic_log_path_for_tests(None);
     assert_eq!(result["status"], "unknown");
     assert!(result["message"].as_str().unwrap().contains("尚未确认"));
-}
-
-#[tokio::test]
-async fn provider_prices_public_route_reads_only_projected_gateway_prices() {
-    let _state = crate::common::IsolatedTestState::new();
-    let settings = Arc::new(FakeSettings::default());
-    let path = settings.gateway_store().path;
-    let ctx = BridgeContext::new(settings, Arc::new(FakeRuntime::default()), Arc::new(FakeData));
-    assert_eq!(
-        handle_bridge_request(ctx.clone(), "/provider-prices/public", json!({})).await,
-        json!({"providers": []})
-    );
-    assert!(!path.exists());
-
-    let fixture = json!({
-        "version": 4,
-        "providers": [
-            {
-                "enabled": false,
-                "relay": {"id":"stable-id","name":"Supplier","apiKey":"SECRET_KEY",
-                    "baseUrl":"https://SECRET_HOST","authContents":"SECRET_AUTH"},
-                "proxy":"SECRET_PROXY",
-                "futurePrivate":"SECRET_EXTRA",
-                "price":{"currency":"USD","input":1.0,"cachedInput":0.0,"output":3.0},
-                "modelPrices":{"Model[1M]":{"currency":"CNY","input":2.0,"cachedInput":0.1,"output":4.0}}
-            },
-            {"relay":{"id":"no-price","name":"No price"}}
-        ]
-    }).to_string();
-    std::fs::write(&path, &fixture).unwrap();
-    let result = handle_bridge_request(ctx.clone(), "/provider-prices/public", json!({"ignored": true})).await;
-    assert_eq!(result, json!({"providers": [
-        {"id":"stable-id","name":"Supplier",
-            "price":{"currency":"USD","input":1.0,"cachedInput":0.0,"output":3.0},
-            "modelPrices":{"Model[1M]":{"currency":"CNY","input":2.0,"cachedInput":0.1,"output":4.0}}},
-        {"id":"no-price","name":"No price","price":null,"modelPrices":{}}
-    ]}));
-    assert!(!result.to_string().contains("SECRET"));
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), fixture, "只读接口不能修改网关配置");
-
-    std::fs::write(&path, "{\"secret\":\"SECRET_CORRUPT\"").unwrap();
-    let failed = handle_bridge_request(ctx, "/provider-prices/public", json!({})).await;
-    assert_eq!(failed["status"], "failed");
-    assert_eq!(failed["message"], "无法读取供应商配置价");
-    assert!(!failed.to_string().contains("SECRET"));
-    assert!(!failed.to_string().contains("gateway.json"));
 }
 
 #[tokio::test]
@@ -224,7 +120,6 @@ async fn cdp_routes_are_wired_for_extensions() {
     );
 }
 
-
 #[tokio::test]
 async fn thread_usage_live_route_returns_recent_token_events() {
     // 内置状态栏走的就是这条路由；它必须与 /thread-usage-history 分开，
@@ -239,187 +134,6 @@ async fn thread_usage_live_route_returns_recent_token_events() {
     assert_eq!(result["session_id"], "s1");
     assert_eq!(result["events"][0]["cached_input_tokens"], json!(900));
     assert_eq!(result["events"][0]["context_window"], json!(258400));
-}
-
-fn settings_with_secret_profile(model_list: &str) -> BackendSettings {
-    let mut settings = BackendSettings::default();
-    settings.relay_profiles = vec![RelayProfile {
-        id: "p1".to_string(),
-        name: "Relay".to_string(),
-        base_url: "https://secret-relay.example/v1".to_string(),
-        upstream_base_url: "https://secret-relay.example/v1".to_string(),
-        api_key: "sk-secret-key".to_string(),
-        config_contents: "model = \"deepseek-v4-pro\"\nexperimental_bearer_token = \"sk-secret-key\"\n".to_string(),
-        auth_contents: "{\"OPENAI_API_KEY\":\"sk-secret-key\"}".to_string(),
-        context_window: "1000000".to_string(),
-        auto_compact_limit: "900000".to_string(),
-        model_list: model_list.to_string(),
-        ..RelayProfile::default()
-    }];
-    settings.active_relay_id = "p1".to_string();
-    settings
-}
-
-#[tokio::test]
-async fn public_settings_route_exposes_active_profile_without_secrets() {
-    let ctx = BridgeContext::new(
-        Arc::new(FakeSettings::with_settings(settings_with_secret_profile("deepseek-v4-pro[1M]"))),
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData::default()),
-    );
-
-    let result = handle_bridge_request(ctx, "/settings/public", json!({})).await;
-
-    assert_eq!(result["status"], "ok");
-    assert_eq!(result["codexPlusVersion"], json!(codex_plus_core::version::VERSION));
-    assert_eq!(result["activeProfile"]["id"], "p1");
-    assert_eq!(result["activeProfile"]["name"], "Relay");
-    assert_eq!(result["activeProfile"]["model"], "deepseek-v4-pro");
-    assert_eq!(result["activeProfile"]["contextWindow"], "1000000");
-    assert_eq!(result["activeProfile"]["autoCompactLimit"], "900000");
-    assert!(result["modelCatalogFingerprint"].as_str().is_some_and(|value| !value.is_empty()));
-    // 地址、Key、config / auth 内容一概不给拓展。
-    let text = result.to_string();
-    assert!(!text.contains("secret"), "{text}");
-    assert!(result.get("relayProfiles").is_none());
-}
-
-#[tokio::test]
-async fn settings_payload_fingerprint_follows_model_catalog_fields() {
-    let read = |model_list: &str| {
-        let ctx = BridgeContext::new(
-            Arc::new(FakeSettings::with_settings(settings_with_secret_profile(model_list))),
-            Arc::new(FakeRuntime::default()),
-            Arc::new(FakeData::default()),
-        );
-        async move { handle_bridge_request(ctx, "/settings/get", json!({})).await }
-    };
-    let first = read("deepseek-v4-pro[1M]").await;
-    let same = read("deepseek-v4-pro[1M]").await;
-    let changed = read("deepseek-v4-pro[1M]\ndeepseek-v4-flash").await;
-
-    // 页面心跳比较这两项发 relayProfile/switched、modelCatalog/changed。
-    assert_eq!(first["activeRelayProfilePublic"]["id"], "p1");
-    assert!(first["activeRelayProfilePublic"].get("baseUrl").is_none());
-    assert_eq!(first["modelCatalogFingerprint"], same["modelCatalogFingerprint"]);
-    assert_ne!(first["modelCatalogFingerprint"], changed["modelCatalogFingerprint"]);
-}
-
-#[tokio::test]
-async fn internal_catalog_source_identity_tracks_connection_without_public_exposure() {
-    use codex_plus_core::settings::{RelayApiKey, RelayMode};
-
-    async fn read(settings: BackendSettings, path: &str) -> Value {
-        let ctx = BridgeContext::new(
-            Arc::new(FakeSettings::with_settings(settings)),
-            Arc::new(FakeRuntime::default()),
-            Arc::new(FakeData::default()),
-        );
-        handle_bridge_request(ctx, path, json!({})).await
-    }
-    let mut settings = settings_with_secret_profile("model");
-    settings.relay_profiles[0].relay_mode = RelayMode::PureApi;
-    settings.relay_profiles[0].api_keys = vec![RelayApiKey {
-        id: "key".into(), name: "key".into(), api_key: "secret-a".into(),
-    }];
-    let first = read(settings.clone(), "/settings/get").await;
-    let same = read(settings.clone(), "/settings/get").await;
-    let identity = first["modelCatalogSourceIdentity"].as_str().unwrap();
-    assert!(!identity.is_empty());
-    assert!(!identity.contains("secret"));
-    assert_eq!(first["modelCatalogSourceIdentity"], same["modelCatalogSourceIdentity"]);
-    let mut changed = settings.clone();
-    changed.relay_profiles[0].api_keys[0].api_key = "secret-b".into();
-    assert_eq!(
-        identity,
-        read(changed, "/settings/get").await["modelCatalogSourceIdentity"],
-        "changing credentials must not clear same-source grouping memory"
-    );
-    let mut changed = settings.clone();
-    changed.relay_profiles[0].protocol = RelayProtocol::ChatCompletions;
-    assert_ne!(identity, read(changed, "/settings/get").await["modelCatalogSourceIdentity"]);
-    let mut changed = settings.clone();
-    changed.relay_profiles[0].config_contents.clear();
-    changed.relay_profiles[0].base_url = "https://different.example/v1".into();
-    assert_ne!(identity, read(changed, "/settings/get").await["modelCatalogSourceIdentity"]);
-    let mut renamed = settings.clone();
-    renamed.relay_profiles[0].name = "New name".into();
-    assert_eq!(identity, read(renamed, "/settings/get").await["modelCatalogSourceIdentity"]);
-    assert!(read(settings, "/settings/public").await.get("modelCatalogSourceIdentity").is_none());
-}
-
-#[tokio::test]
-async fn public_catalog_fingerprint_tracks_active_aggregate_members() {
-    use codex_plus_core::settings::RelayMode;
-
-    async fn read(settings: BackendSettings) -> Value {
-        let ctx = BridgeContext::new(
-            Arc::new(FakeSettings::with_settings(settings)),
-            Arc::new(FakeRuntime::default()),
-            Arc::new(FakeData::default()),
-        );
-        handle_bridge_request(ctx, "/settings/public", json!({})).await
-    }
-
-    let mut settings = settings_with_secret_profile("deepseek-v4-pro");
-    settings.relay_profiles[0].relay_mode = RelayMode::PureApi;
-    settings.relay_profiles.push(RelayProfile {
-        id: "agg".into(),
-        name: "Aggregate".into(),
-        relay_mode: RelayMode::Aggregate,
-        ..RelayProfile::default()
-    });
-    settings.relay_profiles.push(RelayProfile {
-        id: "unrelated".into(),
-        name: "Unrelated".into(),
-        ..RelayProfile::default()
-    });
-    settings.active_relay_id = "agg".into();
-    settings.active_aggregate_relay_id = "agg".into();
-    settings.aggregate_relay_profiles = vec![serde_json::from_value(json!({
-        "id": "agg",
-        "name": "Aggregate",
-        "modelAggregationEnabled": true,
-        "members": [{"relayId": "p1"}]
-    })).unwrap()];
-
-    let initial = read(settings.clone()).await;
-    let fingerprint = &initial["modelCatalogFingerprint"];
-    assert!(!initial.to_string().contains("secret"));
-    for field in ["list", "name", "metadata", "windows", "compact", "default", "tool_search", "availability"] {
-        let mut changed = settings.clone();
-        let member = &mut changed.relay_profiles[0];
-        match field {
-            "list" => member.model_list.push_str("\nnew-model"),
-            "name" => member.name.push_str(" renamed"),
-            "metadata" => member.model_metadata = r#"{"deepseek-v4-pro":{"display_name":"New"}}"#.into(),
-            "windows" => member.model_windows = r#"{"deepseek-v4-pro":"200000"}"#.into(),
-            "compact" => member.model_auto_compact = r#"{"deepseek-v4-pro":"80"}"#.into(),
-            "default" => member.config_contents = "model = \"new-default\"\n".into(),
-            "tool_search" => member.disable_tool_search = true,
-            "availability" => {
-                member.api_key.clear();
-                member.auth_contents.clear();
-                member.config_contents = "model = \"deepseek-v4-pro\"\n".into();
-            }
-            _ => unreachable!(),
-        }
-        assert_ne!(fingerprint, &read(changed).await["modelCatalogFingerprint"], "{field}");
-    }
-
-    let mut unrelated = settings.clone();
-    unrelated.relay_profiles[2].model_list = "different".into();
-    assert_eq!(fingerprint, &read(unrelated).await["modelCatalogFingerprint"]);
-
-    let mut rotated = settings.clone();
-    rotated.relay_profiles[0].api_key = "another-secret".into();
-    rotated.relay_profiles[0].auth_contents = "another-secret".into();
-    rotated.relay_profiles[0].upstream_base_url = "https://another-secret.example/v1".into();
-    assert_eq!(fingerprint, &read(rotated).await["modelCatalogFingerprint"]);
-
-    let mut missing = settings.clone();
-    missing.relay_profiles.remove(0);
-    assert_ne!(fingerprint, &read(missing).await["modelCatalogFingerprint"]);
 }
 
 #[tokio::test]
@@ -466,64 +180,6 @@ async fn public_model_catalog_route_drops_sources_and_paths() {
     assert!(result.get("path").is_none());
     assert!(result.get("responses_api").is_none());
     assert!(!result.to_string().contains("secret"));
-}
-
-#[tokio::test]
-async fn llm_proxy_rejects_local_addresses() {
-    let ctx = test_context();
-
-    let result = handle_bridge_request(
-        ctx,
-        "/llm-proxy",
-        json!({
-            "url": "https://127.0.0.1/v1/chat/completions",
-            "method": "POST",
-            "headers": {"Authorization": "Bearer sk-test"},
-            "body": "{}"
-        }),
-    )
-    .await;
-
-    assert_eq!(result["status"], json!("failed"));
-    assert_eq!(result["message"], json!("Base URL 不得指向本机或私有网络"));
-}
-
-#[tokio::test]
-async fn llm_proxy_requires_https() {
-    let ctx = test_context();
-
-    let result = handle_bridge_request(
-        ctx,
-        "/llm-proxy",
-        json!({
-            "url": "http://api.example.com/v1/chat/completions",
-            "method": "POST",
-            "body": "{}"
-        }),
-    )
-    .await;
-
-    assert_eq!(result["status"], json!("failed"));
-    assert_eq!(result["message"], json!("Base URL 必须使用 HTTPS"));
-}
-
-#[tokio::test]
-async fn llm_proxy_rejects_non_post_methods() {
-    let ctx = test_context();
-
-    let result = handle_bridge_request(
-        ctx,
-        "/llm-proxy",
-        json!({
-            "url": "https://api.example.com/v1/chat/completions",
-            "method": "GET",
-            "body": "{}"
-        }),
-    )
-    .await;
-
-    assert_eq!(result["status"], json!("failed"));
-    assert_eq!(result["message"], json!("LLM Bridge 仅支持 POST 请求"));
 }
 
 fn enhancement_settings_catalog_file() -> Value {
@@ -594,55 +250,10 @@ async fn settings_get_includes_runtime_codex_app_version() {
     let result = handle_bridge_request(ctx, "/settings/get", json!({})).await;
 
     assert_eq!(result["codexAppVersion"], json!("26.601.21317"));
-    assert_eq!(result["activeRelaySessionProvider"], json!("custom"));
     assert_eq!(result.get("codexAppPluginMarketplaceUnlock"), None);
     assert_eq!(result.get("codexAppForcePluginInstall"), None);
     assert_eq!(result["codexAppThreadIdBadge"], json!(false));
 }
-
-#[tokio::test]
-async fn settings_get_exposes_active_openai_session_provider() {
-    let settings = BackendSettings {
-        relay_profiles: vec![codex_plus_core::settings::RelayProfile {
-            config_contents: "model_provider = \"openai\"\n".to_string(),
-            ..codex_plus_core::settings::RelayProfile::default()
-        }],
-        ..BackendSettings::default()
-    };
-    let ctx = BridgeContext::new(
-        Arc::new(FakeSettings::with_settings(settings)),
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData::default()),
-    );
-
-    let result = handle_bridge_request(ctx, "/settings/get", json!({})).await;
-
-    assert_eq!(result["activeRelaySessionProvider"], json!("openai"));
-    assert_eq!(result["activeRelayCodexProvider"], json!("openai"));
-}
-
-#[tokio::test]
-async fn settings_get_preserves_arbitrary_custom_provider_id() {
-    let settings = BackendSettings {
-        relay_profiles: vec![codex_plus_core::settings::RelayProfile {
-            config_contents: "model_provider = \"ccswitch\"\n".to_string(),
-            ..codex_plus_core::settings::RelayProfile::default()
-        }],
-        ..BackendSettings::default()
-    };
-    let ctx = BridgeContext::new(
-        Arc::new(FakeSettings::with_settings(settings)),
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData::default()),
-    );
-
-    let result = handle_bridge_request(ctx, "/settings/get", json!({})).await;
-
-    assert_eq!(result["activeRelaySessionProvider"], json!("custom"));
-    assert_eq!(result["activeRelayCodexProvider"], json!("ccswitch"));
-}
-
-
 
 #[tokio::test]
 async fn settings_set_notifies_external_settings_change_listener() {
@@ -656,11 +267,11 @@ async fn settings_set_notifies_external_settings_change_listener() {
     let result = handle_bridge_request(
         test_context(),
         "/settings/set",
-        json!({"providerSyncEnabled": true}),
+        json!({"codexAppTurnRewind": true}),
     )
     .await;
 
-    assert_eq!(result["providerSyncEnabled"], json!(true));
+    assert_eq!(result["codexAppTurnRewind"], json!(true));
     // 同进程其它用例也可能写设置，只断言至少通知了一次。
     assert!(NOTIFIED.load(Ordering::SeqCst) > before, "Codex 写入设置后应通知管理器");
 }
@@ -711,8 +322,6 @@ async fn bridge_context_core_with_app_dir_exposes_runtime_codex_app_version() {
     assert_eq!(result["codexAppVersion"], json!("26.601.21317.0"));
 }
 
-
-
 #[tokio::test]
 async fn unknown_bridge_path_preserves_empty_session_id_shape() {
     let result = handle_bridge_request(
@@ -739,12 +348,12 @@ async fn settings_routes_use_settings_service() {
     let updated = handle_bridge_request(
         ctx.clone(),
         "/settings/set",
-        json!({"providerSyncEnabled": true, "codexAppSessionDelete": false}),
+        json!({"codexAppTurnRewind": true, "codexAppSessionDelete": false}),
     )
     .await;
     let loaded = handle_bridge_request(ctx, "/settings/get", json!({})).await;
 
-    assert_eq!(updated["providerSyncEnabled"], true);
+    assert_eq!(updated["codexAppTurnRewind"], true);
     assert_eq!(updated["codexAppSessionDelete"], false);
     assert!(updated.get("codexAppServiceTierControls").is_none());
     assert_eq!(loaded, updated);
@@ -812,32 +421,8 @@ async fn runtime_status_devtools_repair_and_ads_routes_are_dispatched() {
     assert_eq!(*runtime.manager_payload.lock().unwrap(), transient_payload);
     assert_eq!(
         handle_bridge_request(ctx.clone(), "/backend/status", json!({})).await,
-        json!({"status": "ok", "message": "后端已连接", "version": codex_plus_core::version::VERSION, "hideOfficialUsageAlert": false, "settingsRevision": ""})
+        json!({"status": "ok", "message": "后端已连接", "version": codex_plus_core::version::VERSION, "settingsRevision": ""})
     );
-}
-
-#[tokio::test]
-async fn backend_status_includes_active_official_usage_alert_setting() {
-    let settings = BackendSettings {
-        active_relay_id: "official".to_string(),
-        relay_profiles: vec![codex_plus_core::settings::RelayProfile {
-            id: "official".to_string(),
-            relay_mode: codex_plus_core::settings::RelayMode::Official,
-            official_mix_api_key: true,
-            hide_official_usage_alert: false,
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    let ctx = BridgeContext::new(
-        Arc::new(FakeSettings::with_settings(settings)),
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData::default()),
-    );
-
-    let result = handle_bridge_request(ctx, "/backend/status", json!({})).await;
-
-    assert_eq!(result["hideOfficialUsageAlert"], true);
 }
 
 #[tokio::test]
@@ -1203,7 +788,7 @@ async fn core_runtime_reload_evaluates_enabled_user_bundle_and_status_is_ok() {
 
     assert_eq!(
         status,
-        json!({"status": "ok", "message": "后端已连接", "version": codex_plus_core::version::VERSION, "hideOfficialUsageAlert": false, "settingsRevision": ""})
+        json!({"status": "ok", "message": "后端已连接", "version": codex_plus_core::version::VERSION, "settingsRevision": ""})
     );
     assert_eq!(reloaded["scripts"][0]["key"], "builtin:demo.js");
     assert_eq!(loaded["scripts"][0]["key"], "builtin:demo.js");
@@ -1525,7 +1110,6 @@ async fn launch_lifecycle_uses_hook_supplied_bridge_context_for_injection() {
         vec![
             format!("bridge-context:{debug_port}"),
             format!("inject-bridge:{debug_port}:{helper_port}"),
-            format!("sanitize-local-storage:{debug_port}"),
             format!("watchdog:{debug_port}:{helper_port}"),
             "status:running".to_string(),
         ]
@@ -1586,9 +1170,6 @@ impl BridgeSettingsService for FakeSettings {
     fn codex_home_dir(&self) -> std::path::PathBuf {
         self.agent_pet_cache.path().join("codex")
     }
-    fn gateway_store(&self) -> codex_plus_core::gateway::store::GatewayStore {
-        codex_plus_core::gateway::store::GatewayStore::at(self.agent_pet_cache.path().join("gateway.json"))
-    }
     async fn get_settings(&self) -> anyhow::Result<BackendSettings> {
         Ok(self.settings.lock().unwrap().clone())
     }
@@ -1597,13 +1178,11 @@ impl BridgeSettingsService for FakeSettings {
         let current = self.settings.lock().unwrap().clone();
         let mut raw = serde_json::to_value(current).unwrap();
         let raw = raw.as_object_mut().unwrap();
-        if let Some(value) = payload.get("providerSyncEnabled").and_then(Value::as_bool) {
-            raw.insert("providerSyncEnabled".to_string(), json!(value));
-        }
         if let Some(value) = payload.get("enhancementsEnabled").and_then(Value::as_bool) {
             raw.insert("enhancementsEnabled".to_string(), json!(value));
         }
         for key in [
+            "codexAppTurnRewind",
             "codexAppSessionDelete",
             "codexAppMarkdownExport",
             "codexAppThreadIdBadge",
@@ -1847,14 +1426,6 @@ impl LaunchHooks for ContextHooks {
         self.directory.path().join("state")
     }
 
-    fn select_protocol_proxy_port(&self) -> u16 {
-        panic!("bridge fixture must not start a protocol proxy")
-    }
-
-    async fn sanitize_local_storage_model_suffixes(&self, debug_port: u16) {
-        self.event(format!("sanitize-local-storage:{debug_port}"));
-    }
-
     fn resolve_app_dir(
         &self,
         app_dir: Option<&std::path::Path>,
@@ -1875,14 +1446,6 @@ impl LaunchHooks for ContextHooks {
 
     async fn load_settings(&self) -> anyhow::Result<BackendSettings> {
         Ok(BackendSettings::default())
-    }
-
-    async fn run_provider_sync(&self) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    async fn run_remote_control_session_recovery(&self) -> anyhow::Result<()> {
-        Ok(())
     }
 
     async fn start_helper(&self, _helper_port: u16) -> anyhow::Result<()> {

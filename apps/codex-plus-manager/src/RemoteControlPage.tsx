@@ -5,7 +5,7 @@ import { AlertTriangle, Copy, ExternalLink, KeyRound, QrCode, Smartphone, Trash2
 import { AppSelect } from "./AppSelect";
 import { ChatRobotSettings } from "./ChatRobotSettings";
 import { appConfirm } from "./app-dialog";
-import { Switch } from "./gateway-ui";
+import { Switch } from "./shared-ui";
 import { CxBadge, CxBanner, CxCard, CxRow, CxSection } from "./cx-layout";
 import { t, tf } from "./i18n";
 import { errorText } from "./lib/utils";

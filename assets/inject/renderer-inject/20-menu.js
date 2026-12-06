@@ -12,7 +12,7 @@
     if (typeof syncCodexAmbientSuggestionsToggles === "function") syncCodexAmbientSuggestionsToggles();
   }
 
-  let codexPlusBackendSettings = { providerSyncEnabled: false, enhancementsEnabled: true, codexAppVersion: "" };
+  let codexPlusBackendSettings = { enhancementsEnabled: true, codexAppVersion: "" };
   let codexPlusBackendSettingsSeq = 0;
   let codexPlusBackendSettingsLoaded = false;
   const codexServiceTierModulePromises = new Map();
@@ -465,10 +465,9 @@
     return "";
   }
 
+  // 供应商配置已从 Codex++ 移除：没有「当前供应商的默认模型」可兜底。
   function codexServiceTierCurrentModelName() {
-    const profiles = Array.isArray(codexPlusBackendSettings.relayProfiles) ? codexPlusBackendSettings.relayProfiles : [];
-    const active = profiles.find((profile) => profile?.id === codexPlusBackendSettings.activeRelayId);
-    return codexServiceTierModelFromValue(active?.model) || "";
+    return "";
   }
 
   // threadId -> 模型名。挂在 window 上跨重注入保留（重注入不该丢掉已知的线程模型）。

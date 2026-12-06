@@ -13,22 +13,22 @@
     {
       "name": "10-style.js",
       "description": "样式注入、默认设置、后端设置映射与持久化",
-      "lines": 1694
+      "lines": 1691
     },
     {
       "name": "20-menu.js",
       "description": "Codex++ 菜单、Codex 资源模块定位、原生设置读写与服务层级判定",
-      "lines": 542
+      "lines": 541
     },
     {
       "name": "30-service-tier.js",
-      "description": "供应商会话适配、请求桥接与原生状态模块定位",
-      "lines": 1649
+      "description": "请求桥接（拓展 codex/request 中间件入口）、原生调度器定位与后端设置读取",
+      "lines": 231
     },
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页与用户脚本状态",
-      "lines": 2180
+      "lines": 2152
     },
     {
       "name": "46-service-settings.js",
@@ -52,8 +52,8 @@
     },
     {
       "name": "60-app-server-runtime.js",
-      "description": "app-server 请求补丁、会话上下文与模型目录运行时",
-      "lines": 1210
+      "description": "app-server 请求补丁（拓展 codex/exchange 中间件）与模型目录运行时",
+      "lines": 719
     },
     {
       "name": "80-session-share.js",
@@ -103,17 +103,17 @@
     {
       "name": "91-extension-api.js",
       "description": "对外接口层 window.codexPlus：路由白名单、UI 注册、toast",
-      "lines": 565
+      "lines": 563
     },
     {
       "name": "91-extension-runtime.js",
       "description": "拓展运行时内核 codexPlus.extension：实例寿命、自动撤销、事件总线与 waterfall 中间件",
-      "lines": 1650
+      "lines": 1592
     },
     {
       "name": "91-extension-rpc.js",
       "description": "拓展 RPC 层拦截：按 capnweb 帧接 agent/pre-step、agent/request 与 codex/request",
-      "lines": 1131
+      "lines": 905
     },
     {
       "name": "92-extension-host.js",
@@ -138,12 +138,12 @@
     {
       "name": "95-conversation-view.js",
       "description": "会话视图运行时、官方用量策略重写、扫描主循环",
-      "lines": 663
+      "lines": 614
     },
     {
       "name": "96-builtin-extensions.js",
       "description": "内置拓展：自带功能挂到拓展内核（可停用、可被 replaces 顶替）、多开身份提示、会话标题中间件",
-      "lines": 398
+      "lines": 349
     },
     {
       "name": "98-scan-schedule.js",
@@ -153,7 +153,7 @@
     {
       "name": "99-startup.js",
       "description": "启动序列：resize 处理、MutationObserver 与事件绑定",
-      "lines": 44
+      "lines": 43
     },
     {
       "name": "99-tail.js",

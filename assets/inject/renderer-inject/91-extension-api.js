@@ -58,10 +58,8 @@
     "/thread-usage-live",
     // 只读：Codex++ 版本与连接状态。
     "/backend/status",
-    // 只读：设置的公开子集（当前供应商的名称、模式、模型、上下文窗口），不含地址、Key 与配置内容。
+    // 只读：设置的公开子集（Codex++ 与 Codex 版本、增强总开关），不含整份设置。
     "/settings/public",
-    // 只读：网关供应商的配置价，不含地址、Key 或其他设置。
-    "/provider-prices/public",
     // 只读：模型目录（模型列表与每模型元数据，含上下文窗口），去掉了来源地址与本机路径。
     "/model-catalog/public",
   ]);

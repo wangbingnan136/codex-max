@@ -3,16 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
-import { parseModelMetadataDocument } from "./model-metadata.ts";
 import { enhancementItem } from "./enhancement-catalog.ts";
 import { readAppSource } from "./app-source.test-helper.ts";
-
-test("metadata rejects invalid final critical types and retains empty instructions", () => {
-  for (const metadata of [{ base_instructions: null }, { supports_parallel_tool_calls: "true" }]) {
-    assert.equal(parseModelMetadataDocument(JSON.stringify({ models: [{ slug: "custom", ...metadata }] }), "custom").ok, false);
-  }
-  assert.equal(parseModelMetadataDocument(JSON.stringify({ models: [{ slug: "custom", base_instructions: "", supports_parallel_tool_calls: false }] }), "custom").ok, true);
-});
 
 test("all full saves require their own revision and conflicts preserve the caller draft", async () => {
   const source = readAppSource();

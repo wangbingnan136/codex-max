@@ -128,7 +128,7 @@ fn pending_issue(
 
 fn home(path: Option<&Path>) -> PathBuf {
     path.map(Path::to_path_buf)
-        .unwrap_or_else(codex_plus_core::relay_config::default_codex_home_dir)
+        .unwrap_or_else(codex_plus_core::codex_home::default_codex_home_dir)
 }
 
 pub fn load_session_index_repair_report(

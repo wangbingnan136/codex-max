@@ -40,7 +40,6 @@ const gated = {
   threadIdBadge: "thread-id-badge",
   threadScrollRestore: "thread-scroll-restore",
   conversationView: "conversation-view",
-  reportedUsageCompaction: "reported-usage-compaction",
 };
 
 test("停用的内置拓展让对应设置项在功能侧读成关，其余不受影响", () => {

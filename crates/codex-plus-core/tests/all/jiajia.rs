@@ -472,7 +472,7 @@ fn bot_thread_is_ephemeral_sandboxed_and_tools_are_loopback_only() {
     assert!(tool < auth, "工具入口不认设备令牌，单独校验");
     let main = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/codex-plus-manager/src-tauri/src/main.rs")).unwrap();
     assert!(main.contains("codex_plus_core::remote_control::jiajia::MCP_FLAG"), "主程序认加加的 MCP 参数");
-    assert!(main.find("jiajia::MCP_FLAG").unwrap() < main.find("--codex-plus-multi-worker").unwrap(), "在启动 GUI 之前处理");
+    assert!(main.find("jiajia::MCP_FLAG").unwrap() < main.find("codex_plus_manager_lib::run()").unwrap(), "在启动 GUI 之前处理");
 }
 
 #[test]

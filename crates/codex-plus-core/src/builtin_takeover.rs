@@ -65,15 +65,11 @@ pub fn mask_settings_with(mut settings: BackendSettings, replaced: &BTreeSet<Str
 
 /// Rust 侧生效的内置拓展：id → 对应的设置项。页面侧的内置拓展由页面运行时卸下，不在这里。
 pub const RUST_SIDE_BUILTINS: &[&str] = &[
-    "reported-usage-compaction",
-    "reasoning-collapse",
     "history-turn-recovery",
 ];
 
 fn switch_off(settings: &mut BackendSettings, id: &str) {
     match id {
-        "reported-usage-compaction" => settings.codex_app_reported_usage_compaction = false,
-        "reasoning-collapse" => settings.codex_app_third_party_reasoning_collapse = false,
         "history-turn-recovery" => settings.codex_app_history_turn_recovery = false,
         _ => {}
     }

@@ -193,13 +193,6 @@
     installStyle();
     installCodexServiceTierDispatcherPatch();
     installCodexAppServerClientPrototypePatch();
-    installCodexRemoteSessionRecoveryListener();
-    if (window.__codexPlusRemoteSessionRecoveryDispatcher) {
-      installCodexRemoteSessionDispatcherSubscription(
-        window.__codexPlusRemoteSessionRecoveryDispatcher,
-        "existing-renderer"
-      );
-    }
     // 拓展注册的图标栏入口也在这里补（见 installCodexPlusNavigationEntries）。
     installCodexPlusNavigationEntries();
     // 输入区 footer 会随会话切换、首页与对话页切换而重建，拓展的输入区按钮每轮补一次（按指纹幂等）。
@@ -212,51 +205,9 @@
     scheduleBackendHeartbeat();
   }
 
-  // 当前供应商是模型聚合时，按成员判断是否等同于「官登混入 Key」（#2704）：
-  // 成员里既有官方登录、又至少有一个走 API Key 的成员，官方额度用完时仍能经 API 成员发送。
-  // 与后端 active_aggregate_relay_profile 一致：activeAggregateRelayId 为空时取当前供应商 id，
-  // 不一致则视为没有生效的聚合。
-  function officialUsageAggregateMembers(profile) {
-    if (String(profile?.relayMode || "") !== "aggregate") return null;
-    const activeId = String(profile.id || "");
-    const aggregateId = String(codexPlusBackendSettings.activeAggregateRelayId || "").trim() || activeId;
-    if (!aggregateId || aggregateId !== activeId) return null;
-    const aggregates = Array.isArray(codexPlusBackendSettings.aggregateRelayProfiles)
-      ? codexPlusBackendSettings.aggregateRelayProfiles
-      : [];
-    const aggregate = aggregates.find((item) => String(item?.id || "") === aggregateId);
-    if (!aggregate || !Array.isArray(aggregate.members)) return null;
-    const relays = Array.isArray(codexPlusBackendSettings.relayProfiles) ? codexPlusBackendSettings.relayProfiles : [];
-    return aggregate.members
-      .map((member) => relays.find((item) => String(item?.id || "") === String(member?.relayId || "")))
-      .filter((member) => member && String(member.relayMode || "") !== "aggregate");
-  }
-
-  function officialUsageAggregateMixed(profile) {
-    const members = officialUsageAggregateMembers(profile);
-    if (!members) return false;
-    const hasOfficialLogin = members.some((member) => String(member.relayMode || "") === "official");
-    // 官登混入 Key 的成员本身也带 API Key；其余非官方成员都走 API Key。
-    const hasApiKey = members.some((member) => String(member.relayMode || "") !== "official"
-      || member.officialMixApiKey === true);
-    return hasOfficialLogin && hasApiKey;
-  }
-
+  // 「官登混入 Key」时隐藏官方额度提示、解锁发送：供应商配置已从 Codex++ 移除，策略恒为关闭。
   function officialUsagePolicy() {
-    // 新一代设置尚未返回时沿用最后一次真实配置，避免重新注入短暂恢复额度锁。
-    if (!codexPlusBackendSettingsLoaded && officialUsageRuntime.lastPolicy) return officialUsageRuntime.lastPolicy;
-    const profile = codexRemoteSessionActiveProfile();
-    const aggregateMixed = officialUsageAggregateMixed(profile);
-    const gateway = String(profile?.id || "") === "codex-plus-gateway";
-    const official = String(profile?.relayMode || "") === "official" || aggregateMixed || gateway;
-    const mixed = aggregateMixed || gateway || (official && profile?.officialMixApiKey === true);
-    const policy = {
-      official,
-      hideAlerts: mixed,
-      unlockSend: mixed,
-    };
-    if (codexPlusBackendSettingsLoaded) officialUsageRuntime.lastPolicy = policy;
-    return policy;
+    return { official: false, hideAlerts: false, unlockSend: false };
   }
 
   function officialUsagePolicyKey(policy = officialUsagePolicy()) {

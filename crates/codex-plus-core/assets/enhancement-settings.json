@@ -44,28 +44,6 @@
       ]
     },
     {
-      "key": "codexAppThirdPartyReasoningCollapse",
-      "builtin": "reasoning-collapse",
-      "group": "appearance",
-      "control": "bool",
-      "title": "第三方模型回答完自动折叠过程",
-      "description": "给第三方模型的回复补上「最终回答 / 过程」标记，回答完后像官方模型一样把推理和命令过程收起来。只对经过 Codex++ 本地代理或网关的请求生效；个别上游不接受这个标记时请关闭。",
-      "surfaces": [
-        "codex"
-      ]
-    },
-    {
-      "key": "codexAppReportedUsageCompaction",
-      "builtin": "reported-usage-compaction",
-      "group": "chat",
-      "control": "bool",
-      "title": "按上报用量判断压缩（实验）",
-      "description": "仅对 Codex App 和 CLI 中已经经过本地代理的请求生效，按上报用量判断压缩，不改 usage，也不自动启用代理。开关变更在下一次响应后生效；旧会话首次响应前仍可能按原估算触发压缩。",
-      "surfaces": [
-        "codex"
-      ]
-    },
-    {
       "key": "codexAppSessionDelete",
       "builtin": "session-delete",
       "group": "chat",
@@ -207,30 +185,6 @@
       ]
     },
     {
-      "key": "providerSyncEnabled",
-      "group": "chat",
-      "control": "bool",
-      "title": "切换供应商时同步会话归属",
-      "description": "启动前把历史会话的供应商归属批量改写到当前供应商，让不同供应商名下的会话归入当前列表。只改写归属，不删除会话。保存设置后生效。",
-      "masterGated": false,
-      "surfaces": [
-        "manager",
-        "codex"
-      ]
-    },
-    {
-      "key": "threadModelFollowSwitchEnabled",
-      "group": "chat",
-      "control": "bool",
-      "title": "切换模型后旧会话跟随新默认",
-      "description": "切换供应商或默认模型后，下次启动前把仍停在旧默认模型的会话改为新默认；手动选过模型的会话不变。保存设置后生效。",
-      "masterGated": false,
-      "surfaces": [
-        "manager",
-        "codex"
-      ]
-    },
-    {
       "key": "usageHistoryEnabled",
       "group": "ext-permissions",
       "control": "bool",
@@ -248,12 +202,6 @@
       "title": "会话标题中间件",
       "description": "首轮结束后按拓展的 session/title 中间件改会话标题",
       "group": "chat"
-    },
-    {
-      "id": "instance-identity",
-      "title": "多开身份提示",
-      "description": "多开实例顶部显示实例名（用公开拓展接口写成）",
-      "group": "appearance"
     },
     {
       "id": "weixin-desktop-sync",

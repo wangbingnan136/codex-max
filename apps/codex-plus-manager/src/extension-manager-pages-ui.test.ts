@@ -95,12 +95,12 @@ test("行菜单「打开面板」和侧栏入口同一个条件：运行出错�
 
 test("顶替被别的拓展抢先时，行上有警告标签：说清哪一页、被谁抢先", () => {
   const warnBadges = (nodes: Element[]) => nodes.filter((node) => node.type === "CxBadge" && node.props.tone === "warn").map((node) => textOf(node));
-  // 没有冲突：只有来源标签；能力说明里的路由 id 换成了页面名，本地服务的页签带上分组名。
+  // 没有冲突：只有来源标签；能力说明里的路由 id 换成了页面名。
   let nodes = renderRow({ script: extension(), globalEnabled: true, actions, managerPageAvailable: true }).render();
   assert.deepEqual(warnBadges(nodes), []);
   const detail = nodes.find((node) => node.type === "span" && typeof node.props.title === "string" && node.props.title.includes("顶替管理器页面"));
   assert.ok(detail);
-  assert.match(detail.props.title, /顶替管理器页面：用量、本地服务 · 设置/);
+  assert.match(detail.props.title, /顶替管理器页面：用量、设置/);
   // 有冲突：从清单一路算出来的结果交给这一行。
   const first = { ...extension(), key: "user:first", name: "先来的" };
   const second = extension();
@@ -128,22 +128,12 @@ test("顶替被别的拓展抢先时，行上有警告标签：说清哪一页�
   assert.equal(typeof EN_TEMPLATE["顶替「{0}」未生效：已被「{1}」顶替"], "string", "新文案有英文");
 });
 
-test("被顶替的页面仍显示所在分组的页签条", () => {
+test("被顶替的页面有横幅：可以切回内置页面，也能再换回拓展页面", () => {
   const replaced = appText.indexOf("{extensionPageView ?? (<>");
   const head = appText.indexOf('<header className="cx-page-head"');
   assert.ok(head >= 0 && replaced > head);
-  // 「本地服务」的页签条在「拓展页面 ?? 内置页面」那一块的外面、标题行的下面：
-  // 页面被拓展顶替时照常渲染，同组的其它页还能直接切过去。
-  for (const tabs of ["<LocalServiceTabs "]) {
-    const at = appText.indexOf(tabs, head);
-    assert.ok(at > head && at < replaced, `${tabs.trim()} 要在被顶替的那一块外面`);
-    assert.equal(appText.indexOf(tabs, replaced), -1, `${tabs.trim()} 只渲染一处`);
-  }
-  // 页签条覆盖的路由不变：本地服务的几页。
-  assert.match(appText, /\{isLocalServiceRoute\(route\) \? <LocalServiceTabs /);
-  // 横幅跟着页面，在页签条下面：「使用拓展页面」在页签条之后，「查看内置页面」在拓展页面容器里。
   const restorable = appText.indexOf("{restorableOverride ? (", head);
-  assert.ok(restorable > appText.indexOf("<LocalServiceTabs ", head) && restorable < replaced);
+  assert.ok(restorable > head && restorable < replaced);
   assert.match(appText, /<div className="extension-page-host">\n\s*\{overridingPage \? \(\n\s*<div className="extension-page-banner">/);
   assert.match(appText, /\$\{restorableOverride \? "has-override-banner" : ""\}/);
 });

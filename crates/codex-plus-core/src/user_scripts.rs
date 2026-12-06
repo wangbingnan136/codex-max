@@ -2414,26 +2414,26 @@ const EXTENSION_MANAGER_PAGE_MAX_BYTES: u64 = 1024 * 1024;
 
 /// 管理器里能被拓展页面顶替的内置页面（管理器的路由 id）。「万物皆拓展」「启动急救」「设置」三页不开放：
 /// 它们是停用、改回拓展的入口，顶替后可能回不去。被顶替的页面上方仍有「查看内置页面」。
-/// [`MANAGER_RETIRED_PAGES`] 里的旧 id 仍留在这里，只为老清单不报错。
+/// [`MANAGER_RETIRED_PAGES`] 里的旧 id 写在清单里也不报错，但不再顶替任何页面。
 pub const MANAGER_REPLACEABLE_PAGES: &[&str] = &[
-    "gatewayProviders", "gateway", "gatewayRouting", "gatewaySettings",
-    "overview", "relay", "multiLaunch", "relayEnvironment", "weixin",
-    "pluginMarket", "recommendations", "agentCache", "agentCollaboration",
+    "overview", "weixin", "pluginMarket", "agentCache", "agentCollaboration",
 ];
 /// 已经并进别的页面或已删除的旧 id（代理设置并进「连接与供应商」、推荐内容并进首页、皮肤急救并进「启动急救」、
-/// Claude 增强页、总览、用量 / 请求日志、会话、MCP、Skills、Computer Use 已删除）。
+/// Claude 增强页、总览、用量 / 请求日志、会话、MCP、Skills、Computer Use、供应商、本地服务、多开已删除）。
 /// 清单里写了不报错，但也不再顶替任何页面：不记进 `replaces`，界面上就不会声称它顶替了什么。
 pub const MANAGER_RETIRED_PAGES: &[&str] = &[
     "relayEnvironment", "recommendations", "dreamSkin", "claude",
     "hub", "gatewayUsage", "requestLog", "sessions", "context", "skills", "computerUse",
+    "relay", "multiLaunch", "gateway", "gatewayProviders", "gatewayRouting", "gatewaySettings",
 ];
 /// 拓展的设置页 / 管理器面板经 `codexPlusManager.call(route, payload)` 能调的数据路由（还要清单声明）。
 pub const EXTENSION_PAGE_ROUTES: &[&str] = &[];
 /// 拓展页面经 `codexPlusManager.data(name, params)` 能读的管理器数据（都是只读、不含凭据）。
-pub const MANAGER_DATA_SOURCES: &[&str] = &[
-    "requestFlow", "requestLogs", "gatewayUsage", "localSessions",
-    "gatewayProviders", "gatewayRouting", "gatewayHealth", "gatewayQuota",
-    "installedPlugins", "agentCollaboration",
+pub const MANAGER_DATA_SOURCES: &[&str] = &["localSessions", "installedPlugins", "agentCollaboration"];
+/// 已删除的数据出口（请求流、请求日志、用量、网关、已装 Skills）：老清单里写了不报错，读不到数据。
+pub const MANAGER_RETIRED_DATA_SOURCES: &[&str] = &[
+    "requestFlow", "requestLogs", "gatewayUsage", "gatewayProviders", "gatewayRouting",
+    "gatewayHealth", "gatewayQuota", "installedSkills",
 ];
 /// 拓展页面的侧栏分组。
 pub const MANAGER_NAV_GROUPS: &[&str] = &["gateway", "management", "tools"];
@@ -2533,7 +2533,8 @@ fn parse_extension_manager_page(
         let mut list: Vec<String> = Vec::new();
         for item in items {
             let name = item.as_str().with_context(|| format!("manager.{key} 只能是字符串数组"))?;
-            let retired = key == "replaces" && MANAGER_RETIRED_PAGES.contains(&name);
+            let retired = (key == "replaces" && MANAGER_RETIRED_PAGES.contains(&name))
+                || (key == "data" && MANAGER_RETIRED_DATA_SOURCES.contains(&name));
             if !allowed.contains(&name) && !retired {
                 anyhow::bail!("manager.{key} 里的 {name} 不认识（可用：{}）", allowed.join("、"));
             }
@@ -2545,7 +2546,8 @@ fn parse_extension_manager_page(
     };
     let mut replaces = names("replaces", MANAGER_REPLACEABLE_PAGES)?;
     replaces.retain(|id| !MANAGER_RETIRED_PAGES.contains(&id.as_str()));
-    let data = names("data", MANAGER_DATA_SOURCES)?;
+    let mut data = names("data", MANAGER_DATA_SOURCES)?;
+    data.retain(|name| !MANAGER_RETIRED_DATA_SOURCES.contains(&name.as_str()));
     Ok(Some(ExtensionManagerPage { path, title, nav, icon, replaces, data }))
 }
 

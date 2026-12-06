@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AppSelect } from "./AppSelect";
 import { CxBanner, CxCard, CxRow, CxSection } from "./cx-layout";
-import { Switch } from "./gateway-ui";
+import { Switch } from "./shared-ui";
 import { appConfirm } from "./app-dialog";
 import { t, tf } from "./i18n";
 

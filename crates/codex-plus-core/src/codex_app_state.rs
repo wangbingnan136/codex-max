@@ -253,41 +253,6 @@ pub fn prune_stale_recent_model_configurations(
     Ok(removed)
 }
 
-/// 切换/启动流程调用的非致命包装：按当前活动供应商公布的模型集合清理残留引用，
-/// 并把结果写进诊断日志。任何失败都只记录，不阻断切换或启动。
-pub fn prune_stale_model_references_after_switch_nonfatal(
-    home: &Path,
-    settings: &crate::settings::BackendSettings,
-    source: &str,
-) {
-    let valid_models = crate::model_catalog::active_published_model_ids(settings);
-    if valid_models.is_empty() {
-        return;
-    }
-    match prune_stale_recent_model_configurations(home, &valid_models) {
-        Ok(0) => {}
-        Ok(removed) => {
-            let _ = crate::diagnostic_log::append_diagnostic_log(
-                "codex_app_state.pruned_stale_models",
-                json!({
-                    "source": source,
-                    "removed": removed,
-                    "publishedModelCount": valid_models.len(),
-                }),
-            );
-        }
-        Err(error) => {
-            let _ = crate::diagnostic_log::append_diagnostic_log(
-                "codex_app_state.prune_stale_models_failed",
-                json!({
-                    "source": source,
-                    "error": error.to_string(),
-                }),
-            );
-        }
-    }
-}
-
 fn load_global_state(home: &Path) -> anyhow::Result<Option<Map<String, Value>>> {
     let path = state_path(home);
     if !path.exists() {

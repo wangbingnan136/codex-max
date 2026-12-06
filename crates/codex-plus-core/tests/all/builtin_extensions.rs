@@ -75,48 +75,6 @@ fn builtins_with_a_setting_use_that_setting_as_their_switch() {
 }
 
 #[test]
-fn reported_usage_compaction_defaults_off_and_persists_without_enabling_proxy() {
-    use codex_plus_core::settings::BackendSettings;
-    let defaults = BackendSettings::default();
-    assert!(!defaults.codex_app_reported_usage_compaction);
-    let legacy: BackendSettings = serde_json::from_value(json!({})).unwrap();
-    assert!(!legacy.codex_app_reported_usage_compaction);
-    let imported: BackendSettings =
-        serde_json::from_value(json!({"codexAppReportedUsageCompaction": true})).unwrap();
-    assert!(imported.codex_app_reported_usage_compaction);
-    assert_eq!(serde_json::to_value(imported).unwrap()["codexAppReportedUsageCompaction"], true);
-
-    let temp = tempfile::tempdir().unwrap();
-    let manager = manager(temp.path());
-    let before = settings(temp.path());
-    assert_eq!(builtin(&manager, "reported-usage-compaction")["enabled"], false);
-    assert_eq!(builtin(&manager, "reported-usage-compaction")["setting"], "codexAppReportedUsageCompaction");
-    manager.set_script_enabled("builtin:reported-usage-compaction", true).unwrap();
-    let enabled = settings(temp.path());
-    assert_eq!(enabled["codexAppReportedUsageCompaction"], true);
-    for key in ["relayProfiles", "relayProfilesEnabled", "codexAppAutoTakeover"] {
-        assert_eq!(enabled[key], before[key], "{key} must not change when enabling this experiment");
-    }
-    manager.set_script_enabled("builtin:reported-usage-compaction", false).unwrap();
-    assert_eq!(settings(temp.path())["codexAppReportedUsageCompaction"], false);
-}
-
-#[test]
-fn reported_usage_compaction_is_master_gated_and_yields_to_builtin_replacement() {
-    use codex_plus_core::builtin_takeover::mask_settings_with;
-    use codex_plus_core::settings::BackendSettings;
-    let def = codex_plus_core::settings_catalog::builtin_extension_def("reported-usage-compaction").unwrap();
-    assert!(def.master_gated);
-    assert!(def.replaceable);
-    let mut settings = BackendSettings::default();
-    settings.enhancements_enabled = true;
-    settings.codex_app_reported_usage_compaction = true;
-    let replaced = ["reported-usage-compaction".to_string()].into();
-    assert!(!mask_settings_with(settings.clone(), &replaced).codex_app_reported_usage_compaction);
-    assert!(mask_settings_with(settings, &Default::default()).codex_app_reported_usage_compaction);
-}
-
-#[test]
 fn stale_disable_flags_for_setting_backed_builtins_are_ignored_and_cleared() {
     let temp = tempfile::tempdir().unwrap();
     // 旧版本把会话删除记成停用。
@@ -151,14 +109,14 @@ fn enabled_package_with_replaces_takes_over_a_builtin() {
 fn skipping_extensions_gives_replaced_builtins_back_for_the_whole_session() {
     let temp = tempfile::tempdir().unwrap();
     let manager = manager(temp.path());
-    write_package(temp.path(), "my-fast", json!({ "id": "my-fast", "renderer": "renderer.js", "replaces": ["reported-usage-compaction"] }));
+    write_package(temp.path(), "my-fast", json!({ "id": "my-fast", "renderer": "renderer.js", "replaces": ["history-turn-recovery"] }));
     let replaced = |manager: &UserScriptManager| manager.builtin_extension_state().unwrap()["replacedBy"].clone();
-    assert_eq!(replaced(&manager)["reported-usage-compaction"], "user:my-fast");
+    assert_eq!(replaced(&manager)["history-turn-recovery"], "user:my-fast");
 
     // 等着跳过：启动期读到的就已经是「没被顶替」。
     manager.set_skip_next_start(true).unwrap();
     assert_eq!(replaced(&manager), json!({}));
-    assert!(manager.builtin_extension_active("reported-usage-compaction"));
+    assert!(manager.builtin_extension_active("history-turn-recovery"));
 
     // 页面初始化：空包执行完，标记消费掉，但这一场会话仍然没有拓展。
     assert!(manager.build_initial_bundle().unwrap().contains("mode: \"skipped\""));
@@ -168,11 +126,11 @@ fn skipping_extensions_gives_replaced_builtins_back_for_the_whole_session() {
     assert_eq!(replaced(&manager), json!({}), "标记消费后内置功能也不能被关掉");
 
     // 这一场里拓展要加载进页面时（刷新页面、热重载），注入包里的顶替状态照实下发。
-    assert!(manager.build_enabled_bundle().unwrap().contains(r#""reported-usage-compaction":"user:my-fast""#));
+    assert!(manager.build_enabled_bundle().unwrap().contains(r#""history-turn-recovery":"user:my-fast""#));
 
     // 热重载成功、或下一次启动开始：拓展在跑了，顶替重新算数。
     manager.end_skipped_session().unwrap();
-    assert_eq!(replaced(&manager)["reported-usage-compaction"], "user:my-fast");
+    assert_eq!(replaced(&manager)["history-turn-recovery"], "user:my-fast");
 
     // 正常初始化的页面同样清掉标记。
     manager.settle_initial_load(true, true).unwrap();
@@ -217,40 +175,11 @@ fn rust_side_builtins_can_be_replaced() {
     for id in codex_plus_core::builtin_takeover::RUST_SIDE_BUILTINS {
         assert_eq!(builtin(&manager, id)["replaceable"], true, "{id}");
     }
-    write_package(temp.path(), "compact", json!({ "id": "compact", "renderer": "renderer.js", "replaces": ["reported-usage-compaction"] }));
+    write_package(temp.path(), "compact", json!({ "id": "compact", "renderer": "renderer.js", "replaces": ["history-turn-recovery"] }));
     let inventory = manager.inventory().unwrap();
     let find = |key: &str| inventory["scripts"].as_array().unwrap().iter().find(|item| item["key"] == key).cloned().unwrap();
     assert_eq!(find("user:compact")["error"], "", "{}", find("user:compact"));
-    assert_eq!(manager.builtin_extension_state().unwrap()["replacedBy"]["reported-usage-compaction"], "user:compact");
-}
-
-/// 被顶替的 Rust 侧内置拓展按「关」处理；增强总开关关着时不按顶替处理（拓展这时不加载）。
-#[test]
-fn replaced_rust_side_builtins_are_switched_off_in_effective_settings() {
-    use codex_plus_core::builtin_takeover::{RUST_SIDE_BUILTINS, mask_settings_with};
-    let mut settings = codex_plus_core::settings::BackendSettings::default();
-    settings.enhancements_enabled = true;
-    settings.codex_app_reported_usage_compaction = true;
-    settings.codex_app_third_party_reasoning_collapse = true;
-    let replaced: std::collections::BTreeSet<String> = ["reported-usage-compaction"].iter().map(|id| id.to_string()).collect();
-    let masked = mask_settings_with(settings.clone(), &replaced);
-    assert!(!masked.codex_app_reported_usage_compaction);
-    assert!(masked.codex_app_third_party_reasoning_collapse, "没被顶替的保持原值");
-    settings.enhancements_enabled = false;
-    assert!(mask_settings_with(settings, &replaced).codex_app_reported_usage_compaction);
-    // 每个 Rust 侧内置拓展都有对应的设置项，且被顶替后读成关。
-    for id in RUST_SIDE_BUILTINS {
-        let def = codex_plus_core::settings_catalog::builtin_extension_def(id).unwrap();
-        let setting = def.setting.clone().expect("Rust 侧内置拓展都有设置项");
-        let mut on = codex_plus_core::settings::BackendSettings::default();
-        on.enhancements_enabled = true;
-        let mut value = serde_json::to_value(&on).unwrap();
-        value[&setting] = json!(true);
-        let on: codex_plus_core::settings::BackendSettings = serde_json::from_value(value).unwrap();
-        let only: std::collections::BTreeSet<String> = [id.to_string()].into();
-        let masked = serde_json::to_value(mask_settings_with(on, &only)).unwrap();
-        assert_eq!(masked[&setting], json!(false), "{id} 被顶替后 {setting} 应读成关");
-    }
+    assert_eq!(manager.builtin_extension_state().unwrap()["replacedBy"]["history-turn-recovery"], "user:compact");
 }
 
 #[test]

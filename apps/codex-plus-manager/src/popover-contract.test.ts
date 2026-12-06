@@ -26,7 +26,7 @@ describe("manager popover layer contract", () => {
   // 回归：「点其他地方收不起来 / 多个下拉同时展开」。
   // WKWebView 里点非可聚焦元素不触发 blur，relatedTarget 判定靠不住。
   it("下拉不再用 onBlur + relatedTarget 收", () => {
-    for (const name of ["AppSelect", "ModelReasoningLevelsCell"]) {
+    for (const name of ["AppSelect"]) {
       assert.doesNotMatch(componentSource(name), /relatedTarget/, name);
     }
   });
@@ -51,9 +51,6 @@ describe("manager popover layer contract", () => {
     assert.match(select, /document\.body/);
     assert.doesNotMatch(select, /className="app-select-menu"/);
 
-    const reasoning = componentSource("ModelReasoningLevelsCell");
-    assert.match(reasoning, /app-select-menu app-select-menu-portal relay-reasoning-menu/);
-    assert.match(reasoning, /document\.body/);
   });
 
   it("搜索型下拉同样走 portal 弹层，不再各自维护外点监听", () => {

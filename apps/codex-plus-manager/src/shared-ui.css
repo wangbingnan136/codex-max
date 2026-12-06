@@ -1,0 +1,156 @@
+/* 共用小组件样式：开关、数字输入框、下拉（原网关页样式里留下来的部分）。 */
+
+/* 黑色开关 */
+.gw-switch {
+  flex-shrink: 0;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border: 0;
+  border-radius: 999px;
+  background: hsl(var(--switch-track));
+  cursor: pointer;
+  transition: background-color 0.16s;
+}
+
+.gw-switch span {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: hsl(var(--background));
+  box-shadow: 0 1px 2px hsl(var(--shadow-color) / 0.3);
+  transition: transform 0.16s;
+}
+
+.gw-switch.is-on {
+  background: var(--gw-ink);
+}
+
+.gw-switch.is-on span {
+  transform: translateX(18px);
+}
+
+.gw-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 数字输入：单位放在框里，所有框同宽，右边与开关、下拉对齐 */
+.gw-unit-input {
+  display: inline-flex;
+  align-items: center;
+  width: 150px;
+  height: 34px;
+  padding: 0 12px 0 0;
+  border: 1px solid hsl(var(--input));
+  border-radius: 8px;
+  background: hsl(var(--background));
+  color: var(--gw-mute);
+  font-size: 12.5px;
+  cursor: text;
+}
+
+.gw-unit-input:focus-within {
+  border-color: hsl(var(--primary) / 0.5);
+}
+
+.gw-unit-input input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px 0 12px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--gw-ink);
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* 去掉原生的上下微调箭头 */
+.gw-unit-input input::-webkit-outer-spin-button,
+.gw-unit-input input::-webkit-inner-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+.gw-unit-input span {
+  flex: none;
+}
+
+/* 打包的品牌图标 */
+
+.dark img[data-agent-icon="kimi-code"] {
+  content: url("./assets/providers/kimi-color-dark.svg");
+}
+
+.dark img[data-agent-icon="qoder"],
+.dark img[data-agent-icon="qoder-cn"] {
+  content: url("./assets/providers/qoder-color-dark.svg");
+}
+
+/* 通用 Agent 没有打包图标：圆角方块里放名字首字母，大小跟着图标位的宽高。 */
+.gw-agent-letter {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 0.68em;
+  font-style: normal;
+  font-weight: 650;
+  line-height: 1;
+}
+
+/* 细节微调：开关打开用主题色；供应商行悬停有底色；Agent 图标放在圆角方块里 */
+.shell .gw-switch.is-on {
+  background: hsl(var(--primary));
+}
+.shell .gw-switch.is-on span {
+  background: #fff;
+}
+
+/* 右侧留出刻度数字的位置，柱子不会压到数字。 */
+
+.shell :is(.gw-chart-legend, .gw-chart-tip) i[data-kind="input"] {
+  fill: hsl(var(--primary) / 0.32);
+  background: hsl(var(--primary) / 0.32);
+}
+
+.shell :is(.gw-chart-legend, .gw-chart-tip) i[data-kind="cache"] {
+  fill: hsl(var(--status-success) / 0.55);
+  background: hsl(var(--status-success) / 0.55);
+}
+
+.shell :is(.gw-chart-legend, .gw-chart-tip) i[data-kind="output"] {
+  fill: hsl(var(--primary));
+  background: hsl(var(--primary));
+}
+
+/* 各 Agent 一个色相，深浅主题都分得清（主题的 primary / brand-accent 在深色下都是近白的灰，挨在一起看不出界）。 */
+.shell :is(.gw-usage-agents-bar, .gw-usage-agents-legend) i[data-agent="codex"] {
+  background: hsl(214 72% 56%);
+}
+
+.shell :is(.gw-usage-agents-bar, .gw-usage-agents-legend) i:is([data-agent="claude"], [data-agent="claude-desktop"]) {
+  background: hsl(18 66% 56%);
+}
+
+.shell :is(.gw-usage-agents-bar, .gw-usage-agents-legend) i[data-agent="claude-desktop"] {
+  background: hsl(32 70% 58%);
+}
+
+.shell :is(.gw-usage-agents-bar, .gw-usage-agents-legend) i[data-agent="grok"] {
+  background: hsl(262 42% 62%);
+}
+
+/* 网关弹窗（遮罩 z-index 1000）里打开的下拉（币种、未知模型名等）：下拉菜单挂在 body 上、默认 z-index 240，
+   会被弹窗盖住看不见。弹窗开着时把下拉抬到弹窗之上；用 :has 只在有网关弹窗时生效，权重高于基础规则，与加载顺序无关。 */
+body:has(.gw-modal-backdrop) .app-select-menu-portal {
+  z-index: 1010;
+}
+

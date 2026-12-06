@@ -4,7 +4,7 @@ import { Download, Loader2, RefreshCw, ShieldAlert, ShieldCheck, Star } from "lu
 import { Button } from "@/components/ui/button";
 import { CxBadge, CxBanner, CxCard, CxEmpty, CxSection } from "./cx-layout";
 import { MenuItem } from "./ManagementPages";
-import { Switch } from "./gateway-ui";
+import { Switch } from "./shared-ui";
 import { t, tf } from "./i18n";
 import { ExtensionCard } from "./ExtensionCard";
 import { CurationReviewDialog, useCurationStatus } from "./ExtensionCuration";

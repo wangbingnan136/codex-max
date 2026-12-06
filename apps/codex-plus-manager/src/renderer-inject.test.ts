@@ -730,16 +730,6 @@ function parseSettingsSections(html: string) {
 }
 
 describe("renderer injection header compatibility", () => {
-  it("纯 API 会话使用当前真实 provider，不强行改成 custom", async () => {
-    const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
-
-    assert.doesNotMatch(
-      renderer,
-      /if \(String\(profile\?\.relayMode \|\| ""\) === "pureApi"\) return "custom";/,
-    );
-    assert.match(renderer, /codexPlusBackendSettings\.activeRelayCodexProvider/);
-  });
-
   it("keeps the retired in-place session copy and auto-rename actions out of every menu", async () => {
     const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
 
@@ -1050,47 +1040,6 @@ return (loaded) => { codexPlusBackendSettingsLoaded = loaded; renderCodexPlusMen
     const css = installRendererStyle(renderer)[0].textContent ?? "";
     assert.match(css, /\.codex-plus-settings\s+\.codex-plus-row\[hidden\]\s*\{\s*display:\s*none\s*;/);
     assert.match(css, /\.codex-plus-settings\[data-codex-plus-settings-paged="true"\] > \.codex-plus-settings-group:not\(\[data-active="true"\]\) \{ display: none; \}/);
-  });
-
-  it("rewrites official usage status at the cache boundary instead of scanning alerts", async () => {
-    const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
-    const scanStart = renderer.indexOf("  function scanLightweight()");
-    const scanEnd = renderer.indexOf("  function officialUsagePolicy()", scanStart);
-    assert.ok(scanStart >= 0 && scanEnd > scanStart);
-    const scan = renderer.slice(scanStart, scanEnd);
-
-    assert.doesNotMatch(scan, /syncOfficialUsagePolicy|refreshOfficialUsageAlert/);
-    assert.match(renderer, /typeof nextStatus\.hideOfficialUsageAlert === "boolean"/);
-    assert.match(renderer, /window\.__CODEX_PLUS_HIDE_OFFICIAL_USAGE_ALERT__ = nextStatus\.hideOfficialUsageAlert/);
-    assert.match(renderer, /function syncOfficialUsagePolicy\(\)/);
-    assert.match(renderer, /queryKey\[1\] !== "image-generation"/);
-    assert.match(renderer, /image_generation_limit_reached/);
-    assert.match(renderer, /if \(loaded\) syncOfficialUsagePolicy\(\);/);
-    assert.doesNotMatch(renderer, /officialUsageAlertCards|refreshOfficialUsageAlertVisibility|codex-plus-hide-usage-alert/);
-    assert.doesNotMatch(renderer, /mutationTouchesUsageAlert/);
-    assert.match(renderer, /function isOfficialLowQuotaSidebarCard/);
-    assert.match(renderer, /function isOfficialLowQuotaComposerBanner/);
-    assert.match(renderer, /upsell-banner-title-/);
-    assert.match(renderer, /function isOfficialLowQuotaComposerAside/);
-    assert.match(renderer, /tagName !== "ASIDE"/);
-    assert.match(renderer, /rounded-3xl/);
-    assert.match(renderer, /function syncOfficialUsageWindowMode/);
-    assert.match(renderer, /key === "official-hide"/);
-    assert.match(renderer, /officialUsageWindowObserver\?\.disconnect\(\)/);
-    assert.match(renderer, /officialUsageWindowMarker\}="hidden"/);
-    assert.doesNotMatch(scan, /startOfficialUsageWindowBlock|hideOfficialUsageWindowsWithin/);
-    const policyStart = renderer.indexOf("  function syncOfficialUsagePolicy()");
-    const policyEnd = renderer.indexOf("  if (window.__CODEX_PLUS_TEST_RATE_LIMIT_UNLOCK__)", policyStart);
-    assert.ok(policyStart >= 0 && policyEnd > policyStart);
-    const policy = renderer.slice(policyStart, policyEnd);
-    const sameKey = policy.slice(policy.indexOf("if (key === officialUsagePolicyApplied)"), policy.indexOf("const previous"));
-    assert.match(sameKey, /rewriteCachedOfficialUsage/);
-    assert.doesNotMatch(sameKey, /hideOfficialUsageWindowsWithin|querySelectorAll/);
-    assert.match(renderer, /function codexPlusPublishUsageData/);
-    assert.match(renderer, /unlockSend: mixed/);
-    assert.match(renderer, /limit_reached: false/);
-    assert.doesNotMatch(renderer, /__codexPlusApiQuotaGate/);
-    assert.doesNotMatch(renderer, /installExternalApiQuotaGate|__codexPlusApiQuotaBreakpoint|refreshComposers/);
   });
 
   // issue #2169：HTTP 回落成功不得掩盖桥接通道故障。桥接失败计数独立于后端状态，
@@ -1464,113 +1413,6 @@ describe("renderer injection service tier dispatcher patch", () => {
   });
 });
 
-describe("relay pureApi provider resolution", () => {
-  function providerRuntime(
-    renderer: string,
-    backendSettings: Record<string, unknown>,
-    catalog: Record<string, unknown>,
-    profile: Record<string, unknown>,
-  ) {
-    const start = renderer.indexOf("function codexRelayConfigModelProvider(");
-    const codeStart = renderer.indexOf("function codexRemoteSessionTargetProvider(");
-    const end = renderer.indexOf("\n  function codexRemoteSessionProviderRequestMethod", codeStart);
-    assert.ok(start >= 0 && codeStart >= 0 && end > codeStart);
-    const source = renderer.slice(start, end);
-    const create = new Function(
-      "codexPlusBackendSettings",
-      "codexModelCatalog",
-      "codexRemoteSessionActiveProfile",
-      `${source}\nreturn { codexRelayConfigModelProvider, codexRemoteSessionTargetProvider };`,
-    ) as (
-      backend: Record<string, unknown>,
-      cat: Record<string, unknown>,
-      activeProfile: () => Record<string, unknown>,
-    ) => {
-      codexRelayConfigModelProvider: (configContents: string) => string;
-      codexRemoteSessionTargetProvider: () => string;
-    };
-    return create(backendSettings, catalog, () => profile);
-  }
-
-  it("resolves the real model_provider from a pureApi relay profile instead of hardcoding custom", async () => {
-    const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
-    const runtime = providerRuntime(
-      renderer,
-      {},
-      { codex_model_provider: "deepseek" },
-      { relayMode: "pureApi", configContents: 'model = "deepseek-v4-flash-vision-exp"\nmodel_provider = "deepseek"' },
-    );
-
-    assert.equal(runtime.codexRelayConfigModelProvider('model_provider = "deepseek"'), "deepseek");
-    assert.equal(runtime.codexRemoteSessionTargetProvider(), "deepseek");
-  });
-
-  it("still returns custom for pureApi relays that genuinely declare the custom provider", async () => {
-    const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
-    const runtime = providerRuntime(
-      renderer,
-      {},
-      { codex_model_provider: "custom" },
-      { relayMode: "pureApi", configContents: 'model_provider = "custom"\n[model_providers.custom]' },
-    );
-
-    assert.equal(runtime.codexRemoteSessionTargetProvider(), "custom");
-  });
-
-  it("falls back to custom when a pureApi relay declares no provider", async () => {
-    const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
-    const runtime = providerRuntime(renderer, {}, { codex_model_provider: "" }, { relayMode: "pureApi", configContents: "" });
-
-    assert.equal(runtime.codexRemoteSessionTargetProvider(), "custom");
-  });
-
-  // activeRelayCodexProvider 是全局缓存，切换供应商后可能还留着上一个的值。
-  // pureApi 时优先信 profile 自己的 configContents；profile 没声明就回到
-  // "custom"，不采信这个缓存——cdp_bridge.rs 的 refreshedPureApiResumeProvider
-  // 正是钉这个：陈旧缓存是 stale_custom_provider 时必须仍解析成 custom。
-  it("ignores a possibly stale activeRelayCodexProvider for pureApi relays", async () => {
-    const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
-    const runtime = providerRuntime(
-      renderer,
-      { activeRelayCodexProvider: "stale_custom_provider" },
-      { codex_model_provider: "" },
-      { relayMode: "pureApi", configContents: "" },
-    );
-
-    assert.equal(runtime.codexRemoteSessionTargetProvider(), "custom");
-  });
-
-  // 非 pureApi 才拿 activeRelayCodexProvider 兜底。
-  it("still falls back to activeRelayCodexProvider outside pureApi", async () => {
-    const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
-    const runtime = providerRuntime(
-      renderer,
-      { activeRelayCodexProvider: "deepseek" },
-      { codex_model_provider: "" },
-      { relayMode: "mixedApi", configContents: "" },
-    );
-
-    assert.equal(runtime.codexRemoteSessionTargetProvider(), "deepseek");
-  });
-
-  // profile 自己声明了供应方时，优先级高于全局缓存。
-  it("prefers the profile's own configContents over the cached provider", async () => {
-    const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
-    const runtime = providerRuntime(
-      renderer,
-      { activeRelayCodexProvider: "stale_custom_provider" },
-      { codex_model_provider: "" },
-      { relayMode: "pureApi", configContents: 'model_provider = "deepseek"' },
-    );
-
-    assert.equal(runtime.codexRemoteSessionTargetProvider(), "deepseek");
-  });
-});;
-
-describe("Stepwise generation mode contracts", () => {;;;
-
-});
-
 // issue #2256/#2255：app-server model request patch 的 miss 熔断以前被 provider
 // 重试路径提前 return 绕过，失败变成 250ms 无限重试（每轮全量 fetch 全部 app asset）。
 describe("renderer injection app-server model request patch", () => {
@@ -1651,26 +1493,6 @@ describe("renderer injection app-server model request patch", () => {
 
     assert.equal(harness.sweeps(), 1);
     await harness.settle();
-  });
-
-  it("stops retrying via the provider path once maxMisses is reached", async () => {
-    const harness = appServerPatchRuntime(await readFile(rendererPath, "utf8"), false);
-
-    // 反复 install + settle，让每轮 miss 走完 provider 重试调度。
-    for (let i = 0; i < 40; i += 1) {
-      harness.install();
-      await harness.settle();
-    }
-
-    // 关键回归断言：以前 provider 路径无限重试（40 轮 = 40 次 sweep），
-    // 现在到 maxMisses(8) 就熔断停手。
-    assert.equal(harness.sweeps(), 8);
-    assert.equal(harness.diagnostics().filter((e) => e === "model_app_server_request_patch_not_found").length, 1);
-    assert.deepEqual(harness.diagnostics().at(-1), "model_app_server_request_patch_skipped");
-    const settled = harness.sweeps();
-    harness.install();
-    await harness.settle();
-    assert.equal(harness.sweeps(), settled);
   });
 
   it("keeps working normally when the patch actually lands", async () => {
@@ -1962,7 +1784,8 @@ describe("拓展接口层", () => {
     assert.ok(routes.includes("/cdp/targets"), "CDP 页面列表应开放给拓展");
     assert.ok(routes.includes("/cdp/evaluate"), "CDP evaluate 应开放给拓展");
     assert.ok(routes.includes("/request-log/recent"), "只读的最近请求日志应开放给拓展");
-    for (const route of ["/proxy-status", "/thread-usage-live", "/backend/status", "/settings/public", "/provider-prices/public", "/model-catalog/public"]) {
+    assert.ok(!routes.includes("/provider-prices/public"), "供应商配置价随供应商配置一起移除");
+    for (const route of ["/proxy-status", "/thread-usage-live", "/backend/status", "/settings/public", "/model-catalog/public"]) {
       assert.ok(routes.includes(route), `只读的 ${route} 应开放给拓展`);
     }
     // 原始模型目录带供应商地址与本机路径，拓展只能拿 /model-catalog/public 的脱敏版本。
@@ -1996,7 +1819,7 @@ describe("拓展接口层", () => {
     assert.ok(mount < tail, "挂载点必须位于 IIFE 收尾之前");
   });
 
-  it("生成产物挂载的公开接口能调用供应商配置价且仍拒绝内部写路由", async () => {
+  it("生成产物挂载的公开接口能调用开放路由且仍拒绝内部写路由", async () => {
     const renderer = await readFile(artifactPath, "utf8");
     const routeStart = renderer.indexOf("  const codexPlusExtensionRoutes = new Set([");
     const onceStart = renderer.indexOf("  function codexPlusExtensionCallOnce(", routeStart);
@@ -2010,7 +1833,7 @@ describe("拓展接口层", () => {
     const fakeWindow: { codexPlus?: { call: (route: string) => Promise<unknown> }; __codexSessionDeleteBridge: (route: string, payload: unknown) => Promise<unknown> } = {
       __codexSessionDeleteBridge: async (route, payload) => {
         calls.push([route, payload]);
-        return { providers: [{ id: "p", name: "P", price: null, modelPrices: {} }] };
+        return { status: "ok" };
       },
     };
     new Function("window", `
@@ -2022,10 +1845,8 @@ describe("拓展接口层", () => {
       ${renderer.slice(buildStart, buildEnd)}
       ${mount}
     `)(fakeWindow);
-    assert.deepEqual(await fakeWindow.codexPlus!.call("/provider-prices/public"), {
-      providers: [{ id: "p", name: "P", price: null, modelPrices: {} }],
-    });
-    assert.deepEqual(calls, [["/provider-prices/public", {}]]);
+    assert.deepEqual(await fakeWindow.codexPlus!.call("/backend/status"), { status: "ok" });
+    assert.deepEqual(calls, [["/backend/status", {}]]);
     await assert.rejects(fakeWindow.codexPlus!.call("/settings/set"), /未开放的路由/);
     assert.equal(calls.length, 1);
   });
@@ -2638,7 +2459,7 @@ describe("Codex++ 设置页按设置项清单生成", () => {
     // 能映射到本页 key 的走 setCodexPlusSetting，其余直接写后端字段。
     assert.match(html, /data-codex-plus-setting="capacityAutoRetry"/);
     assert.match(html, /data-codex-plus-setting="markdownExport"/);
-    assert.match(html, /data-codex-backend-setting="providerSyncEnabled"/);
+    assert.match(html, /data-codex-backend-setting="sessionIndexRepairEnabled"/);
     assert.match(html, /data-codex-plus-capacity-retry-interval="true" min="0" max="600"/);
     assert.match(html, /data-codex-plus-conversation-view-width="true" min="320" max="4000" step="10" type="number" value="900"/);
     // 管理器专属项不出现在 Codex 设置页。

@@ -11,15 +11,11 @@ export const APP_SOURCE_FILES = [
   "app-types.ts",
   "app-shared.tsx",
   "routes.ts",
-  "RelayEditor.tsx",
-  "MultiLaunchScreen.tsx",
   "WeixinPage.tsx",
   "ExtensionsPage.tsx",
   "SettingsScreens.tsx",
   "HomeScreen.tsx",
   "AppDialogs.tsx",
-  "RelayScreen.tsx",
-  "CodexConnectionMode.tsx",
   "AppSidebar.tsx",
 ] as const;
 

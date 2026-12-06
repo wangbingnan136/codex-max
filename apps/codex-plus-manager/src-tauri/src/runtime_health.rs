@@ -18,7 +18,6 @@ pub struct RuntimeHealth {
     pub codex_app: ServiceState,
     pub local_server: ServiceState,
     pub debugger: ServiceState,
-    pub protocol_conversion_enabled: Option<bool>,
     /// Codex 在运行，但不是经 Codex++ 启动的（Dock / Finder 等外部启动，没带调试端口），
     /// 增强脚本没有挂载。前端据此提示「重启并挂载」。目前只有 macOS 能精确识别。
     pub codex_unattached: bool,
@@ -35,7 +34,6 @@ impl RuntimeHealth {
             codex_app: state.clone(),
             local_server: state.clone(),
             debugger: state,
-            protocol_conversion_enabled: None,
             codex_unattached: false,
         }
     }
@@ -70,12 +68,9 @@ fn inspect_with(
     helper_check: impl Fn(u16) -> bool,
     debugger_check: impl Fn(u16) -> bool,
 ) -> RuntimeHealth {
-    let proxy_port = codex_plus_core::launcher::required_fixed_helper_port(settings);
-    let server_port = proxy_port
-        .or_else(|| latest.and_then(|s| s.helper_port))
-        .unwrap_or(57321);
+    let server_port = latest.and_then(|s| s.helper_port).unwrap_or(57321);
     let debug_port = latest.and_then(|s| s.debug_port).unwrap_or(9229);
-    let server_required = settings.enhancements_enabled || proxy_port.is_some();
+    let server_required = settings.enhancements_enabled;
     let server_ok = server_required && helper_check(server_port);
     let debugger_ok = debugger_check(debug_port);
     RuntimeHealth {
@@ -118,7 +113,6 @@ fn inspect_with(
                 "Codex 调试端点未连接"
             },
         },
-        protocol_conversion_enabled: Some(proxy_port.is_some()),
         codex_unattached: false,
     }
 }
@@ -175,7 +169,6 @@ fn helper_available_at(address: SocketAddr, port: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_plus_core::settings::{RelayMode, RelayProfile, RelayProtocol};
 
     fn read_helper_request(stream: &mut TcpStream) {
         let mut request = Vec::new();
@@ -206,87 +199,6 @@ mod tests {
         assert_eq!(
             health.local_server.address.as_deref(),
             Some("http://127.0.0.1:57322")
-        );
-    }
-
-    #[test]
-    fn protocol_conversion_checks_its_fixed_port_instead_of_an_old_helper_port() {
-        let profile = RelayProfile {
-            id: "chat".into(),
-            relay_mode: RelayMode::PureApi,
-            protocol: RelayProtocol::ChatCompletions,
-            ..RelayProfile::default()
-        };
-        let settings = BackendSettings {
-            active_relay_id: "chat".into(),
-            relay_profiles: vec![profile],
-            ..BackendSettings::default()
-        };
-        let fixed = codex_plus_core::protocol_proxy::protocol_proxy_port();
-        let other = if fixed == 57322 { 57323 } else { 57322 };
-        let latest = LaunchStatus {
-            helper_port: Some(other),
-            ..LaunchStatus::default()
-        };
-        let probed_ports = std::cell::RefCell::new(Vec::new());
-        let health = inspect_with(
-            &settings,
-            Some(&latest),
-            true,
-            |port| {
-                probed_ports.borrow_mut().push(port);
-                port == other
-            },
-            |_| true,
-        );
-        assert_eq!(health.local_server.status, "stopped");
-        assert_eq!(health.debugger.status, "connected");
-        assert_eq!(health.protocol_conversion_enabled, Some(true));
-        assert_eq!(*probed_ports.borrow(), vec![fixed]);
-        assert!(
-            health
-                .local_server
-                .address
-                .unwrap()
-                .contains(&fixed.to_string())
-        );
-    }
-
-    #[test]
-    fn protocol_conversion_flag_is_independent_from_server_availability() {
-        let profile = RelayProfile {
-            id: "direct".into(),
-            relay_mode: RelayMode::PureApi,
-            ..RelayProfile::default()
-        };
-        let settings = BackendSettings {
-            active_relay_id: "direct".into(),
-            relay_profiles: vec![profile],
-            enhancements_enabled: false,
-            ..BackendSettings::default()
-        };
-        let server_enabled = BackendSettings {
-            enhancements_enabled: true,
-            ..settings.clone()
-        };
-        let running = inspect_with(&server_enabled, None, true, |_| true, |_| false);
-        assert_eq!(running.local_server.status, "running");
-        assert_eq!(running.protocol_conversion_enabled, Some(false));
-        let stopped = inspect_with(&server_enabled, None, true, |_| false, |_| false);
-        assert_eq!(stopped.local_server.status, "stopped");
-        assert_eq!(stopped.protocol_conversion_enabled, Some(false));
-        let health = inspect_with(
-            &settings,
-            None,
-            false,
-            |_| panic!("disabled helper should not be checked"),
-            |_| false,
-        );
-        assert_eq!(health.local_server.status, "disabled");
-        assert_eq!(health.protocol_conversion_enabled, Some(false));
-        assert_eq!(
-            RuntimeHealth::unavailable().protocol_conversion_enabled,
-            None
         );
     }
 

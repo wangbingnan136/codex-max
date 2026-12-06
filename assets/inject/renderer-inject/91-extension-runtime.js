@@ -364,52 +364,6 @@
     return manager.forHost(hostId);
   }
 
-  function installCodexThreadContextObserver() {
-    if (!codexPerModelContextEnabled()) return;
-    const state = window.__codexPlusThreadContextObserver
-      ||= { pending: null, subscription: null, handle: null, retryAt: 0 };
-    if (state.pending || state.handle || Date.now() < state.retryAt) return state.pending;
-    state.pending = (async () => {
-      const client = await codexPlusAppServerClient("local");
-      if (!codexPerModelContextEnabled()) return;
-      const subscription = client.subscribe({
-        type: "notification",
-        key: { hostId: "local" },
-        methods: ["thread/tokenUsage/updated"],
-        listener: ({ params }) => {
-          const size = params?.tokenUsage?.modelContextWindow;
-          if (typeof params?.threadId !== "string" || !Number.isSafeInteger(size) || size <= 0) return;
-          const observed = window.__codexPlusObservedContextWindows ||= new Map();
-          observed.set(params.threadId, size);
-          if (observed.size > 256) observed.delete(observed.keys().next().value);
-        },
-      });
-      state.subscription = subscription;
-      const handle = await subscription;
-      state.handle = handle;
-      handle.onRpcBroken(() => {
-        if (state.handle !== handle) return;
-        state.handle = null;
-        state.subscription = null;
-        state.retryAt = Date.now() + 5000;
-        handle[Symbol.dispose]();
-        subscription[Symbol.dispose]();
-        sendCodexPlusDiagnostic("thread_context_observer_disconnected", {});
-      });
-    })().catch((error) => {
-      state.retryAt = Date.now() + 5000;
-      state.subscription?.[Symbol.dispose]();
-      state.subscription = null;
-      state.handle = null;
-      sendCodexPlusDiagnostic("thread_context_observer_failed", {
-        errorMessage: String(error?.message || error),
-      });
-    }).finally(() => {
-      state.pending = null;
-    });
-    return state.pending;
-  }
-
   /** 把 append 的条目整理成 app-server 的 ResponseItem：字符串当作用户消息，{ role, text } 按角色转成消息。 */
   function codexPlusSessionItem(entry) {
     if (typeof entry === "string") return { type: "message", role: "user", content: [{ type: "input_text", text: entry }] };
@@ -502,9 +456,6 @@
     if (!codexPlusServices.has("themes") && typeof codexPlusThemesService === "function") codexPlusProvideService("themes", codexPlusThemesService(), "builtin");
     if (!codexPlusServices.has("sessions")) codexPlusProvideService("sessions", codexPlusSessionsService(), "builtin");
     if (!codexPlusServices.has("sessionQuery")) codexPlusProvideService("sessionQuery", codexPlusSessionQueryService(), "builtin");
-    if (!codexPlusServices.has("sessionContext")) {
-      codexPlusProvideService("sessionContext", codexSessionContextService(), "builtin");
-    }
     // 全局的多语言服务：写成 inject: ["locale"] 的拓展也能用（ctx.locale 是按实例自动撤销的同一套接口）。
     if (!codexPlusServices.has("locale")) {
       codexPlusProvideService("locale", Object.freeze({
@@ -1250,14 +1201,6 @@
         backendPolling = false;
       }
     };
-    // 调模型：经 Codex++ 协议代理用当前供应商（不跑拓展网关中间件）。
-    const llm = Object.freeze({
-      complete(options) {
-        const payload = typeof options === "string" ? { input: options } : options ?? {};
-        return backendBridge("/extensions/llm/complete", payload).then((result) => result.result);
-      },
-      listModels: () => backendBridge("/extensions/llm/models", {}).then((result) => result.result),
-    });
     const backend = {
       call(method, params = null, callOptions = {}) {
         const timeoutMs = Number.isFinite(callOptions.timeout) ? Number(callOptions.timeout) : undefined;
@@ -1307,7 +1250,6 @@
         return true;
       },
       backend,
-      llm,
       get themes() {
         return codexPlusServices.get("themes")?.value;
       },

@@ -67,7 +67,7 @@ test("retired enhancements have no settings, navigation or command references in
 });
 
 // 管理器里只留增强总开关和会话维护页的两个开关；其余都在 Codex 的 Codex++ 设置页里。
-const MANAGER_KEYS = ["enhancementsEnabled", "sessionIndexRepairEnabled", "providerSyncEnabled", "threadModelFollowSwitchEnabled"];
+const MANAGER_KEYS = ["enhancementsEnabled", "sessionIndexRepairEnabled"];
 
 test("the manager keeps only the master switch and session maintenance; everything else is Codex-only", () => {
   const managerKeys = enhancementCatalog.items.filter((item) => item.surfaces.includes("manager")).map((item) => item.key);

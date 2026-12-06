@@ -5,10 +5,8 @@ pub mod commands;
 mod extension_community_commands;
 mod extension_curation_commands;
 mod extension_publish_commands;
-mod gateway_commands;
 pub mod install;
 mod lightweight;
-mod provider_lookup_commands;
 mod remote_control_commands;
 mod runtime_health;
 mod shutdown_watchdog;
@@ -34,7 +32,6 @@ const TRAY_MENU_SHOW: &str = "tray_show_main";
 const TRAY_MENU_QUIT: &str = "tray_quit_app";
 const MANAGER_NAVIGATION_EVENT: &str = "manager-navigation-requested";
 /// 网页链接存下待确认的供应商导入 / 一键换肤后通知界面读取。
-const PENDING_IMPORT_CHANGED_EVENT: &str = "manager-pending-import-changed";
 
 pub(crate) fn app_is_exiting() -> bool {
     APP_EXITING.load(Ordering::SeqCst)
@@ -85,11 +82,6 @@ pub fn run_extension_host_call() -> i32 {
 /// 「对话造拓展」MCP：由 Codex 以 `--codex-plus-extension-mcp` 拉起的 stdio 进程。
 pub fn run_extension_creator_mcp(args: &[std::ffi::OsString]) -> anyhow::Result<()> {
     extension_creator_commands::run_mcp(args)
-}
-
-/// 卸载清理：把走网关的 Agent 恢复成直连（见 [`gateway_commands::restore_for_uninstall`]）。
-pub fn restore_gateway_for_uninstall() {
-    gateway_commands::restore_for_uninstall();
 }
 
 pub fn run() {
@@ -146,14 +138,7 @@ pub fn run() {
             );
         }
     });
-    if let Ok(settings) = codex_plus_core::settings::SettingsStore::default().load() {
-        codex_plus_launcher::sync_usage_history_capture();
-        // 请求体上限是运行期策略：管理器启动即按设置应用，之后启动的 helper 直接继承，
-        // 不必等完整启动流程。环境变量仍由 launcher 侧统一优先。
-        codex_plus_core::launcher::set_http_body_limit_bytes(
-            settings.helper_max_request_body_bytes(),
-        );
-    }
+    codex_plus_launcher::sync_usage_history_capture();
     let show_update = commands::startup_should_show_update();
     let autostart = std::env::args().any(|arg| arg == "--autostart");
     let start_minimized = autostart && codex_plus_core::watcher::watcher_start_minimized();
@@ -169,17 +154,13 @@ pub fn run() {
             };
             build_main_window(app.handle(), url, !start_minimized)?;
             install_tray(app)?;
-            gateway_commands::set_app_handle(app.handle().clone());
             // Codex 钩子的分发条目里写的是程序绝对路径：程序换了位置（更新、换安装目录）后
             // 旧条目会指向不存在的路径，启动时按当前程序与拓展同步一次。没有拓展钩子时只读不写。
             tauri::async_runtime::spawn_blocking(|| {
                 codex_plus_core::extension_hooks::sync_default(&commands::default_user_script_manager());
             });
             codex_plus_core::settings::set_external_settings_change_listener(
-                || {
-                    codex_plus_launcher::sync_usage_history_capture();
-                    gateway_commands::notify_settings_changed();
-                },
+                codex_plus_launcher::sync_usage_history_capture,
             );
             if start_minimized {
                 set_manager_activation_policy(app.handle(), false);
@@ -201,10 +182,6 @@ pub fn run() {
                 app.handle().clone(),
                 start_codex_at_login || start_codex_on_open,
             );
-            // 网关模式：有 Agent 走网关时常驻 helper 必须在线。后台线程里跑，
-            // WSL 网卡查询与监听绑定不拖慢窗口出现。
-            gateway_commands::start_from_saved_state_in_background();
-            gateway_commands::start_model_watch();
             // 自动接管官方 App（默认关闭）：设置里开着才起守护线程。
             auto_takeover::start_supervisor();
             Ok(())
@@ -221,109 +198,13 @@ pub fn run() {
             commands::load_overview,
             commands::codex_app_running,
             commands::launch_codex_plus,
-            commands::launch_codex_multi_instance,
-            commands::list_codex_multi_instances,
-            commands::stop_codex_multi_instance,
-            commands::restart_codex_multi_instance,
-            commands::list_codex_multi_instance_options,
-            commands::set_codex_multi_instance_windows_sandbox,
             commands::restart_codex_plus,
             commands::stop_codex_plus,
             commands::load_settings,
             remote_control_commands::remote_control_request,
             remote_control_commands::chat_robot_request,
-            commands::load_request_logs,
-            commands::load_request_flow,
             commands::save_settings,
             commands::list_tools,
-            commands::test_vlm,
-            provider_lookup_commands::fetch_provider_models,
-            provider_lookup_commands::lookup_model_prices,
-            gateway_commands::load_gateway,
-            gateway_commands::save_gateway_binding,
-            gateway_commands::preview_gateway_disconnect,
-            gateway_commands::disable_gateway_binding,
-            gateway_commands::disable_gateway_binding_full_switch,
-            gateway_commands::use_gateway_own_model,
-            gateway_commands::use_claude_code_pool_provider,
-            gateway_commands::save_gateway_own_models_shown,
-            gateway_commands::set_gateway_pool_member,
-            gateway_commands::rotate_gateway_token,
-            gateway_commands::reset_gateway_model_selections,
-            gateway_commands::save_gateway_model_suffix,
-            gateway_commands::save_gateway_local_login_discovery,
-            gateway_commands::save_gateway_responses_websocket,
-            gateway_commands::scan_gateway_local_logins,
-            gateway_commands::save_gateway_auto_group,
-            gateway_commands::save_gateway_auto_group_settings,
-            gateway_commands::reorder_gateway_auto_group_members,
-            gateway_commands::set_gateway_auto_group_enabled,
-            gateway_commands::save_gateway_auto_models,
-            gateway_commands::save_gateway_favorites,
-            gateway_commands::save_gateway_options,
-            gateway_commands::load_gateway_port,
-            gateway_commands::save_gateway_port,
-            gateway_commands::save_gateway_subagent_model_policy,
-            gateway_commands::reset_gateway_key_health,
-            gateway_commands::create_gateway_provider,
-            gateway_commands::update_gateway_provider,
-            gateway_commands::get_native_auth_state,
-            gateway_commands::set_native_auth_account,
-            gateway_commands::set_codex_login_identity,
-            gateway_commands::add_gateway_provider_key,
-            gateway_commands::remove_gateway_provider_account,
-            gateway_commands::set_gateway_provider_rotation,
-            gateway_commands::set_gateway_credential_settings,
-            gateway_commands::set_gateway_credential_order,
-            gateway_commands::replace_gateway_provider_key,
-            gateway_commands::delete_gateway_provider_key,
-            gateway_commands::test_gateway_provider,
-            gateway_commands::cancel_gateway_provider_test,
-            gateway_commands::refresh_gateway_reset_credits,
-            gateway_commands::consume_gateway_reset_card,
-            gateway_commands::abandon_gateway_reset_operation,
-            gateway_commands::delete_gateway_provider,
-            gateway_commands::preview_gateway_provider_models_sync,
-            gateway_commands::apply_gateway_provider_models_sync,
-            gateway_commands::preview_gateway_provider_meta_sync,
-            gateway_commands::apply_gateway_provider_windows_sync,
-            gateway_commands::apply_gateway_provider_reasoning_sync,
-            gateway_commands::save_gateway_provider_models,
-            gateway_commands::refresh_gateway_quota,
-            gateway_commands::load_gateway_quota_history,
-            gateway_commands::sync_gateway_provider_prices,
-            gateway_commands::set_gateway_provider_enabled,
-            gateway_commands::reorder_gateway_providers,
-            gateway_commands::save_gateway_group,
-            gateway_commands::save_gateway_group_settings,
-            gateway_commands::reorder_gateway_group_members,
-            gateway_commands::set_gateway_group_enabled,
-            gateway_commands::delete_gateway_group,
-            gateway_commands::reveal_gateway_agent_config,
-            gateway_commands::read_agent_config,
-            gateway_commands::save_agent_config,
-            gateway_commands::read_relay_common_config,
-            gateway_commands::load_gateway_usage,
-            gateway_commands::load_gateway_balances,
-            gateway_commands::probe_gateway_provider_billing,
-            gateway_commands::login_gateway_chatgpt,
-            gateway_commands::start_gateway_copilot_login,
-            gateway_commands::finish_gateway_copilot_login,
-            gateway_commands::login_gateway_grok,
-            gateway_commands::start_gateway_subscription_login,
-            gateway_commands::finish_gateway_subscription_login,
-            gateway_commands::login_gateway_chatgpt_api,
-            gateway_commands::cancel_gateway_login,
-            gateway_commands::gateway_login_url,
-            gateway_commands::import_gateway_providers,
-            gateway_commands::save_gateway_provider_extras,
-            gateway_commands::save_gateway_provider_limits,
-            gateway_commands::save_gateway_provider_newapi_access,
-            gateway_commands::save_gateway_provider_windows,
-            gateway_commands::save_gateway_provider_metadata,
-            gateway_commands::gateway_provider_reasoning,
-            gateway_commands::save_gateway_image_model,
-            gateway_commands::save_gateway_image_inline,
             lightweight::lightweight_mode_enabled,
             lightweight::set_lightweight_mode_enabled,
             lightweight::main_window_release_when_hidden,
@@ -336,15 +217,6 @@ pub fn run() {
             commands::weixin_connect_start,
             commands::weixin_connect_stop,
             commands::find_desktop_codex_cli,
-            commands::query_builtin_model_metadata,
-            commands::builtin_model_metadata_index,
-            commands::load_ccs_providers,
-            commands::import_ccs_providers,
-            commands::load_magpie_providers,
-            commands::import_magpie_providers,
-            commands::load_pending_provider_import,
-            commands::confirm_pending_provider_import,
-            commands::dismiss_pending_provider_import,
             commands::list_local_sessions,
             commands::refresh_script_market,
             commands::list_native_installed_plugins,
@@ -377,11 +249,6 @@ pub fn run() {
             commands::set_watcher_start_minimized,
             commands::set_watcher_start_codex,
             commands::set_watcher_start_codex_on_open,
-            commands::load_relay_proxy,
-            commands::load_relay_proxies,
-            commands::set_relay_proxy,
-            commands::load_relay_feature,
-            commands::set_relay_feature,
             // 自动接管官方 App：前端 invoke 找不到命令时是运行期静默失败，
             // 没有编译期兜底，所以这三个必须注册在这里（契约测试会守）。
             commands::load_auto_takeover_state,
@@ -397,25 +264,9 @@ pub fn run() {
             commands::set_settings_path,
             commands::reset_settings_path,
             commands::reset_settings,
-            commands::read_relay_files,
-            commands::check_env_conflicts,
-            commands::check_relay_environment,
-            commands::remove_env_conflicts,
-            commands::save_relay_file,
             commands::write_diagnostic_event,
-            commands::backfill_relay_profile_from_live,
             commands::read_live_context_entries,
-            commands::sync_live_context_entries,
             commands::apply_context_entry,
-            commands::extract_relay_common_config,
-            commands::test_relay_profile,
-            commands::diagnose_relay_profile,
-            commands::fetch_relay_profile_models,
-            commands::probe_relay_billing,
-            commands::switch_relay_profile,
-            commands::apply_relay_injection,
-            commands::apply_pure_api_injection,
-            commands::clear_relay_injection,
             manager_exit_app,
             manager_hide_to_tray,
             update_tray_labels
@@ -468,10 +319,6 @@ pub fn run() {
                                 serde_json::json!({ "message": error.to_string() }),
                             );
                         }
-                        // 常驻本地代理只在 Codex++ 退出时停止；Codex 会话结束
-                        // 不会关它（见 core::resident_helper）。
-                        gateway_commands::restore_for_exit();
-                        codex_plus_core::resident_helper::stop_resident_helper();
                         // 远程控制服务停掉侧车 app-server，别留孤儿进程。
                         codex_plus_core::remote_control::shutdown();
                         SHUTDOWN_COMPLETE.store(true, Ordering::SeqCst);
@@ -481,15 +328,6 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             match event {
-                tauri::RunEvent::Opened { urls } => {
-                    for url in urls {
-                        if handle_provider_import_url(url.as_str()) {
-                            show_main_window(app_handle);
-                            // 界面收到后读一次待确认导入并弹确认框（不再轮询）。
-                            let _ = app_handle.emit(PENDING_IMPORT_CHANGED_EVENT, ());
-                        }
-                    }
-                }
                 tauri::RunEvent::Reopen { .. } => {
                     show_main_window(app_handle);
                 }
@@ -506,37 +344,6 @@ pub fn run() {
                     "error": error.to_string()
                 }),
             );
-        }
-    }
-}
-
-/// 网页导入链接（codexplusplus://v1/import/provider?…）：存为待确认导入，界面读到后弹出确认框。
-/// Windows 从启动参数传进来（新进程存好后唤起已有窗口，界面在窗口获得焦点时读取），
-/// macOS 由系统的「打开 URL」事件送达（应用已在运行时也走这里，随后发 `PENDING_IMPORT_CHANGED_EVENT`）。
-pub fn handle_provider_import_url(url: &str) -> bool {
-    if !url.starts_with("codexplusplus://") {
-        return false;
-    }
-    match codex_plus_core::provider_import::save_pending_provider_import_from_url(url) {
-        Ok(request) => {
-            let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                "manager.provider_import_url.pending",
-                serde_json::json!({
-                    "name": request.name,
-                    "baseUrl": request.base_url,
-                    "target": request.target
-                }),
-            );
-            true
-        }
-        Err(error) => {
-            let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                "manager.provider_import_url.failed",
-                serde_json::json!({
-                    "error": error.to_string()
-                }),
-            );
-            false
         }
     }
 }

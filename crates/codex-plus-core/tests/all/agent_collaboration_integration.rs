@@ -165,39 +165,6 @@ fn inline_tables_remain_valid_and_existing_matching_arguments_keep_comments() {
 }
 
 #[test]
-fn managed_registration_survives_the_existing_relay_apply_path() {
-    let home = tempfile::tempdir().unwrap();
-    let state = home.path().join("state");
-    let managed = integration::upsert_managed_context("", &executable(), &state).unwrap();
-    // 接入保存进 relay_context_config_contents 后，既有 apply 流程负责重新合并它。
-    codex_plus_core::relay_config::apply_relay_files_to_home_with_context(
-        home.path(),
-        "model = \"first\"\n",
-        "{}",
-        &managed,
-        "",
-        "",
-    )
-    .unwrap();
-    codex_plus_core::relay_config::apply_relay_files_to_home_with_context(
-        home.path(),
-        "model = \"second\"\n",
-        "{}",
-        &managed,
-        "",
-        "",
-    )
-    .unwrap();
-    let status = integration::status(home.path(), &executable(), &state).unwrap();
-    assert!(status.registered);
-    let doc = std::fs::read_to_string(home.path().join("config.toml"))
-        .unwrap()
-        .parse::<toml_edit::DocumentMut>()
-        .unwrap();
-    assert_eq!(doc["model"].as_str(), Some("second"));
-}
-
-#[test]
 fn registration_rejects_relative_paths_and_does_not_replace_a_symlinked_config() {
     let home = tempfile::tempdir().unwrap();
     let state = home.path().join("state");

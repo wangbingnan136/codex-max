@@ -29,25 +29,7 @@ type CodexPlusExtensionRoute =
   | "/thread-usage-live"
   | "/backend/status"
   | "/settings/public"
-  | "/provider-prices/public"
   | "/model-catalog/public";
-
-/** 每百万 Token 的网关配置价；0 可能是未填写，也可能是免费。 */
-interface CodexPlusProviderPrice {
-  currency: string;
-  input: number;
-  cachedInput: number;
-  output: number;
-}
-
-interface CodexPlusProviderPrices {
-  providers: Array<{
-    id: string;
-    name: string;
-    price: CodexPlusProviderPrice | null;
-    modelPrices: Record<string, CodexPlusProviderPrice | undefined>;
-  }>;
-}
 
 interface CodexPlusUsageHistoryBreakdown {
   model: string;
@@ -575,15 +557,6 @@ interface CodexPlusSessions {
   compact(id: string): Promise<unknown>;
 }
 
-/** 拓展调模型（经 Codex++ 协议代理，用当前供应商）。 */
-interface CodexPlusLlm {
-  complete(options: string | {
-    input: string | Array<{ role?: "user" | "assistant" | "developer" | "system"; content: string | unknown[] } | string>;
-    model?: string; instructions?: string; reasoningEffort?: string; maxOutputTokens?: number; temperature?: number;
-  }): Promise<{ text: string; model: string | null; usage: Record<string, unknown> | null }>;
-  listModels(): Promise<{ models: Array<{ id: string; name: string | null; contextWindow: number | null }>; default: string | null }>;
-}
-
 interface CodexPlusInputTriggerDefinition {
   /** 符号开头的短前缀，如 "#"、"%"。@ $ / 是 Codex 自己的，注册会报错。 */
   trigger: string;
@@ -647,28 +620,6 @@ interface CodexPlusLocale {
 /** waterfall 中间件：调 next(v) 交给下一个，不调即短路。 */
 type CodexPlusInterceptor<T = unknown> = (value: T, next: (value?: T) => T | Promise<T>) => T | Promise<T>;
 
-interface CodexPlusSessionContextSelection {
-  /** 新会话尚未分配 ID 时为空字符串。 */
-  threadId: string;
-  /** 目录中的完整模型 ID；label 是原生界面的显示名称。 */
-  model: string;
-  label: string;
-  defaultWindow: number;
-  override: number | null;
-  effectiveWindow: number;
-  config: {
-    model_context_window: number;
-    model_auto_compact_token_limit: number;
-  };
-}
-
-interface CodexPlusSessionContext {
-  read(): CodexPlusSessionContextSelection | null;
-  refresh(): Promise<CodexPlusSessionContextSelection | null>;
-  /** null 清除覆盖；applied 已恢复，unchanged 无需恢复，deferred 下次发送前应用。 */
-  set(threadId: string, model: string, value: number | null): Promise<{ status: "applied" | "unchanged" | "deferred" }>;
-}
-
 interface CodexPlusExtensionContext {
   readonly id: string;
   readonly scriptKey: string;
@@ -699,10 +650,6 @@ interface CodexPlusExtensionContext {
   readonly sessionQuery?: CodexPlusSessionQuery;
   /** inject 了 sessions 时可用：新建、分叉、改名、追加条目、发起 / 插话 / 中断一轮、压缩。 */
   readonly sessions?: CodexPlusSessions;
-  /** 仅管理当前本机会话及其所选模型的上下文窗口。 */
-  readonly sessionContext?: CodexPlusSessionContext;
-  /** 调模型。 */
-  readonly llm: CodexPlusLlm;
   /** 主题。 */
   readonly themes: CodexPlusThemes;
   /** 所属生命周期句柄（仅声明了 inject 的拓展）。 */
@@ -711,7 +658,6 @@ interface CodexPlusExtensionContext {
   /** 提供服务：服务名全局唯一，重名抛错；随实例卸载撤销，依赖它的拓展随之卸载。 */
   provide(name: string, value: unknown): CodexPlusDispose;
   /** 取服务，不存在时为 undefined（可选依赖）。 */
-  get(name: "sessionContext"): CodexPlusSessionContext | undefined;
   get<T = unknown>(name: string): T | undefined;
   /** 子作用域：deps 齐全时以子 ctx 调用 apply；服务消失时卸载、回来时重新应用。 */
   inject(deps: CodexPlusInject, apply: (ctx: CodexPlusExtensionContext) => void | Promise<void>): CodexPlusExtensionFiber;
@@ -742,7 +688,7 @@ interface CodexPlusExtensionContext {
   /** 当前打开的 Codex 会话 id；首页、新对话还没有 id 时为空串。 */
   currentSessionId(): string;
 
-  /** 拓展间事件；内置还有 `session/event`、`agent/status`、`theme/change`、`extensions/changed`、`settings/loaded`（`{ reason: "startup" | "heartbeat", changedKeys? }`，心跳时 changedKeys 是这次变了的设置字段名）、`settings/changed`（`{ key, value, persisted }`）、`relayProfile/switched`（`{ previous, profile }`）、`modelCatalog/changed`（`{ profile }`，profile 形状同 `/settings/public` 的 activeProfile）。`codex/*` 是 Codex 会话事件（见 CodexPlusCodexEvent）。内核广播 `extension/apply`、`extension/dispose`，参数为 `{ id, scriptKey }`。`ready` / `dispose` 只属于本实例：apply 完成后 / 卸载时调用。 */
+  /** 拓展间事件；内置还有 `session/event`、`agent/status`、`theme/change`、`extensions/changed`、`settings/loaded`（`{ reason: "startup" | "heartbeat", changedKeys? }`，心跳时 changedKeys 是这次变了的设置字段名）、`settings/changed`（`{ key, value, persisted }`）。`codex/*` 是 Codex 会话事件（见 CodexPlusCodexEvent）。内核广播 `extension/apply`、`extension/dispose`，参数为 `{ id, scriptKey }`。`ready` / `dispose` 只属于本实例：apply 完成后 / 卸载时调用。 */
   on(event: string, handler: (...args: any[]) => void): CodexPlusDispose;
   emit(event: string, ...args: unknown[]): void;
 

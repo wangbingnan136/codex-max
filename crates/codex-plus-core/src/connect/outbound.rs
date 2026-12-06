@@ -257,7 +257,7 @@ pub(super) fn outbound_workspace(workspace: &Path) -> anyhow::Result<PathBuf> {
 fn reject_state_path(path: &Path) -> anyhow::Result<()> {
     let mut states = vec![
         crate::paths::default_app_state_dir(),
-        crate::relay_config::default_codex_home_dir(),
+        crate::codex_home::default_codex_home_dir(),
     ];
     states.extend(
         [
@@ -1047,20 +1047,6 @@ mod tests {
         assert!(permit.check().is_err());
         assert!(fixture.policy.permit("peer").is_err());
         assert!(rebound.permit("peer").is_err());
-    }
-
-    #[test]
-    fn outbound_settings_snapshot_restore_and_missing_file_revoke_permits() {
-        let fixture = SettingsFixture::new();
-        let original = fixture.store.snapshot_raw_bytes().unwrap();
-        fixture.store.update(json!({"weixinConnectAllowFrom": "other"})).unwrap();
-        let permit = fixture.policy.permit("other").unwrap();
-        fixture.store.restore_raw_snapshot(original.as_deref(), &fixture.store.revision().unwrap()).unwrap();
-        assert!(permit.check().is_err());
-        let permit = fixture.policy.permit("peer").unwrap();
-        fixture.store.restore_raw_snapshot(None, &fixture.store.revision().unwrap()).unwrap();
-        assert!(permit.check().is_err());
-        assert!(fixture.policy.permit("peer").is_err());
     }
 
     fn call(thread: &str, turn: &str, id: &str) -> Value {

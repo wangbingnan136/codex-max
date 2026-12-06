@@ -57,7 +57,7 @@ test("标题：设置模式用分类名，Agent 自己的页面和其余页面�
   const entry = functionSource("App");
   assert.match(entry, /settingsEntryKey\r?\n\s*\? settingsEntries\.find\(\(entry\) => entry\.key === settingsEntryKey\)\?\.label/);
   // Agent 自己的页面：Agent 名字在侧栏，标题直接是页面名（概览、内置拓展…）。
-  assert.match(entry, /onAgentPage\r?\n\s*\? routeTitle\(route\)/);
+  assert.match(entry, /\?\.label \?\? routeTitle\(route\)\r?\n\s*: routeTitle\(route\);/);
   assert.match(entry, /<h1 title=\{[^\n]*\}>\{pageTitle\}<\/h1>/);
   assert.match(entry, /const activeToolName = toolEntries\.find/);
 });
@@ -67,7 +67,7 @@ test("使用模式已经取消：页面不再按模式隐藏，也没有顺带�
   assert.doesNotMatch(text, /routeVisible|visibleRoutes|providerRoutes|multiAgentRoutes|providersHidden|singleAgent/);
   assert.match(functionSource("AppSidebar"), /\.flatMap\(\(entry\) => entry\.routes\)/);
   assert.match(text, /if \(!item\) return null;\n\s*if \(item\.tools && !pageVisibleForTool\(item, activeTool\)\) return null;/);
-  assert.match(text, /if \(currentRoute\?\.tools && !pageVisibleForTool\(currentRoute, activeTool\)\) void navigate\(agentHomeRoute\[activeTool\] \?\? "relay"\);/);
+  assert.match(text, /if \(currentRoute\?\.tools && !pageVisibleForTool\(currentRoute, activeTool\)\) void navigate\(agentHomeRoute\[activeTool\] \?\? "userScripts"\);/);
   // 「只用增强功能」会在提交前关闭 relayProfilesEnabled；模式没了，这条写设置的路径也没了。
   assert.doesNotMatch(text, /commitAgentFocusSelection|relayProfilesEnabled: false \}\)/);
   assert.doesNotMatch(text, /relayOffRequested/);

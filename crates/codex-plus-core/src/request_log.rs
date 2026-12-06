@@ -6,9 +6,6 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-#[path = "request_log_context.rs"]
-mod context;
-pub use context::RequestContextSummary;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -154,9 +151,9 @@ pub struct RequestLogEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<RequestUsage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub context_summary: Option<RequestContextSummary>,
+    pub context_summary: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub route: Option<crate::gateway::activity::RouteRecord>,
+    pub route: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_hit_ratio: Option<f64>,
     /// `final-response-v1`：内置 Responses 或 Chat 转换链路已写出完整成功响应，
@@ -174,10 +171,6 @@ pub struct RequestLogEntry {
 }
 
 impl RequestTrace {
-    pub(crate) fn bind_upstream_model(&mut self, body: &Value) {
-        self.upstream_model = body.get("model").and_then(Value::as_str).unwrap_or("").to_string();
-        self.upstream_model_bound = !self.upstream_model.trim().is_empty();
-    }
 }
 
 impl RequestLogEntry {
@@ -253,23 +246,6 @@ pub fn start_request(entry: &RequestLogEntry) {
     }
 }
 
-pub(crate) fn record_running_route(id: &str, route: crate::gateway::activity::RouteRecord) {
-    if let Ok(mut live) = live_requests().lock()
-        && let Some(entry) = live.get_mut(id)
-    {
-        entry.route = Some(route);
-    }
-}
-
-pub(crate) fn update_running_context(id: &str, body: &Value) {
-    let summary = RequestContextSummary::from_responses(body);
-    if let Ok(mut live) = live_requests().lock()
-        && let Some(entry) = live.get_mut(id)
-    {
-        entry.context_summary = summary;
-    }
-}
-
 /// 请求结束：从进行中列表移除并写入 JSONL。
 pub fn finish_request(entry: &RequestLogEntry) {
     let recorded = live_requests().lock().ok().and_then(|mut live| live.remove(&entry.id));
@@ -290,10 +266,6 @@ pub fn finish_request(entry: &RequestLogEntry) {
             "request log write or trim failed: {error}; diagnostic log failed: {diagnostic_error}"
         );
     }
-    // 单元测试里默认路径指向真实用户状态目录，同样不写。
-    if !(cfg!(test) && log_path_override().is_none()) {
-        crate::gateway::usage::record_entry(entry);
-    }
 }
 
 /// 更新进行中请求的快照（例如上游地址/首字耗时在请求结束前就已知）。
@@ -313,19 +285,6 @@ pub fn update_running(entry: &RequestLogEntry) {
         updated.route = current.route.take().or(updated.route);
         updated.context_summary = current.context_summary.take().or(updated.context_summary);
         *current = updated;
-    }
-}
-
-/// 选定真实上游后只更新路由；不触碰预读/转发已发布的首字、阶段和输出估算。
-pub(crate) fn update_running_route(id: &str, trace: &RequestTrace, stream: bool) {
-    if let Ok(mut live) = live_requests().lock()
-        && let Some(entry) = live.get_mut(id)
-    {
-        entry.relay_id = trace.relay_id.clone();
-        entry.relay_name = trace.relay_name.clone();
-        entry.upstream_model = trace.upstream_model.clone();
-        entry.wire_api = trace.wire_api.clone();
-        entry.stream = stream;
     }
 }
 
@@ -760,64 +719,6 @@ pub fn clear_request_logs_at(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// 强证据不使用旧解析器的 cached=0 回退，也不把 HTTP 200 当作完成。
-#[derive(Clone, Debug)]
-pub(crate) struct FinalResponseUsage {
-    pub usage: RequestUsage,
-    pub response_id: Option<String>,
-}
-
-pub(crate) fn final_response_usage(value: &Value) -> Option<FinalResponseUsage> {
-    let response = value.get("response").unwrap_or(value);
-    if response.get("status").and_then(Value::as_str) != Some("completed")
-        || response.get("error").is_some_and(|error| !error.is_null())
-        || response.get("incomplete_details").is_some_and(|details| !details.is_null())
-    {
-        return None;
-    }
-    let usage = response.get("usage")?;
-    let parsed = usage_from_responses_usage(usage)?;
-    let response_id = response
-        .get("id")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_graphic()))
-        .map(str::to_owned);
-    (parsed.cached_tokens <= parsed.input_tokens
-        && parsed.reasoning_tokens <= parsed.output_tokens
-        && (parsed.cached_tokens_known || response_id.is_some()))
-        .then_some(FinalResponseUsage { usage: parsed, response_id })
-}
-
-/// Chat 转换的输入不含缓存；先对齐实际送达用量，日志仍保留上游含缓存口径。
-pub(crate) fn converted_final_response_usage(
-    response: &Value,
-    usage: Option<RequestUsage>,
-) -> Option<FinalResponseUsage> {
-    let usage = usage?;
-    if response["status"] != "completed"
-        || response.get("error").is_some_and(|value| !value.is_null())
-        || response.get("incomplete_details").is_some_and(|value| !value.is_null())
-    {
-        return None;
-    }
-    let delivered = usage_from_response_json(response)?;
-    if delivered.input_tokens.checked_add(usage.cached_tokens) != Some(usage.input_tokens)
-        || delivered.cached_tokens != usage.cached_tokens
-        || delivered.output_tokens != usage.output_tokens
-        || delivered.reasoning_tokens != usage.reasoning_tokens
-        || usage.reasoning_tokens > usage.output_tokens
-    {
-        return None;
-    }
-    let response_id = response["id"]
-        .as_str()
-        .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_graphic()))?;
-    Some(FinalResponseUsage {
-        usage,
-        response_id: Some(response_id.to_owned()),
-    })
-}
-
 /// 从非流式 Responses JSON（或 `response.completed` 的 data）里提取 usage。
 pub fn usage_from_response_json(value: &Value) -> Option<RequestUsage> {
     let usage = value
@@ -902,22 +803,6 @@ pub fn usage_from_usage_value(usage: &Value) -> Option<RequestUsage> {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn context_summary_stays_with_the_exact_live_request() {
-        let request = entry("context-summary-exact");
-        let other = entry("context-summary-concurrent");
-        start_request(&request);
-        start_request(&other);
-        update_running_context(&request.id, &serde_json::json!({"input": "never persist this text"}));
-        update_running(&request);
-        let mut live = live_requests().lock().unwrap();
-        let saved = live.remove(&request.id).unwrap();
-        let other = live.remove(&other.id).unwrap();
-        assert!(saved.context_summary.is_some());
-        assert!(other.context_summary.is_none());
-        assert!(!serde_json::to_string(&saved.context_summary).unwrap().contains("never persist"));
-    }
 
     fn entry(id: &str) -> RequestLogEntry {
         RequestLogEntry {
@@ -1022,80 +907,6 @@ mod tests {
     }
 
     #[test]
-    fn final_response_usage_requires_explicit_complete_counts_and_success() {
-        let complete = json!({"status":"completed","usage":{
-            "input_tokens":12,"output_tokens":3,"input_tokens_details":{"cached_tokens":0}
-        }});
-        assert_eq!(
-            final_response_usage(&complete).unwrap().usage.cached_tokens,
-            0
-        );
-        let long = "response".repeat(96);
-        for (id, expected) in [
-            ("resp_ok", Some("resp_ok")),
-            ("", None),
-            ("two words", None),
-            (long.as_str(), Some(long.as_str())),
-        ] {
-            let mut response = complete.clone();
-            response["id"] = json!(id);
-            assert_eq!(
-                final_response_usage(&response)
-                    .unwrap()
-                    .response_id
-                    .as_deref(),
-                expected
-            );
-        }
-        for pointer in [
-            "/status",
-            "/usage/input_tokens",
-            "/usage/output_tokens",
-            "/usage/input_tokens_details/cached_tokens",
-        ] {
-            let mut missing = complete.clone();
-            *missing.pointer_mut(pointer).unwrap() = Value::Null;
-            assert!(final_response_usage(&missing).is_none(), "{pointer}");
-        }
-        for status in ["in_progress", "incomplete", "failed"] {
-            let mut failed = complete.clone();
-            failed["status"] = json!(status);
-            assert!(final_response_usage(&failed).is_none());
-        }
-        for (pointer, invalid) in [
-            ("/usage/input_tokens_details/cached_tokens", json!(13)),
-            ("/usage/input_tokens", json!(-1)),
-            ("/usage/output_tokens", json!("3")),
-        ] {
-            let mut failed = complete.clone();
-            *failed.pointer_mut(pointer).unwrap() = invalid;
-            assert!(final_response_usage(&failed).is_none());
-        }
-        let mut failed = complete;
-        failed["error"] = json!({"code":"server_error"});
-        assert!(final_response_usage(&failed).is_none());
-    }
-
-    #[test]
-    fn final_response_supplier_receipt_preserves_unknown_cache() {
-        let mut response = json!({"id":"resp_supplier","status":"completed",
-            "usage":{"input_tokens":12,"output_tokens":3}});
-        let terminal = final_response_usage(&response).unwrap();
-        assert_eq!(terminal.response_id.as_deref(), Some("resp_supplier"));
-        assert!(!terminal.usage.cached_tokens_known);
-        assert_eq!(terminal.usage.cache_hit_ratio(), None);
-        for id in ["", "two words"] {
-            response["id"] = json!(id);
-            assert!(final_response_usage(&response).is_none());
-        }
-        response["id"] = json!("resp_supplier");
-        for status in ["in_progress", "incomplete", "failed"] {
-            response["status"] = json!(status);
-            assert!(final_response_usage(&response).is_none());
-        }
-    }
-
-    #[test]
     fn request_usage_distinguishes_missing_and_explicit_zero_cache() {
         for (usage, known) in [
             (json!({"input_tokens": 10, "output_tokens": 2}), false),
@@ -1116,24 +927,6 @@ mod tests {
         }))
         .unwrap();
         assert!(!legacy.cached_tokens_known);
-    }
-
-    #[test]
-    fn upstream_model_binding_uses_mutated_body_and_is_not_deserialized() {
-        let mut trace = RequestTrace::default();
-        let mut body = json!({"model":"before-middleware"});
-        body["model"] = json!("after-middleware");
-        trace.bind_upstream_model(&body);
-        assert_eq!(trace.upstream_model, "after-middleware");
-        assert!(trace.upstream_model_bound);
-        let mut raw = serde_json::to_value(&trace).unwrap();
-        assert!(raw.get("upstreamModelBound").is_none());
-        raw["upstreamModelBound"] = json!(true);
-        let restored: RequestTrace = serde_json::from_value(raw).unwrap();
-        assert!(!restored.upstream_model_bound);
-        trace.bind_upstream_model(&json!({}));
-        assert!(!trace.upstream_model_bound);
-        assert!(trace.upstream_model.is_empty());
     }
 
     #[test]
@@ -1364,56 +1157,6 @@ mod tests {
         assert_eq!(entries[0].state.as_deref(), Some("success"));
 
         set_request_log_path_for_tests(None);
-    }
-
-    #[test]
-    fn live_route_and_snapshot_updates_preserve_stream_progress() {
-        let _guard = request_log_test_guard();
-        let mut running = entry("live-route-progress");
-        running.first_token_ms = None;
-        running.phase = Some("requesting".to_string());
-        start_request(&running);
-        let mut trace = RequestTrace {
-            relay_id: "selected-relay".to_string(),
-            relay_name: "Selected relay".to_string(),
-            upstream_model: "real-model".to_string(),
-            wire_api: "responses".to_string(),
-            ..Default::default()
-        };
-        update_running_route(&running.id, &trace, true);
-        let selected = running_requests().into_iter().find(|row| row.id == running.id).unwrap();
-        assert_eq!(selected.relay_id, trace.relay_id);
-        assert_eq!(selected.relay_name, trace.relay_name);
-        assert_eq!(selected.upstream_model, trace.upstream_model);
-        assert_eq!(selected.wire_api, trace.wire_api);
-        assert!(selected.stream);
-        assert!(selected.first_token_ms.is_none());
-        assert_eq!(selected.phase.as_deref(), Some("requesting"));
-
-        update_running_first_token(&running.id);
-        update_running_output_estimate(&running.id, 42);
-        update_running_retry(&running.id, 2, 1, vec!["overload".to_string()]);
-        trace.relay_id = "fallback-relay".to_string();
-        update_running_route(&running.id, &trace, true);
-        let generating = running_requests().into_iter().find(|row| row.id == running.id).unwrap();
-        assert_eq!(generating.relay_id, "fallback-relay");
-        assert_eq!(generating.phase.as_deref(), Some("generating"));
-        assert_eq!(generating.estimated_output_tokens, Some(42));
-        assert_eq!(generating.attempts, 2);
-        assert_eq!(generating.auto_retries, 1);
-        assert_eq!(generating.retry_reasons, vec!["overload"]);
-
-        // record_upstream 的本地快照仍没有预读期间的生成进度。
-        running.relay_id = trace.relay_id;
-        update_running(&running);
-        let updated = running_requests().into_iter().find(|row| row.id == running.id).unwrap();
-        assert_eq!(updated.first_token_ms, generating.first_token_ms);
-        assert!(updated.first_token_ms.is_some());
-        assert_eq!(updated.phase.as_deref(), Some("generating"));
-        assert_eq!(updated.estimated_output_tokens, Some(42));
-        live_requests().lock().unwrap().remove(&running.id);
-        update_running_route(&running.id, &RequestTrace::default(), false);
-        assert!(!running_requests().iter().any(|row| row.id == running.id));
     }
 
     #[test]
@@ -1694,7 +1437,7 @@ mod tests {
     }
 
     #[test]
-    fn append_failure_is_reported_without_stopping_usage() {
+    fn append_failure_is_reported_in_diagnostics() {
         const CHILD_DIR: &str = "CODEX_PLUS_REQUEST_LOG_FAILURE_TEST_DIR";
         const POISON_LOCK: &str = "CODEX_PLUS_REQUEST_LOG_POISON_LOCK";
         if let Some(root) = std::env::var_os(CHILD_DIR) {
@@ -1717,26 +1460,6 @@ mod tests {
 
             let diagnostics = std::fs::read_to_string(diagnostic_path).unwrap();
             assert!(diagnostics.contains("\"event\":\"request_log.write_or_trim_failed\""));
-            let usage_path = root.join("state").join("gateway-usage.json");
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            let usage = loop {
-                if let Ok(contents) = std::fs::read(&usage_path) {
-                    break serde_json::from_slice::<Value>(&contents).unwrap();
-                }
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "usage was not recorded"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            };
-            let rows = usage["days"]
-                .as_object()
-                .unwrap()
-                .values()
-                .flat_map(|day| day.as_array().unwrap().iter());
-            assert!(rows.into_iter().any(|row| {
-                row["providerId"] == "relay-a" && row["calls"] == 1 && row["inputTokens"] == 1000
-            }));
             return;
         }
 
@@ -1748,7 +1471,7 @@ mod tests {
             command
                 .args([
                     "--exact",
-                    "request_log::tests::append_failure_is_reported_without_stopping_usage",
+                    "request_log::tests::append_failure_is_reported_in_diagnostics",
                     "--nocapture",
                 ])
                 .env(CHILD_DIR, &root)

@@ -209,7 +209,7 @@ impl RequestSessionAliases {
 }
 
 fn request_base_model(model: &str) -> &str {
-    if codex_plus_core::aggregate_catalog::is_aggregate_model(model) {
+    if is_aggregate_model(model) {
         model.split_once('/').map_or(model, |(_, model)| model)
     } else {
         model
@@ -233,7 +233,7 @@ fn unknown_provider(provider: &str) -> bool {
 
 fn unknown_model(model: &str) -> bool {
     let model = model.trim();
-    if codex_plus_core::aggregate_catalog::is_aggregate_model(model) {
+    if is_aggregate_model(model) {
         return false;
     }
     model.is_empty()
@@ -1466,8 +1466,8 @@ impl RequestEvidenceCache {
             if !legacy
                 && !paired_receipt
                 && !unknown_model(&event.model)
-                && (codex_plus_core::aggregate_catalog::is_aggregate_model(&request.model)
-                    || codex_plus_core::aggregate_catalog::is_aggregate_model(&event.model))
+                && (is_aggregate_model(&request.model)
+                    || is_aggregate_model(&event.model))
                 && event.model != request.model
             {
                 if let Some(saved) = self.verified.get_mut(&event.id) {
@@ -1490,7 +1490,7 @@ impl RequestEvidenceCache {
                 continue;
             };
             let routed_model = unknown_model(&event.model)
-                || (codex_plus_core::aggregate_catalog::is_aggregate_model(&event.model)
+                || (is_aggregate_model(&event.model)
                     && (legacy || request.model == event.model && event.model != actual_model));
             if !routed_model
                 && !paired_receipt
@@ -2987,10 +2987,7 @@ impl Index {
                     .provider_cache
                     .endpoint_binding_since(&self.provider_endpoints)
                     .unwrap_or_else(|_| Local::now().timestamp_millis());
-                self.provider_names = profiles
-                    .into_iter()
-                    .map(|name| (name.id, name.name))
-                    .collect();
+                self.provider_names = profiles.into_iter().collect();
                 self.provider_stamp = Some(stamp);
             }
         }
@@ -5259,3 +5256,8 @@ mod lifecycle_tests;
 
 #[cfg(test)]
 mod segments_integration_tests;
+
+/// 旧版本 Codex++ 聚合供应商发布的模型名（`cpx-<key>/<model>`）：历史记录里还会出现。
+pub(super) fn is_aggregate_model(model: &str) -> bool {
+    model.starts_with("cpx-") && model.contains('/')
+}

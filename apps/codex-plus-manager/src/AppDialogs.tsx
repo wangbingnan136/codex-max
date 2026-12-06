@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { noticeDuration, noticeTone } from "./notice-model";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { t, tf } from "@/i18n";
-import type { LiveConflictResolution, NoticeState, ProviderImportRequest, TaskProgress, UpdateResult } from "./app-types";
-import { Metric, TaskProgressBox, Toolbar } from "./app-shared";
+import type { NoticeState, TaskProgress, UpdateResult } from "./app-types";
+import { TaskProgressBox, Toolbar } from "./app-shared";
 
 export function UpdateDialog({ update, progress, downloaded = false, onClose, onSkipVersion, onMuteToday, onUpdate, onOpenUrl }: {
   update: UpdateResult;
@@ -116,117 +116,4 @@ export function NoticeDialog({
       </div>
     </div>
   );
-}
-
-/** 切换时实时配置 endpoint 被外部改过（#2666）：让用户选导入还是放弃，不再只给报错。 */
-export function LiveConflictDialog({
-  profileName,
-  onChoose,
-}: {
-  profileName: string;
-  onChoose: (choice: LiveConflictResolution | null) => void;
-}) {
-  return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
-      <div className="modal-card confirm-modal">
-        <div className="modal-head">
-          <div>
-            <h2>{t("实时配置已被修改")}</h2>
-          </div>
-          <button className="toast-close" onClick={() => onChoose(null)} type="button">×</button>
-        </div>
-        <div className="confirm-modal-body">
-          <p className="modal-message">
-            {tf("当前生效的 config.toml / auth.json 里的供应商地址，和「{0}」保存的不一样。可能是其它工具改过，也可能是你手动改的，Codex++ 无法自动判断该保留哪一份。", [profileName])}
-          </p>
-          <p className="modal-message">{tf("导入为新供应商：把当前生效的地址和 Key 保存成一个新供应商，「{0}」保持原样，然后继续切换。", [profileName])}</p>
-          <p className="modal-message">{tf("放弃实时改动：先把当前生效的文件备份一份，「{0}」保持原样，然后继续切换。", [profileName])}</p>
-        </div>
-        <Toolbar className="confirm-modal-actions">
-          <Button onClick={() => onChoose("importAsNewProfile")}>
-            <Download className="h-4 w-4" />
-            {t("导入为新供应商")}
-          </Button>
-          <Button onClick={() => onChoose("discardLiveChanges")} variant="secondary">
-            {t("放弃实时改动、继续切换")}
-          </Button>
-          <Button onClick={() => onChoose(null)} variant="ghost">{t("取消")}</Button>
-        </Toolbar>
-      </div>
-    </div>
-  );
-}
-
-export function PendingProviderImportDialog({
-  request,
-  onConfirm,
-  onDismiss,
-}: {
-  request: ProviderImportRequest;
-  onConfirm: () => void;
-  onDismiss: () => void;
-}) {
-  const toPool = request.target === "pool";
-  return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
-      <div className="modal-card provider-import-modal">
-        <div className="modal-head">
-          <div>
-            <h2>{t("导入 Codex++ 供应商")}</h2>
-            <p>{toPool ? t("检测到来自网页的供应商导入请求，确认后会加进共享供应商，并自动从上游获取模型。") : t("检测到来自网页的供应商配置导入请求，确认后会写入本机 Codex++。")}</p>
-          </div>
-          <button className="toast-close" onClick={onDismiss} type="button">×</button>
-        </div>
-        <div className="metric-list">
-          <Metric label={t("名称")} value={request.name || t("未命名供应商")} />
-          <Metric label={t("导入到")} value={toPool ? t("共享供应商") : t("直连模式供应商")} />
-          <Metric label="Base URL" value={request.baseUrl || t("未填写")} />
-          <Metric label={t("协议")} value={providerImportWireApiLabel(request.wireApi)} />
-          {toPool ? null : <Metric label={t("模式")} value={providerImportRelayModeLabel(request.relayMode)} />}
-          <Metric label="API Key" value={maskSecret(request.apiKey)} />
-        </div>
-        {toPool ? (
-          <div className="hint-line" role="note">
-            {t("导入后供应商默认启用，会按「Agent 接入」里各 Agent 的「添加供应商时自动加入」设置立即承接请求。")}
-          </div>
-        ) : null}
-        <div className="hint-line" role="note">
-          {t("安全提示：网页链接中的自定义 config.toml 和 auth.json 不会执行；管理工具只会使用上方字段生成受管配置。")}
-        </div>
-        <Toolbar>
-          <Button onClick={onConfirm}>
-            <Download className="h-4 w-4" />
-            {t("确认导入")}
-          </Button>
-          <Button onClick={onDismiss} variant="secondary">{t("取消")}</Button>
-        </Toolbar>
-      </div>
-    </div>
-  );
-}
-
-function providerImportWireApiLabel(value: string): string {
-  const normalized = value.trim().toLowerCase();
-  if (normalized === "chat" || normalized === "chat_completions" || normalized === "chat-completions") {
-    return "Chat Completions";
-  }
-  if (normalized === "anthropic" || normalized === "anthropic_messages" || normalized === "anthropic-messages" || normalized === "messages") {
-    return "Anthropic Messages";
-  }
-  return "Responses";
-}
-
-function providerImportRelayModeLabel(value: string): string {
-  const normalized = value.trim().toLowerCase();
-  if (normalized === "official") return t("官方登录");
-  if (normalized === "mixedapi" || normalized === "mixed-api" || normalized === "mixed_api") return t("官方登录 + API");
-  if (normalized === "aggregate") return t("聚合供应商");
-  return t("纯 API");
-}
-
-function maskSecret(value: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) return t("未填写");
-  if (trimmed.length <= 10) return `${trimmed.slice(0, 2)}…${trimmed.slice(-2)}`;
-  return `${trimmed.slice(0, 6)}…${trimmed.slice(-4)}`;
 }

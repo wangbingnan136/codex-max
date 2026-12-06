@@ -151,14 +151,14 @@ fn enabled_package_with_replaces_takes_over_a_builtin() {
 fn skipping_extensions_gives_replaced_builtins_back_for_the_whole_session() {
     let temp = tempfile::tempdir().unwrap();
     let manager = manager(temp.path());
-    write_package(temp.path(), "my-fast", json!({ "id": "my-fast", "renderer": "renderer.js", "replaces": ["native-fast-unlock"] }));
+    write_package(temp.path(), "my-fast", json!({ "id": "my-fast", "renderer": "renderer.js", "replaces": ["reported-usage-compaction"] }));
     let replaced = |manager: &UserScriptManager| manager.builtin_extension_state().unwrap()["replacedBy"].clone();
-    assert_eq!(replaced(&manager)["native-fast-unlock"], "user:my-fast");
+    assert_eq!(replaced(&manager)["reported-usage-compaction"], "user:my-fast");
 
     // 等着跳过：启动期读到的就已经是「没被顶替」。
     manager.set_skip_next_start(true).unwrap();
     assert_eq!(replaced(&manager), json!({}));
-    assert!(manager.builtin_extension_active("native-fast-unlock"));
+    assert!(manager.builtin_extension_active("reported-usage-compaction"));
 
     // 页面初始化：空包执行完，标记消费掉，但这一场会话仍然没有拓展。
     assert!(manager.build_initial_bundle().unwrap().contains("mode: \"skipped\""));
@@ -168,11 +168,11 @@ fn skipping_extensions_gives_replaced_builtins_back_for_the_whole_session() {
     assert_eq!(replaced(&manager), json!({}), "标记消费后内置功能也不能被关掉");
 
     // 这一场里拓展要加载进页面时（刷新页面、热重载），注入包里的顶替状态照实下发。
-    assert!(manager.build_enabled_bundle().unwrap().contains(r#""native-fast-unlock":"user:my-fast""#));
+    assert!(manager.build_enabled_bundle().unwrap().contains(r#""reported-usage-compaction":"user:my-fast""#));
 
     // 热重载成功、或下一次启动开始：拓展在跑了，顶替重新算数。
     manager.end_skipped_session().unwrap();
-    assert_eq!(replaced(&manager)["native-fast-unlock"], "user:my-fast");
+    assert_eq!(replaced(&manager)["reported-usage-compaction"], "user:my-fast");
 
     // 正常初始化的页面同样清掉标记。
     manager.settle_initial_load(true, true).unwrap();
@@ -209,22 +209,19 @@ fn replaces_must_name_a_known_builtin() {
     assert_eq!(manager.builtin_extension_state().unwrap()["replacedBy"], json!({}));
 }
 
-/// Rust 侧生效的内置拓展也能被顶替（Rust 侧经 builtin_takeover 让位）；只有拓展不加载时才生效的官方额度解锁不能。
+/// Rust 侧生效的内置拓展也能被顶替（Rust 侧经 builtin_takeover 让位）。
 #[test]
-fn rust_side_builtins_can_be_replaced_except_standalone_quota_unlock() {
+fn rust_side_builtins_can_be_replaced() {
     let temp = tempfile::tempdir().unwrap();
     let manager = manager(temp.path());
     for id in codex_plus_core::builtin_takeover::RUST_SIDE_BUILTINS {
         assert_eq!(builtin(&manager, id)["replaceable"], true, "{id}");
     }
-    assert_eq!(builtin(&manager, "standalone-quota-unlock")["replaceable"], false);
-    write_package(temp.path(), "fast", json!({ "id": "fast", "renderer": "renderer.js", "replaces": ["native-fast-unlock"] }));
-    write_package(temp.path(), "quota", json!({ "id": "quota", "renderer": "renderer.js", "replaces": ["standalone-quota-unlock"] }));
+    write_package(temp.path(), "compact", json!({ "id": "compact", "renderer": "renderer.js", "replaces": ["reported-usage-compaction"] }));
     let inventory = manager.inventory().unwrap();
     let find = |key: &str| inventory["scripts"].as_array().unwrap().iter().find(|item| item["key"] == key).cloned().unwrap();
-    assert_eq!(find("user:fast")["error"], "", "{}", find("user:fast"));
-    assert!(find("user:quota")["error"].as_str().unwrap().contains("不能被拓展顶替"), "{}", find("user:quota"));
-    assert_eq!(manager.builtin_extension_state().unwrap()["replacedBy"]["native-fast-unlock"], "user:fast");
+    assert_eq!(find("user:compact")["error"], "", "{}", find("user:compact"));
+    assert_eq!(manager.builtin_extension_state().unwrap()["replacedBy"]["reported-usage-compaction"], "user:compact");
 }
 
 /// 被顶替的 Rust 侧内置拓展按「关」处理；增强总开关关着时不按顶替处理（拓展这时不加载）。
@@ -233,15 +230,14 @@ fn replaced_rust_side_builtins_are_switched_off_in_effective_settings() {
     use codex_plus_core::builtin_takeover::{RUST_SIDE_BUILTINS, mask_settings_with};
     let mut settings = codex_plus_core::settings::BackendSettings::default();
     settings.enhancements_enabled = true;
-    settings.codex_app_native_fast_unlock = true;
-    settings.codex_app_model_whitelist_unlock = true;
-    let replaced: std::collections::BTreeSet<String> = ["native-fast-unlock"].iter().map(|id| id.to_string()).collect();
+    settings.codex_app_reported_usage_compaction = true;
+    settings.codex_app_third_party_reasoning_collapse = true;
+    let replaced: std::collections::BTreeSet<String> = ["reported-usage-compaction"].iter().map(|id| id.to_string()).collect();
     let masked = mask_settings_with(settings.clone(), &replaced);
-    assert!(!masked.codex_app_native_fast_unlock);
-    assert!(masked.codex_app_model_whitelist_unlock, "没被顶替的保持原值");
-    assert!(masked.codex_app_model_whitelist_unlock);
+    assert!(!masked.codex_app_reported_usage_compaction);
+    assert!(masked.codex_app_third_party_reasoning_collapse, "没被顶替的保持原值");
     settings.enhancements_enabled = false;
-    assert!(mask_settings_with(settings, &replaced).codex_app_native_fast_unlock);
+    assert!(mask_settings_with(settings, &replaced).codex_app_reported_usage_compaction);
     // 每个 Rust 侧内置拓展都有对应的设置项，且被顶替后读成关。
     for id in RUST_SIDE_BUILTINS {
         let def = codex_plus_core::settings_catalog::builtin_extension_def(id).unwrap();

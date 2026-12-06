@@ -14,7 +14,6 @@
 
 mod common;
 
-mod ads;
 mod agent_collaboration;
 mod agent_collaboration_integration;
 mod agent_collaboration_queue;
@@ -22,7 +21,6 @@ mod agent_collaboration_refresh;
 mod aggregate_default_login_sync;
 mod aggregate_default_model;
 mod anthropic_upstream;
-mod api_quota_gate;
 mod auto_takeover_live;
 mod bridge_routes;
 mod builtin_extensions;
@@ -99,10 +97,6 @@ mod model_catalog_paths;
 mod model_group_identity;
 mod model_suffix;
 mod named_api_keys;
-mod native_api_quota_gate;
-mod native_browser_settings;
-mod native_fast_settings;
-mod native_fast_unlock;
 mod node_repl_flattened_profile;
 mod official_usage_lifecycle;
 mod plugin_install_persistence;
@@ -114,14 +108,11 @@ mod extension_gateway;
 mod extension_history;
 mod extension_providers;
 mod extension_publish;
-mod extension_readme;
 mod extension_semver;
 mod extension_tool_pipeline;
 mod extension_hooks;
-mod plugin_navigation;
 mod protocol_proxy;
 mod protocol_safety;
-mod provider_page;
 mod provider_switch_isolation;
 mod proxy_auto_retry_settings;
 mod pure_api_provider_auth;
@@ -141,8 +132,6 @@ mod skill_github_live;
 mod skills_lifecycle;
 mod skill_version_management;
 mod ssh_remote_loopback;
-mod standalone_quota_settings;
-mod statsig_overrides;
 mod task_board;
 mod test_sandbox;
 mod tool_shards;
@@ -155,7 +144,6 @@ mod usage_history_routes;
 mod usage_status_line_settings;
 mod user_scripts_reload;
 mod watcher;
-mod weixin_connect_page;
 mod windows_console_spawn;
 
 /// 测试不许碰用户的真实目录：main 之前进家目录沙箱（见 `codex_plus_core::test_sandbox`）。

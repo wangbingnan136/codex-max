@@ -1,7 +1,5 @@
-  async function setCodexGlobalState(key, value) {
-    return await codexStateCall("set-global-state", { params: { key, value } });
-  }
-
+  // app-server 请求补丁、会话上下文与模型目录运行时。
+  // 原先和「模型白名单解锁」同在一个分片；解锁删除后保留会话/拓展/服务层级都依赖的这部分。
   function dispatchCodexPlusMessage(dispatcher, type, payload) {
     const message = codexServiceTierRequestOverride({ ...(payload || {}), type });
     const nextType = message?.type || type;
@@ -10,10 +8,6 @@
       observeCodexRemoteSessionNotification({ type: nextType, params: nextPayload });
     }
     return dispatcher.__codexServiceTierOriginalDispatchMessage(nextType, nextPayload);
-  }
-
-  function objectGlobalState(value) {
-    return value && typeof value === "object" && !Array.isArray(value) ? { ...value } : {};
   }
 
   function uniqueValues(values) {
@@ -35,28 +29,9 @@
     catalogIdentity: previousCodexModelCatalogRuntime?.catalogIdentity || "",
     retryAt: previousCodexModelCatalogRuntime?.retryAt || 0,
     failure: previousCodexModelCatalogRuntime?.failure || null,
-    modelListRequests: previousCodexModelCatalogRuntime?.modelListRequests || new Map(),
-    patchJson: patchModelJsonResponse,
-    patchStatsig: patchStatsigModelDynamicConfig,
-    recordRequest: recordModelListRequest,
-    patchMcp: patchMcpModelResponseData,
-    resetAgentDefault: handleGatewayAgentReset,
     refresh: () => loadCodexModelCatalog(true),
   };
   window.__codexPlusModelCatalogRuntime = codexModelCatalogRuntime;
-  let codexModelWhitelistRefreshTimer = 0;
-  let codexModelWhitelistRefreshUntil = 0;
-  const codexPlusModelListRequests = codexModelCatalogRuntime.modelListRequests;
-  // 跨重注入保留原生数据快照；WeakMap 仅持有模型集合，不缓存 DOM。
-  const codexPlusModelCollectionSnapshots = window.__codexPlusModelCollectionSnapshots
-    || (window.__codexPlusModelCollectionSnapshots = new WeakMap());
-  const codexPlusModelDefaultSnapshots = window.__codexPlusModelDefaultSnapshots
-    || (window.__codexPlusModelDefaultSnapshots = new WeakMap());
-
-  if (!window.__codexPlusGatewayAgentResetInstalled) {
-    window.__codexPlusGatewayAgentResetInstalled = true;
-    window.addEventListener("click", (event) => window.__codexPlusModelCatalogRuntime.resetAgentDefault(event), true);
-  }
 
   if (window.__CODEX_PLUS_TEST_SERVICE_TIER__) {
     window.__codexPlusServiceTierTest = {
@@ -91,13 +66,6 @@
         codexModelCatalogPromise = null;
       },
       loadModelCatalog: (force = false) => loadCodexModelCatalog(force),
-      patchModelContainer: (value, hostId = "local") => patchModelContainer(value, hostId),
-      patchModelArray: (models, allowEmpty = false, hostId = "local") => patchModelArray(models, allowEmpty, hostId),
-      patchStatsigModelDynamicConfig: (config, hostId = "local") => patchStatsigModelDynamicConfig(config, hostId),
-      patchModelJsonResponse,
-      patchMcpModelResponseData,
-      recordModelListRequest,
-      syncNativeModelQueries: syncCodexPlusGroupModelQueries,
       setBackendSettings: (settings = {}) => {
         codexPlusBackendSettings = { ...codexPlusBackendSettings, ...settings };
         codexPlusBackendSettingsLoaded = true;
@@ -116,28 +84,6 @@
       }),
     };
     return;
-  }
-
-  function codexPlusModelUnlockEnabled() {
-    // 被拓展顶替时让位（停用集合由 96-builtin-extensions.js 按下发的顶替状态维护）。
-    return !!codexPlusSettings().modelWhitelistUnlock && !globalThis.__codexPlusBuiltinInactive?.has("model-whitelist-unlock");
-  }
-
-  function codexPlusModelNames() {
-    if (codexPlusBackendSettingsLoaded && codexPlusBackendSettings?.codexMultiInstance === true
-        && codexPlusBackendSettings?.relayProfilesEnabled === false) {
-      const profile = codexModelCatalogActiveProfile();
-      const profiles = Array.isArray(codexPlusBackendSettings.relayProfiles)
-        ? codexPlusBackendSettings.relayProfiles : [];
-      const active = profiles.filter((entry) => entry?.id === codexPlusBackendSettings.activeRelayId);
-      const official = active.length === 1 && active[0]?.relayMode === "official";
-      if (!official && (codexModelCatalog.status !== "ok" || !codexModelCatalogBelongsToProfile(profile))) return [];
-    }
-    return uniqueValues([
-      codexModelCatalog.default_model,
-      codexModelCatalog.model,
-      ...(Array.isArray(codexModelCatalog.models) ? codexModelCatalog.models : []),
-    ]);
   }
 
   function codexModelSettingsSource(settings) {
@@ -164,33 +110,6 @@
 
   function codexModelCatalogIdentity(settings) {
     return JSON.stringify([codexModelSettingsSource(settings), codexModelSettingsKey(settings)]);
-  }
-
-  function refreshCodexModelCatalogForSettings(previous, next) {
-    if (window.__codexPlusModelCatalogRuntime !== codexModelCatalogRuntime) return;
-    const source = codexModelSettingsSource(next);
-    const key = codexModelSettingsKey(next);
-    const sourceChanged = !!codexModelCatalogRuntime.source && source !== codexModelCatalogRuntime.source;
-    const previousKey = codexModelCatalogRuntime.settingsKey || (previous ? codexModelSettingsKey(previous) : "");
-    const unknownSourceCoolingDown = !codexModelCatalogRuntime.source && Date.now() < codexModelCatalogRuntime.retryAt;
-    const changed = !unknownSourceCoolingDown && (sourceChanged || key !== previousKey);
-    codexModelCatalogRuntime.source = source;
-    codexModelCatalogRuntime.settingsKey = key;
-    if (!changed) {
-      if (!codexModelCatalogLoadedAt && !codexModelCatalogPromise) void loadCodexModelCatalog();
-      return;
-    }
-    // 同一来源的短暂错误保留成功快照；换供应商时绝不沿用另一家的目录。
-    if (sourceChanged) {
-      codexModelCatalog = { status: "loading", model: "", default_model: "", models: [], sources: [] };
-      codexModelCatalogRuntime.catalog = codexModelCatalog;
-      codexModelCatalogRuntime.catalogIdentity = "";
-      window.__codexPlusModelPickerGroupsRuntime?.catalogChanged?.({ sourceChanged: true });
-    }
-    codexModelCatalogLoadedAt = codexModelCatalogRuntime.loadedAt = 0;
-    codexModelCatalogRuntime.retryAt = 0;
-    codexModelCatalogRuntime.failure = null;
-    void loadCodexModelCatalog(true);
   }
 
   function refreshCodexNativeModelQueries() {
@@ -277,11 +196,6 @@
         if (!current()) return latest();
         const previousCatalog = codexModelCatalog;
         const changed = JSON.stringify(previousCatalog) !== JSON.stringify(nextCatalog);
-        const previousMetadata = previousCatalog.modelMetadata || previousCatalog.model_metadata || {};
-        const nextMetadata = nextCatalog.modelMetadata || nextCatalog.model_metadata || {};
-        const groupNamesChanged = Object.entries(nextMetadata).some(([model, metadata]) =>
-          model.startsWith("group/") && metadata?.displayName !== previousMetadata[model]?.displayName);
-        window.__codexPlusModelPickerGroupsRuntime?.catalogChanged?.(previousCatalog, nextCatalog);
         codexModelCatalog = codexModelCatalogRuntime.catalog = nextCatalog;
         codexModelCatalogRuntime.catalogIdentity = identity;
         codexModelCatalogLoadedAt = codexModelCatalogRuntime.loadedAt = Date.now();
@@ -292,20 +206,6 @@
           codexPlusEmitExtensionEvent("sessionContext/changed");
         }
         renderCodexPlusMenu();
-        syncCodexPlusGroupModelQueries();
-        scheduleCodexModelWhitelistRefresh();
-        if (groupNamesChanged && codexPlusModelUnlockEnabled()) {
-          const client = findCodexQueryClient();
-          if (client) {
-            // 原生输入框也读取这份查询；让活跃查询重新取数并通知 React，不能只改菜单文字。
-            void client.invalidateQueries({
-              queryKey: ["models", "list", "local"],
-              predicate: (query) => query.queryKey[3] !== "team",
-            }).catch((error) => {
-              sendCodexPlusDiagnostic("model_catalog_query_refresh_failed", { error: String(error?.message || error) });
-            });
-          }
-        }
         return codexModelCatalog;
       })
       .catch((error) => {
@@ -339,46 +239,6 @@
       : null;
     const value = exact || (matchedKey ? metadata[matchedKey] : null);
     return value && typeof value === "object" ? value : null;
-  }
-
-  function syncCodexPlusGroupModelQueries() {
-    if (!codexPlusModelUnlockEnabled()) return;
-    const client = findCodexQueryClient();
-    if (!client) return;
-    const queries = client.getQueryCache().findAll({
-      queryKey: ["models", "list", "local"],
-      predicate: (query) => query.queryKey[3] !== "team",
-    });
-    for (const query of queries) {
-      const response = query.state.data;
-      if (!Array.isArray(response?.data)) continue;
-      const models = [...response.data];
-      const previous = codexPlusModelCollectionSnapshots.get(response.data);
-      if (previous) codexPlusModelCollectionSnapshots.set(models, { ...previous });
-      // 请求包装没装上时（新版 Codex 的 model/list 可能不经 sendRequest），原生查询
-      // 拿到的是 app-server 启动时的旧目录（#3038）：在副本上按当前目录补齐 / 剔除，
-      // 与包装路径的结果一致。patchModelArray 只替换元素、不改原生对象，重复执行不再变化。
-      let changed = patchModelArray(models, true, "local");
-      models.forEach((model, index) => {
-        if (!model.model.startsWith("group/")) return;
-        const metadata = codexPlusModelMetadata(model.model);
-        if (!metadata) return;
-        const next = { ...model };
-        for (const key of ["displayName", "description"]) {
-          if (typeof metadata[key] === "string" && metadata[key]) next[key] = metadata[key];
-        }
-        if (next.displayName === model.displayName && next.description === model.description) return;
-        models[index] = next;
-        changed = true;
-      });
-      if (!changed) continue;
-      // 原生悬停和输入框都订阅此缓存；发布新对象，并保留网络请求的更新时间。
-      const published = client.setQueryData(query.queryKey, { ...response, data: models }, { updatedAt: query.state.dataUpdatedAt });
-      const snapshot = codexPlusModelCollectionSnapshots.get(models);
-      if (snapshot && published?.data) {
-        codexPlusModelCollectionSnapshots.set(published.data, { ...snapshot, patched: [...published.data] });
-      }
-    }
   }
 
   function modelReasoningEfforts(modelName) {
@@ -415,44 +275,6 @@
     return ["low", "medium", "high", "xhigh", "max", "ultra"].map((reasoningEffort) => ({ reasoningEffort, description: `${reasoningEffort} effort` }));
   }
 
-  function applyCodexPlusModelMetadata(descriptor, modelName) {
-    const metadata = codexPlusModelMetadata(modelName);
-    if (!descriptor || !metadata) return false;
-    let changed = false;
-    for (const key of ["displayName", "description", "defaultReasoningEffort", "contextWindow", "maxContextWindow", "context_window", "max_context_window"]) {
-      const valid = typeof metadata[key] === "string" ? !!metadata[key] : Number.isFinite(metadata[key]) && metadata[key] > 0;
-      if (valid && descriptor[key] !== metadata[key]) {
-        descriptor[key] = metadata[key];
-        changed = true;
-      }
-    }
-    for (const [key, value] of Object.entries(codexPlusModelServiceTiers(metadata, descriptor))) {
-      if (JSON.stringify(descriptor[key] ?? []) !== JSON.stringify(value)) {
-        descriptor[key] = value;
-        changed = true;
-      }
-    }
-    // 图片输入能力（#3042）：只在目录/元数据明确声明时覆盖，没声明保留原生描述符的值。
-    const modalities = codexPlusModelInputModalities(metadata);
-    if (modalities && JSON.stringify(descriptor.inputModalities ?? null) !== JSON.stringify(modalities)) {
-      descriptor.inputModalities = modalities;
-      changed = true;
-    }
-    const original = codexPlusModelImageDetailOriginal(metadata);
-    if (original !== null && descriptor.supportsImageDetailOriginal !== original) {
-      descriptor.supportsImageDetailOriginal = original;
-      changed = true;
-    }
-    if (Array.isArray(metadata.supportedReasoningEfforts) && metadata.supportedReasoningEfforts.length > 0) {
-      const nextEfforts = modelReasoningEfforts(modelName);
-      if (JSON.stringify(descriptor.supportedReasoningEfforts || []) !== JSON.stringify(nextEfforts)) {
-        descriptor.supportedReasoningEfforts = nextEfforts;
-        changed = true;
-      }
-    }
-    return changed;
-  }
-
   function codexPlusModelDescriptor(modelName) {
     const metadata = codexPlusModelMetadata(modelName);
     const modalities = codexPlusModelInputModalities(metadata);
@@ -475,6 +297,7 @@
       ...(original !== null ? { supportsImageDetailOriginal: original } : {}),
     };
   }
+
 
   function codexPlusModelServiceTiers(metadata, descriptor) {
     if (!metadata) return {};
@@ -512,227 +335,6 @@
     return null;
   }
 
-  function modelArrayLooksPatchable(value, allowEmpty = false) {
-    return Array.isArray(value)
-      && (allowEmpty || value.length > 0)
-      && value.every((item) => item && typeof item === "object" && typeof item.model === "string");
-  }
-
-  function stringArrayLooksPatchable(value) {
-    return Array.isArray(value) && value.every((item) => typeof item === "string");
-  }
-
-  function patchModelNameArray(models, hostId) {
-    if (!stringArrayLooksPatchable(models)) return false;
-    if (hostId && hostId !== "local") return prepareModelCollection(models, null);
-    const allowed = codexModelAllowedSet(hostId);
-    let changed = prepareModelCollection(models, allowed, hostId);
-    const customModels = codexPlusModelNames();
-    if (!customModels.length) return changed;
-    if (allowed) {
-      const retained = models.filter((name) => allowed.has(name));
-      if (retained.length !== models.length) {
-        models.splice(0, models.length, ...retained);
-        changed = true;
-      }
-    }
-    customModels.forEach((modelName) => {
-      if (!models.includes(modelName)) {
-        models.push(modelName);
-        changed = true;
-      }
-    });
-    finishModelCollection(models);
-    return changed;
-  }
-
-  function codexModelCatalogActiveProfile() {
-    const active = codexRemoteSessionActiveProfile();
-    if (active || !codexPlusBackendSettingsLoaded || codexPlusBackendSettings?.codexMultiInstance !== true
-        || codexPlusBackendSettings?.relayProfilesEnabled !== false) return active;
-    const profiles = Array.isArray(codexPlusBackendSettings.relayProfiles)
-      ? codexPlusBackendSettings.relayProfiles : [];
-    const id = String(codexPlusBackendSettings.activeRelayId || "");
-    const matches = profiles.filter((profile) => id && String(profile?.id || "") === id);
-    return matches.length === 1 && matches[0]?.relayMode === "pureApi" ? matches[0] : null;
-  }
-
-  function gatewayAgentDefaultSlug() {
-    if (!codexPlusBackendSettingsLoaded || codexModelCatalogActiveProfile()?.id !== "codex-plus-gateway"
-        || codexModelCatalog.status !== "ok" || codexModelCatalog.model_provider !== "codex-plus-gateway") return "";
-    const slug = codexModelCatalog.default_model;
-    return slug && codexModelCatalog.models.includes(slug) && codexPlusModelMetadata(slug)?.hidden !== true ? slug : "";
-  }
-
-  function handleGatewayAgentReset(event) {
-    if (event.defaultPrevented || !codexPlusModelUnlockEnabled()
-        || codexModelCatalogActiveProfile()?.id !== "codex-plus-gateway") return;
-    const reset = event.target?.closest?.('[role="menuitem"][class^="ResetToDefault-"],[role="menuitem"][class*=" ResetToDefault-"]');
-    if (!reset?.closest("[data-model-picker-view]") || reset.matches('[aria-disabled="true"],[data-disabled]')) return;
-    const fiberKey = Object.keys(reset).find((key) => key.startsWith("__reactFiber$"));
-    let fiber = reset[fiberKey];
-    if (fiber?.alternate) {
-      let root = fiber;
-      while (root.return) root = root.return;
-      if (root.stateNode?.current === root.alternate) fiber = fiber.alternate;
-    }
-    for (; fiber; fiber = fiber.return) {
-      const picker = fiber.memoizedProps;
-      if (typeof picker?.onSelectDefault !== "function" || typeof picker.onSelectModel !== "function"
-          || !Array.isArray(picker.models)) continue;
-      const memo = fiber.return?.updateQueue?.memoCache?.data?.flat();
-      const conversation = memo?.find((entry) => entry?.modelSelection && typeof entry.executionHostId === "string");
-      const listing = memo?.find((entry) => entry?.additionalAvailableModels instanceof Set && entry.enabledReasoningEfforts);
-      if (conversation?.executionHostId !== "local" || listing?.hostId !== "local" || picker.isTeamCatalog) return;
-
-      if (picker.daybreak?.isSaving || picker.modelOptionsDisabled) return;
-      const slug = gatewayAgentDefaultSlug();
-      const row = slug && picker.models.find((model) => model.model === slug && !model.hidden);
-      const effort = row?.defaultReasoningEffort;
-      if (!effort || !row.supportedReasoningEfforts.some((item) => item.reasoningEffort === effort)
-          || !picker.modelOptions?.some((option) => option.model.model === slug && option.disabledReason == null)) {
-        sendCodexPlusDiagnostic("gateway_agent_default_reset_unavailable", {});
-        return;
-      }
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (picker.onBeforeSelectModel?.(slug) !== false) {
-        picker.onSelectModel(slug, effort);
-      }
-      return;
-    }
-  }
-
-  window.__codexPlusGatewayPickerDefault = (conversationHost, modelHost, teamCatalog) => {
-    if (conversationHost !== "local" || modelHost !== "local" || teamCatalog) return undefined;
-    if (!codexPlusBackendSettingsLoaded) return "";
-    const profile = codexModelCatalogActiveProfile();
-    if (profile?.id !== "codex-plus-gateway") return undefined;
-    if (codexPlusBackendSettings.codexMultiInstance && codexModelCatalog.model_provider === profile.id) {
-      return codexModelCatalog.default_model;
-    }
-    return codexPlusBackendSettings.activeRelayProfilePublic?.model ?? profile.model;
-  };
-
-  function codexModelCatalogBelongsToProfile(profile) {
-    const profileId = String(profile?.id || "").trim();
-    return !!profileId && (codexModelCatalog.model_provider === profileId
-      || (Array.isArray(codexModelCatalog.sources)
-        && codexModelCatalog.sources.some((source) => source?.id === `relay-profile:${profileId}`)));
-  }
-
-  function modelFilterPolicy(allowed) {
-    return allowed ? `${codexModelCatalogActiveProfile()?.id || ""}:${codexModelCatalog.model || ""}:${JSON.stringify([...allowed].sort())}` : "";
-  }
-
-  function sameModelCollection(left, right) {
-    return !!right && left.length === right.length && left.every((item, index) => item === right[index]);
-  }
-
-  function prepareModelCollection(collection, allowed, hostId, agentDefault = "") {
-    const basePolicy = modelFilterPolicy(allowed) || (hostId === "local" && codexPlusModelNames().length
-      ? `local:${JSON.stringify([codexPlusModelNames(), codexModelCatalog.modelMetadata])}` : "");
-    const policy = agentDefault ? `${basePolicy}:${agentDefault}` : basePolicy;
-    const previous = codexPlusModelCollectionSnapshots.get(collection);
-    let current = [...collection];
-    let changed = false;
-    if (previous && previous.policy !== policy && sameModelCollection(current, previous.patched)) {
-      if (!sameModelCollection(current, previous.original)) {
-        if (Array.isArray(collection)) collection.splice(0, collection.length, ...previous.original);
-        else { collection.clear(); previous.original.forEach((item) => collection.add(item)); }
-        current = [...collection];
-        changed = true;
-      }
-    }
-    if (!policy) codexPlusModelCollectionSnapshots.delete(collection);
-    else if (!previous || previous.policy !== policy || !sameModelCollection(current, previous.patched)) {
-      codexPlusModelCollectionSnapshots.set(collection, { policy, original: current, patched: null });
-    }
-    return changed;
-  }
-
-  function finishModelCollection(collection) {
-    const snapshot = codexPlusModelCollectionSnapshots.get(collection);
-    if (snapshot) snapshot.patched = [...collection];
-  }
-
-  function patchModelDefaults(value, allowed) {
-    const policy = modelFilterPolicy(allowed);
-    const previous = codexPlusModelDefaultSnapshots.get(value);
-    let changed = false;
-    if (previous && previous.policy !== policy) {
-      for (const [key, state] of Object.entries(previous.fields)) {
-        if (value[key] === state.patched && value[key] !== state.original) {
-          value[key] = state.original;
-          changed = true;
-        }
-      }
-      codexPlusModelDefaultSnapshots.delete(value);
-    }
-    if (!allowed) return changed;
-    const snapshot = codexPlusModelDefaultSnapshots.get(value) || { policy, fields: {} };
-    const fallback = [codexModelCatalog.model, codexModelCatalog.default_model, ...allowed]
-      .find((name) => typeof name === "string" && allowed.has(name));
-    // 选择器「重置为默认」读的是 defaultModelSlug 和 versionOptions 里 id=latest 的版本，
-    // 只补 defaultModel/default_model 会让重置落到网关目录之外的模型（#3058）。
-    // 网关目录可能同时保留原生默认模型（#3122）：它虽在允许集合内，重置仍应回到
-    // 当前有效配置的默认模型，而不是 Statsig 下发的原生默认。
-    const configuredDefault = [codexModelCatalog.default_model, codexModelCatalog.model]
-      .find((name) => typeof name === "string" && allowed.has(name)) || fallback;
-    const replaced = new Set();
-    for (const key of ["defaultModel", "default_model", "defaultModelSlug", "default_model_slug"]) {
-      const original = value[key];
-      const name = typeof original === "string" ? original : original?.model || original?.id || original?.slug;
-      if (!name || name === configuredDefault) continue;
-      replaced.add(name);
-      const patched = typeof original === "string" ? configuredDefault : codexPlusModelDescriptor(configuredDefault);
-      if (!snapshot.fields[key] || original !== snapshot.fields[key].patched) {
-        snapshot.fields[key] = { original, patched };
-      }
-      value[key] = patched;
-      changed = true;
-    }
-    const versionOptions = value.versionOptions;
-    if (Array.isArray(versionOptions)) {
-      const patched = versionOptions.map((version) => {
-        if (!version || typeof version !== "object") return version;
-        let next = version;
-        const versionName = (key) => {
-          const current = next[key];
-          return typeof current === "string" && current && current !== configuredDefault ? current : "";
-        };
-        for (const key of ["defaultModelSlug", "default_model_slug"]) {
-          if (versionName(key)) {
-            if (next === version) next = { ...version };
-            next[key] = configuredDefault;
-          }
-        }
-        const options = next.options;
-        if (Array.isArray(options) && options.some((option) => {
-          const name = option && typeof option === "object" ? option.model || option.id || option.slug : "";
-          return typeof name === "string" && name && (!allowed.has(name) || replaced.has(name));
-        })) {
-          if (next === version) next = { ...version };
-          next.options = options.map((option) => {
-            const name = option && typeof option === "object" ? option.model || option.id || option.slug : "";
-            return typeof name === "string" && name && (!allowed.has(name) || replaced.has(name))
-              ? codexPlusModelDescriptor(configuredDefault) : option;
-          });
-        }
-        return next;
-      });
-      if (patched.some((version, index) => version !== versionOptions[index])) {
-        snapshot.fields.versionOptions = { original: versionOptions, patched };
-        value.versionOptions = patched;
-        changed = true;
-      }
-    }
-    codexPlusModelDefaultSnapshots.set(value, snapshot);
-    return changed;
-  }
-
-  // 只收窄当前纯 API 供应商的有效目录；名单里的 GPT 也是可用模型，不能按前缀删。
-  // 目录失败/未配置/仍属于上一个供应商时继续保留原生列表。
   function modelResponseHostId(...values) {
     let local = false;
     for (const value of values) {
@@ -749,297 +351,6 @@
     return local ? "local" : "";
   }
 
-  function codexPureApiAllowedModelSet(hostId) {
-    if (hostId !== "local") return null;
-    const profile = codexModelCatalogActiveProfile();
-    if (!codexPlusModelUnlockEnabled() || !codexPlusBackendSettingsLoaded
-        || profile?.relayMode !== "pureApi" || codexModelCatalog.status !== "ok") return null;
-    const names = codexPlusModelNames();
-    return codexModelCatalogBelongsToProfile(profile) && names.length ? new Set(names) : null;
-  }
-
-  function codexAggregateAllowedModelSet(hostId) {
-    if (hostId !== "local" || !codexPlusBackendSettingsLoaded
-        || !codexPlusModelUnlockEnabled() || codexModelCatalog.status !== "ok") return null;
-    const profile = codexRemoteSessionActiveProfile();
-    if (profile?.relayMode !== "aggregate") return null;
-    const belongsToProfile = Array.isArray(codexModelCatalog.sources)
-      && codexModelCatalog.sources.some((source) => source?.id === `aggregate:${profile.id}`
-        && ["aggregate_model_catalog", "aggregate_pool_catalog"].includes(source?.type));
-    return belongsToProfile ? new Set(codexPlusModelNames()) : null;
-  }
-
-  function codexModelAllowedSet(hostId) {
-    return codexPureApiAllowedModelSet(hostId) || codexAggregateAllowedModelSet(hostId);
-  }
-
-  function patchModelArray(models, allowEmpty = false, hostId) {
-    if (!modelArrayLooksPatchable(models, allowEmpty)) return false;
-    if (hostId && hostId !== "local") return prepareModelCollection(models, null);
-    const allowed = codexModelAllowedSet(hostId);
-    const agentDefault = hostId === "local" ? gatewayAgentDefaultSlug() : "";
-    let changed = prepareModelCollection(models, allowed, hostId, agentDefault);
-    const customModels = codexPlusModelNames();
-    if (!customModels.length) return changed;
-    if (allowed) {
-      const retained = models.filter((item) => allowed.has(item.model));
-      if (retained.length !== models.length) {
-        models.splice(0, models.length, ...retained);
-        changed = true;
-      }
-    }
-    const existing = new Map(models.map((item) => [item.model, item]));
-    models.forEach((item, index) => {
-      if (customModels.includes(item.model)) {
-        const next = { ...item };
-        let itemChanged = false;
-        const hidden = codexPlusModelMetadata(item.model)?.hidden === true;
-        if (["ok", "not_applied"].includes(codexModelCatalog.status) && item.hidden !== hidden) {
-          next.hidden = hidden;
-          itemChanged = true;
-        }
-        if (agentDefault && item.isDefault !== (item.model === agentDefault)) {
-          next.isDefault = item.model === agentDefault;
-          itemChanged = true;
-        }
-        if (applyCodexPlusModelMetadata(next, item.model)) itemChanged = true;
-        if (itemChanged) {
-          models[index] = next;
-          changed = true;
-        }
-      }
-    });
-    customModels.forEach((modelName) => {
-      if (!existing.has(modelName)) {
-        const descriptor = codexPlusModelDescriptor(modelName);
-        descriptor.isDefault = modelName === agentDefault;
-        models.push(descriptor);
-        changed = true;
-      }
-    });
-    finishModelCollection(models);
-    return changed;
-  }
-
-  function patchModelContainer(value, hostId) {
-    if (!value || typeof value !== "object") return false;
-    hostId = modelResponseHostId(hostId, value, value.message, value.result, value.message?.result);
-    const remote = hostId && hostId !== "local";
-    let changed = false;
-    if (patchModelArray(value.models, "defaultModel" in value || "availableModels" in value, hostId)) changed = true;
-    if (patchModelNameArray(value.models, hostId)) changed = true;
-    if (patchModelArray(value.data, false, hostId)) changed = true;
-    if (patchModelArray(value.result, false, hostId)) changed = true;
-    if (patchModelArray(value.pages?.[0]?.data, false, hostId)) changed = true;
-    if (patchModelArray(value.result?.data, false, hostId)) changed = true;
-    if (patchModelArray(value.result?.models, false, hostId)) changed = true;
-    if (patchModelArray(value.message?.result?.data, false, hostId)) changed = true;
-    if (patchModelArray(value.message?.result?.models, false, hostId)) changed = true;
-    const names = remote ? [] : codexPlusModelNames();
-    const allowed = codexModelAllowedSet(hostId);
-    if (value.availableModels instanceof Set) {
-      if (prepareModelCollection(value.availableModels, allowed, hostId)) changed = true;
-      if (allowed) for (const name of value.availableModels) {
-        if (!allowed.has(name)) { value.availableModels.delete(name); changed = true; }
-      }
-      names.forEach((name) => {
-        if (!value.availableModels.has(name)) {
-          value.availableModels.add(name);
-          changed = true;
-        }
-      });
-      finishModelCollection(value.availableModels);
-    }
-    if (value.available_models instanceof Set) {
-      if (prepareModelCollection(value.available_models, allowed, hostId)) changed = true;
-      if (allowed) for (const name of value.available_models) {
-        if (!allowed.has(name)) { value.available_models.delete(name); changed = true; }
-      }
-      names.forEach((name) => {
-        if (!value.available_models.has(name)) {
-          value.available_models.add(name);
-          changed = true;
-        }
-      });
-      finishModelCollection(value.available_models);
-    }
-    if (Array.isArray(value.availableModels)) {
-      if (patchModelNameArray(value.availableModels, hostId)) changed = true;
-    }
-    if (Array.isArray(value.available_models)) {
-      if (patchModelNameArray(value.available_models, hostId)) changed = true;
-    }
-    if (!remote && ["ok", "not_applied"].includes(codexModelCatalog.status) && Array.isArray(value.hiddenModels)) {
-      const before = value.hiddenModels.length;
-      value.hiddenModels = value.hiddenModels.filter((name) => !names.includes(name) || codexPlusModelMetadata(name)?.hidden === true);
-      if (value.hiddenModels.length !== before) changed = true;
-    }
-    if (!remote && ["ok", "not_applied"].includes(codexModelCatalog.status) && Array.isArray(value.hidden_models)) {
-      const before = value.hidden_models.length;
-      value.hidden_models = value.hidden_models.filter((name) => !names.includes(name) || codexPlusModelMetadata(name)?.hidden === true);
-      if (value.hidden_models.length !== before) changed = true;
-    }
-    if (patchModelDefaults(value, allowed)) changed = true;
-    return changed;
-  }
-
-  function modelJsonResponseLooksPatchable(payload) {
-    if (!payload || typeof payload !== "object") return false;
-    // 通用 JSON 包装器没有请求游标，末页的空 nextCursor 不能证明它是完整列表。
-    if ([payload, payload.result, payload.message?.result].some(modelResponseHasPagination)
-        || Array.isArray(payload.pages)) return false;
-    const descriptorArrays = [
-      payload.models,
-      payload.data,
-      payload.result,
-      payload.pages?.[0]?.data,
-      payload.result?.data,
-      payload.result?.models,
-      payload.message?.result?.data,
-      payload.message?.result?.models,
-    ];
-    if (descriptorArrays.some((value) => modelArrayLooksPatchable(value))) return true;
-    const hasModelContainerSignal = "defaultModel" in payload
-      || "default_model" in payload
-      || "availableModels" in payload
-      || "available_models" in payload
-      || "hiddenModels" in payload
-      || "hidden_models" in payload
-      || "modelMetadata" in payload
-      || "model_metadata" in payload;
-    return hasModelContainerSignal && Array.isArray(payload.models)
-      && payload.models.every((value) => typeof value === "string");
-  }
-
-  async function patchModelJsonResponse(payload) {
-    if (!codexPlusModelUnlockEnabled()) return payload;
-    if (!codexPlusModelNames().length) await loadCodexModelCatalog();
-    if (!modelJsonResponseLooksPatchable(payload)) return payload;
-    const hostId = modelResponseHostId(payload, payload.result, payload.message);
-    try {
-      patchModelContainer(payload, hostId || "unknown");
-    } catch (error) {
-      window.__codexPlusModelPatchFailures = window.__codexPlusModelPatchFailures || [];
-      window.__codexPlusModelPatchFailures.push(String(error?.stack || error));
-    }
-    return payload;
-  }
-
-  function installModelJsonResponsePatch() {
-    if (window.__codexPlusModelCatalogRuntime !== codexModelCatalogRuntime) return;
-    if (window.__codexPlusModelJsonResponsePatchInstalled === "4") return;
-    window.__codexPlusModelJsonResponsePatchInstalled = "4";
-    window.__codexPlusModelJsonResponseOriginals = window.__codexPlusModelJsonResponseOriginals || {};
-    const originals = window.__codexPlusModelJsonResponseOriginals;
-    originals.responseJson = originals.responseJson || Response.prototype.json;
-    if (typeof originals.responseJson !== "function") return;
-    Response.prototype.json = async function codexPlusPatchedResponseJson(...args) {
-      const payload = await originals.responseJson.apply(this, args);
-      return await window.__codexPlusModelCatalogRuntime.patchJson(payload);
-    };
-  }
-
-  function patchStatsigModelDynamicConfig(config, hostId) {
-    const value = config?.value;
-    if (!value || typeof value !== "object") return config;
-    hostId = modelResponseHostId(hostId, config, value);
-    const remote = hostId && hostId !== "local";
-    // 无 host 时只撤回本包装器添加的名字，不能用本机目录收窄原生/远端名单。
-    const injections = window.__codexPlusStatsigModelInjections
-      || (window.__codexPlusStatsigModelInjections = new WeakMap());
-    const owned = injections.get(value.available_models) || new Set();
-    const allowed = codexModelAllowedSet(hostId);
-    const availableModels = Array.isArray(value.available_models) ? [...value.available_models] : [];
-    const collectionSnapshot = codexPlusModelCollectionSnapshots.get(value.available_models);
-    const originalNames = new Set([...availableModels, ...(collectionSnapshot?.original || [])]);
-    if (collectionSnapshot) codexPlusModelCollectionSnapshots.set(availableModels, { ...collectionSnapshot });
-    const nextValue = { ...value, available_models: availableModels };
-    const defaultSnapshot = codexPlusModelDefaultSnapshots.get(value);
-    if (defaultSnapshot) codexPlusModelDefaultSnapshots.set(nextValue, { ...defaultSnapshot, fields: { ...defaultSnapshot.fields } });
-    let listChanged = patchModelNameArray(availableModels, hostId);
-    if (!allowed && (remote || ["ok", "not_applied", "not_configured"].includes(codexModelCatalog.status))) {
-      const names = new Set(remote ? [] : codexPlusModelNames());
-      for (let index = availableModels.length - 1; index >= 0; index--) {
-        if (owned.has(availableModels[index]) && !names.has(availableModels[index])) {
-          availableModels.splice(index, 1);
-          listChanged = true;
-        }
-      }
-    }
-    const defaultsChanged = patchModelDefaults(nextValue, allowed);
-    if (!listChanged && !defaultsChanged) return config;
-    injections.set(availableModels, new Set(availableModels.filter((name) => owned.has(name) || !originalNames.has(name))));
-    try {
-      config.value = nextValue;
-    } catch {
-      return { ...config, value: nextValue };
-    }
-    return config;
-  }
-
-  function statsigClients() {
-    const root = window.__STATSIG__ || globalThis.__STATSIG__;
-    if (!root || typeof root !== "object") return [];
-    const clients = [root.firstInstance, typeof root.instance === "function" ? root.instance() : null];
-    if (root.instances && typeof root.instances === "object") clients.push(...Object.values(root.instances));
-    return clients.filter((client, index, array) => client && typeof client === "object" && array.indexOf(client) === index);
-  }
-
-  function patchStatsigModelWhitelist() {
-    if (window.__codexPlusModelCatalogRuntime !== codexModelCatalogRuntime) return;
-    statsigClients().forEach((client) => {
-      if (typeof client.getDynamicConfig !== "function") return;
-      if (client.__codexPlusModelWhitelistPatched !== "5") {
-        // 旧包装器未公开原始 getter 时无法安全剥离，保留它并等待页面重载。
-        if (client.__codexPlusModelWhitelistPatched && typeof client.__codexPlusModelWhitelistOriginalGet !== "function") return;
-        const originalGetDynamicConfig = client.__codexPlusModelWhitelistOriginalGet || client.getDynamicConfig;
-        client.__codexPlusModelWhitelistOriginalGet = originalGetDynamicConfig;
-        client.getDynamicConfig = (name, options) => {
-          const result = originalGetDynamicConfig.call(client, name, options);
-          return String(name) === "107580212" ? window.__codexPlusModelCatalogRuntime.patchStatsig(result, modelResponseHostId(client)) : result;
-        };
-        client.__codexPlusModelWhitelistPatched = "5";
-      }
-      try {
-        patchStatsigModelDynamicConfig(client.getDynamicConfig("107580212", { disableExposureLog: true }), modelResponseHostId(client));
-      } catch {
-      }
-    });
-  }
-
-  function patchAppServerModelMessages() {
-    if (window.__codexPlusModelCatalogRuntime !== codexModelCatalogRuntime) return;
-    if (window.__codexPlusModelMessagePatchInstalled === "4") return;
-    window.__codexPlusModelMessagePatchInstalled = "4";
-    window.addEventListener("codex-message-from-view", (event) => {
-      try {
-        const detail = event?.detail;
-        const request = detail?.request;
-        if (detail?.type === "mcp-request" && request?.method === "model/list") {
-          const originalParams = request.params;
-          request.params = { ...(request.params || {}), includeHidden: true };
-          if (request.id != null) {
-            const requestId = String(request.id);
-            window.__codexPlusModelCatalogRuntime.recordRequest(
-              requestId, modelResponseHostId(detail, request, request.params), originalParams);
-          }
-        }
-      } catch (error) {
-        window.__codexPlusModelPatchFailures = window.__codexPlusModelPatchFailures || [];
-        window.__codexPlusModelPatchFailures.push(String(error?.stack || error));
-      }
-    }, true);
-
-    window.addEventListener("message", (event) => {
-      try {
-        window.__codexPlusModelCatalogRuntime.patchMcp(event?.data);
-      } catch (error) {
-        window.__codexPlusModelPatchFailures = window.__codexPlusModelPatchFailures || [];
-        window.__codexPlusModelPatchFailures.push(String(error?.stack || error));
-      }
-    }, true);
-  }
-
   if (!window.__codexPlusModelSelectionRefreshInstalled) {
     window.__codexPlusModelSelectionRefreshInstalled = true;
     window.addEventListener("click", (event) => {
@@ -1047,61 +358,6 @@
         void window.__codexPlusModelCatalogRuntime.refresh();
       }
     }, true);
-  }
-
-  function modelResponseHasPagination(value) {
-    return !!value && typeof value === "object"
-      && ("nextCursor" in value || "next_cursor" in value);
-  }
-
-  function modelRequestCursor(params) {
-    if (params?.method) {
-      return params.params && typeof params.params === "object"
-        ? modelRequestCursor(params.params) : undefined;
-    }
-    return params && typeof params === "object" && "cursor" in params ? params.cursor : null;
-  }
-
-  function modelResponseIsComplete(result, params) {
-    if (!params || typeof params !== "object") return false;
-    if (modelRequestCursor(params) !== null) return false;
-    // Codex 原生模型菜单只请求首页（cursor=null、limit=100），即使网关目录
-    // 超过 100 条带有 nextCursor，也要把本机目录补进这一页，避免后面的
-    // 供应商和模型组被整页截掉。分页游标仍由 Codex 自己继续处理。
-    return true;
-  }
-
-  function recordModelListRequest(requestId, hostId, params) {
-    const previous = codexPlusModelListRequests.get(requestId);
-    const cursor = modelRequestCursor(params);
-    const cursorKnown = !!params && typeof params === "object";
-    const record = { hostId, cursor, cursorKnown, ambiguous: !!previous
-      && (previous.ambiguous || previous.hostId !== hostId
-        || previous.cursor !== cursor || previous.cursorKnown !== cursorKnown) };
-    codexPlusModelListRequests.set(requestId, record);
-    if (codexPlusModelListRequests.size > 64) {
-      codexPlusModelListRequests.delete(codexPlusModelListRequests.keys().next().value);
-    }
-    window.setTimeout(() => {
-      if (codexPlusModelListRequests.get(requestId) === record) codexPlusModelListRequests.delete(requestId);
-    }, 30_000);
-  }
-
-  function patchMcpModelResponseData(data) {
-    if (!codexPlusModelUnlockEnabled()) return false;
-    if (data?.type !== "mcp-response") return false;
-    const message = data.message || data.response;
-    const requestId = message?.id != null ? String(message.id) : "";
-    if (!codexPlusModelListRequests.has(requestId)) return false;
-    const record = codexPlusModelListRequests.get(requestId);
-    codexPlusModelListRequests.delete(requestId);
-    if (record.ambiguous || !modelResponseIsComplete(message?.result,
-      record.cursorKnown ? { cursor: record.cursor } : null)) return false;
-    const hostId = modelResponseHostId(data, message, message?.result, record.hostId);
-    let changed = false;
-    if (patchModelArray(message?.result?.data, true, hostId || "unknown")) changed = true;
-    if (patchModelArray(message?.result?.models, true, hostId || "unknown")) changed = true;
-    return changed;
   }
 
   function appServerModelRequestMethod(method, params) {
@@ -1117,25 +373,6 @@
     if (method === "plugin/search") return "search-plugins";
     if (method === "plugin/uninstall") return "uninstall-plugin";
     return String(method || "");
-  }
-
-  function patchAppServerModelResult(method, result, hostId, params) {
-    if (!["list-models-for-host", "model/list"].includes(method)) return result;
-    if (!modelResponseIsComplete(result, params)) return result;
-    hostId = modelResponseHostId(hostId, result) || "unknown";
-    try {
-      if (Array.isArray(result)) patchModelArray(result, true, hostId);
-      if (Array.isArray(result?.data)) patchModelArray(result.data, true, hostId);
-      if (Array.isArray(result?.models)) patchModelArray(result.models, true, hostId);
-      sendCodexPlusDiagnostic("model_app_server_result_patched", {
-        method,
-        modelCount: Array.isArray(result?.data) ? result.data.length : Array.isArray(result?.models) ? result.models.length : Array.isArray(result) ? result.length : null,
-      });
-    } catch (error) {
-      window.__codexPlusModelPatchFailures = window.__codexPlusModelPatchFailures || [];
-      window.__codexPlusModelPatchFailures.push(String(error?.stack || error));
-    }
-    return result;
   }
 
   function codexPerModelContextEnabled() {
@@ -1213,9 +450,8 @@
     const models = Object.keys(runtime.models);
     const exact = models.includes(label) ? [label]
       : models.filter((model) => codexPlusModelMetadata(model)?.displayName === label);
-    const labelKey = codexPlusModelPickerNativeLabelKey(label);
     const matches = exact.length ? exact : models.filter((model) =>
-      codexPlusModelPickerNativeLabelKey(codexPlusModelMetadata(model)?.displayName || model) === labelKey);
+      (codexPlusModelMetadata(model)?.displayName || model) === label);
     if (matches.length !== 1) return null;
     const threadId = composer.getAttribute("data-composer-placement") === "home" ? "" : codexPlusCurrentSessionId();
     if (threadId) {
@@ -1406,7 +642,7 @@
         let cursor = null;
         do {
           const page = await originalSendRequest("model/list", { cursor, includeHidden: true }, recoveryOptions);
-          const nativeModels = codexPlusModelCollectionSnapshots.get(page.data)?.original ?? page.data;
+          const nativeModels = page.data;
           if (nativeModels.some((item) => item.model === context.model)) break;
           cursor = page.nextCursor;
           if (!cursor) throw new Error("Codex 当前进程尚未加载此模型的上下文配置。请重启 Codex 后再应用或发送");
@@ -1495,9 +731,6 @@
     client.__codexPlusModelOriginalSendRequest = originalSendRequest;
     client.__codexPlusThreadModels = client.__codexPlusThreadModels || new Map();
     client.sendRequest = async function codexPlusModelPatchedSendRequest(method, params, options) {
-      const managed = codexPlusPluginNativeInterceptClient(method, params, options,
-        (nextOptions) => originalSendRequest(method, params, nextOptions), client.hostId);
-      if (managed) return await managed;
       const requestMethod = appServerModelRequestMethod(String(method || ""), params);
       let providerRefreshFailed = false;
       const managedAggregateTurn = requestMethod === "turn/start"
@@ -1546,9 +779,7 @@
           && ["thread/start", "thread/resume", "turn/start"].includes(threadState.requestMethod)) {
         client.__codexPlusThreadModels.set(threadState.threadId, threadState.model);
       }
-      if (!codexPlusModelUnlockEnabled() || !["list-models-for-host", "model/list"].includes(requestMethod)) return result;
-      if (!codexPlusModelNames().length) await loadCodexModelCatalog();
-      return patchAppServerModelResult(requestMethod, result, modelResponseHostId(params, client), nextParams);
+      return result;
     };
     if (typeof client.prewarmThreadStart === "function") {
       const originalPrewarmThreadStart = (client.__codexPlusServiceTierOriginalPrewarmThreadStart
@@ -1722,9 +953,7 @@
 
     function installCodexAppServerClientPrototypePatch() {
     if (window.__codexPlusAppServerClientPrototypePatchInstalled === codexAppServerModelRequestPatchVersion) return true;
-    const wanted = codexPlusModelUnlockEnabled()
-      || codexPluginMarketplacePatchEnabled()
-      || (codexPlusBackendSettingsLoaded
+    const wanted = (codexPlusBackendSettingsLoaded
         && (codexRemoteSessionProviderPatchEnabled() || codexPlusBackendSettings.providerSyncEnabled))
       || codexPlusSettings().sessionDelete || codexPlusSettings().sideChatSave
       || (typeof codexPlusExtensionWantsRequestMiddleware === "function" && codexPlusExtensionWantsRequestMiddleware());
@@ -1753,9 +982,6 @@
     proto.sendRequest = async function codexPlusModelPatchedSendRequest(method, params, options) {
       const client = this;
       registerNativeHostClient(client);
-      const managed = codexPlusPluginNativeInterceptClient(method, params, options,
-        (nextOptions) => originalSendRequest.call(client, method, params, nextOptions), client.hostId);
-      if (managed) return await managed;
       const requestMethod = appServerModelRequestMethod(String(method || ""), params);
       let providerRefreshFailed = false;
       const managedAggregateTurn = requestMethod === "turn/start"
@@ -1806,9 +1032,7 @@
           && ["thread/start", "thread/resume", "turn/start"].includes(threadState.requestMethod)) {
         client.__codexPlusThreadModels.set(threadState.threadId, threadState.model);
       }
-      if (!codexPlusModelUnlockEnabled() || !["list-models-for-host", "model/list"].includes(requestMethod)) return result;
-      if (!codexPlusModelNames().length) await loadCodexModelCatalog();
-      return patchAppServerModelResult(requestMethod, result, modelResponseHostId(params, client), nextParams);
+      return result;
     };
     // 所有请求最终都经 createRequest(method, params, options) 组装：拓展的 codex/request 中间件挂在这里。
     // createRequest 是同步的，与 codex/request 的契约一致（中间件同步返回，返回 Promise 视为出错并放行）。
@@ -1945,15 +1169,12 @@
     void appServerModelRequestPatchPromise;
   }
 
-  function ensureCodexModelWhitelistInstalls() {
-    installCodexThreadGoalForwarding();
+  function ensureCodexAppServerRuntimeInstalls() {
     if (codexPerModelContextEnabled()) void installCodexThreadContextObserver();
     const extensionWantsRequests = typeof codexPlusExtensionWantsRequestMiddleware === "function"
       && codexPlusExtensionWantsRequestMiddleware();
     const providerSyncEnabled = codexPlusBackendSettingsLoaded && codexPlusBackendSettings.providerSyncEnabled;
-    if (codexPlusModelUnlockEnabled()
-        || codexPluginMarketplacePatchEnabled()
-        || providerSyncEnabled
+    if (providerSyncEnabled
         || (codexPlusBackendSettingsLoaded && codexRemoteSessionProviderPatchEnabled())
           || codexPlusSettings().sessionDelete || codexPlusSettings().sideChatSave
           || extensionWantsRequests) {
@@ -1966,46 +1187,6 @@
       window.__codexPlusExtensionRequestCaptureAsked = true;
       void postJson("/extensions/request-capture", {}).catch(() => {});
     }
-    if (!codexPlusModelUnlockEnabled()) return;
-    installModelJsonResponsePatch();
-    patchAppServerModelMessages();
-  }
-
-  function runCodexModelWhitelistRefreshPass() {
-    if (!codexPlusModelUnlockEnabled() || !codexPlusModelNames().length) return false;
-    try {
-      syncCodexPlusGroupModelQueries();
-      patchStatsigModelWhitelist();
-      installAppServerModelRequestPatch();
-    } catch (error) {
-      window.__codexPlusModelPatchFailures = window.__codexPlusModelPatchFailures || [];
-      window.__codexPlusModelPatchFailures.push(String(error?.stack || error));
-    }
-    return false;
-  }
-
-  function scheduleCodexModelWhitelistRefresh(durationMs = 2500) {
-    if (!codexPlusModelUnlockEnabled()) return;
-    codexModelWhitelistRefreshUntil = Math.max(codexModelWhitelistRefreshUntil, Date.now() + durationMs);
-    if (codexModelWhitelistRefreshTimer) return;
-    sendCodexPlusDiagnostic("model_whitelist_refresh_scheduled", { durationMs });
-    const tick = () => {
-      codexModelWhitelistRefreshTimer = 0;
-      runCodexModelWhitelistRefreshPass();
-      if (Date.now() < codexModelWhitelistRefreshUntil) {
-        codexModelWhitelistRefreshTimer = window.setTimeout(tick, 120);
-      }
-    };
-    tick();
-  }
-
-  function refreshCodexModelWhitelistFromScan(mutations) {
-    ensureCodexModelWhitelistInstalls();
-    if (!codexPlusModelNames().length) {
-      loadCodexModelCatalog();
-      return;
-    }
-    runCodexModelWhitelistRefreshPass();
   }
 
   function threadIdVariants(sessionId) {

@@ -284,7 +284,7 @@ export function AppSidebar({
   }
 
   // 主模式的入口：每项对应一条路由，match 里的路由都算选中（用量的两个页签、MCP 与 Skills 的两个胶囊）。
-  // 第一组是首页（赞助商推荐）、总览（实时拓扑与最近请求）、MCP 与 Skills、Computer Use（仅 macOS）、会话、用量、本地服务。万物皆拓展按 Agent 拆开，在 Codex / Claude Desktop 各自的页签里。
+  // 第一组是首页、总览（实时拓扑与最近请求）、MCP 与 Skills、Computer Use（仅 macOS）、会话、用量、本地服务。万物皆拓展按 Agent 拆开，在 Codex / Claude Desktop 各自的页签里。
   type SideEntry = { key: string; route: Route; label: string; icon: LucideIcon; match: Route[]; tour?: string };
   // 用量也记直连代理的请求，不算网关专属。
   const general: SideEntry[] = [

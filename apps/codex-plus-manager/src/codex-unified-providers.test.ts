@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { buildCodexUnifiedProviders, codexItemSupportsAggregate, codexItemSupportsDirect, codexProviderKeyPreview, enabledProvidersFirst, keepListOrder, codexProviderListSections, codexProviderPlan, codexProviderQuotaRows } from "./codex-unified-providers.ts";
 
@@ -41,14 +40,6 @@ test("能不能在聚合 / 直连里用", () => {
   ];
   assert.deepEqual([direct, linked, linkedNoUrl, pool, chatgpt].map(codexItemSupportsAggregate), [false, true, false, true, true]);
   assert.deepEqual([direct, linked, linkedNoUrl, pool, chatgpt].map(codexItemSupportsDirect), [true, true, true, false, true]);
-});
-
-test("Codex 里的供应商页用的是同一份规则（打包进 42 分片）", async () => {
-  const script = await readFile(new URL("../../../scripts/assemble-provider-editing.mjs", import.meta.url), "utf8");
-  assert.match(script, /export \* as unified from \\"\.\/codex-unified-providers\.ts\\"/);
-  const page = await readFile(new URL("../../../assets/inject/renderer-inject/43-provider-page.js", import.meta.url), "utf8");
-  assert.match(page, /codexPlusProviderEditingApi\.unified\.buildCodexUnifiedProviders\(/);
-  assert.match(page, /codexPlusProviderEditingApi\.unified\.codexProviderListSections\(/);
 });
 
 test("a provider with multiple accounts keeps each account's actual quota windows", () => {

@@ -15,19 +15,6 @@ test("metadata rejects invalid final critical types and retains empty instructio
   assert.equal(parseModelMetadataDocument(JSON.stringify({ models: [{ slug: "custom", base_instructions: "", supports_parallel_tool_calls: false }] }), "custom").ok, true);
 });
 
-test("authoritative model groups merge non-adjacent IDs and separate identical names", () => {
-  const source = readFileSync(new URL("../../../assets/inject/renderer-inject/71-model-picker-groups.js", import.meta.url), "utf8");
-  const fn = source.match(/^  function codexPlusModelPickerGroups\([^]*?^  \}/m)?.[0];
-  assert.ok(fn);
-  const context = vm.createContext({});
-  vm.runInContext(fn, context);
-  const rows = [{ provider: "Same", groupId: "a", name: "one" }, { provider: "Same", groupId: "b", name: "two" }, { provider: "Same", groupId: "a", name: "three" }];
-  const groups = context.codexPlusModelPickerGroups(rows);
-  assert.deepEqual(Array.from(groups, (group: any) => group.id), ["a", "b"]);
-  assert.deepEqual(Array.from(groups[0].entries, (entry: any) => entry.name), ["one", "three"]);
-  assert.equal(context.codexPlusModelPickerGroups(rows.map((entry) => ({ ...entry, authoritativeGroupId: false }))).length, 1);
-});
-
 test("active ProjectSessionPage owns repair panel and enabled actions call existing callbacks", () => {
   const source = readAppSource();
   const app = ts.createSourceFile("App.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -58,7 +45,6 @@ test("active ProjectSessionPage owns repair panel and enabled actions call exist
     providerSyncItem: enhancementItem("providerSyncEnabled"),
     sessionIndexRepairItem: enhancementItem("sessionIndexRepairEnabled"),
     threadModelFollowItem: enhancementItem("threadModelFollowSwitchEnabled"),
-    keepProjectsItem: enhancementItem("keepProjectsWithoutAccount"),
   });
   vm.runInContext(ts.transpileModule(fn.getText(app).replace(/^export /, ""), { compilerOptions: { jsx: ts.JsxEmit.React, jsxFactory: "jsx", jsxFragmentFactory: "fragment", target: ts.ScriptTarget.ES2022 } }).outputText, context);
   let synced = 0; let repaired = 0; let saved = 0; let recovered = 0;

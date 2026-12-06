@@ -399,43 +399,34 @@ it("cleans up the previous extension before opening another extension page", () 
   assert.equal(h.listeners.size, 0);
 });
 
-it("lights the Codex++ rail entry for its own page and the pages folded into it, the other entries for their own page", () => {
-  const buttons = Array.from({ length: 5 }, () => ({
+it("lights the Codex++ and task-board rail entries for their own pages", () => {
+  const buttons = Array.from({ length: 3 }, () => ({
     dataset: {} as Record<string, string>,
     attributes: new Map<string, string>(),
     setAttribute(name: string, value: string) { this.attributes.set(name, value); },
     removeAttribute(name: string) { this.attributes.delete(name); },
   }));
-  const ids = ["home", "extensions", "sponsor", "provider", "remote", "weixin", "tasks"];
+  const ids = ["home", "tasks"];
   const document = {
     getElementById: (id: string) => {
       assert.equal(id, "sidebar", "retired plugin navigation must not be queried");
       return { querySelector: () => buttons[0] };
     },
-    // 图标栏上的四个入口：buttons[1..4]。
-    querySelector: (selector: string) => buttons[["home", "tasks", "extensions", "sponsor"].findIndex(id => selector === `#${id} > button`) + 1],
+    querySelector: (selector: string) => buttons[ids.findIndex((id) => selector === `#${id} > button`) + 1],
   };
   const active = new Function("document", `
     const codexPlusSidebarNavId = "sidebar";
     const codexPlusRailNavId = "home";
-    const codexPlusRailExtensionsId = "extensions";
-    const codexPlusRailSponsorId = "sponsor";
-    const codexPlusRailProviderId = "provider";
-    const codexPlusRailRemoteId = "remote";
-    const codexPlusRailWeixinId = "weixin";
     const codexPlusRailTasksId = "tasks";
     function syncCodexPlusRailNativeSelection() {}
-    function codexPlusFoldedPages() { return ["provider", "remote", "weixin"].map((entry) => ({ entry })); }
     ${functionSource("setCodexPlusSidebarNavActive")}
     return setCodexPlusSidebarNavActive;
   `)(document);
   for (const entry of [...ids, "ext:third-party"]) {
     active(true, entry);
-    // buttons[0] 是旧外壳的侧栏入口（只认设置页）。
     assert.equal(buttons[0].attributes.get("aria-current"), entry === "home" ? "page" : undefined);
-    const owner = ["home", "provider", "remote", "weixin"].includes(entry) ? "home" : entry;
-    ["home", "tasks", "extensions", "sponsor"].forEach((id, index) => {
-      const lit = id === owner && ids.includes(entry);
+    ids.forEach((id, index) => {
+      const lit = id === entry;
       assert.equal(buttons[index + 1].attributes.get("aria-current"), lit ? "page" : undefined, `${entry} → ${id}`);
       assert.equal(buttons[index + 1].dataset.active, String(lit));
     });
@@ -482,8 +473,8 @@ it("replaces version 31 styles with bounded panel geometry and keeps reinjection
   assert.match(existing!.textContent!, /\[data-codex-plus-titlebar="inset"\] > \.codex-plus-modal-content \{\s*-webkit-app-region: initial;/);
   assert.doesNotMatch(existing!.textContent!, /-webkit-app-region: none/);
   // 侧栏展开：有左栏的页面整块透明、左栏对齐原生侧栏，原生会话列表与页面内容藏起来，标题栏照常显示。
-  assert.match(existing!.textContent!, /\[data-codex-plus-sidebar="open"\]:has\(:is\(\.codex-plus-page-nav, \.codex-plus-provider-sidebar, \.codex-plus-task-sidebar\)\) \{\s*border-radius: 0 !important;\s*background: transparent !important;/);
-  assert.match(existing!.textContent!, /\[data-codex-plus-sidebar="open"\] :is\(\.codex-plus-page-nav, \.codex-plus-provider-sidebar, \.codex-plus-task-sidebar\) \{[^}]*width: var\(--codex-plus-native-sidebar-width\) !important;/);
+  assert.match(existing!.textContent!, /\[data-codex-plus-sidebar="open"\]:has\(:is\(\.codex-plus-page-nav, \.codex-plus-task-sidebar\)\) \{\s*border-radius: 0 !important;\s*background: transparent !important;/);
+  assert.match(existing!.textContent!, /\[data-codex-plus-sidebar="open"\] :is\(\.codex-plus-page-nav, \.codex-plus-task-sidebar\) \{[^}]*width: var\(--codex-plus-native-sidebar-width\) !important;/);
   assert.match(existing!.textContent!, /html:has\([^)]*\[data-codex-plus-sidebar="open"\]\) :is\(\[data-sidebar-navigation-root\], \[data-app-shell-active-page\]\) \{\s*visibility: hidden !important;/);
   assert.match(existing!.textContent!, /html:has\([^)]*\[data-codex-plus-sidebar="open"\]\) \[data-app-shell-titlebar\] \{\s*visibility: visible !important;/);
   // 侧栏收起：左栏是悬浮卡片（位置、圆角、底色照原生悬浮侧栏），平时藏着，data-codex-plus-nav-peek 时浮出。

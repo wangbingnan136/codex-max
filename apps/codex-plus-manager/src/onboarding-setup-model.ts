@@ -11,11 +11,9 @@ const SETUP_VERSION = 1;
 export type SetupState = "completed" | "dismissed" | "later";
 
 export function hasCodexEnhancements(config: {
-  settings: { enhancementsEnabled: boolean; codexAppStandaloneQuotaUnlock: boolean };
+  settings: { enhancementsEnabled: boolean };
 } | null): boolean {
-  if (!config) return false;
-  // 普通拓展注入也受增强总开关控制；独立额度解锁是启动器支持的例外。
-  return config.settings.enhancementsEnabled || config.settings.codexAppStandaloneQuotaUnlock;
+  return Boolean(config?.settings.enhancementsEnabled);
 }
 
 export function serializeSetupState(state: SetupState): string {

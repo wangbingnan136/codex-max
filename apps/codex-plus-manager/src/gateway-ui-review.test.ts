@@ -354,7 +354,7 @@ test("统计里点「未知」供应商：请求页按「无供应商」筛，�
   assert.doesNotMatch(app, /relayId: relayFilter\?\.id \?\? null/, "不能再用 relayFilter?.id 拼参数，空 id 会变成不筛");
 });
 
-test("启动落在首页（赞助商推荐），不落在上次那个 Agent 的概览", () => {
+test("启动落在首页，不落在上次那个 Agent 的概览", () => {
   const app = readAppSource();
   const body = app.slice(app.indexOf("function loadInitialRoute(): Route {"), app.indexOf("function initialTourOpen"));
   assert.match(body, /return "home";\r?\n\}/);

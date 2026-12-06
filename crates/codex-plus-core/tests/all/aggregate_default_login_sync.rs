@@ -15,7 +15,7 @@ use codex_plus_core::paths::set_settings_path_for_tests;
 use codex_plus_core::relay_config::apply_relay_profile_to_home_with_switch_rules;
 use codex_plus_core::settings::{
     AggregateRelayMember, AggregateRelayProfile, AggregateRelayStrategy, BackendSettings, RelayMode,
-    RelayProfile, RelaySessionProvider, SettingsStore,
+    RelayProfile, RelaySessionProvider,
 };
 use serde_json::{Value, json};
 

@@ -1,7 +1,7 @@
 /**
  * 供应商（RelayProfile）编辑的纯函数：由字段生成 / 回读 config.toml 与 auth.json、新建 / 复制 / 删除 / 排序、
  * 以及切换与保存前的校验。从 App.tsx 原样搬出，管理器和注入到 Codex 页面的「供应商」页共用这一份，
- * 不能依赖 React 或 Tauri（注入页由 scripts/assemble-provider-editing.mjs 打包，i18n 换成中文直出）。
+ * 不能依赖 React 或 Tauri。
  */
 
 import type {

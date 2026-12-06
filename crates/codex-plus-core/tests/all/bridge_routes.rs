@@ -48,19 +48,16 @@ async fn bridge_routes_cover_all_current_paths() {
         ("/user-scripts/load", json!({})),
         ("/cdp/targets", json!({})),
         ("/cdp/evaluate", json!({"kind":"avatar-overlay","expression":"1"})),
-        ("/thread-goal/set-in-owner", json!({"params":{"objective":"goal"}})),
         ("/devtools/open", json!({})),
         ("/manager/open", json!({})),
         ("/manager/open-transient", json!({})),
         ("/backend/status", json!({})),
-        ("/user-scripts/set-config", json!({})),
         ("/codex-model-catalog", json!({})),
         ("/codex-config-model", json!({})),
         (
             "/llm-proxy",
             json!({"url": "http://example.com", "method": "POST"}),
         ),
-        ("/ads", json!({})),
         ("/script-market/list", json!({})),
         (
             "/script-market/install",
@@ -227,52 +224,6 @@ async fn cdp_routes_are_wired_for_extensions() {
     );
 }
 
-#[tokio::test]
-async fn thread_goal_route_preserves_payload_and_checks_the_live_enhancement_switch() {
-    let settings = Arc::new(FakeSettings::default());
-    let runtime = Arc::new(FakeRuntime::default());
-    let ctx = BridgeContext::new(settings.clone(), runtime.clone(), Arc::new(FakeData));
-    let payload = json!({
-        "hostId": "local", "threadId": "test-thread", "requestId": "goal-request",
-        "params": { "objective": "native goal", "appendTranscriptItem": false,
-            "threadSettings": { "model": "selected-model" } }
-    });
-    settings.settings.lock().unwrap().enhancements_enabled = false;
-    let disabled = handle_bridge_request(ctx.clone(), "/thread-goal/set-in-owner", payload.clone()).await;
-    assert_eq!(disabled["status"], "failed");
-    assert_eq!(disabled["code"], "goal-enhancements-disabled");
-    assert!(runtime.goal_payloads.lock().unwrap().is_empty());
-    settings.settings.lock().unwrap().enhancements_enabled = true;
-    let enabled = handle_bridge_request(ctx, "/thread-goal/set-in-owner", payload.clone()).await;
-    assert_eq!(enabled["status"], "ok");
-    assert_eq!(*runtime.goal_payloads.lock().unwrap(), vec![payload]);
-}
-
-#[tokio::test]
-async fn thread_goal_route_redacts_unexpected_errors_and_failed_values() {
-    let runtime = Arc::new(FakeRuntime::default());
-    let ctx = BridgeContext::new(
-        Arc::new(FakeSettings::default()), runtime.clone(), Arc::new(FakeData),
-    );
-    for reply in [
-        Err("Runtime.evaluate: secret-token at app://-/private.js with secret-stack".to_string()),
-        Ok(json!({
-            "status": "failed", "code": "private-error",
-            "message": "secret-token at app://-/private.js with secret-stack"
-        })),
-    ] {
-        *runtime.goal_reply.lock().unwrap() = Some(reply);
-        let response = handle_bridge_request(
-            ctx.clone(), "/thread-goal/set-in-owner", json!({"session_id":"secret-session"}),
-        ).await;
-        assert_eq!(response, json!({
-            "status": "failed", "code": "goal-forward-failed",
-            "message": "会话所在窗口暂不可用，请稍后重试设置目标"
-        }));
-        assert!(!response.to_string().contains("secret"));
-        assert!(!response.to_string().contains("app://"));
-    }
-}
 
 #[tokio::test]
 async fn thread_usage_live_route_returns_recent_token_events() {
@@ -484,7 +435,6 @@ async fn public_model_catalog_route_drops_sources_and_paths() {
         async fn open_devtools(&self) -> anyhow::Result<Value> { self.0.open_devtools().await }
         async fn open_manager(&self, payload: Value) -> anyhow::Result<Value> { self.0.open_manager(payload).await }
         async fn backend_status(&self) -> anyhow::Result<Value> { self.0.backend_status().await }
-        async fn ads(&self) -> anyhow::Result<Value> { self.0.ads().await }
         async fn codex_model_catalog(&self) -> anyhow::Result<Value> {
             Ok(json!({
                 "status": "ok",
@@ -645,7 +595,7 @@ async fn settings_get_includes_runtime_codex_app_version() {
 
     assert_eq!(result["codexAppVersion"], json!("26.601.21317"));
     assert_eq!(result["activeRelaySessionProvider"], json!("custom"));
-    assert_eq!(result["codexAppPluginMarketplaceUnlock"], json!(true));
+    assert_eq!(result.get("codexAppPluginMarketplaceUnlock"), None);
     assert_eq!(result.get("codexAppForcePluginInstall"), None);
     assert_eq!(result["codexAppThreadIdBadge"], json!(false));
 }
@@ -728,14 +678,13 @@ async fn settings_set_does_not_persist_runtime_codex_app_version() {
         ctx,
         "/settings/set",
         json!({
-            "codexAppVersion": "1.2.3",
-            "codexAppPluginMarketplaceUnlock": false
+            "codexAppVersion": "1.2.3"
         }),
     )
     .await;
 
     assert_eq!(result["codexAppVersion"], json!("26.601.21317"));
-    assert_eq!(result["codexAppPluginMarketplaceUnlock"], json!(false));
+    assert_eq!(result.get("codexAppPluginMarketplaceUnlock"), None);
 
     let persisted = settings.settings.lock().unwrap().clone();
     let persisted_value = serde_json::to_value(persisted).unwrap();
@@ -790,14 +739,13 @@ async fn settings_routes_use_settings_service() {
     let updated = handle_bridge_request(
         ctx.clone(),
         "/settings/set",
-        json!({"providerSyncEnabled": true, "codexAppSessionDelete": false, "codexAppNativeFastUnlock": true}),
+        json!({"providerSyncEnabled": true, "codexAppSessionDelete": false}),
     )
     .await;
     let loaded = handle_bridge_request(ctx, "/settings/get", json!({})).await;
 
     assert_eq!(updated["providerSyncEnabled"], true);
     assert_eq!(updated["codexAppSessionDelete"], false);
-    assert_eq!(updated["codexAppNativeFastUnlock"], true);
     assert!(updated.get("codexAppServiceTierControls").is_none());
     assert_eq!(loaded, updated);
 }
@@ -865,10 +813,6 @@ async fn runtime_status_devtools_repair_and_ads_routes_are_dispatched() {
     assert_eq!(
         handle_bridge_request(ctx.clone(), "/backend/status", json!({})).await,
         json!({"status": "ok", "message": "后端已连接", "version": codex_plus_core::version::VERSION, "hideOfficialUsageAlert": false, "settingsRevision": ""})
-    );
-    assert_eq!(
-        handle_bridge_request(ctx.clone(), "/ads", json!({})).await,
-        json!({"version": 1, "ads": [{"id": "runtime-ad"}]})
     );
 }
 
@@ -1660,15 +1604,12 @@ impl BridgeSettingsService for FakeSettings {
             raw.insert("enhancementsEnabled".to_string(), json!(value));
         }
         for key in [
-            "codexAppPluginMarketplaceUnlock",
-            "codexAppModelWhitelistUnlock",
             "codexAppSessionDelete",
             "codexAppMarkdownExport",
             "codexAppThreadIdBadge",
             "codexAppConversationView",
             "codexAppThreadScrollRestore",
             "codexAppNativeMenuPlacement",
-            "codexAppNativeFastUnlock",
             "codexAppPetRealMouseLook",
             "codexAppActivityOverlayRight",
         ] {
@@ -1696,8 +1637,6 @@ struct FakeRuntime {
     enabled: Mutex<bool>,
     script_enabled: Mutex<bool>,
     manager_payload: Mutex<Value>,
-    goal_payloads: Mutex<Vec<Value>>,
-    goal_reply: Mutex<Option<Result<Value, String>>>,
     reload_unknown: Mutex<bool>,
 }
 
@@ -1707,8 +1646,6 @@ impl Default for FakeRuntime {
             enabled: Mutex::new(true),
             script_enabled: Mutex::new(true),
             manager_payload: Mutex::new(json!({})),
-            goal_payloads: Mutex::new(Vec::new()),
-            goal_reply: Mutex::new(None),
             reload_unknown: Mutex::new(false),
         }
     }
@@ -1716,14 +1653,6 @@ impl Default for FakeRuntime {
 
 #[async_trait]
 impl BridgeRuntimeService for FakeRuntime {
-    async fn set_thread_goal_in_owner(&self, payload: Value) -> anyhow::Result<Value> {
-        self.goal_payloads.lock().unwrap().push(payload);
-        if let Some(reply) = self.goal_reply.lock().unwrap().take() {
-            return reply.map_err(anyhow::Error::msg);
-        }
-        Ok(json!({"status": "ok"}))
-    }
-
     async fn user_script_inventory(&self) -> anyhow::Result<Value> {
         Ok(self.inventory(false))
     }
@@ -1784,9 +1713,6 @@ impl BridgeRuntimeService for FakeRuntime {
         }))
     }
 
-    async fn ads(&self) -> anyhow::Result<Value> {
-        Ok(json!({"version": 1, "ads": [{"id": "runtime-ad"}]}))
-    }
 }
 
 impl FakeRuntime {
@@ -2051,45 +1977,3 @@ async fn retired_remote_routes_are_unavailable() {
     }
 }
 
-/// 管理器登记的宿主路由（Codex 拓展页的社区 / 我发布的 / dsh 插件）：登记后按路径分发，错误转成 failed；
-/// 没登记的路径仍是未知路径。
-#[tokio::test]
-async fn host_routes_dispatch_registered_handlers_and_map_errors() {
-    use codex_plus_core::routes::{HostRouteHandler, register_host_route};
-    let ctx = test_context();
-    let unregistered = handle_bridge_request(ctx.clone(), "/extension-market/test-host-missing", json!({})).await;
-    assert_eq!(unregistered["message"], "Unknown bridge path");
-
-    let echo: HostRouteHandler = Arc::new(|payload| Box::pin(async move { Ok(json!({ "status": "ok", "echo": payload })) }));
-    register_host_route("/extension-market/test-host-echo", echo);
-    let ok = handle_bridge_request(ctx.clone(), "/extension-market/test-host-echo", json!({ "action": "list" })).await;
-    assert_eq!(ok["echo"]["action"], "list");
-
-    let failing: HostRouteHandler = Arc::new(|_| Box::pin(async { anyhow::bail!("gh 未登录") }));
-    register_host_route("/extension-market/test-host-failing", failing);
-    let failed = handle_bridge_request(ctx, "/extension-market/test-host-failing", json!({})).await;
-    assert_eq!(failed["status"], "failed");
-    assert!(failed["message"].as_str().unwrap_or_default().contains("gh 未登录"));
-}
-
-/// Codex 里「微信连接」页的路由：连接本体在管理器进程里，由管理器登记宿主路由；
-/// 没登记（bridge 不在管理器进程里）时照实提示「管理器未运行」，而不是「未知路径」。登记后照常分发。
-#[tokio::test]
-async fn weixin_connect_route_needs_the_manager_host_route() {
-    use codex_plus_core::connect::page::BRIDGE_ROUTE;
-    use codex_plus_core::routes::{HostRouteHandler, register_host_route};
-    let ctx = test_context();
-    let missing = handle_bridge_request(ctx.clone(), BRIDGE_ROUTE, json!({ "action": "state" })).await;
-    assert_eq!(missing["status"], "failed");
-    assert!(
-        missing["message"].as_str().unwrap_or_default().contains("Codex++ 管理器未运行"),
-        "{missing}"
-    );
-
-    let echo: HostRouteHandler = Arc::new(|payload| Box::pin(async move { Ok(json!({ "status": "ok", "echo": payload })) }));
-    register_host_route(BRIDGE_ROUTE, echo);
-    let ok = handle_bridge_request(ctx, BRIDGE_ROUTE, json!({ "action": "save", "settings": { "weixinConnectSandbox": "read-only" } })).await;
-    assert_eq!(ok["status"], "ok");
-    assert_eq!(ok["echo"]["action"], "save");
-    assert_eq!(ok["echo"]["settings"]["weixinConnectSandbox"], "read-only");
-}

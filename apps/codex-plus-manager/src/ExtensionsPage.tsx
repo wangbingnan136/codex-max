@@ -1,14 +1,14 @@
 // 拓展页（用户脚本、脚本市场、内置拓展）与启动急救页。
 import { invoke } from "@tauri-apps/api/core";
 import { Blocks, Check, Download, Loader2, PowerOff, RefreshCw, RotateCcw, Settings, Sparkles, Trash2, AppWindow, Upload } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { isGitHubRepositoryHomepage } from "./github-repository";
 import { CommunityExtensionsPanel, type CommunitySort } from "./CommunityExtensionsPanel";
+import { AppSelect } from "./AppSelect";
 import { ExtensionCard, githubAvatar } from "./ExtensionCard";
 import { CuratedPackagesSection } from "./CuratedPackages";
 import { ExtensionPublishDialog } from "./ExtensionPublishDialog";
 import { MyPublishedPanel } from "./MyPublishedPanel";
-import { AppSelect } from "./AppSelect";
 import { ClaudePageExtensions } from "./ClaudePageExtensions";
 import { useClaudeEnhance } from "./claude-enhance";
 import { ExtensionConfigForm } from "./extension-config-form";
@@ -22,8 +22,6 @@ import {
   builtinSettingValue,
   enhancementItem,
   isEnhancementItemMasterGated,
-  managerBuiltinCards,
-  managerStandaloneGroup,
   type EnhancementSettingItem,
 } from "./enhancement-catalog";
 import { getLanguage, t, tf } from "@/i18n";
@@ -56,26 +54,7 @@ export function EnhanceScreen({
   actions: Actions;
 }) {
   const { CxBadge, CxBanner, CxCard, CxRow, CxSection, CxStatusIcon } = AgentCx;
-  const standaloneGroup = managerStandaloneGroup();
-  const standaloneCards = useMemo(() => managerBuiltinCards(managerStandaloneGroup().id, enhancementPlatform), []);
-  // 说明里写了要重启 Codex 的开关：改动时记下改之前的值，页面顶部汇总成一条「重启 Codex 生效」。
-  const restartItems = useMemo(() => standaloneCards
-    .flatMap((card) => (card.item ? [{ key: card.item.key, title: card.item.title, description: card.item.description }] : []))
-    .filter((item) => RESTART_HINT.test(t(item.description))), [standaloneCards]);
-  const restartOriginal = useRef(new Map<string, unknown>());
-  const [restartBusy, setRestartBusy] = useState(false);
-  const onFormChange = (next: BackendSettings) => {
-    for (const item of restartItems) {
-      const before = builtinSettingValue(form, item.key);
-      if (before !== builtinSettingValue(next, item.key) && !restartOriginal.current.has(item.key)) restartOriginal.current.set(item.key, before);
-    }
-    applyForm(next);
-  };
-  const restartPending = restartItems.filter((item) => restartOriginal.current.has(item.key)
-    && restartOriginal.current.get(item.key) !== builtinSettingValue(form, item.key));
-  const restartLabels = restartPending.map((item) => t(item.title).replace(EXPERIMENTAL_TITLE, ""));
-  const [, setRestartDismissed] = useState(0);
-  const clearRestartPending = () => { restartOriginal.current.clear(); setRestartDismissed((value) => value + 1); };
+  const onFormChange = applyForm;
   const autoSave = useEnhanceAutoSave(dirty, form, actions.autoSaveSettings);
   const masterEnabled = form.enhancementsEnabled;
   const masterItem = enhancementItem("enhancementsEnabled");
@@ -91,32 +70,6 @@ export function EnhanceScreen({
         </span>
       </div>
       <div className="sectioned-body cx-enhance-body">
-      {restartLabels.length ? (
-        <CxBanner
-          detail={restartLabels.join("、")}
-          icon={<RotateCcw />}
-          title={tf("{0} 项改动重启 Codex 后生效", [restartLabels.length])}
-          tone="warn"
-        >
-          <button className="cx-secondary" onClick={clearRestartPending} type="button">{t("稍后")}</button>
-          <button
-            className="cx-primary"
-            disabled={restartBusy || launchPending}
-            onClick={() => void (async () => {
-              setRestartBusy(true);
-              try {
-                if (await actions.restart()) clearRestartPending();
-              } finally {
-                setRestartBusy(false);
-              }
-            })()}
-            type="button"
-          >
-            {restartBusy ? <Loader2 className="cx-dash-spin" /> : <RotateCcw />}
-            {t("重启 Codex")}
-          </button>
-        </CxBanner>
-      ) : null}
       {masterEnabled ? null : (
         <CxBanner icon={<PowerOff />} title={t("内置拓展已全部暂停")} detail={t("独立模式里的补丁仍然生效；服务配置会保留。")} tone="warn">
           <button className="cx-primary" onClick={() => onFormChange({ ...form, enhancementsEnabled: true })} type="button">{t("全部启用")}</button>
@@ -141,11 +94,6 @@ export function EnhanceScreen({
           />
         </CxCard>
       </CxSection>
-      <FeatureGroup id="enhance-group-standalone" title={t(standaloneGroup.title)} detail={t(standaloneGroup.description ?? "")}>
-        {standaloneCards.map((card) => (card.item ? (
-          <EnhancementSettingControl key={card.id} item={card.item} form={form} onFormChange={onFormChange} masterEnabled={masterEnabled} />
-        ) : null))}
-      </FeatureGroup>
       {/* 本地拓展的整体开关立即生效（不走设置表单的自动保存），和「万物皆拓展」页的三点菜单是同一份状态。 */}
       <CxSection className="cx-feature-group" id="enhance-group-extensions" title={t("本地拓展")}>
         <CxCard className="cx-feature-card">
@@ -167,57 +115,6 @@ export function EnhanceScreen({
       </CxSection>
       </div>
     </div>
-  );
-}
-
-type BooleanSettingKey = { [K in keyof BackendSettings]-?: BackendSettings[K] extends boolean ? K : never }[keyof BackendSettings];
-
-/// 按设置项清单渲染一个增强设置：bool 是开关卡，select 是带下拉的卡片。
-/// 受总开关控制的项在增强关闭时禁用；独立模式补丁（masterGated: false）始终可改，
-/// 并按总开关状态切换说明（descriptionWhenEnhancementsOn）。
-function EnhancementSettingControl({
-  item,
-  form,
-  onFormChange,
-  masterEnabled,
-  onToggle,
-}: {
-  item: EnhancementSettingItem;
-  form: BackendSettings;
-  onFormChange: (value: BackendSettings) => void;
-  masterEnabled: boolean;
-  /** 需要在写入前插入确认等步骤时覆盖默认写入。 */
-  onToggle?: (value: boolean) => void;
-}) {
-  const disabled = isEnhancementItemMasterGated(item) && !masterEnabled;
-  const detail = t(masterEnabled && item.descriptionWhenEnhancementsOn ? item.descriptionWhenEnhancementsOn : item.description);
-  if (item.control === "select") {
-    const key = item.key as keyof BackendSettings;
-    return (
-      <div className={`feature-toggle ${disabled ? "disabled" : ""}`}>
-        <span>
-          <strong>{t(item.title)}</strong>
-          <small title={detail}>{detail}</small>
-        </span>
-        <AppSelect<string>
-          ariaLabel={t(item.title)}
-          value={String(form[key] ?? "")}
-          disabled={disabled}
-          onChange={(value) => onFormChange({ ...form, [key]: value })}
-          options={(item.options ?? []).map((option) => ({ value: option.value, label: t(option.label) }))}
-        />
-      </div>
-    );
-  }
-  const key = item.key as BooleanSettingKey;
-  return (
-    <FeatureToggle
-      title={t(item.title)}
-      detail={detail}
-      checked={form[key]}
-      disabled={disabled}
-      onChange={onToggle ?? ((value) => onFormChange({ ...form, [key]: value }))}
-    />
   );
 }
 

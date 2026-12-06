@@ -279,7 +279,6 @@
 
   async function codexPlusFindManagerByCapability(scope, managerFrom) {
     const urls = codexAppAssetCandidateUrls()
-      .filter((url) => !url.includes("__codexPlusNativeFastCompiled"))
       .sort((left, right) => codexPlusAppServerModuleRank(left) - codexPlusAppServerModuleRank(right));
     let scanned = 0;
     for (const url of urls) {

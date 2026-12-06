@@ -5,7 +5,7 @@
   const includeCodexPlus = options.includeCodexPlus === true;
   // CSS Modules 生成的类名带构建哈希（如 _ComposerLayoutFooter_1hyg8_2），Codex 每次发版都可能变。
   const hashedClass = /^_[A-Za-z][\w]*_[a-z0-9]{4,6}_\d+$/;
-  const ownSelector = "[data-codex-plus-ext], [data-codex-plus-page], .codex-plus-page-overlay, .codex-plus-page, #codex-plus-rail-nav, #codex-plus-rail-extensions, #codex-plus-rail-sponsor, #codex-plus-rail-tooltip, [data-codex-plus-ext-rail]";
+  const ownSelector = "[data-codex-plus-ext], [data-codex-plus-page], .codex-plus-page-overlay, .codex-plus-page, #codex-plus-rail-nav, #codex-plus-rail-tooltip, [data-codex-plus-ext-rail]";
   const isOurs = (el) => !!el.closest?.(ownSelector);
   const zoom = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--codex-window-zoom")) || 1;
 

@@ -846,11 +846,6 @@ pub struct BackendSettings {
     /// 默认关闭；用户手动改过模型的会话不受影响。
     #[serde(rename = "threadModelFollowSwitchEnabled", default)]
     pub thread_model_follow_switch_enabled: bool,
-    /// 非官方登录（API Key / 网关 / 聚合）时保留本地项目（#2947 / #3018）。
-    /// Codex 登录过 ChatGPT 后会建账号隔离容器，匿名身份的项目每次启动都被清空；
-    /// 打开后启动前把容器挪走、项目留在顶层，切回官方登录时再放回。默认关闭。
-    #[serde(rename = "keepProjectsWithoutAccount", default)]
-    pub keep_projects_without_account: bool,
     /// 纯 API Key 下解锁 ChatGPT 登录专属入口（代码审查、图像、资料库等）：启动时在
     /// `https://localhost:8000` 起本地 ChatGPT 兼容服务，并改写 `~/.codex` 的配置和登录，
     /// 关闭时还原。默认关闭。
@@ -895,19 +890,10 @@ pub struct BackendSettings {
     /// 出现更高版本时重新提示；手动检查不受影响。空串表示没有跳过。
     #[serde(rename = "updateSkippedVersion", default)]
     pub update_skipped_version: String,
-    #[serde(rename = "codexAppStandaloneQuotaUnlock", default)]
-    pub codex_app_standalone_quota_unlock: bool,
-    /// 纯 API 供应商下启动前把详情模式写回 Codex 视图，避开 Work 视图要求 ChatGPT 账号（#2632）。
-    #[serde(rename = "codexAppDisableWorkView", default)]
-    pub codex_app_disable_work_view: bool,
     /// 启动 Codex 时透传 `CODEX_APP_SERVER_FORCE_CLI=1`，跳过云端 durable 会话连接，
     /// 避免纯 API / 未登录 ChatGPT 模式下打开 Codex 设置触发高频重连卡死（#3435）。
     #[serde(rename = "codexAppSkipCloudSession", default)]
     pub codex_app_skip_cloud_session: bool,
-    #[serde(rename = "codexAppPluginMarketplaceUnlock", default = "default_true")]
-    pub codex_app_plugin_marketplace_unlock: bool,
-    #[serde(rename = "codexAppModelWhitelistUnlock", default = "default_true")]
-    pub codex_app_model_whitelist_unlock: bool,
     #[serde(rename = "codexAppSessionDelete", default = "default_true")]
     pub codex_app_session_delete: bool,
     /// 快速删除（#48）：本地会话删除时跳过确认弹窗；远端会话仍强制确认。默认关。
@@ -1007,30 +993,9 @@ pub struct BackendSettings {
     pub codex_app_history_turn_recovery: bool,
     #[serde(rename = "codexAppNativeMenuPlacement", default = "default_true")]
     pub codex_app_native_menu_placement: bool,
-    #[serde(rename = "codexAppNativeBrowserRequireIdentification", default)]
-    pub codex_app_native_browser_require_identification: bool,
-    #[serde(rename = "codexAppNativeFastUnlock", default)]
-    pub codex_app_native_fast_unlock: bool,
     /// 第三方模型回答完自动折叠过程（#2659）：本地代理给没带阶段标记的助手消息补 `phase`。默认关。
     #[serde(rename = "codexAppThirdPartyReasoningCollapse", default)]
     pub codex_app_third_party_reasoning_collapse: bool,
-    /// 拿不到远程功能开关时补开「替我审批」（#2817）：国内网络下 Codex 的 Statsig 数据为空，
-    /// 自动审批入口被隐藏；审批请求本身走当前供应商。默认关。
-    #[serde(rename = "codexAppOfflineAutoReview", default)]
-    pub codex_app_offline_auto_review: bool,
-    /// Statsig 界面增强：强制几项远程开关（隐藏升级/额度推销、放宽网络与流式超时、补开记忆）。
-    /// 只改本机界面与超时参数，服务端能力不变。默认关。
-    #[serde(rename = "codexAppStatsigOverrides", default)]
-    pub codex_app_statsig_overrides: bool,
-    /// Statsig 开关逐项覆盖（Codex 页面 Feature Lab 里设置）：key 是开关 ID（纯数字），
-    /// 值是 "on"（强制开）/ "off"（强制关）/ "native"（不覆盖，用远端原值）。
-    /// 没列出的开关按 assets/statsig-gates.json 的默认处理；只在总开关打开时生效。
-    #[serde(
-        rename = "codexAppStatsigGateOverrides",
-        default,
-        skip_serializing_if = "BTreeMap::is_empty"
-    )]
-    pub codex_app_statsig_gate_overrides: BTreeMap<String, String>,
     /// Codex App 与 CLI 的本地代理响应信任上报用量，不改 usage；旧会话首次响应前仍可能使用原估算。默认关。
     #[serde(rename = "codexAppReportedUsageCompaction", default)]
     pub codex_app_reported_usage_compaction: bool,
@@ -1051,8 +1016,6 @@ pub struct BackendSettings {
     pub codex_app_capacity_auto_retry: bool,
     #[serde(rename = "codexAppTurnRewind", default)]
     pub codex_app_turn_rewind: bool,
-    #[serde(rename = "codexGoalsEnabled", default)]
-    pub codex_goals_enabled: bool,
     #[serde(rename = "weixinConnectEnabled", default)]
     pub weixin_connect_enabled: bool,
     #[serde(
@@ -1213,7 +1176,6 @@ impl Default for BackendSettings {
             provider_sync_enabled: false,
             session_index_repair_enabled: default_session_index_repair_enabled(),
             thread_model_follow_switch_enabled: false,
-            keep_projects_without_account: false,
             chatgpt_compat_enabled: false,
             chatgpt_compat_name: String::new(),
             chatgpt_compat_username: String::new(),
@@ -1230,11 +1192,7 @@ impl Default for BackendSettings {
             update_auto_check: true,
             update_auto_download: true,
             update_skipped_version: String::new(),
-            codex_app_standalone_quota_unlock: false,
-            codex_app_disable_work_view: false,
             codex_app_skip_cloud_session: false,
-            codex_app_plugin_marketplace_unlock: true,
-            codex_app_model_whitelist_unlock: true,
             codex_app_session_delete: true,
             codex_app_session_delete_skip_confirm: false,
             codex_app_side_chat_save: false,
@@ -1261,18 +1219,12 @@ impl Default for BackendSettings {
             codex_app_thread_scroll_restore: true,
             codex_app_history_turn_recovery: false,
             codex_app_native_menu_placement: true,
-            codex_app_native_browser_require_identification: false,
-            codex_app_native_fast_unlock: false,
             codex_app_third_party_reasoning_collapse: false,
-            codex_app_offline_auto_review: false,
-            codex_app_statsig_overrides: false,
-            codex_app_statsig_gate_overrides: BTreeMap::new(),
             codex_app_reported_usage_compaction: false,
             manager_agent_focus: String::new(),
             hidden_sidebar_agents: Vec::new(),
             codex_app_capacity_auto_retry: false,
             codex_app_turn_rewind: false,
-            codex_goals_enabled: false,
             weixin_connect_enabled: false,
             weixin_connect_base_url: default_weixin_connect_base_url(),
             weixin_connect_token: String::new(),
@@ -1319,10 +1271,6 @@ impl Default for BackendSettings {
 }
 
 impl BackendSettings {
-    pub fn native_model_modules_requested(&self) -> bool {
-        self.enhancements_enabled && self.codex_app_native_fast_unlock
-    }
-
     /// 当前设置对应的本地代理请求体上限（字节），已夹取到 32~512 MiB。
     pub fn helper_max_request_body_bytes(&self) -> usize {
         clamp_helper_max_request_body_mib(self.helper_max_request_body_mib) as usize * 1024 * 1024
@@ -2387,12 +2335,6 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
         target.insert("threadModelFollowSwitchEnabled".to_string(), Value::Bool(value));
     }
     if let Some(value) = source
-        .get("keepProjectsWithoutAccount")
-        .and_then(Value::as_bool)
-    {
-        target.insert("keepProjectsWithoutAccount".to_string(), Value::Bool(value));
-    }
-    if let Some(value) = source
         .get("chatgptCompatEnabled")
         .and_then(Value::as_bool)
     {
@@ -2501,11 +2443,7 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
     if let Some(value) = source.get("enhancementsEnabled").and_then(Value::as_bool) {
         target.insert("enhancementsEnabled".to_string(), Value::Bool(value));
     }
-    merge_bool_setting(target, source, "codexAppStandaloneQuotaUnlock");
-    merge_bool_setting(target, source, "codexAppDisableWorkView");
     merge_bool_setting(target, source, "codexAppSkipCloudSession");
-    merge_bool_setting(target, source, "codexAppPluginMarketplaceUnlock");
-    merge_bool_setting(target, source, "codexAppModelWhitelistUnlock");
     merge_bool_setting(target, source, "codexAppSessionDelete");
     merge_bool_setting(target, source, "codexAppSessionDeleteSkipConfirm");
     merge_bool_setting(target, source, "codexAppSideChatSave");
@@ -2518,20 +2456,7 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
     merge_bool_setting(target, source, "codexAppThreadScrollRestore");
     merge_bool_setting(target, source, "codexAppHistoryTurnRecovery");
     merge_bool_setting(target, source, "codexAppNativeMenuPlacement");
-    merge_bool_setting(target, source, "codexAppNativeBrowserRequireIdentification");
-    merge_bool_setting(target, source, "codexAppNativeFastUnlock");
     merge_bool_setting(target, source, "codexAppThirdPartyReasoningCollapse");
-    merge_bool_setting(target, source, "codexAppOfflineAutoReview");
-    merge_bool_setting(target, source, "codexAppStatsigOverrides");
-    if let Some(map) = source
-        .get("codexAppStatsigGateOverrides")
-        .and_then(Value::as_object)
-    {
-        target.insert(
-            "codexAppStatsigGateOverrides".to_string(),
-            Value::Object(sanitize_statsig_gate_overrides(map)),
-        );
-    }
     merge_bool_setting(target, source, "codexAppReportedUsageCompaction");
     if let Some(value @ ("" | "codex" | "enhance" | "all")) =
         source.get("managerAgentFocus").and_then(Value::as_str)
@@ -2558,9 +2483,6 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
     }
     merge_bool_setting(target, source, "codexAppCapacityAutoRetry");
     merge_bool_setting(target, source, "codexAppTurnRewind");
-    if let Some(value) = source.get("codexGoalsEnabled").and_then(Value::as_bool) {
-        target.insert("codexGoalsEnabled".to_string(), Value::Bool(value));
-    }
     merge_bool_setting(target, source, "weixinConnectEnabled");
     merge_bool_setting(target, source, "weixinConnectAllowOutboundAttachments");
     for key in [
@@ -2682,25 +2604,6 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
             Value::String(ToolId::parse(value).as_str().to_string()),
         );
     }
-}
-
-/// Statsig 逐项覆盖的上限：清单本身只有十来项，记录页能手动加未知开关，留足余量即可。
-const STATSIG_GATE_OVERRIDE_LIMIT: usize = 200;
-
-/// 只保留「纯数字开关 ID → on/off/native」的条目。页面整份提交，非法条目直接丢弃，
-/// 避免把任意 key 写进设置文件、再原样注入页面。
-pub fn sanitize_statsig_gate_overrides(source: &Map<String, Value>) -> Map<String, Value> {
-    source
-        .iter()
-        .filter_map(|(key, value)| {
-            let id = key.trim();
-            let valid_id = !id.is_empty() && id.len() <= 12 && id.bytes().all(|byte| byte.is_ascii_digit());
-            let choice = value.as_str().map(str::trim)?;
-            (valid_id && matches!(choice, "on" | "off" | "native"))
-                .then(|| (id.to_string(), Value::String(choice.to_string())))
-        })
-        .take(STATSIG_GATE_OVERRIDE_LIMIT)
-        .collect()
 }
 
 fn merge_bool_setting(target: &mut Map<String, Value>, source: &Map<String, Value>, key: &str) {
@@ -3539,9 +3442,7 @@ mod tests {
         assert!(settings.session_index_repair_enabled);
         assert!(settings.relay_profiles_enabled);
         assert!(settings.enhancements_enabled);
-        assert!(settings.codex_app_plugin_marketplace_unlock);
         assert!(!settings.codex_app_thread_id_badge);
-        assert!(!settings.codex_goals_enabled);
         assert!(settings.codex_app_path.is_empty());
         assert!(settings.codex_extra_args.is_empty());
         assert_eq!(settings.relay_base_url, default_relay_base_url());
@@ -3583,12 +3484,11 @@ mod tests {
     #[test]
     fn settings_deserialize_ignores_removed_cli_wrapper_keys() {
         let settings: BackendSettings = serde_json::from_str(
-            r#"{"codexAppPath":"C:\\Portable\\Codex\\app","providerSyncEnabled":true,"codexGoalsEnabled":true,"cliWrapperEnabled":true,"cliWrapperBaseUrl":"https://example.test","cliWrapperApiKey":"sk-test","cliWrapperApiKeyEnv":""}"#,
+            r#"{"codexAppPath":"C:\\Portable\\Codex\\app","providerSyncEnabled":true,"cliWrapperEnabled":true,"cliWrapperBaseUrl":"https://example.test","cliWrapperApiKey":"sk-test","cliWrapperApiKeyEnv":""}"#,
         )
         .unwrap();
         assert_eq!(settings.codex_app_path, r"C:\Portable\Codex\app");
         assert!(settings.provider_sync_enabled);
-        assert!(settings.codex_goals_enabled);
         assert_eq!(settings.relay_base_url, default_relay_base_url());
         assert!(settings.codex_extra_args.is_empty());
         let saved = serde_json::to_value(&settings).unwrap();
@@ -3596,30 +3496,6 @@ mod tests {
         assert!(saved.get("cliWrapperBaseUrl").is_none());
         assert!(saved.get("cliWrapperApiKey").is_none());
         assert!(saved.get("cliWrapperApiKeyEnv").is_none());
-    }
-
-    #[test]
-    fn settings_deserialize_keeps_plugin_marketplace_unlock_switch() {
-        let settings: BackendSettings = serde_json::from_str(
-            r#"{
-                "codexAppPluginMarketplaceUnlock": true,
-                "codexAppPluginAutoExpand": false
-            }"#,
-        )
-        .unwrap();
-
-        assert!(settings.codex_app_plugin_marketplace_unlock);
-        let saved = serde_json::to_value(&settings).unwrap();
-        assert!(saved.get("codexAppPluginAutoExpand").is_none());
-
-        let legacy_settings: BackendSettings = serde_json::from_str(
-            r#"{
-                "codexAppForcePluginInstall": false
-            }"#,
-        )
-        .unwrap();
-
-        assert!(legacy_settings.codex_app_plugin_marketplace_unlock);
     }
 
     #[test]
@@ -4526,37 +4402,6 @@ experimental_bearer_token = "sk-existing""#
     }
 
     #[test]
-    fn settings_store_update_persists_offline_auto_review_flag() {
-        // #2817：默认关；不在合并白名单里时，管理器 / Codex 里的开关永远存不下来。
-        let dir = temp_dir();
-        let store = SettingsStore::new(dir.join("settings.json"));
-        store.save(&BackendSettings::default()).unwrap();
-        assert!(!store.load().unwrap().codex_app_offline_auto_review);
-
-        let updated = store.update(json!({ "codexAppOfflineAutoReview": true })).unwrap();
-
-        assert!(updated.codex_app_offline_auto_review);
-        assert!(store.load().unwrap().codex_app_offline_auto_review);
-        let parsed: BackendSettings =
-            serde_json::from_value(json!({ "enhancementsEnabled": true })).unwrap();
-        assert!(!parsed.codex_app_offline_auto_review, "旧设置文件没有这个键时按关处理");
-    }
-
-    #[test]
-    fn settings_store_update_persists_disable_work_view_flag() {
-        // 前端开关已上线，后端白名单漏掉这个键时开关永远不生效（#2632）。
-        let dir = temp_dir();
-        let store = SettingsStore::new(dir.join("settings.json"));
-        store.save(&BackendSettings::default()).unwrap();
-        assert!(!store.load().unwrap().codex_app_disable_work_view);
-
-        let updated = store.update(json!({ "codexAppDisableWorkView": true })).unwrap();
-
-        assert!(updated.codex_app_disable_work_view);
-        assert!(store.load().unwrap().codex_app_disable_work_view);
-    }
-
-    #[test]
     fn settings_store_update_only_mutates_present_known_fields() {
         let dir = temp_dir();
         let store = SettingsStore::new(dir.join("settings.json"));
@@ -4575,8 +4420,6 @@ experimental_bearer_token = "sk-existing""#
             "codexAppSideChatSave": true,
             "codexAppConversationView": true,
             "codexAppThreadIdBadge": true,
-            "codexAppNativeFastUnlock": true,
-            "codexGoalsEnabled": true,
             "relayBaseUrl": "https://relay.example.test/v1",
             "relayApiKey": "sk-relay",
             "codexExtraArgs": ["--force_high_performance_gpu", "", "  ", " --enable-gpu "],
@@ -4591,8 +4434,6 @@ experimental_bearer_token = "sk-existing""#
         assert!(updated.codex_app_side_chat_save);
         assert!(updated.codex_app_conversation_view);
         assert!(updated.codex_app_thread_id_badge);
-        assert!(updated.codex_app_native_fast_unlock);
-        assert!(updated.codex_goals_enabled);
         assert_eq!(updated.relay_base_url, "https://relay.example.test/v1");
         assert_eq!(updated.relay_api_key, "sk-relay");
         assert_eq!(

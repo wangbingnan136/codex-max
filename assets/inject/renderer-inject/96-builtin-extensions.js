@@ -31,14 +31,11 @@
     return [
       // 用量状态栏、请求状态条已改成随 Codex++ 发布的官方拓展包（bundled:usage-statusline、
       // bundled:proxy-request-status），不再是内置拓展。
-      { id: "feature-lab", name: "Feature Lab", apply: codexPlusFeatureLabExtension },
       { id: "turn-rewind", name: "轮次回退", apply: codexPlusTurnRewindExtension },
       { id: "side-chat-save", name: "侧聊保存", apply: codexPlusSideChatSaveExtension },
       // 由 Rust 经 CDP 驱动，页面侧只登记；被顶替时 Rust 侧不再补载，顶替它的拓展订阅 codexpp/session-index-repaired 自己做。
       { id: "history-turn-recovery", name: "历史轮次补全" },
       { id: "capacity-auto-retry", name: "容量不足自动重试", apply: codexPlusCapacityAutoRetryExtension },
-      { id: "model-picker-groups", name: "模型分组", apply: codexPlusModelPickerGroupsExtension },
-      { id: "plugin-market-unlock", name: "插件市场解锁", apply: codexPlusPluginMarketUnlockExtension },
       { id: "instance-identity", name: "多开身份提示", apply: codexPlusInstanceIdentityExtension },
       { id: "session-title-hook", name: "会话标题中间件", apply: codexPlusSessionTitleExtension },
       { id: "session-delete", name: "会话删除", apply: codexPlusSessionDeleteExtension },
@@ -46,19 +43,12 @@
       { id: "thread-id-badge", name: "会话 ID 角标", apply: codexPlusThreadIdBadgeExtension },
       { id: "thread-scroll-restore", name: "滚动位置恢复", apply: codexPlusThreadScrollRestoreExtension },
       { id: "conversation-view", name: "对话宽度", apply: codexPlusConversationViewExtension },
-      { id: "offline-auto-review", name: "拿不到远程开关时补开「替我审批」", apply: codexPlusOfflineAutoReviewExtension },
-      { id: "statsig-overrides", name: "Statsig 界面增强", apply: codexPlusStatsigOverridesExtension },
       { id: "weixin-desktop-sync", name: "微信会话同步", apply: codexPlusWeixinDesktopSyncExtension },
       // 悬浮球是独立运行时，自己按停用集合判断；这两项让它在装卸、改设置时重新算一次。
       // 以下由 Rust 侧（启动、注入、本地代理）按设置项生效，多数要重启 Codex，页面侧只登记。被顶替时 Rust 侧按
       // 「关」处理（builtin_takeover），顶替它的拓展用 preload（页面最早期脚本）、launch（启动前后）、网关中间件写等价功能。
-      { id: "model-whitelist-unlock", name: "模型白名单解锁" },
-      { id: "native-fast-unlock", name: "原生 Fast 强制解锁" },
       { id: "reported-usage-compaction", name: "按上报用量判断压缩（实验）" },
       { id: "reasoning-collapse", name: "第三方模型回答完自动折叠过程" },
-      { id: "disable-work-view", name: "纯 API 模式禁用 Work 视图" },
-      { id: "native-browser-identification", name: "原生 Edge / Chrome 请求标识兼容" },
-      { id: "standalone-quota-unlock", name: "官方额度解锁" },
     ];
   }
 
@@ -164,19 +154,6 @@
   /** 容量不足自动重试：轮询定时器装上时按设置启动，改设置即启停，卸下时清掉定时器与浮标。 */
   function codexPlusCapacityAutoRetryExtension(ctx) {
     codexPlusAlignWith(ctx, syncCodexPlusCapacityAutoRetry, { settings: "heartbeat" });
-  }
-
-  /** 模型分组：模型菜单的轮询随拓展装上开始；卸下时扫描一次清理分组、停下轮询。 */
-  function codexPlusModelPickerGroupsExtension(ctx) {
-    codexPlusAlignWith(ctx, () => window.__codexPlusModelPickerGroupsRuntime?.sync?.());
-  }
-
-  /** 梦皮主题：主界面重建时补皮肤，设置变了就重装或清理；Codex++ 设置页里的「皮肤」分区也由它登记。 */
-
-
-  /** 插件市场解锁：补丁装上后撤不掉，停用后刷新页面才完全恢复。 */
-  function codexPlusPluginMarketUnlockExtension(ctx) {
-    ctx.onScan(installCodexPluginMarketplacePatches);
   }
 
   /**

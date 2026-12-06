@@ -2,7 +2,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { Languages, Moon, Rocket, Sun, AppWindow } from "lucide-react";
-import { setSponsorAds } from "./sponsor-store";
 import { keepUserScriptRuntime, managerExtensionPages, managerPageOverrideConflicts, managerPageOverrides, type ManagerExtensionPage } from "./extension-manager-pages";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type SetStateAction } from "react";
 import { Badge as UiBadge } from "@/components/ui/badge";
@@ -68,7 +67,6 @@ import {
 } from "./multi-launch-model";
 import type {
   Actions,
-  AdsResult,
   AutoSaveOutcome,
   AutoTakeoverResult,
   BackendSettings,
@@ -206,7 +204,6 @@ const MULTI_LAUNCH_POLL_TIMEOUT_MS = 120_000;
 
 type LaunchCommandResult = CommandResult<{
   launchStartedAtMs?: number;
-  nativeBrowserRestoreFailed?: boolean;
 }>;
 
 type MultiLaunchResult = CommandResult<{
@@ -558,7 +555,6 @@ export function App() {
     percent: 0,
     message: t("尚未运行安装包更新。"),
   });
-  const [ads, setAds] = useState<AdsResult | null>(null);
   const [scriptMarket, setScriptMarket] = useState<ScriptMarketResult | null>(null);
   const [launchForm, setLaunchForm] = useState({
     appPath: "",
@@ -1319,7 +1315,6 @@ export function App() {
         })());
         break;
       case "home":
-        loads.push(refreshAds(true));
         break;
       case "agentSettings":
         loads.push(refreshOverview(true), refreshWatcher(true), refreshAutoTakeover(true));
@@ -1509,13 +1504,7 @@ export function App() {
         showNotice(t("重启 Codex"), result.message, result.status);
         return false;
       }
-      showNotice(
-        t("重启 Codex"),
-        result.nativeBrowserRestoreFailed
-          ? t("原生浏览器文件恢复失败，仍会继续启动。")
-          : t("正在等待 Codex 重新启动…"),
-        result.nativeBrowserRestoreFailed ? "failed" : "accepted",
-      );
+      showNotice(t("重启 Codex"), t("正在等待 Codex 重新启动…"), "accepted");
       const completion = await waitForLaunchCompletion(result.launchStartedAtMs);
       showLaunchCompletionNotice(t("重启 Codex"), completion, result.launchStartedAtMs);
       const succeeded = Boolean(
@@ -2024,15 +2013,6 @@ export function App() {
         setSettingsForm(normalizeSettings(result.settings));
       }
       showNotice(t("配置文件路径"), result.message, result.status);
-    }
-  };
-
-  const refreshAds = async (silent = false) => {
-    const result = await run(() => call<AdsResult>("load_ads"));
-    if (result) {
-      setAds(result);
-      setSponsorAds(result);
-      if (!silent) showResultNotice(t("推荐内容"), result, { silentSuccess: true });
     }
   };
 
@@ -2609,8 +2589,6 @@ export function App() {
         setSetupChecking(false);
       });
     }
-    // 启动落在首页，首页就是赞助商推荐，所以启动就拉一次；它是网络请求，不挡后面的本地加载。
-    void refreshAds(true);
     const localLoads = Promise.all([
       settingsLoad,
       refreshOverview(true),
@@ -2985,7 +2963,6 @@ export function App() {
       importMagpieProviders,
       refreshLiveContextEntries,
       syncLiveContextEntries,
-      refreshAds,
       refreshScriptMarket,
       refreshUserScriptInventory,
       reloadUserScripts: async () => { await reloadUserScripts(); },
@@ -3442,7 +3419,7 @@ export function App() {
   };
   const pushCommand = (command: PaletteCommand | null) => { if (command) paletteCommands.push(command); };
   // 分组按顺序出标题：「全局管理」几项连在一起（首页、总览打头），「本地服务」排在它后面，和侧栏顺序一致。
-  pushCommand(routeCommand("home", t("全局管理"), () => void navigate("home"), "home ads 推荐 赞助"));
+  pushCommand(routeCommand("home", t("全局管理"), () => void navigate("home"), "home"));
   pushCommand(routeCommand("hub", t("全局管理"), () => void navigate("hub"), "hub overview topology 总览 拓扑 网关 本地服务"));
   managementNavigationRoutes.forEach((routeId) => pushCommand(routeCommand(routeId, t("全局管理"), () => void navigate(routeId))));
   pushCommand(routeCommand("requestLog", t("全局管理"), () => void navigate("requestLog"), "usage requests"));
@@ -3829,7 +3806,6 @@ export function App() {
           ) : null}
           {route === "home" ? (
             <HomeScreen
-              ads={ads}
               actions={actions}
               tools={visibleToolEntries}
               codexRunning={codexAppRunning}

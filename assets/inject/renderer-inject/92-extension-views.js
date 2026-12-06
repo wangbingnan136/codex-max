@@ -4,7 +4,8 @@
    * - registerToolView：对话里的工具调用 / 命令条目末尾挂一块自己的内容（在 activity.after 插槽上），
    *   按工具名或条目类型匹配；render 收到的 call 带工具名、参数、结果（从会话日志里按调用 id 找）。
    * - registerSettingsSection：Codex++ 设置页左栏加一组（排在内置分组之后、「工具与关于」之前），选中时画拓展自己的内容。
-   * - registerSettingsPanel：「拓展」页面里本拓展详情下方的设置面板，由 40-backend-settings.js 挂载。
+   * - registerSettingsPanel：只登记、不挂载（Codex 里已没有拓展详情页；配置在管理器「万物皆拓展」里改）。
+   *   接口保留是为了让调用它的第三方拓展不报错。
    */
 
   // ---------------------------------------------------------------- 工具调用视图
@@ -128,18 +129,5 @@
       console.info(`[Codex++] 拓展 ${scriptKey} 的设置面板每个拓展一个：已由实例 ${owner} 注册，实例 ${instanceId} 的 registerSettingsPanel 已忽略`);
       return () => {};
     }
-    const dispose = registerCodexPlusExtension("settingsPanel", codexPlusRegistry.settingsPanels, id, instanceId ? { ...definition, instanceId } : definition, scriptKey);
-    // 详情页宿主在 40-backend-settings.js；单独切出这一段测试时没有它。
-    const changed = () => {
-      if (typeof codexPlusSettingsPanelChanged === "function") codexPlusSettingsPanelChanged(scriptKey);
-    };
-    changed();
-    return () => {
-      dispose();
-      changed();
-    };
-  }
-
-  function codexPlusSettingsPanelFor(scriptKey) {
-    return [...codexPlusRegistry.settingsPanels.values()].find((item) => item.scriptKey === scriptKey) || null;
+    return registerCodexPlusExtension("settingsPanel", codexPlusRegistry.settingsPanels, id, instanceId ? { ...definition, instanceId } : definition, scriptKey);
   }

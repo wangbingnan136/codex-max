@@ -103,21 +103,6 @@ pub trait BridgeRuntimeService: Send + Sync {
     async fn set_user_scripts_enabled(&self, enabled: bool) -> anyhow::Result<Value>;
     async fn set_user_script_enabled(&self, key: String, enabled: bool) -> anyhow::Result<Value>;
     async fn delete_user_script(&self, key: String) -> anyhow::Result<Value>;
-    /// 保存一个拓展包的配置（Codex 里「拓展」详情页的设置面板用），回 `{status, config}`，config 是生效配置。
-    async fn set_extension_config(&self, key: String, values: serde_json::Map<String, Value>) -> anyhow::Result<Value> {
-        let config = crate::user_scripts::default_user_script_manager().set_extension_config(&key, &values)?;
-        Ok(json!({ "status": "ok", "config": config }))
-    }
-    /// 同上，但只覆盖给出的项、其余已存的值保留。拓展自己调的 `saveConfig(values)` 走这个：
-    /// 拓展常常只传改动的那一项，整份替换会把别的项（含密钥）悄悄打回默认值。
-    async fn merge_extension_config(&self, key: String, values: serde_json::Map<String, Value>) -> anyhow::Result<Value> {
-        let config = crate::user_scripts::default_user_script_manager().update_extension_config(&key, &values)?;
-        Ok(json!({ "status": "ok", "config": config }))
-    }
-    /// 拓展的 README（Codex 里「拓展」详情页的「细节」页签用），见 [`crate::user_scripts::UserScriptManager::extension_readme`]。
-    async fn extension_readme(&self, key: String) -> anyhow::Result<Value> {
-        crate::user_scripts::default_user_script_manager().extension_readme(&key)
-    }
     async fn reload_user_scripts(&self) -> anyhow::Result<Value>;
     async fn load_user_scripts(&self) -> anyhow::Result<Value> {
         self.user_script_inventory().await
@@ -134,9 +119,6 @@ pub trait BridgeRuntimeService: Send + Sync {
     async fn request_app_server_client_capture(&self) -> anyhow::Result<Value> {
         anyhow::bail!("app-server client capture is unavailable")
     }
-    async fn set_thread_goal_in_owner(&self, _payload: Value) -> anyhow::Result<Value> {
-        anyhow::bail!("会话目标转发暂不可用")
-    }
     /// 拉市场清单，并合并本地已安装状态。
     async fn script_market_list(&self) -> anyhow::Result<Value> {
         anyhow::bail!("script market is unavailable")
@@ -149,60 +131,6 @@ pub trait BridgeRuntimeService: Send + Sync {
     async fn script_market_package(&self, _action: &str, _payload: Value) -> anyhow::Result<Value> {
         anyhow::bail!("script market is unavailable")
     }
-    /// 独立插件市场只读取索引，安装时才获取目标插件。
-    async fn plugin_market_list(&self, payload: Value) -> anyhow::Result<Value> {
-        crate::plugin_market::list_plugins(
-            &crate::codex_home::default_codex_home_dir(),
-            payload
-                .get("source")
-                .and_then(Value::as_str)
-                .unwrap_or("public"),
-            payload
-                .get("refresh")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-        )
-        .await
-    }
-    async fn plugin_market_install(&self, payload: Value) -> anyhow::Result<Value> {
-        crate::plugin_market::install_plugin(
-            &crate::codex_home::default_codex_home_dir(),
-            payload
-                .get("source")
-                .and_then(Value::as_str)
-                .unwrap_or("public"),
-            payload
-                .get("id")
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
-        )
-        .await
-    }
-    async fn plugin_market_install_status(&self, payload: Value) -> anyhow::Result<Value> {
-        crate::plugin_market::install_status(
-            &crate::codex_home::default_codex_home_dir(),
-            payload
-                .get("source")
-                .and_then(Value::as_str)
-                .unwrap_or("public"),
-            payload
-                .get("id")
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
-        )
-    }
-    /// 注入层适配原生插件页面的列表、详情与安装协议。
-    async fn plugin_market_native(&self, payload: Value) -> anyhow::Result<Value> {
-        crate::plugin_market::native_request(
-            &crate::codex_home::default_codex_home_dir(),
-            payload
-                .get("method")
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
-            payload.get("params").cloned().unwrap_or_else(|| json!({})),
-        )
-        .await
-    }
     async fn open_devtools(&self) -> anyhow::Result<Value>;
     async fn open_manager(&self, payload: Value) -> anyhow::Result<Value>;
     async fn open_transient_manager(&self, payload: Value) -> anyhow::Result<Value> {
@@ -210,7 +138,6 @@ pub trait BridgeRuntimeService: Send + Sync {
     }
     async fn backend_status(&self) -> anyhow::Result<Value>;
     async fn codex_model_catalog(&self) -> anyhow::Result<Value>;
-    async fn ads(&self) -> anyhow::Result<Value>;
 }
 
 #[async_trait]
@@ -317,32 +244,6 @@ pub async fn evaluate_extension_cdp(debug_port: u16, payload: &Value) -> anyhow:
     Ok(json!({ "status": "ok", "results": results }))
 }
 
-/// 宿主路由返回的 future。
-pub type HostRouteFuture = std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<Value>> + Send>>;
-/// 宿主（管理器进程）登记的桥接路由处理函数，入参是页面传来的整份 payload。
-pub type HostRouteHandler = Arc<dyn Fn(Value) -> HostRouteFuture + Send + Sync>;
-
-/// 宿主登记的桥接路由。实现依赖管理器里的状态（Skills、托管 MCP 事务、gh 发布），core 拿不到，
-/// 只负责分发：管理器启动时登记，桥接收到同名路径就交给它；没登记（独立 helper、测试）时按未知路径处理。
-static HOST_ROUTES: std::sync::RwLock<std::collections::BTreeMap<String, HostRouteHandler>> =
-    std::sync::RwLock::new(std::collections::BTreeMap::new());
-
-/// 登记（或替换）一条宿主路由。
-pub fn register_host_route(path: &str, handler: HostRouteHandler) {
-    HOST_ROUTES
-        .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .insert(path.to_string(), handler);
-}
-
-fn host_route(path: &str) -> Option<HostRouteHandler> {
-    HOST_ROUTES
-        .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(path)
-        .cloned()
-}
-
 pub async fn handle_bridge_request(
     ctx: BridgeContext,
     path: &str,
@@ -390,44 +291,6 @@ pub async fn handle_bridge_request(
         // 只读：设置项清单（标题、说明、分组等），注入页据此生成设置行。
         "/settings/catalog" => crate::settings_catalog::enhancement_settings_catalog(),
         "/settings/usage-history-storage" => ctx.data.usage_history_storage_info().await,
-        // Codex 页面里的「供应商」页（43-provider-page.js）。不在拓展路由白名单里：会改供应商、带 Key。
-        "/providers/list" => crate::provider_page::route_list(),
-        // 保存 / 切换走管理器的同步命令（文件锁、live 文件读写），放到阻塞线程池里跑。
-        "/providers/commit" => {
-            let payload = payload.clone();
-            tokio::task::spawn_blocking(move || crate::provider_page::route_commit(&payload))
-                .await
-                .map_err(anyhow::Error::from)
-                .and_then(|result| result)
-        }
-        // 网关共享供应商：分发到管理器的网关命令（同步命令里有文件锁、可能联网），放到阻塞线程池。
-        "/providers/gateway" => {
-            let payload = payload.clone();
-            tokio::task::spawn_blocking(move || crate::provider_page::route_gateway(&payload))
-                .await
-                .map_err(anyhow::Error::from)
-                .and_then(|result| result)
-        }
-        // Codex 页面里的「远程控制」页（46-remote-control-page.js）。不在拓展路由白名单里：能开关服务、管理设备。
-        // 启停要等监听线程就绪，放到阻塞线程池里跑。
-        "/remote-control" => {
-            let payload = payload.clone();
-            tokio::task::spawn_blocking(move || crate::remote_control::bridge_route(&payload))
-                .await
-                .map_err(anyhow::Error::from)
-                .and_then(|result| result)
-        }
-        // 同一页里的「钉钉与飞书通知」。不在拓展路由白名单里：能改机器人 Webhook、开关推送。
-        "/remote-control/robots" => crate::remote_control::robots_bridge_route(&payload).await,
-        // Codex 页面里的「微信连接」页（45-weixin-connect-page.js）。不在拓展路由白名单里：能扫码登录、启停连接、改微信设置。
-        // 扫码会话和运行中的连接都在管理器进程内存里，由管理器启动时登记成宿主路由（与它的 Tauri 命令共用实现）；
-        // bridge 不在管理器进程里时没有登记，照实提示，而不是报「未知路径」。
-        crate::connect::page::BRIDGE_ROUTE => match host_route(path) {
-            Some(handler) => handler(payload.clone()).await,
-            None => Err(anyhow::anyhow!(
-                "Codex++ 管理器未运行，暂时不能在 Codex 里操作微信连接；请先打开 Codex++。"
-            )),
-        },
         // Codex 页面里的「任务面板」（47-task-board-page.js）。不在拓展路由白名单里：能新建、改、删任务文件。
         "/task-board" => {
             let payload = payload.clone();
@@ -436,8 +299,6 @@ pub async fn handle_bridge_request(
                 .map_err(anyhow::Error::from)
                 .and_then(|result| result)
         }
-        "/providers/test" => crate::provider_page::route_test(&payload).await,
-        "/providers/models" => crate::provider_page::route_models(&payload).await,
         // 开放给拓展的设置只读子集：当前供应商的名称、模式、模型与上下文窗口。整份设置（/settings/get）仍不开放。
         "/settings/public" => match ctx.settings.get_settings().await {
             Ok(settings) => {
@@ -482,38 +343,6 @@ pub async fn handle_bridge_request(
                 .to_string();
             ctx.runtime.delete_user_script(key).await
         }
-        // Codex++ 内部用：「拓展」详情页里拓展自己的设置面板保存配置。只写这一个拓展清单里声明过的配置项，
-        // 不进拓展路由白名单（拓展经 ctx.registerSettingsPanel 拿到的 saveConfig 只能存它自己的）。
-        "/user-scripts/set-config" => {
-            let key = payload.get("key").and_then(Value::as_str).unwrap_or_default().trim().to_string();
-            let values = payload.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
-            if key.is_empty() {
-                Ok(json!({ "status": "failed", "message": "拓展 key 不能为空" }))
-            } else {
-                // merge：拓展自己的设置面板保存（只覆盖给出的项）；通用表单逐项保存时传的是整份，照旧整份替换。
-                let saved = if payload.get("merge").and_then(Value::as_bool).unwrap_or(false) {
-                    ctx.runtime.merge_extension_config(key, values).await
-                } else {
-                    ctx.runtime.set_extension_config(key, values).await
-                };
-                match saved {
-                    Ok(value) => Ok(value),
-                    Err(error) => Ok(json!({ "status": "failed", "message": format!("{error:#}") })),
-                }
-            }
-        }
-        // Codex++ 内部用：「拓展」详情页「细节」页签读拓展的 README。只读，不进拓展路由白名单。
-        "/user-scripts/readme" => {
-            let key = payload.get("key").and_then(Value::as_str).unwrap_or_default().trim().to_string();
-            if key.is_empty() {
-                Ok(json!({ "status": "failed", "message": "拓展 key 不能为空" }))
-            } else {
-                match ctx.runtime.extension_readme(key).await {
-                    Ok(value) => Ok(value),
-                    Err(error) => Ok(json!({ "status": "failed", "message": format!("{error:#}") })),
-                }
-            }
-        }
         "/user-scripts/load" => ctx.runtime.load_user_scripts().await,
         "/user-scripts/reload" => match ctx.runtime.reload_user_scripts().await {
             Err(error) if error.is::<crate::user_scripts::ReloadOutcomeUnknown>() => {
@@ -543,13 +372,6 @@ pub async fn handle_bridge_request(
                 .map_err(anyhow::Error::from)
                 .and_then(|result| result)
         }
-        "/thread-goal/set-in-owner" => Ok(match ctx.settings.get_settings().await {
-            Ok(settings) if settings.enhancements_enabled => thread_goal_result_value(
-                ctx.runtime.set_thread_goal_in_owner(payload.clone()).await,
-            ),
-            Ok(_) => crate::native_thread_goal::GoalForwardError::EnhancementsDisabled.response(),
-            Err(_) => crate::native_thread_goal::GoalForwardError::ForwardFailed.response(),
-        }),
         "/devtools/open" => ctx.runtime.open_devtools().await,
         "/manager/open" => ctx.runtime.open_manager(payload.clone()).await,
         "/manager/open-transient" => ctx.runtime.open_transient_manager(payload.clone()).await,
@@ -571,21 +393,12 @@ pub async fn handle_bridge_request(
         "/model-catalog/public" => ctx.runtime.codex_model_catalog().await.map(public_model_catalog_value),
         "/diagnostics/log" => diagnostic_log_value(payload.clone()),
         "/llm-proxy" => llm_proxy_value(payload.clone()).await,
-        "/ads" => ctx.runtime.ads().await,
         "/script-market/list" => ctx.runtime.script_market_list().await,
         "/script-market/install" => ctx.runtime.script_market_install(payload.clone()).await,
         // 精选 / 官方拓展包：prepare（下载校验、返回权限）→ install（用户确认后放进拓展目录）/ discard。
         "/script-market/package/prepare" => ctx.runtime.script_market_package("prepare", payload.clone()).await,
         "/script-market/package/install" => ctx.runtime.script_market_package("install", payload.clone()).await,
         "/script-market/package/discard" => ctx.runtime.script_market_package("discard", payload.clone()).await,
-        "/plugin-market/list" => ctx.runtime.plugin_market_list(payload.clone()).await,
-        "/plugin-market/install" => ctx.runtime.plugin_market_install(payload.clone()).await,
-        "/plugin-market/install-status" => {
-            ctx.runtime
-                .plugin_market_install_status(payload.clone())
-                .await
-        }
-        "/plugin-market/native" => ctx.runtime.plugin_market_native(payload.clone()).await,
         "/delete" => {
             let session = session_from_payload(&payload);
             match session.require_local_delete() {
@@ -748,10 +561,6 @@ pub async fn handle_bridge_request(
                 })),
             }
         }
-        _ if host_route(path).is_some() => match host_route(path) {
-            Some(handler) => handler(payload.clone()).await,
-            None => Err(anyhow::anyhow!("宿主路由 {path} 已撤销")),
-        },
         _ => {
             let _ = crate::diagnostic_log::append_diagnostic_log(
                 "bridge.unknown_path",
@@ -912,13 +721,6 @@ impl BridgeRuntimeService for CoreRuntimeService {
         }
     }
 
-    async fn extension_readme(&self, key: String) -> anyhow::Result<Value> {
-        match &self.user_scripts {
-            Some(user_scripts) => user_scripts.extension_readme(&key),
-            None => anyhow::bail!("没有找到拓展 {key}"),
-        }
-    }
-
     async fn delete_user_script(&self, key: String) -> anyhow::Result<Value> {
         match &self.user_scripts {
             Some(user_scripts) => {
@@ -1004,10 +806,6 @@ impl BridgeRuntimeService for CoreRuntimeService {
         Ok(json!({ "status": "ok", "started": started }))
     }
 
-    async fn set_thread_goal_in_owner(&self, payload: Value) -> anyhow::Result<Value> {
-        crate::native_thread_goal::set_in_owner(self.debug_port, payload).await
-    }
-
     async fn open_devtools(&self) -> anyhow::Result<Value> {
         let target_id = self
             .devtools_target_id
@@ -1076,9 +874,6 @@ impl BridgeRuntimeService for CoreRuntimeService {
         Ok(crate::model_catalog::read_codex_model_catalog().await)
     }
 
-    async fn ads(&self) -> anyhow::Result<Value> {
-        crate::ads::fetch_ad_list().await
-    }
 }
 
 struct UnavailableDataService;
@@ -1143,7 +938,6 @@ fn settings_payload_value(
         &crate::relay_config::default_codex_home_dir(),
         &settings.active_relay_profile(),
     );
-    let native_fast = crate::native_fast::runtime_settings(&settings);
     // 页面心跳比较这两项，发拓展事件 relayProfile/switched、modelCatalog/changed（见 40-backend-settings.js）。
     let active_relay_profile_public = public_active_relay_profile(&settings);
     let catalog_fingerprint = model_catalog_fingerprint(&settings);
@@ -1192,15 +986,6 @@ fn settings_payload_value(
         object.insert("modelCatalogFingerprint".to_string(), Value::String(catalog_fingerprint));
         object.insert("modelCatalogSourceIdentity".to_string(), Value::String(catalog_source_identity));
         object.insert("codexMultiInstance".to_string(), Value::Bool(is_multi_instance));
-        object.insert(
-            "nativeFastLocalApiConfigured".to_string(),
-            Value::Bool(native_fast.native_fast_local_api_configured),
-        );
-        // 原生输入预测与 Fast 共用同一份本机自定义 API 判定，只读一次 config.toml。
-        object.insert(
-            "nativePredictionsLocalApiConfigured".to_string(),
-            Value::Bool(native_fast.native_fast_local_api_configured),
-        );
     }
     Ok(value)
 }
@@ -1661,14 +1446,6 @@ fn failed_from_error(payload: &Value, error: anyhow::Error) -> Value {
     })
 }
 
-fn thread_goal_result_value(result: anyhow::Result<Value>) -> Value {
-    match result {
-        Ok(value) if value.get("status").and_then(Value::as_str) == Some("ok") => value,
-        Ok(_) => crate::native_thread_goal::GoalForwardError::ForwardFailed.response(),
-        Err(error) => crate::native_thread_goal::failed_response(&error),
-    }
-}
-
 fn session_from_payload(payload: &Value) -> SessionRef {
     let parse_host = |value: &Value| {
         value
@@ -1750,32 +1527,5 @@ mod thread_provider_prepare_route_tests {
     }
 }
 
-#[cfg(test)]
-mod thread_goal_route_tests {
-    use super::*;
-    use crate::native_thread_goal::GoalForwardError;
-
-    #[test]
-    fn goal_route_keeps_only_known_structured_error_codes() {
-        for (error, expected_code) in [
-            (GoalForwardError::OwnerChanged, "goal-owner-changed"),
-            (GoalForwardError::RequestLimit, "goal-request-limit"),
-            (GoalForwardError::RequestIdConflict, "goal-request-id-conflict"),
-            (GoalForwardError::NativeGetterAmbiguous, "goal-native-getter-ambiguous"),
-        ] {
-            let response = thread_goal_result_value(Err(error.into()));
-            assert_eq!(response, json!({
-                "status": "failed", "code": expected_code,
-                "message": "会话所在窗口暂不可用，请稍后重试设置目标"
-            }));
-        }
-        let response = thread_goal_result_value(Err(anyhow::anyhow!(
-            "Runtime.evaluate: secret-token at app://-/private.js"
-        )));
-        assert_eq!(response["code"], "goal-forward-failed");
-        assert!(!response.to_string().contains("secret"));
-        assert!(!response.to_string().contains("app://"));
-    }
-}
 
 

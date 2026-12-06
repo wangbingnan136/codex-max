@@ -113,15 +113,6 @@ fn injection_script_retries_sidebar_nav_after_startup() {
     assert!(script.contains("attempts > 20"));
 }
 
-/// 原生返回的既有旧配置继续使用友好显示名，不重新注入或注册插件市场。
-#[test]
-fn injection_script_preserves_legacy_native_marketplace_display_names() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains(r#"name === "codex-plus-curated" || name === "openai-curated-remote""#));
-    assert!(script.contains("OpenAI插件5(Codex++)"));
-}
-
 /// Codex 设置页的设置行按 /settings/catalog 清单生成：断言清单让该项在 Codex 显示，
 /// 并且注入脚本能把清单 key 映射回本页的设置 key（生成 data-codex-plus-setting）。
 fn assert_codex_setting_row(script: &str, backend_key: &str, local_key: &str) -> serde_json::Value {
@@ -484,17 +475,6 @@ fn injection_script_marks_diagnostic_build_and_reports_script_loaded() {
 }
 
 #[test]
-fn injection_script_fetches_ads_without_bridge() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("directFetchCodexPlusAds"));
-    assert!(script.contains("cacheBustCodexPlusAdUrl"));
-    assert!(script.contains("Date.now()"));
-    assert!(script.contains("ads.codexpp.cc/ads.json"));
-    assert!(!script.contains("codexPlusAds = normalizeCodexPlusAds(await postJson(\"/ads\", {}));"));
-}
-
-#[test]
 fn injection_script_times_out_backend_bridge_calls_and_falls_back_to_helper() {
     let script = assets::injection_script(57321);
 
@@ -521,7 +501,7 @@ fn injection_script_keeps_one_backend_heartbeat_per_generation() {
         .find("function scheduleBackendHeartbeat()")
         .expect("backend heartbeat scheduler should exist");
     let end = script[start..]
-        .find("\n  function userScriptStatusLabel")
+        .find("\n  /** 左面板内容：设置页的分组导航")
         .map(|offset| start + offset)
         .expect("backend heartbeat scheduler should have an end marker");
     let scheduler = &script[start..end];
@@ -578,454 +558,6 @@ fn injection_script_uses_one_enhancement_behavior() {
     assert!(!script.contains("完整增强"));
     assert!(!script.contains("data-relay-unneeded"));
     assert!(!script.contains("codexPlusBackendSettings.launchMode"));
-}
-
-#[test]
-fn injection_script_menu_exposes_marketplace_plugin_switch_only() {
-    let script = assets::injection_script(57321);
-
-    let item = assert_codex_setting_row(
-        &script,
-        "codexAppPluginMarketplaceUnlock",
-        "pluginMarketplaceUnlock",
-    );
-    assert_eq!(item["title"], "插件市场解锁");
-    assert!(!script.contains("特殊插件强制安装"));
-    assert!(!script.contains("data-codex-plus-setting=\"forcePluginInstall\""));
-    assert!(!script.contains("forcePluginInstall"));
-    assert!(!script.contains("强制解锁入口"));
-    assert!(!script.contains("data-codex-plus-setting=\"pluginEntryUnlock\""));
-}
-
-#[test]
-fn injection_script_defers_backend_mapped_toggles_until_settings_load() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("const codexPlusBackendMappedSettings = new Set"));
-    assert!(script
-        .contains("codexPlusBackendMappedSettings.has(key) && !codexPlusBackendSettingsLoaded"));
-    assert!(script.contains("button.dataset.pending = String(waitsForBackend)"));
-    assert!(script.contains(
-        "button.disabled = waitsForBackend || button.dataset.relayUnneeded === \"true\""
-    ));
-    assert!(script.contains("toggle.disabled || toggle.dataset.pending === \"true\""));
-}
-
-#[test]
-fn injection_script_ignores_stale_backend_settings_responses() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("let codexPlusBackendSettingsSeq = 0"));
-    assert!(script.contains("const seq = codexPlusBackendSettingsSeq"));
-    assert!(script.contains("if (seq !== codexPlusBackendSettingsSeq)"));
-    assert!(script.contains("const seq = ++codexPlusBackendSettingsSeq"));
-    assert!(script.contains("if (seq === codexPlusBackendSettingsSeq)"));
-}
-
-#[test]
-fn injection_script_controls_plugin_patch_with_enhancement_settings() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("function codexPluginMarketplacePatchEnabled()"));
-    assert!(script.contains(
-        "return codexPlusBackendSettingsLoaded && !!codexPlusSettings().pluginMarketplaceUnlock"
-    ));
-    assert!(script.contains("if (!codexPluginMarketplacePatchEnabled()) return"));
-    assert!(!script.contains("pluginPatchDisabledInRelayMode"));
-    assert!(!script.contains("codexMenuLocalizationScopeSelector()"));
-}
-
-#[test]
-fn injection_script_omits_plugin_auto_expand() {
-    let script = assets::injection_script(57321);
-
-    assert!(!script.contains("schedulePluginAutoExpand"));
-    assert!(!script.contains("pluginAutoExpand"));
-    assert!(!script.contains("codexPluginAutoExpand"));
-    assert!(!script.contains("plugin_auto_expand"));
-}
-
-#[test]
-fn injection_script_defines_version_gated_plugin_unlock_strategy() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("codexPluginLegacyEntryUnlockBeforeVersion = \"26.601.2237\""));
-    assert!(script.contains("function parseCodexVersionParts(version)"));
-    assert!(script.contains("function compareCodexVersions(left, right)"));
-    assert!(script.contains("function codexPluginUnlockStrategy()"));
-    assert!(script.contains("const comparison = compareCodexVersions(version, codexPluginLegacyEntryUnlockBeforeVersion)"));
-    assert!(script.contains("return comparison < 0 ? \"legacy\" : \"modern\""));
-}
-
-#[test]
-fn injection_script_gates_legacy_and_modern_plugin_unlock_by_codex_version() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("const pluginUnlockStrategy = codexPluginUnlockStrategy()"));
-    assert!(script.contains("if ((pluginUnlockStrategy === \"modern\" || pluginUnlockStrategy === \"unknown\") && settings.pluginMarketplaceUnlock)"));
-    assert!(script.contains("plugin_unlock_strategy_selected"));
-    assert!(script.contains("window.__codexPluginUnlockStrategyLogged"));
-}
-
-#[test]
-fn injection_script_removes_legacy_plugin_sidebar_entry_unlock() {
-    let script = assets::injection_script(57321);
-
-    assert!(!script.contains("pluginEntryUnlock"));
-    assert!(!script.contains("codexAppPluginEntryUnlock"));
-    assert!(!script.contains("function spoofChatGPTAuthMethod(element)"));
-    assert!(!script.contains("auth.setAuthMethod(\"chatgpt\")"));
-    assert!(!script.contains("function pluginEntryButton()"));
-    assert!(!script.contains("function enablePluginEntry()"));
-    assert!(!script.contains("插件 - 已解锁"));
-    assert!(!script.contains("Plugins - Unlocked"));
-}
-
-#[test]
-fn injection_script_keeps_plugin_marketplace_unlock_separate_from_entry_unlock() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("pluginMarketplaceUnlock: true"));
-    assert!(script.contains("pluginMarketplaceUnlock: \"codexAppPluginMarketplaceUnlock\""));
-    assert!(script.contains("if (!codexPluginMarketplacePatchEnabled()) return"));
-    assert!(script.contains("installPluginBuildFlavorFilterPatch"));
-    assert!(script.contains("installPluginMarketplaceRequestPatch"));
-}
-
-#[test]
-fn injection_script_does_not_unlock_disabled_plugin_install_buttons() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("button[aria-disabled=\"true\"]"));
-    assert!(script.contains("[role=\"button\"][data-disabled]"));
-    assert!(!script.contains("installButtonUnlockNodes"));
-    assert!(!script.contains("patchReactDisabledProps"));
-    assert!(!script.contains("props[\"data-disabled\"] = undefined"));
-    assert!(!script.contains("button.querySelectorAll?.(\"button, [role='button'], [disabled], [aria-disabled], [data-disabled]"));
-    assert!(!script.contains("button.dataset.codexForceInstallUnlocked"));
-}
-
-#[test]
-fn injection_script_keeps_bundled_marketplace_name_for_default_filter() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("codexPluginMarketplaceUnlockVersion = \"17\""));
-    assert!(!script.contains("function pluginMarketplaceAliasForName"));
-    assert!(
-        !script.contains("if (name === \"openai-bundled\") return \"codex-plus-openai-bundled\"")
-    );
-    assert!(script.contains("if (name === \"openai-bundled\") return \"OpenAI插件1(Codex++)\""));
-}
-
-#[test]
-fn injection_script_does_not_bypass_plugin_marketplace_search_filters() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("codexPluginMarketplaceUnlockVersion = \"17\""));
-    assert!(script.contains("codexPluginFilterSourceCache = new WeakMap()"));
-    assert!(script.contains("function codexPluginFilterCallbackSource(callback)"));
-    assert!(script.contains("isCodexPluginBuildFlavorFilter"));
-    // 过滤器识别已从字面量匹配改为结构正则（Codex 每版都会重命名压缩标识符，
-    // 写死字面量会在发版后静默失效）。断言正则本体仍在，并守住两个真实反例。
-    assert!(script.contains("codexPluginBuildFlavorFilterSourcePattern"));
-    assert!(script.contains("codexPluginHiddenFilterSourcePattern"));
-    assert!(script.contains("codexPluginFeaturedFilterSourcePattern"));
-    assert!(!script.contains("source.includes(\"!u(e.marketplaceName)||e.marketplaceName===r\")"));
-    assert!(!script.contains("if (!source.includes(\"marketplaceName\")) return false"));
-    assert!(!script.contains("if (!source.includes(\"name\")) return false"));
-}
-
-#[test]
-fn injection_script_expands_api_key_plugin_marketplace_requests() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("codexPluginMarketplaceUnlockVersion = \"17\""));
-    assert!(script.contains("installPluginMarketplaceRequestPatch"));
-    assert!(script.contains("installPluginMarketplaceBridgePatch"));
-    assert!(script.contains("installPluginBuildFlavorFilterPatch"));
-    assert!(script.contains("Array.prototype.filter"));
-    assert!(script.contains("codexPluginBuildFlavorFilterPatch"));
-    assert!(script.contains("isCodexPluginBuildFlavorFilter"));
-    assert!(script.contains("!filtered.includes(plugin) : !callback(plugin)"));
-    assert!(script.contains("isCodexPluginMarketplaceHiddenFilter"));
-    assert!(script.contains("!filtered.includes(marketplace) : !callback(marketplace)"));
-    assert!(script.contains("plugin_marketplace_hidden_filter_bypassed"));
-    assert!(script.contains("method === \"list-plugins\""));
-    assert!(script.contains("method === \"vscode://codex/list-plugins\""));
-    assert!(script.contains("message.type === \"fetch\""));
-    assert!(script.contains("data?.type === \"fetch-response\""));
-    assert!(script.contains("__codexPluginMarketplaceFetchRequestIds"));
-    assert!(script.contains("__codexPluginMarketplaceFetchRequestProfiles"));
-    assert!(script.contains("__codexPluginMarketplaceRequestProfiles"));
-    assert!(script.contains("pluginMarketplaceRequestProfile"));
-    assert!(script.contains("remoteOnlyPluginMarketplaceFallbackResult"));
-    assert!(script.contains("let nextKinds = Array.isArray(next.marketplaceKinds)"));
-    assert!(script.contains("if (!nextKinds.includes(\"local\")) nextKinds.push(\"local\")"));
-    assert!(script.contains("if (!nextKinds.includes(\"vertical\")) nextKinds.push(\"vertical\")"));
-    assert!(script.contains("next.marketplaceKinds = Array.from(new Set(nextKinds))"));
-    assert!(script.contains("codexPluginBroadCatalogKindsFromVersion = \"26.803.0\""));
-    assert!(script.contains("broadCatalogPreserved: true"));
-    assert!(script.contains("patchPluginMarketplaceResult"));
-    assert!(!script.contains("__CODEX_PLUS_PLUGIN_MARKETPLACES__"));
-    assert!(!script.contains("mergeLocalPluginMarketplaces"));
-    assert!(!script.contains("plugin_marketplace_local_merged"));
-    assert!(script.contains("plugin_marketplace_remote_auth_fallback"));
-    assert!(!script.contains("normalizeLocalPluginMarketplacePlugin"));
-    assert!(script.contains("restorePluginMarketplaceName"));
-    assert!(script.contains(
-        "next.remoteMarketplaceName = restorePluginMarketplaceName(next.remoteMarketplaceName)"
-    ));
-    assert!(!script.contains("marketplace.name = alias"));
-    assert!(script.contains("if (name === \"openai-curated\") return \"OpenAI插件2(Codex++)\""));
-    assert!(
-        script.contains("if (name === \"openai-primary-runtime\") return \"OpenAI插件3(Codex++)\"")
-    );
-    assert!(script.contains("restored === \"openai-api-curated\""));
-    assert!(script.contains("restored === \"openai-curated-remote\""));
-    // 既有原生配置的显示名兼容同时认新旧名称，不再注入或注册本地插件包。
-    assert!(script.contains(
-        "if (name === \"codex-plus-curated\" || name === \"openai-curated-remote\") return \"OpenAI插件5(Codex++)\""
-    ));
-    assert!(script.contains(
-        "if (name === \"codex-plus-openai-curated-remote\") return \"openai-curated-remote\""
-    ));
-    assert!(script.contains("OpenAI插件1(Codex++)"));
-    assert!(script.contains("OpenAI插件2(Codex++)"));
-    assert!(script.contains("OpenAI插件3(Codex++)"));
-    assert!(script.contains("method === \"install-plugin\""));
-    assert!(script.contains("plugin_marketplace_response_expanded"));
-    assert!(script.contains("plugin_build_flavor_filter_bypassed"));
-    assert!(script.contains("plugin_install_request_debug"));
-    assert!(script.contains("plugin_install_request_failed"));
-    assert!(!script.contains("marketplace.path ="));
-    assert!(!script.contains("codexPluginMarketplacePathAliasForName"));
-    assert!(!script.contains("spoofAnyCodexAuthContext"));
-}
-
-#[test]
-fn injection_script_preserves_vertical_marketplace_kind_for_official_plugins() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("plugin_marketplace_request_expanded"));
-    assert!(script.contains("if (!nextKinds.includes(\"vertical\")) nextKinds.push(\"vertical\")"));
-    assert!(!script.contains("codexPluginAllowedMarketplaceKinds"));
-    assert!(!script.contains("codexPluginExpandedMarketplaceKinds"));
-    assert!(!script.contains("delete next.marketplaceKinds"));
-}
-
-#[test]
-fn injection_script_logs_marketplace_grouping_diagnostics() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("plugin_marketplace_response_debug"));
-    assert!(script.contains("marketplaces: result.marketplaces.map"));
-    assert!(script.contains("pluginMarketplaceCounts"));
-    assert!(script.contains("remoteMarketplaceName"));
-}
-
-#[test]
-fn injection_script_recovers_plugin_search_from_remote_auth_errors() {
-    let cases = run_plugin_marketplace_search_contract_harness();
-
-    assert_eq!(cases["ordinaryBuildMatched"], false);
-    assert_eq!(cases["ordinaryHiddenMatched"], false);
-    assert_eq!(cases["ordinaryFunctionToStringCalls"], 0);
-    assert_eq!(cases["buildFlavorMatched"], true);
-    assert_eq!(cases["buildFlavorMatchedAgain"], true);
-    assert_eq!(cases["cachedFunctionToStringCalls"], 1);
-    assert_eq!(cases["initialKinds"], json!(["local", "vertical"]));
-    assert_eq!(cases["latestBroadOmittedHasKinds"], false);
-    assert_eq!(cases["latestBroadOmittedKinds"], serde_json::Value::Null);
-    assert_eq!(cases["latestBroadNullHasKinds"], true);
-    assert_eq!(cases["latestBroadNullKinds"], serde_json::Value::Null);
-    assert_eq!(cases["latestExplicitKinds"], json!(["local", "vertical"]));
-    assert_eq!(cases["searchKinds"], json!(["created-by-me-remote"]));
-    assert_eq!(cases["searchCwds"], serde_json::Value::Null);
-    assert_eq!(cases["searchRemoteOnly"], true);
-    assert_eq!(cases["responsePatched"], true);
-    assert_eq!(cases["responseHasError"], false);
-    assert_eq!(cases["fallbackMarketplaceNames"], json!([]));
-    assert_eq!(cases["fallbackPluginNames"], json!([]));
-    assert_eq!(cases["fallbackFeaturedPluginIds"], json!([]));
-    assert_eq!(cases["fallbackMarketplaceLoadErrors"], json!([]));
-    assert_eq!(cases["remoteUnavailable"], true);
-    assert_eq!(cases["subsequentKinds"], json!(["created-by-me-remote"]));
-    assert_eq!(cases["subsequentCwds"], serde_json::Value::Null);
-    assert_eq!(
-        cases["generalAfterFallbackKinds"],
-        json!(["local", "vertical"])
-    );
-    assert_eq!(
-        cases["latestBroadAfterFallbackKinds"],
-        json!(["local", "vertical"])
-    );
-    assert_eq!(cases["generalAfterFallbackCwds"], json!(["C:/workspace"]));
-    assert_eq!(cases["localFallbackMarketplaceNames"], json!([]));
-    assert_eq!(cases["localFallbackPluginNames"], json!([]));
-    assert_eq!(cases["chatGptKinds"], json!(["created-by-me-remote"]));
-    assert_eq!(cases["unrelatedErrorMatched"], false);
-}
-
-fn run_plugin_marketplace_search_contract_harness() -> serde_json::Value {
-    let temp = tempfile::tempdir().expect("temp dir should be created");
-    let script_path = temp.path().join("renderer-inject.js");
-    let harness_path = temp.path().join("plugin-marketplace-harness.cjs");
-    std::fs::write(&script_path, assets::injection_script(57321))
-        .expect("injection script should be written");
-    let mut harness = std::fs::File::create(&harness_path).expect("harness should be created");
-    write!(
-        harness,
-        r#"
-const scriptPath = {script_path};
-const store = new Map();
-function node() {{
-  return {{
-    appendChild() {{}}, prepend() {{}}, remove() {{}}, setAttribute() {{}}, removeAttribute() {{}}, toggleAttribute() {{}},
-    addEventListener() {{}}, querySelector() {{ return null; }}, querySelectorAll() {{ return []; }},
-    closest() {{ return null; }},
-    classList: {{ add() {{}}, remove() {{}}, toggle() {{}}, contains() {{ return false; }} }},
-    dataset: {{}}, style: {{}}, children: [], isConnected: true, textContent: "", innerHTML: "",
-  }};
-}}
-globalThis.window = globalThis;
-window.__CODEX_PLUS_TEST_PLUGIN_MARKETPLACE__ = true;
-window.addEventListener = () => {{}};
-window.removeEventListener = () => {{}};
-window.dispatchEvent = () => true;
-globalThis.document = {{
-  scripts: [], documentElement: node(), body: node(), createElement: () => node(),
-  getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
-  addEventListener() {{}}, removeEventListener() {{}},
-}};
-globalThis.localStorage = {{
-  getItem: (key) => store.has(key) ? store.get(key) : null,
-  setItem: (key, value) => store.set(key, String(value)), removeItem: (key) => store.delete(key),
-}};
-globalThis.sessionStorage = globalThis.localStorage;
-globalThis.location = {{ href: "https://codex.test/index.html", pathname: "/index.html", search: "", hash: "" }};
-window.location = globalThis.location;
-globalThis.navigator = {{ userAgent: "node-test", sendBeacon: () => false }};
-globalThis.performance = {{ getEntriesByType: () => [] }};
-globalThis.fetch = async () => ({{ ok: true, json: async () => ({{}}) }});
-require(scriptPath);
-// 旧页面留下的快照不应在新版列表或 API auth fallback 中恢复自动补齐。
-window.__CODEX_PLUS_PLUGIN_MARKETPLACES__ = [{{
-  name: "fixture-local",
-  displayName: "Fixture Local",
-  path: "C:/fixture/marketplace.json",
-  plugins: [{{ id: "alpha@fixture-local", name: "alpha", marketplaceName: "fixture-local" }}],
-}}];
-const api = window.__codexPlusPluginMarketplaceTest;
-api.reset();
-const nativeFunctionToString = Function.prototype.toString;
-let functionToStringCalls = 0;
-Function.prototype.toString = function(...args) {{
-  functionToStringCalls += 1;
-  return nativeFunctionToString.apply(this, args);
-}};
-const ordinaryFilter = (value) => value > 1;
-const ordinaryBuildMatched = api.isBuildFlavorFilter(ordinaryFilter, [1, 2, 3]);
-const ordinaryHiddenMatched = api.isHiddenMarketplaceFilter(ordinaryFilter, [1, 2, 3]);
-const ordinaryFunctionToStringCalls = functionToStringCalls;
-const buildFlavorFilter = function(e) {{
-  /* !u(e.marketplaceName)||e.marketplaceName===r */
-  return false;
-}};
-const officialPlugins = [{{ name: "product-design", marketplaceName: "openai-bundled" }}];
-const buildFlavorMatched = api.isBuildFlavorFilter(buildFlavorFilter, officialPlugins);
-const buildFlavorMatchedAgain = api.isBuildFlavorFilter(buildFlavorFilter, officialPlugins);
-const cachedFunctionToStringCalls = functionToStringCalls - ordinaryFunctionToStringCalls;
-Function.prototype.toString = nativeFunctionToString;
-const initial = api.patchRequestParams("list-plugins", {{ cwds: ["C:/workspace"] }});
-api.setCodexAppVersion("26.803.41515");
-const latestBroadOmitted = api.patchRequestParams("list-plugins", {{ cwds: ["C:/workspace"] }});
-const latestBroadNull = api.patchRequestParams("list-plugins", {{ cwds: ["C:/workspace"], marketplaceKinds: null }});
-const latestExplicit = api.patchRequestParams("list-plugins", {{ marketplaceKinds: ["local"] }});
-api.setCodexAppVersion("");
-const searchMessage = api.patchRequestMessage({{
-  type: "mcp-request",
-  request: {{
-    id: "search-1",
-    method: "vscode://codex/list-plugins",
-    params: {{ marketplaceKinds: ["created-by-me-remote"] }},
-  }},
-}});
-const remoteAuthMessage = "list remote plugin catalog: chatgpt authentication required for remote plugin catalog; api key auth is not supported";
-const response = {{
-  type: "mcp-response",
-  message: {{ id: "search-1", error: {{ code: -32600, message: remoteAuthMessage }} }},
-}};
-const responsePatched = api.patchResponseData(response);
-const subsequent = api.patchRequestParams("list-plugins", {{ marketplaceKinds: ["created-by-me-remote"] }});
-const generalAfterFallback = api.patchRequestParams("list-plugins", {{ marketplaceKinds: ["created-by-me-remote", "local", "vertical"] }});
-api.setCodexAppVersion("26.803.41515");
-const latestBroadAfterFallback = api.patchRequestParams("list-plugins", {{ cwds: ["C:/workspace"] }});
-const fallbackMarketplaces = response.message.result?.marketplaces || [];
-const localFallbackMarketplaces = api.localFallback().marketplaces || [];
-const remoteUnavailable = api.remoteCatalogUnavailable();
-api.reset();
-const chatGpt = api.patchRequestParams("list-plugins", {{ marketplaceKinds: ["created-by-me-remote"] }});
-const cases = {{
-  ordinaryBuildMatched,
-  ordinaryHiddenMatched,
-  ordinaryFunctionToStringCalls,
-  buildFlavorMatched,
-  buildFlavorMatchedAgain,
-  cachedFunctionToStringCalls,
-  initialKinds: initial.marketplaceKinds,
-  latestBroadOmittedHasKinds: Object.prototype.hasOwnProperty.call(latestBroadOmitted, "marketplaceKinds"),
-  latestBroadOmittedKinds: latestBroadOmitted.marketplaceKinds ?? null,
-  latestBroadNullHasKinds: Object.prototype.hasOwnProperty.call(latestBroadNull, "marketplaceKinds"),
-  latestBroadNullKinds: latestBroadNull.marketplaceKinds,
-  latestExplicitKinds: latestExplicit.marketplaceKinds,
-  searchKinds: searchMessage.request.params.marketplaceKinds,
-  searchCwds: searchMessage.request.params.cwds ?? null,
-  searchRemoteOnly: api.requestProfile({{ marketplaceKinds: ["created-by-me-remote"] }}).remoteOnly,
-  responsePatched,
-  responseHasError: Object.prototype.hasOwnProperty.call(response.message, "error"),
-  fallbackMarketplaceNames: fallbackMarketplaces.map((marketplace) => marketplace.name),
-  fallbackPluginNames: fallbackMarketplaces.flatMap((marketplace) => marketplace.plugins || []).map((plugin) => plugin.name),
-  fallbackFeaturedPluginIds: response.message.result?.featuredPluginIds || [],
-  fallbackMarketplaceLoadErrors: response.message.result?.marketplaceLoadErrors || [],
-  remoteUnavailable,
-  subsequentKinds: subsequent.marketplaceKinds,
-  subsequentCwds: subsequent.cwds ?? null,
-  generalAfterFallbackKinds: generalAfterFallback.marketplaceKinds,
-  generalAfterFallbackCwds: generalAfterFallback.cwds,
-  latestBroadAfterFallbackKinds: latestBroadAfterFallback.marketplaceKinds,
-  localFallbackMarketplaceNames: localFallbackMarketplaces.map((marketplace) => marketplace.name),
-  localFallbackPluginNames: localFallbackMarketplaces.flatMap((marketplace) => marketplace.plugins || []).map((plugin) => plugin.name),
-  chatGptKinds: chatGpt.marketplaceKinds,
-  unrelatedErrorMatched: api.remoteAuthError({{ message: "network unavailable" }}),
-}};
-process.stdout.write(JSON.stringify(cases), () => process.exit(0));
-"#,
-        script_path = serde_json::to_string(&script_path.to_string_lossy().to_string())
-            .expect("script path should serialize")
-    )
-    .expect("harness should be written");
-
-    let output = std::process::Command::new("node")
-        .arg(&harness_path)
-        .output()
-        .expect("node should execute plugin marketplace harness");
-    assert!(
-        output.status.success(),
-        "plugin marketplace harness failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout)
-        .expect("plugin marketplace harness output should be JSON")
-}
-
-#[test]
-fn injection_script_omits_force_install_unlock_loop() {
-    let script = assets::injection_script(57321);
-
-    assert!(!script.contains("codex-force-install-unlocked"));
-    assert!(!script.contains("codexForcePluginInstallRefreshIntervalMs"));
-    assert!(!script.contains("refreshForcePluginInstallUnlockLoop"));
-    assert!(!script.contains("__codexForcePluginInstallRefreshTimer"));
 }
 
 #[test]
@@ -1422,7 +954,7 @@ process.exit(0);
 #[test]
 fn session_ref_shard_keeps_host_scope_and_does_not_guess_local_from_uuid() {
     let shard =
-        std::fs::read_to_string("../../assets/inject/renderer-inject/60-plugin-marketplace.js")
+        std::fs::read_to_string("../../assets/inject/renderer-inject/60-session-runtime.js")
             .unwrap();
     let start = shard.find("  function isClientNewThreadId(value)").unwrap();
     let end = shard
@@ -1477,7 +1009,7 @@ process.stdout.write(JSON.stringify(cases));
 
 #[test]
 fn remote_delete_uses_only_the_matching_native_host_without_local_fallback() {
-    let shard = std::fs::read_to_string("../../assets/inject/renderer-inject/60-plugin-marketplace.js").unwrap();
+    let shard = std::fs::read_to_string("../../assets/inject/renderer-inject/60-session-runtime.js").unwrap();
     let helpers = &shard[shard.find("  function isClientNewThreadId(value)").unwrap()..shard.find("  if (window.__CODEX_PLUS_TEST_SESSION_REF__)").unwrap()];
     let native = &shard[shard.find("  const codexNativeHostClients =").unwrap()..shard.find("  function threadIdBadgeTitleNode(row)").unwrap()];
     let post = &shard[shard.find("  async function postJson(path, payload)").unwrap()..shard.find("  function downloadMarkdownFallback(").unwrap()];
@@ -1536,7 +1068,7 @@ class NativeClient {{
 
   // 所有其它功能关闭且没有captured client：使用当前行 AppScope 的原生 forHost。
   codexNativeHostClients.clear();
-  window.__codexPlusSettings={{sessionDelete:true,modelWhitelistUnlock:false,serviceTierControls:false}};
+  window.__codexPlusSettings={{sessionDelete:true,serviceTierControls:false}};
   const appScope={{}}, atom={{}}, goodClient=new NativeClient("remote-a"), wrongClient=new NativeClient("local");
   let wrong=false;
   const rpc={{forHost(hostId){{selectedHosts.push(hostId);return wrong?wrongClient:goodClient;}}}};
@@ -1616,167 +1148,6 @@ fn injection_script_does_not_add_delete_controls_on_archived_page() {
     assert!(!delete_action.split("onActivate").next().unwrap().contains("archived"));
     assert!(!script.contains("installArchivedDeleteAllButton"));
     assert!(!script.contains("删除全部归档"));
-}
-
-#[test]
-fn injection_script_unlocks_custom_model_catalog() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("/codex-model-catalog"));
-    assert!(script.contains("codexModelCatalog"));
-    assert!(script.contains("patchModelArray"));
-    assert!(script.contains("patchStatsigModelDynamicConfig"));
-    assert!(script.contains("patchModelJsonResponse"));
-    assert!(script.contains("modelJsonResponseLooksPatchable"));
-    assert!(script.contains("installAppServerModelRequestPatch"));
-    assert!(script.contains("loadAppServerRequestCandidates"));
-    assert!(script.contains("appServerFallbackAssetUrls"));
-    assert!(script.contains("collectAppServerRequestCandidatesFromModule"));
-    assert!(script.contains("codexAppServerModelRequestPatchVersion = \"51\""));
-
-    assert!(script.contains("list-models-for-host"));
-    assert!(script.contains("appServerModelRequestMethod"));
-    assert!(script.contains("send-cli-request-for-host"));
-    assert!(script.contains("Response.prototype.json"));
-    assert!(script.contains("scheduleCodexModelWhitelistRefresh"));
-    assert!(script.contains("runCodexModelWhitelistRefreshPass"));
-    assert!(script.contains("model_whitelist_refresh_scheduled"));
-    assert!(script.contains("available_models"));
-    assert!(script.contains("modelWhitelistUnlock"));
-    assert!(!script.contains("|| settingsResp.relayProfiles[0]"));
-    assert!(script.contains("refreshCodexModelWhitelistFromScan"));
-    assert!(script.contains("codexPlusModelListRequests.has(requestId)"));
-    assert!(!script.contains("function patchReactModelState"));
-    assert!(!script.contains("function patchObjectGraphForModels"));
-    assert!(!script.contains("window.dispatchEvent = function patchedCodexPlusDispatchEvent"));
-    assert!(script.contains("String(name) === \"107580212\""));
-    assert!(script.contains("isDefault: false"));
-    assert!(!script.contains("value.defaultModel = codexPlusModelDescriptor(names[0])"));
-    assert!(!script.contains("value.model = value.defaultModel"));
-    assert!(!script.contains("default_model: value.default_model || names[0]"));
-    assert!(!script.contains("default_model: names[0] || value.default_model"));
-    assert!(script.contains("window.addEventListener(\"codex-message-from-view\""));
-    assert!(!script.contains("querySelectorAll(\"button, [role='menu']"));
-}
-
-#[test]
-fn model_whitelist_never_claims_the_host_default_model() {
-    let script = assets::injection_script(57321);
-    let start = script
-        .find("function codexPlusModelDescriptor(modelName)")
-        .expect("model descriptor patch should exist");
-    let end = script[start..]
-        .find("\n  function statsigClients()")
-        .map(|offset| start + offset)
-        .expect("model whitelist patch should have a stable end marker");
-    let function_source = &script[start..end];
-    let temp = tempfile::tempdir().expect("temp dir should be created");
-    let harness_path = temp.path().join("model-default-harness.cjs");
-    std::fs::write(
-        &harness_path,
-        format!(
-            r#"
-const codexModelCatalog = {{
-  status: "ok",
-  default_model: "supplier-default",
-  model: "supplier-default",
-  provider_name: "Supplier",
-  model_provider: "custom",
-}};
-const codexPlusModelMetadata = () => null;
-const modelReasoningEfforts = () => [];
-const applyCodexPlusModelMetadata = () => false;
-const codexPlusModelNames = () => ["supplier-default", "extra-model"];
-let relayMode = "official";
-const window = {{}};
-const codexRemoteSessionActiveProfile = () => ({{ id: "custom", relayMode }});
-const codexPlusModelUnlockEnabled = () => true;
-const codexPlusBackendSettingsLoaded = true;
-const codexPlusModelCollectionSnapshots = new WeakMap();
-const codexPlusModelDefaultSnapshots = new WeakMap();
-{function_source}
-
-const missingDefault = {{ value: {{ available_models: ["native-model"] }} }};
-const patchedMissingDefault = patchStatsigModelDynamicConfig(missingDefault);
-if (Object.prototype.hasOwnProperty.call(patchedMissingDefault.value, "default_model")) process.exit(2);
-if (!patchedMissingDefault.value.available_models.includes("supplier-default")) process.exit(3);
-if (!patchedMissingDefault.value.available_models.includes("extra-model")) process.exit(4);
-
-const existingDefault = {{ value: {{ available_models: ["native-model"], default_model: "thread-model" }} }};
-const patchedExistingDefault = patchStatsigModelDynamicConfig(existingDefault);
-if (patchedExistingDefault.value.default_model !== "thread-model") process.exit(5);
-
-const missingContainerDefault = {{
-  models: [{{ model: "native-model", isDefault: true }}],
-  availableModels: ["native-model"],
-}};
-patchModelContainer(missingContainerDefault);
-if (Object.prototype.hasOwnProperty.call(missingContainerDefault, "defaultModel")) process.exit(6);
-if (Object.prototype.hasOwnProperty.call(missingContainerDefault, "model")) process.exit(7);
-const injectedDefault = missingContainerDefault.models.find((item) => item.model === "supplier-default");
-if (!injectedDefault || injectedDefault.isDefault !== false) process.exit(8);
-
-const hostDefault = {{ model: "native-model" }};
-const hostModel = {{ model: "thread-model" }};
-const existingContainerDefault = {{
-  models: [{{ model: "native-model", isDefault: true }}],
-  availableModels: ["native-model"],
-  defaultModel: hostDefault,
-  model: hostModel,
-}};
-patchModelContainer(existingContainerDefault);
-if (existingContainerDefault.defaultModel !== hostDefault) process.exit(9);
-if (existingContainerDefault.model !== hostModel) process.exit(10);
-
-relayMode = "pureApi";
-const savedDefault = {{ model: "outside-provider-list", defaultReasoningEffort: "xhigh" }};
-const pureApiHost = {{
-  models: [{{ model: "native-model", isDefault: true }}],
-  defaultModel: savedDefault,
-  default_model: "outside-provider-list",
-  model: hostModel,
-}};
-patchModelContainer(pureApiHost, "local");
-if (pureApiHost.defaultModel.model !== "supplier-default") process.exit(11);
-if (pureApiHost.defaultModel.defaultReasoningEffort !== "medium") process.exit(12);
-if (pureApiHost.default_model !== "supplier-default") process.exit(13);
-if (pureApiHost.model !== hostModel) process.exit(14);
-if (!pureApiHost.models.some((item) => item.model === "supplier-default")) process.exit(15);
-"#
-        ),
-    )
-    .expect("model default harness should be written");
-
-    let output = Command::new("node")
-        .arg(&harness_path)
-        .output()
-        .expect("node should run model default harness");
-    assert!(
-        output.status.success(),
-        "node harness failed\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-#[test]
-fn injection_script_retires_legacy_fast_controls_and_preserves_native_unlock() {
-    let script = assets::injection_script(57321);
-    for retired in [
-        "data-codex-plus-setting=\"serviceTierControls\"",
-        "data-codex-service-tier-global-fast",
-        "toggleCodexServiceTierFromBadge",
-        "setCodexThreadServiceTierMode",
-        "applyCodexServiceTierRequestOnly",
-    ] {
-        assert!(!script.contains(retired), "retired legacy Fast behavior: {retired}");
-    }
-    assert_codex_setting_row(&script, "codexAppNativeFastUnlock", "nativeFastUnlock");
-    assert!(script.contains("__codexPlusNativeFastUnlock"));
-    assert!(script.contains("codexAppNativeFastUnlock"));
-    assert!(script.contains("serviceTiers"));
-    assert!(script.contains("locateCodexAppServerClientBreakpoint"));
-    assert!(script.contains("installCodexAppServerClientPrototypePatch"));
 }
 
 #[test]
@@ -1991,40 +1362,7 @@ fn injection_script_preserves_native_tiers_and_shared_provider_contracts() {
     );
     assert_eq!(cases["hungSettingsForwarded"], json!(["instance", "prototype"]));
     assert_eq!(cases["lateSettingsIgnored"], json!(["stale_vendor", "stale_vendor"]));
-    assert_eq!(cases["turnCompletedBeforeCatalogRead"], true);
-    assert_eq!(cases["hungCatalogListReturned"], true);
-    assert_eq!(cases["lateCatalogIgnored"], "failed");
-    assert_eq!(
-        cases["pureApiFilteredModels"],
-        json!(["gpt-5.6-sol", "relay-model"])
-    );
-    assert_eq!(
-        cases["pureApiFilteredNames"],
-        json!(["gpt-5.6-sol", "relay-model"])
-    );
-    assert_eq!(
-        cases["pureApiFilteredSet"],
-        json!(["gpt-5.6-sol", "relay-model"])
-    );
-    assert_eq!(
-        cases["pureApiStatsigFiltered"],
-        json!(["gpt-5.6-sol", "relay-model"])
-    );
-    assert_eq!(
-        cases["unfilteredModelScenarios"],
-        json!([true, true, true, true, true])
-    );
-    assert_eq!(cases["pureApiDefaultModel"], "relay-model");
-    assert_eq!(cases["pureApiStatsigDefault"], "relay-model");
-    assert_eq!(cases["modelsRestoredAfterModeChange"], true);
-    assert_eq!(cases["modelsRestoredAfterReinjection"], true);
-    assert_eq!(cases["modelsRestoredAfterCatalogFailure"], true);
-    assert_eq!(cases["remoteModelsPreservedForSharedCache"], true);
-    assert_eq!(cases["remotePrototypeModelsPreserved"], true);
-    assert_eq!(cases["unknownHostModelsPreserved"], true);
-    assert_eq!(cases["remoteJsonAndMessageModelsPreserved"], true);
     assert_eq!(cases["sessionDeleteOnlyRegistersNativeClient"], true);
-    assert_eq!(cases["globalStatsigWithoutHostPreserved"], true);
 }
 
 fn run_native_tier_and_provider_contract_harness() -> serde_json::Value {
@@ -2735,7 +2073,7 @@ for (const kind of ["instance", "prototype"]) {{
   lateSettingsIgnored.push(api.applyProviderOverride("thread/start", {{ modelProvider: "openai" }})?.modelProvider);
 }}
 
-api.setBackendSettings({{ relayProfilesEnabled: false, codexAppModelWhitelistUnlock: true }});
+api.setBackendSettings({{ relayProfilesEnabled: false }});
 api.setModelCatalog({{ model: "", default_model: "", models: [] }});
 let resolveCatalog;
 let catalogReadFinished = false;
@@ -2755,102 +2093,10 @@ await catalogRead;
 resolveCatalog({{ status: "ok", model: "late-model", models: ["late-model"] }});
 await new Promise(setImmediate);
 const lateCatalogIgnored = (await api.loadModelCatalog())?.status;
-api.setBackendSettings({{
-  relayProfilesEnabled: true,
-  codexAppModelWhitelistUnlock: true,
-  activeRelayId: "filter-profile",
-  relayProfiles: [{{ id: "filter-profile", relayMode: "pureApi" }}],
-}});
-const supplierCatalog = {{ status: "ok", model_provider: "filter-profile", model: "relay-model", default_model: "relay-model", models: ["relay-model", "gpt-5.6-sol"] }};
-api.setModelCatalog(supplierCatalog);
-const pureApiContainer = {{
-  models: [{{ model: "gpt-unavailable" }}, {{ model: "gpt-5.6-sol" }}],
-  availableModels: ["gpt-unavailable", "gpt-5.6-sol"],
-  available_models: new Set(["gpt-unavailable", "gpt-5.6-sol"]),
-  defaultModel: {{ model: "gpt-unavailable" }},
-  default_model: "gpt-unavailable",
-}};
-api.patchModelContainer(pureApiContainer);
-const pureApiFilteredModels = pureApiContainer.models.map((item) => item.model);
-const pureApiFilteredNames = [...pureApiContainer.availableModels];
-const pureApiFilteredSet = [...pureApiContainer.available_models];
-const pureApiDefaultModel = pureApiContainer.defaultModel.model;
-const statsigContainer = {{ value: {{ available_models: ["gpt-unavailable", "gpt-5.6-sol"], default_model: "gpt-unavailable" }} }};
-const pureApiStatsigFiltered = api.patchStatsigModelDynamicConfig(statsigContainer).value.available_models;
-const pureApiStatsigDefault = statsigContainer.value.default_model;
-api.setBackendSettings({{ relayProfiles: [{{ id: "filter-profile", relayMode: "official" }}] }});
-api.patchModelContainer(pureApiContainer);
-api.patchStatsigModelDynamicConfig(statsigContainer);
-const modelsRestoredAfterModeChange = pureApiContainer.models.some((item) => item.model === "gpt-unavailable")
-  && pureApiContainer.availableModels.includes("gpt-unavailable") && pureApiContainer.available_models.has("gpt-unavailable")
-  && pureApiContainer.defaultModel.model === "gpt-unavailable" && pureApiContainer.default_model === "gpt-unavailable"
-  && statsigContainer.value.available_models.includes("gpt-unavailable") && statsigContainer.value.default_model === "gpt-unavailable";
-api.setBackendSettings({{ relayProfiles: [{{ id: "filter-profile", relayMode: "pureApi" }}] }});
-api.patchModelContainer(pureApiContainer);
-api.setModelCatalog({{ status: "failed", model: "", default_model: "", models: [] }});
-api.patchModelContainer(pureApiContainer);
-const modelsRestoredAfterCatalogFailure = pureApiContainer.models.some((item) => item.model === "gpt-unavailable")
-  && pureApiContainer.defaultModel.model === "gpt-unavailable";
-api.setModelCatalog(supplierCatalog);
-const unfilteredModelScenarios = [];
-for (const scenario of ["official", "mixed", "failed", "not-configured", "stale-profile"]) {{
-  api.setBackendSettings({{ relayProfiles: [{{ id: "filter-profile", relayMode: scenario === "official" || scenario === "mixed" ? "official" : "pureApi", officialMixApiKey: scenario === "mixed" }}] }});
-  api.setModelCatalog({{ ...supplierCatalog, status: scenario === "failed" ? "failed" : scenario === "not-configured" ? "not_configured" : "ok", model_provider: scenario === "stale-profile" ? "previous-profile" : "filter-profile" }});
-  const nativeModels = [{{ model: "gpt-unavailable" }}];
-  api.patchModelArray(nativeModels);
-  unfilteredModelScenarios.push(nativeModels.some((item) => item.model === "gpt-unavailable"));
-}}
-api.setBackendSettings({{ relayProfiles: [{{ id: "filter-profile", relayMode: "pureApi" }}] }});
-api.setModelCatalog(supplierCatalog);
-api.patchModelContainer(pureApiContainer);
 delete require.cache[require.resolve(scriptPath)];
 require(scriptPath);
 const reinjectedApi = window.__codexPlusServiceTierTest;
-reinjectedApi.setBackendSettings({{ relayProfilesEnabled: true, codexAppModelWhitelistUnlock: true, activeRelayId: "filter-profile", relayProfiles: [{{ id: "filter-profile", relayMode: "official" }}] }});
-reinjectedApi.setModelCatalog(supplierCatalog);
-reinjectedApi.patchModelContainer(pureApiContainer);
-const modelsRestoredAfterReinjection = pureApiContainer.models.some((item) => item.model === "gpt-unavailable")
-  && pureApiContainer.available_models.has("gpt-unavailable") && pureApiContainer.defaultModel.model === "gpt-unavailable";
-reinjectedApi.setBackendSettings({{ relayProfiles: [{{ id: "filter-profile", relayMode: "pureApi" }}] }});
-const sharedHostModels = [{{ model: "gpt-5.6-sol" }}, {{ model: "remote-qwen" }}];
-class ScopedModelClient {{
-  constructor(hostId) {{ this.hostId = hostId; }}
-  async sendRequest() {{ return {{ data: sharedHostModels }}; }}
-}}
-const localModelClient = new ScopedModelClient("local");
-const remoteModelClient = new ScopedModelClient("ssh:test");
-reinjectedApi.patchAppServerClient(localModelClient);
-reinjectedApi.patchAppServerClient(remoteModelClient);
-await localModelClient.sendRequest("model/list", {{}});
-const localRemovedRemote = !sharedHostModels.some((item) => item.model === "remote-qwen");
-await remoteModelClient.sendRequest("model/list", {{}});
-const remoteModelsPreservedForSharedCache = localRemovedRemote && sharedHostModels.some((item) => item.model === "remote-qwen");
-window.__codexPlusAppServerClientClass = class ScopedProtoModelClient {{
-  constructor(hostId) {{ this.hostId = hostId; }}
-  async sendRequest() {{ return {{ data: sharedHostModels }}; }}
-}};
-delete window.__codexPlusAppServerClientPrototypePatchInstalled;
-reinjectedApi.installAppServerClientPrototypePatch();
-await new window.__codexPlusAppServerClientClass("local").sendRequest("list-models-for-host", {{ hostId: "local" }});
-await new window.__codexPlusAppServerClientClass("ssh:test").sendRequest("list-models-for-host", {{ hostId: "local" }});
-const remotePrototypeModelsPreserved = sharedHostModels.some((item) => item.model === "remote-qwen");
-await localModelClient.sendRequest("model/list", {{}});
-const unknownModelClient = new ScopedModelClient(undefined);
-reinjectedApi.patchAppServerClient(unknownModelClient);
-await unknownModelClient.sendRequest("model/list", {{}});
-const unknownHostModelsPreserved = sharedHostModels.some((item) => item.model === "remote-qwen");
-const remoteJson = {{ hostId: "ssh:test", models: [{{ model: "remote-qwen" }}] }};
-await reinjectedApi.patchModelJsonResponse(remoteJson);
-reinjectedApi.recordModelListRequest("remote-model-list", "ssh:test");
-const remoteMessage = {{ type: "mcp-response", hostId: "ssh:test", message: {{ id: "remote-model-list", result: {{ models: [{{ model: "remote-qwen" }}] }} }} }};
-reinjectedApi.patchMcpModelResponseData(remoteMessage);
-const remoteJsonAndMessageModelsPreserved = remoteJson.models.some((item) => item.model === "remote-qwen")
-  && remoteMessage.message.result.models.some((item) => item.model === "remote-qwen");
-const globalStatsigWithoutHost = {{ value: {{ available_models: ["remote-qwen"], default_model: "remote-qwen" }} }};
-reinjectedApi.patchStatsigModelDynamicConfig(globalStatsigWithoutHost, "");
-const globalStatsigWithoutHostPreserved = globalStatsigWithoutHost.value.available_models.includes("remote-qwen")
-  && globalStatsigWithoutHost.value.default_model === "remote-qwen";
-reinjectedApi.setBackendSettings({{ relayProfilesEnabled: false, codexAppModelWhitelistUnlock: false, codexAppServiceTierControls: false, codexAppSessionDelete: true }});
+reinjectedApi.setBackendSettings({{ relayProfilesEnabled: false, codexAppServiceTierControls: false, codexAppSessionDelete: true }});
 window.__codexPlusAppServerClientClass = class DeleteOnlyNativeClient {{
   constructor(hostId) {{ this.hostId = hostId; this.dispatchMessage = () => {{}}; }}
   async sendRequest() {{
@@ -2950,22 +2196,7 @@ process.stdout.write(JSON.stringify({{
   turnCompletedBeforeCatalogRead,
   hungCatalogListReturned,
   lateCatalogIgnored,
-  pureApiFilteredModels,
-  pureApiFilteredNames,
-  pureApiFilteredSet,
-  pureApiStatsigFiltered,
-  unfilteredModelScenarios,
-  pureApiDefaultModel,
-  pureApiStatsigDefault,
-  modelsRestoredAfterModeChange,
-  modelsRestoredAfterReinjection,
-  modelsRestoredAfterCatalogFailure,
-  remoteModelsPreservedForSharedCache,
-  remotePrototypeModelsPreserved,
-  unknownHostModelsPreserved,
-  remoteJsonAndMessageModelsPreserved,
   sessionDeleteOnlyRegistersNativeClient,
-  globalStatsigWithoutHostPreserved,
 }}), () => process.exit(0));
 }}).catch((error) => {{
   console.error(error);

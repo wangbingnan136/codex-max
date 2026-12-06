@@ -1,8 +1,5 @@
   async function loadBackendSettings() {
     const loaded = await loadBackendSettingsState();
-    if (loaded && codexRemoteSessionProviderOverrideEnabled()) {
-      void loadCodexModelCatalog();
-    }
     refreshCodexPlusBackendToggles();
     if (loaded) syncOfficialUsagePolicy();
     // 后端可用后预取设置项清单，首次打开设置页时不必再等一次请求。
@@ -116,10 +113,6 @@
       if (loaded) {
         syncOfficialUsagePolicy();
         const next = previous ? codexPlusBackendSettingsSnapshot() : null;
-        if (previous?.modelCatalogFingerprint && next?.modelCatalogFingerprint
-            && previous.modelCatalogFingerprint !== next.modelCatalogFingerprint) {
-          await loadCodexModelCatalog(typeof refreshCodexModelCatalogForSettings !== "function");
-        }
         // 启动期读取全部失败时，心跳是之后唯一的设置来源；跟着设置走的功能（含梦皮 #2680、对话宽度）由内置拓展订阅。
         emitCodexPlusSettingsLoaded("heartbeat", previous && next && typeof codexPlusChangedBackendSettingKeys === "function"
           ? codexPlusChangedBackendSettingKeys(previous, next)
@@ -146,11 +139,6 @@
       const settings = await postJson("/settings/set", { [key]: value });
       if (seq === codexPlusBackendSettingsSeq) {
         codexPlusBackendSettings = { ...codexPlusBackendSettings, ...settings };
-        globalThis.window?.__codexPlusNativeFastUnlock?.runtime?.update?.({
-          enhancementsEnabled: codexPlusBackendSettings.enhancementsEnabled !== false,
-          codexAppNativeFastUnlock: codexPlusBackendSettings.codexAppNativeFastUnlock === true,
-          nativeFastLocalApiConfigured: codexPlusBackendSettings.nativeFastLocalApiConfigured === true,
-        });
         if (typeof emitCodexPlusSettingsChanged === "function") emitCodexPlusSettingsChanged(key, value, true);
         if (previous && typeof emitCodexPlusRelaySettingsEvents === "function") emitCodexPlusRelaySettingsEvents(previous, codexPlusBackendSettings);
       }
@@ -182,25 +170,8 @@
   }
 
   let codexPlusUserScripts = { enabled: true, builtin_dir: "", user_dir: "", scripts: [] };
-  // 单独跟踪「读过了没有」：scripts 为空既可能是真没有脚本，也可能是还没读到。
-  // 不区分就会在无后端时把「正在读取」直接显示成「未发现」。
-  let codexPlusUserScriptsLoaded = false;
-  // 市场清单。为空 + 未加载 = 还在拉；加载过为空 = 市场里确实没东西。
-  // packages：精选 / 官方拓展包（锁定到审核过的提交），和管理器「精选」栏同一份清单。
-  let codexPlusScriptMarket = { scripts: [], packages: [], loaded: false, loading: false, message: "" };
-  // 正在准备 / 安装的拓展包 id（按钮转圈、防重复点击）。
-  let codexPlusPackageInstalling = "";
-  // 「拓展」页左面板的搜索关键词，纯前端过滤。
-  let codexPlusExtensionsQuery = "";
-  let codexPlusExtensionsFilter = "market";
-  // 当前选中的拓展（左面板点开后右侧显示详情）。空 = 还没选。
-  let codexPlusExtensionsSelected = null;
-  // 默认扩展图标：VSCode codicon 的 `extensions` 字形（\eae6），
-  // 从本机 VSCode 的 codicon.ttf 抽出轮廓后归一到 16x16 视口。
-  // 市场清单目前没有图标字段，所有市场条目都用它；本地脚本同理。
   // Codex++ 的 logo（apps/codex-plus-manager/src/assets/codex-plus-logo.png 缩到 48px），图标栏入口用。
   const codexPlusLogoDataUrl = "data:image/png;base64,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";
-  const codexPlusDefaultExtensionIconPath = "M15.0 4.95 Q15.0 4.37 14.63 3.99 L12.01 1.37 Q11.63 1.0 11.05 1.0 Q10.46 1.0 10.08 1.37 L8.0 3.46 L8.0 3.3 Q8.0 2.71 7.6 2.31 Q7.2 1.91 6.61 1.91 L2.39 1.91 Q1.8 1.91 1.4 2.31 Q1.0 2.71 1.0 3.3 L1.0 13.61 Q1.0 14.2 1.4 14.6 Q1.8 15.0 2.39 15.0 L12.7 15.0 Q13.24 15.0 13.66 14.6 Q14.09 14.2 14.09 13.61 L14.09 9.39 Q14.09 8.8 13.66 8.4 Q13.24 8.0 12.7 8.0 L12.54 8.0 L14.63 5.92 Q15.0 5.54 15.0 4.95 Z M2.39 2.87 L6.61 2.87 Q6.77 2.87 6.93 3.0 Q7.09 3.14 7.09 3.3 L7.09 8.0 L1.91 8.0 L1.91 3.3 Q1.91 3.14 2.04 3.0 Q2.18 2.87 2.39 2.87 Z M1.91 13.61 L1.91 8.91 L7.09 8.91 L7.09 14.09 L2.39 14.09 Q2.18 14.09 2.04 13.96 Q1.91 13.82 1.91 13.61 Z M13.13 9.39 L13.13 13.61 Q13.13 13.82 13.0 13.96 Q12.86 14.09 12.7 14.09 L8.0 14.09 L8.0 8.91 L12.7 8.91 Q12.86 8.91 13.0 9.07 Q13.13 9.23 13.13 9.39 Z M8.0 8.0 L8.0 6.45 L9.55 8.0 Z M13.93 5.27 L11.37 7.84 Q11.21 8.0 11.02 8.0 Q10.83 8.0 10.73 7.84 L8.11 5.27 Q8.0 5.11 8.0 4.93 Q8.0 4.74 8.11 4.63 L10.73 2.02 Q10.83 1.91 11.02 1.91 Q11.21 1.91 11.37 2.02 L13.93 4.63 Q14.09 4.74 14.09 4.93 Q14.09 5.11 13.93 5.27 Z";
   let codexPlusBackendStatus = window.__codexPlusBackendStatus || { status: "checking", message: "正在检查后端…" };
   let codexPlusBackendCheckSeq = 0;
   let codexPlusBackendCheckInFlight = false;
@@ -350,415 +321,8 @@
     checkBackendStatus();
   }
 
-  function userScriptStatusLabel(status) {
-    return { loaded: "已加载", failed: "失败", disabled: "已禁用", not_loaded: "未加载", loading: "加载中", unknown: "状态待确认" }[status] || status || "未知";
-  }
-
-  // 使用已安装 Lucide Search / RotateCw / Plus / ArrowLeft / Settings 的 ISC 图标路径。
-  const codexPlusDiscoveryIcons = {
-    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
-    refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>',
-    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>',
-    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7M19 12H5"/></svg>',
-    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
-  };
-
-  /** 原生风格侧栏：浏览入口和已安装拓展的单行名称。 */
-  function renderCodexPlusExtensionsNav() {
-    const { installed } = codexPlusExtensionsEntries();
-    const shown = filterCodexPlusExtensionsEntries(installed);
-    const rows = shown.map((entry) => {
-      const selected = codexPlusExtensionsSelected?.kind === "installed" && codexPlusExtensionsSelected.key === entry.key;
-      const marketItem = codexPlusExtensionMarketItem(entry);
-      return `
-        <button type="button" class="codex-plus-page-nav-item codex-plus-extensions-nav-entry" data-codex-extensions-select="installed:${escapeHtml(entry.key)}" data-active="${String(selected)}" title="${escapeHtml(entry.name)}" aria-label="${escapeHtml(entry.name)}">
-          <span class="codex-plus-page-nav-item-icon" aria-hidden="true">${extensionIconMarkup(codexPlusExtensionIcon(marketItem, entry.script))}</span>
-          <span class="codex-plus-page-nav-item-text"><span class="codex-plus-page-nav-item-name">${escapeHtml(entry.name)}</span></span>
-          <span class="codex-plus-page-nav-item-state" data-state="${entry.enabled ? "on" : "off"}" title="${entry.enabled ? "已启用" : "已禁用"}"></span>
-        </button>
-      `;
-    }).join("");
-    const empty = codexPlusExtensionsQuery.trim() ? "没有匹配的已安装拓展。" : codexPlusUserScriptsLoaded ? "未发现已安装的拓展。" : "正在读取用户拓展…";
-    return `
-      <button type="button" class="codex-plus-page-nav-item codex-plus-extensions-nav-entry" data-codex-extensions-browse="market" data-active="${String(!codexPlusExtensionsSelected && codexPlusExtensionsFilter === "market")}" title="浏览拓展" aria-label="浏览拓展">
-        <span class="codex-plus-page-nav-item-icon" aria-hidden="true">${extensionIconSvg()}</span>
-        <span class="codex-plus-page-nav-item-text"><span class="codex-plus-page-nav-item-name">浏览拓展</span></span>
-      </button>
-      <div class="codex-plus-page-nav-group">
-        <div class="codex-plus-page-nav-group-head"><span>已安装</span><span class="codex-plus-page-nav-group-count">${installed.length}</span></div>
-        ${rows || `<div class="codex-plus-page-nav-empty">${escapeHtml(empty)}</div>`}
-      </div>
-    `;
-  }
-
-  /** 拓展页的分栏：和管理器「拓展」页同一排（精选 / 社区 / 本地 / 我发布的）。 */
-  const codexPlusExtensionsFilters = [
-    ["market", "精选"],
-    ["community", "社区"],
-    ["installed", "本地"],
-    ["mine", "我发布的"],
-  ];
-
-  function codexPlusExtensionsFilterValue(value) {
-    return codexPlusExtensionsFilters.some(([id]) => id === value) ? value : "market";
-  }
-
-  /** 分栏胶囊 + 右侧排序（精选、社区才有）。 */
-  function renderCodexPlusExtensionsFilterBar() {
-    const counts = {
-      market: codexPlusScriptMarket.loaded ? (codexPlusScriptMarket.scripts || []).length + (codexPlusScriptMarket.packages || []).length : null,
-      installed: codexPlusUserScriptsLoaded ? (codexPlusUserScripts.scripts || []).length : null,
-    };
-    const pills = codexPlusExtensionsFilters.map(([id, label]) => {
-      const active = codexPlusExtensionsFilter === id;
-      const count = counts[id] == null ? "" : ` <span class="codex-plus-extensions-filter-count">${counts[id]}</span>`;
-      return `<button type="button" data-codex-extensions-browse="${id}" data-active="${String(active)}" aria-pressed="${String(active)}">${escapeHtml(label)}${count}</button>`;
-    }).join("");
-    const sort = typeof renderCodexPlusExtensionsSortControl === "function" ? renderCodexPlusExtensionsSortControl(codexPlusExtensionsFilter) : "";
-    return `<div class="codex-plus-extensions-filterbar"><div class="codex-plus-extensions-filter" role="group" aria-label="拓展来源">${pills}</div>${sort}</div>`;
-  }
-
-  /** 列表里的一节：标题带数量，下面是两列卡片。 */
-  function renderCodexPlusExtensionsSection(title, cards) {
-    return `
-      <h2 class="codex-plus-discovery-section-title">${escapeHtml(title)} <span class="codex-plus-discovery-section-count">${cards.length}</span></h2>
-      <div class="codex-plus-extensions-grid" data-codex-plus-extensions-list="true">${cards.join("")}</div>
-    `;
-  }
-
-  /** 状态小标签（已安装 / 可更新 / 本机源码 …），tone：neutral / ok / warn / danger。 */
-  function codexPlusExtensionBadge(text, tone = "neutral", title = "") {
-    return `<span class="codex-plus-extension-badge" data-tone="${tone}"${title ? ` title="${escapeHtml(title)}"` : ""}>${escapeHtml(text)}</span>`;
-  }
-
-  /** 精选里已安装条目的状态：与管理器一致，只给已安装 / 可更新 / 本机源码打标。 */
-  function codexPlusCuratedStatusBadge(item) {
-    if (!item) return "";
-    if (item.localSource) return codexPlusExtensionBadge(`本机源码 ${item.installedVersion || ""}`.trim(), "neutral", "你在本机编写并发布的拓展，在「本地」里管理");
-    if (item.updateAvailable) return codexPlusExtensionBadge("可更新", "warn");
-    const version = item.installedVersion || String(item.installedSha || "").slice(0, 7);
-    return codexPlusExtensionBadge(version ? `已安装 ${version}` : "已安装");
-  }
-
-  /** 一张拓展卡片：左边选中按钮（图标、名字、标签、简介），右边独立的操作列，避免嵌套按钮。 */
-  function codexPlusExtensionCardHtml(entry, { status = false } = {}) {
-    const item = codexPlusExtensionMarketItem(entry);
-    const description = item?.description || entry.script?.description || entry.meta || "";
-    const select = `${entry.kind}:${escapeHtml(entry.key)}`;
-    const isPackage = item?.kind === "package";
-    const installAttr = isPackage ? "data-codex-package-install" : "data-codex-market-install";
-    const installing = isPackage && codexPlusPackageInstalling === item.id;
-    const busyAttrs = `${codexPlusPackageInstalling && isPackage ? " disabled" : ""}${installing ? ' data-busy="true"' : ""}`;
-    const actions = [];
-    if (entry.kind === "market") {
-      actions.push(`<button type="button" class="codex-plus-discovery-icon-button" ${installAttr}="${escapeHtml(entry.key)}" aria-label="安装 ${escapeHtml(entry.name)}" title="${installing ? "正在准备安装…" : `安装 ${escapeHtml(entry.name)}`}"${busyAttrs}>${codexPlusDiscoveryIcons.plus}</button>`);
-    } else {
-      // 精选里已安装、有审核过的新版本：给「更新」，走同一条安装流程。
-      if (status && item?.updateAvailable) {
-        actions.push(`<button type="button" class="codex-plus-discovery-icon-button" ${installAttr}="${escapeHtml(item.id)}" aria-label="更新 ${escapeHtml(entry.name)}" title="更新 ${escapeHtml(entry.name)}"${busyAttrs}>${codexPlusDiscoveryIcons.refresh}</button>`);
-      }
-      actions.push(`<button type="button" class="codex-plus-toggle" data-codex-user-script-key="${escapeHtml(entry.key)}" data-enabled="${String(entry.enabled)}" role="switch" aria-checked="${String(entry.enabled)}" aria-label="启用 ${escapeHtml(entry.name)}"><span></span></button>`);
-    }
-    const badges = `${codexPlusOfficialBadge(item)}${status ? codexPlusCuratedStatusBadge(item) : ""}`;
-    return `
-        <article class="codex-plus-extension-card">
-          <button type="button" class="codex-plus-extension-card-select" data-codex-extensions-select="${select}" aria-label="查看 ${escapeHtml(entry.name)}">
-            <span class="codex-plus-extension-card-icon" aria-hidden="true">${extensionIconMarkup(codexPlusExtensionIcon(item, entry.script))}</span>
-            <span class="codex-plus-extension-card-copy">
-              <span class="codex-plus-extension-card-heading"><span class="codex-plus-extension-card-title">${escapeHtml(entry.name)}</span>${badges}</span>
-              <span class="codex-plus-extension-card-description">${escapeHtml(description)}</span>
-            </span>
-          </button>
-          <div class="codex-plus-extension-card-actions">${actions.join("")}</div>
-        </article>
-      `;
-  }
-
-  /**
-   * 主区：分栏条 + 当前分栏的列表。精选分「已安装 / 可安装」，本地分「已启用 / 未启用」（与管理器一致）；
-   * 社区、我发布的由 41-extension-sources.js 画。
-   */
-  function renderCodexPlusExtensionsOverview() {
-    const filter = codexPlusExtensionsFilterValue(codexPlusExtensionsFilter);
-    const head = renderCodexPlusExtensionsFilterBar();
-    if (filter === "community" || filter === "mine") {
-      return `${head}${typeof renderCodexPlusExtensionSourcePane === "function" ? renderCodexPlusExtensionSourcePane(filter) : ""}`;
-    }
-    const { installed, market, curated } = codexPlusExtensionsEntries();
-    const query = codexPlusExtensionsQuery.trim();
-    let sections;
-    let empty;
-    if (filter === "installed") {
-      const entries = filterCodexPlusExtensionsEntries(installed);
-      const on = entries.filter((entry) => entry.enabled).map((entry) => codexPlusExtensionCardHtml(entry));
-      const off = entries.filter((entry) => !entry.enabled).map((entry) => codexPlusExtensionCardHtml(entry));
-      sections = `${on.length ? renderCodexPlusExtensionsSection("已启用", on) : ""}${off.length ? renderCodexPlusExtensionsSection("未启用", off) : ""}`;
-      empty = query ? `没有匹配「${query}」的拓展。` : codexPlusUserScriptsLoaded ? "未发现已安装的拓展。" : "正在读取用户拓展…";
-    } else {
-      const own = filterCodexPlusExtensionsEntries(curated).map((entry) => codexPlusExtensionCardHtml(entry, { status: true }));
-      const available = filterCodexPlusExtensionsEntries(market).map((entry) => codexPlusExtensionCardHtml(entry));
-      sections = `${own.length ? renderCodexPlusExtensionsSection("已安装", own) : ""}${available.length ? renderCodexPlusExtensionsSection("可安装", available) : ""}`;
-      empty = query ? `没有匹配「${query}」的拓展。`
-        : codexPlusScriptMarket.loading && !codexPlusScriptMarket.loaded ? "正在读取拓展…"
-        : codexPlusScriptMarket.message || "市场里没有可安装的拓展。";
-    }
-    return `${head}${sections || `<div class="codex-plus-extensions-grid" data-codex-plus-extensions-list="true"><div class="codex-plus-extensions-detail-empty" role="status">${escapeHtml(empty)}</div></div>`}`;
-  }
-
-  /** 只刷新侧栏和结果区；搜索输入框保持原 DOM 与光标位置。 */
-  function refreshCodexPlusExtensionsView() {
-    if (codexPlusActiveEntry() !== "extensions") return;
-    if (codexPlusExtensionsSelected && !codexPlusExtensionsSelectionDetail()) codexPlusExtensionsSelected = null;
-    const active = document.activeElement;
-    const focused = active?.getAttribute?.("data-codex-user-script-key");
-    const focusedBrowse = active?.getAttribute?.("data-codex-extensions-browse");
-    const focusedNav = !!active?.closest?.("[data-codex-plus-page-nav-body]");
-    const body = document.querySelector("[data-codex-plus-page-nav-body]");
-    if (body) body.innerHTML = renderCodexPlusExtensionsNav();
-    const detail = document.querySelector("[data-codex-plus-extensions-detail]");
-    if (detail) {
-      detail.innerHTML = renderCodexPlusExtensionsDetail();
-      // typeof 守卫：测试会把这段单独切出来执行，那时设置面板的宿主不在作用域里。
-      if (typeof mountCodexPlusSettingsPanel === "function") mountCodexPlusSettingsPanel(detail);
-    }
-    if (focused) {
-      Array.from(detail?.querySelectorAll("[data-codex-user-script-key]") || [])
-        .find((button) => button.getAttribute("data-codex-user-script-key") === focused)?.focus({ preventScroll: true });
-    } else if (focusedBrowse) {
-      Array.from((focusedNav ? body : detail)?.querySelectorAll("[data-codex-extensions-browse]") || [])
-        .find((button) => button.getAttribute("data-codex-extensions-browse") === focusedBrowse)?.focus({ preventScroll: true });
-    }
-  }
-
-  /**
-   * 解析当前选中项，拿到本地脚本与市场条目两边的信息。
-   *
-   * 已安装的市场脚本，本地清单里有 `market_id`，据此把市场的描述/作者等补上；
-   * 纯本地脚本则只有本地那几个字段。
-   */
-  function codexPlusExtensionsSelectionDetail() {
-    const sel = codexPlusExtensionsSelected;
-    if (!sel) return null;
-    const local = sel.kind === "installed"
-      ? (codexPlusUserScripts.scripts || []).find((script) => script.key === sel.key) || null
-      : null;
-    const marketItem = sel.kind === "market" ? codexPlusMarketItemById(sel.key) : codexPlusLocalMarketItem(local);
-    if ((sel.kind === "installed" && !local) || (sel.kind === "market" && !marketItem)) return null;
-    return { sel, local, marketItem };
-  }
-
-  function extensionIconSvg() {
-    return `<svg viewBox="0 0 16 16" fill="currentColor"><path d="${codexPlusDefaultExtensionIconPath}"/></svg>`;
-  }
-
-  /**
-   * 条目图标：市场清单的 `icon`，或拓展包清单 codexpp.json 的 `icon`（后台已换成 data URL / https 地址）；
-   * 都没有就回退 VSCode 的默认扩展字形。
-   *
-   * 回退是必须的——清单里的老条目没有这个字段，而且 icon 指的是外链，
-   * 加载失败时若不兜底就会留一块空白。失败替换交给委托监听（见 handleExtensionIconError），
-   * 不用内联 onerror，避免在字符串拼 HTML 时引入另一处转义面。
-   */
-  function extensionIconMarkup(icon) {
-    const url = String(icon || "").trim();
-    if (!url) return extensionIconSvg();
-    return `<img class="codex-plus-extensions-icon-img" src="${escapeHtml(url)}" alt="" loading="lazy" />`;
-  }
-
-  /**
-   * 图标加载失败时换回默认字形。
-   *
-   * `error` 事件不冒泡，只能在捕获阶段用委托收到；换掉节点本身即可，
-   * 再失败也不会递归——替换出来的 svg 不触发 error。
-   */
-  function handleExtensionIconError(event) {
-    const img = event.target;
-    if (!(img instanceof HTMLImageElement) || !img.classList.contains("codex-plus-extensions-icon-img")) return;
-    const holder = document.createElement("span");
-    holder.innerHTML = extensionIconSvg();
-    const svg = holder.firstElementChild;
-    if (svg) img.replaceWith(svg);
-  }
-
-  /** 原生风格详情：居中展示图标、名称、介绍与管理操作。 */
-  function renderCodexPlusExtensionsDetail() {
-    const detail = codexPlusExtensionsSelectionDetail();
-    if (!detail) {
-      codexPlusExtensionsSelected = null;
-      return renderCodexPlusExtensionsOverview();
-    }
-    const { sel, local, marketItem } = detail;
-    const name = marketItem?.name || local?.name || sel.key;
-    const version = marketItem?.version || local?.version || "";
-    const author = marketItem?.author || marketItem?.repo?.split("/")[0] || "";
-    const description = marketItem?.description || local?.description || local?.package?.description || "";
-    const tags = marketItem?.tags || [];
-    const requirements = marketItem?.requirements || [];
-    const limitations = marketItem?.limitations || [];
-    const homepage = marketItem?.homepage || local?.homepage || "";
-    const isInstalled = sel.kind === "installed";
-    // 拓展包按锁定提交比对（后端算好，本机源码不算有更新）；单文件脚本按版本号比对。
-    const updateAvailable = marketItem?.kind === "package"
-      ? isInstalled && !!marketItem.updateAvailable
-      : isInstalled && marketItem && version && local?.version && local.version !== version;
-
-    // 详情沿用列表的内容宽度，管理操作保持独立。
-    const sourceLabel = local ? (typeof codexPlusScriptSourceLabel === "function" ? codexPlusScriptSourceLabel(local) : local.source === "builtin" ? "内置" : "用户") : "";
-    const publisherLine = [
-      author ? escapeHtml(author) : "",
-      version ? `v${escapeHtml(version)}` : "",
-      local ? `${escapeHtml(sourceLabel)} · ${escapeHtml(userScriptStatusLabel(local.status))}` : "",
-    ].filter(Boolean).join('<span class="codex-plus-extensions-detail-sep">·</span>');
-
-    const actions = [];
-    if (isInstalled) {
-      actions.push(`
-        <button type="button" class="codex-plus-toggle" data-codex-user-script-key="${escapeHtml(local?.key || "")}" data-enabled="${String(!!local?.enabled)}" role="switch" aria-checked="${String(!!local?.enabled)}" aria-label="启用 ${escapeHtml(name)}"><span></span></button>
-      `);
-      // 内置脚本在只读目录里，删不掉；只给用户目录的脚本提供卸载。
-      // 精选拓展包有审核过的新提交：和管理器一样直接给「更新」，走同一条确认安装流程。
-      if (updateAvailable && marketItem?.kind === "package") {
-        actions.push(`<button type="button" class="codex-plus-extensions-detail-button codex-plus-extensions-detail-primary" data-codex-package-install="${escapeHtml(marketItem.id)}"${codexPlusPackageInstalling ? " disabled" : ""}>${codexPlusPackageInstalling === marketItem.id ? "正在准备…" : "更新"}</button>`);
-      }
-      if (local?.source === "user") {
-        actions.push(`<button type="button" class="codex-plus-extensions-detail-button" data-codex-extensions-uninstall="${escapeHtml(local.key)}">卸载</button>`);
-      }
-      // 和 VS Code 一样，头部的齿轮直达「设置」页签。
-      if (typeof codexPlusExtensionHasSettings === "function" && codexPlusExtensionHasSettings(local)) {
-        actions.push(`<button type="button" class="codex-plus-extensions-detail-button codex-plus-extensions-detail-gear" data-codex-extensions-tab="settings" title="设置" aria-label="${escapeHtml(name)} 的设置">${codexPlusDiscoveryIcons.settings}</button>`);
-      }
-    } else if (marketItem?.kind === "package") {
-      const installing = codexPlusPackageInstalling === marketItem.id;
-      actions.push(`<button type="button" class="codex-plus-extensions-detail-button codex-plus-extensions-detail-primary" data-codex-package-install="${escapeHtml(marketItem.id)}"${codexPlusPackageInstalling ? " disabled" : ""}>${installing ? "正在准备…" : "安装"}</button>`);
-    } else if (marketItem) {
-      actions.push(`<button type="button" class="codex-plus-extensions-detail-button codex-plus-extensions-detail-primary" data-codex-market-install="${escapeHtml(marketItem.id)}">安装</button>`);
-    }
-
-    // 页签（细节 / 设置 / 功能）与右侧栏见 41-extension-detail.js；测试单独切出这段执行时退回到简单正文。
-    const list = (title, items) => items.length
-      ? `<div class="codex-plus-extensions-detail-section"><div class="codex-plus-extensions-detail-section-title">${escapeHtml(title)}</div><ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></div>`
-      : "";
-    const body = typeof renderCodexPlusExtensionDetailTabs === "function"
-      ? renderCodexPlusExtensionDetailTabs({ local, marketItem, sourceLabel })
-      : `<div class="codex-plus-extensions-detail-body">
-        ${tags.length ? `<div class="codex-plus-extensions-detail-tags">${tags.map((tag) => `<span>${escapeHtml(tag)}</span>`).join("")}</div>` : ""}
-        ${list("使用要求", requirements)}
-        ${list("已知限制", limitations)}
-        ${homepage ? `<div class="codex-plus-extensions-detail-link"><a href="${escapeHtml(homepage)}" target="_blank" rel="noreferrer">${escapeHtml(homepage)}</a></div>` : ""}
-        ${local?.error ? `<div class="codex-plus-extensions-detail-error">${escapeHtml(local.error)}</div>` : ""}
-      </div>`;
-
-    return `
-      <button type="button" class="codex-plus-extensions-back" data-codex-extensions-browse="${codexPlusExtensionsFilter}" aria-label="返回拓展列表">${codexPlusDiscoveryIcons.back}<span>返回拓展列表</span></button>
-      <div class="codex-plus-extensions-detail-head">
-        <div class="codex-plus-extensions-detail-icon" aria-hidden="true">${extensionIconMarkup(codexPlusExtensionIcon(marketItem, local))}</div>
-        <div class="codex-plus-extensions-detail-heading">
-          <div class="codex-plus-extensions-detail-title">${escapeHtml(name)}${codexPlusOfficialBadge(marketItem)}</div>
-          ${publisherLine ? `<div class="codex-plus-extensions-detail-meta">${publisherLine}</div>` : ""}
-          ${description ? `<div class="codex-plus-extensions-detail-description">${escapeHtml(description)}</div>` : ""}
-          ${updateAvailable ? `<div class="codex-plus-extensions-detail-update">有新版本 ${escapeHtml(marketItem?.tag || `v${version}`)} 可更新</div>` : ""}
-        </div>
-        <div class="codex-plus-extensions-detail-actions">${actions.join("")}</div>
-      </div>
-      ${body}
-    `;
-  }
-
-  /** 来源标签：内置 / 官方（随 Codex++ 发布的拓展包）/ 市场 / 用户。 */
-  function codexPlusScriptSourceLabel(script) {
-    if (script?.source === "builtin") return "内置";
-    if (script?.source === "bundled") return "官方";
-    return script?.market_id ? "市场" : "用户";
-  }
-
-  /**
-   * 正挂着的拓展设置面板 { key, node, cleanup }。详情区重画（innerHTML）时把同一个节点搬回新的挂载点，
-   * 面板里的状态（滚动、正在输入的内容、加载好的预览）不丢；换了拓展或没有挂载点时才清理。
-   */
-  let codexPlusMountedSettingsPanel = null;
-
-  function unmountCodexPlusSettingsPanel() {
-    const mounted = codexPlusMountedSettingsPanel;
-    codexPlusMountedSettingsPanel = null;
-    if (!mounted) return;
-    if (typeof mounted.cleanup === "function") runCodexPlusExtensionCallback(mounted.key, "settingsPanel.cleanup", mounted.cleanup);
-    mounted.node.remove();
-  }
-
-  function mountCodexPlusSettingsPanel(root) {
-    const slot = root?.querySelector?.("[data-codex-plus-settings-panel]");
-    const key = slot?.getAttribute("data-codex-plus-settings-panel") || "";
-    const mounted = codexPlusMountedSettingsPanel;
-    if (mounted && slot && mounted.key === key && mounted.panel === codexPlusSettingsPanelFor(key)) {
-      slot.replaceWith(mounted.node);
-      return;
-    }
-    unmountCodexPlusSettingsPanel();
-    const panel = slot && typeof codexPlusSettingsPanelFor === "function" ? codexPlusSettingsPanelFor(key) : null;
-    if (!panel) return;
-    const local = (codexPlusUserScripts.scripts || []).find((script) => script.key === key);
-    const config = local?.package?.config || window.__codexPlusUserScripts?.scripts?.[key]?.manifest?.config || {};
-    // 拓展自己调的 saveConfig 只覆盖给出的项：它常常只传改动的那一项，整份替换会把别的项打回默认值。
-    const saveConfig = (values) => saveCodexPlusExtensionConfig(key, values, true);
-    const result = runCodexPlusExtensionCallback(key, "settingsPanel.render", () => panel.render({ container: slot, config: { ...config }, saveConfig }));
-    codexPlusMountedSettingsPanel = { key, node: slot, panel, cleanup: result.ok ? result.value : null };
-  }
-
-  /** 拓展设置面板保存配置：后台只收清单里声明过的项；拓展用 onConfigUpdate 接住时原地生效，否则整体热重载。 */
-  /** merge 为 true：只覆盖给出的项，其余已存的值保留；默认整份替换（通用表单逐项保存时传的是整份）。 */
-  async function saveCodexPlusExtensionConfig(key, values, merge = false) {
-    const result = await postJson("/user-scripts/set-config", { key, values: values && typeof values === "object" ? values : {}, merge });
-    if (!result || result.status !== "ok") throw new Error(result?.message || "拓展配置没有保存");
-    const config = result.config && typeof result.config === "object" ? result.config : {};
-    const local = (codexPlusUserScripts.scripts || []).find((script) => script.key === key);
-    if (local?.package) local.package.config = config;
-    const applied = window.__codexPlusUserScripts?.updateConfig?.(key, config);
-    if (applied !== "applied") await reloadUserScriptsAfterChange();
-    return config;
-  }
-
-  /** 注册表里某个拓展的设置面板变了（热重载、启停）：正显示着它就重画详情。 */
-  function codexPlusSettingsPanelChanged(key) {
-    if (codexPlusMountedSettingsPanel?.key !== key && !(codexPlusExtensionsSelected?.kind === "installed" && codexPlusExtensionsSelected.key === key)) return;
-    if (codexPlusMountedSettingsPanel?.key === key) unmountCodexPlusSettingsPanel();
-    if (typeof refreshCodexPlusExtensionsView === "function") refreshCodexPlusExtensionsView();
-  }
-
-  /** 卸载用户脚本：删文件 + 清记录，然后刷新两侧。 */
-  async function uninstallUserScript(key) {
-    if (!key) return;
-    await postJson("/user-scripts/delete", { key });
-    if (codexPlusExtensionsSelected?.kind === "installed" && codexPlusExtensionsSelected.key === key) {
-      codexPlusExtensionsSelected = null;
-    }
-    await reloadUserScriptsAfterChange();
-    refreshCodexPlusExtensionsView();
-  }
-
-  /** 启停用户脚本：写开关后热重载，页面里的实例才会真的卸下 / 装上。 */
-  async function setUserScriptEnabled(key, enabled) {
-    if (!key) return;
-    await loadUserScripts("/user-scripts/set-script-enabled", { key, enabled });
-    await reloadUserScriptsAfterChange();
-  }
-
-  /**
-   * 启停 / 卸载之后热重载用户脚本（与管理器的启停流程一致）。
-   *
-   * 只改开关不会动已经跑起来的拓展实例：不重载的话关掉的拓展界面还挂着，
-   * 打开的拓展也要等下次启动才装上。重载失败时仍刷新清单，开关状态至少准确。
-   */
-  async function reloadUserScriptsAfterChange() {
-    const result = await postJson("/user-scripts/reload", {});
-    if (result?.status === "unknown") showToast(result.message, { type: "warn" });
-    else if (!result?.scripts) showToast(`拓展重载失败：${result?.message || "未知错误"}，重启 Codex 后生效`, { type: "error" });
-    await loadUserScripts("/user-scripts/list", {}, result?.status === "unknown");
-  }
-
-  /** 左面板的导航项。Codex++ 页面切分组，「拓展」页面列脚本。 */
-  /** 左面板内容：拓展页是脚本列表，设置页是分组导航（分组从 root 里已渲染的页面读）。 */
+  /** 左面板内容：设置页的分组导航（分组从 root 里已渲染的页面读）。 */
   function renderCodexPlusPageNavItems(tab, root = document) {
-    if (tab === codexPlusExtensionsTab) return renderCodexPlusExtensionsNav();
     return renderCodexPlusSettingsNavItems(root);
   }
 
@@ -766,7 +330,7 @@
    * 页面模式下把单栏内容改造成两栏：左面板 + 右内容区。
    *
    * 只搬动已有的 .codex-plus-modal-body，不重建里面那些 data-codex-* 挂载点，
-   * 免得 renderUserScripts / 各类 toggle 的 querySelector 找不到目标。
+   * 免得各类 toggle 的 querySelector 找不到目标。
    */
   function installCodexPlusPageLayout(overlay, tab) {
     if (!overlay || overlay.querySelector(".codex-plus-page-layout")) return;
@@ -777,17 +341,8 @@
     layout.className = "codex-plus-page-layout";
     const main = document.createElement("div");
     main.className = "codex-plus-page-main";
-    // 「拓展」的左面板是脚本列表；设置页的左面板是分组导航（和 Codex 自己的设置页一样，右边一次只看一组）。
-    // 推荐内容没有左栏：照管理器首页的推荐区，整页一栏（renderCodexPlusAds）。
-    if (tab === codexPlusExtensionsTab) {
-      const nav = document.createElement("div");
-      nav.className = "codex-plus-page-nav";
-      nav.innerHTML = `
-        <div class="codex-plus-page-nav-header"><div class="codex-plus-page-nav-title">${codexPlusPageTitle(tab)}</div></div>
-        <div class="codex-plus-page-nav-body" data-codex-plus-page-nav-body="true">${renderCodexPlusPageNavItems(tab)}</div>
-      `;
-      layout.appendChild(nav);
-    } else if (tab === "home") {
+    // 设置页的左面板是分组导航（和 Codex 自己的设置页一样，右边一次只看一组）。
+    if (tab === "home") {
       const nav = document.createElement("nav");
       nav.className = "codex-plus-page-nav";
       nav.setAttribute("aria-label", "Codex++ 设置分组");
@@ -807,569 +362,15 @@
     if (tab === "home") syncCodexPlusSettingsGroups(overlay);
   }
 
-  /** 记住的组（localStorage），不在了就是第一组。 */
-  function codexPlusSectionNavActive({ title, groups }) {
-    let active = "";
-    try { active = window.localStorage.getItem(`codex-plus-section-nav:${title}`) || ""; } catch {}
-    return groups.some((group) => group.id === active) ? active : groups[0]?.id || "";
-  }
-
-  /** 页面里一组的外壳：远程控制、微信连接的渲染函数用它把各节分进左栏的组里。 */
-  function codexPlusSectionGroupHtml(id, html) {
-    return `<div class="codex-plus-settings-group" data-codex-plus-section-group="${escapeHtml(id)}">${html}</div>`;
-  }
-
-  /** 页面标题：每个 rail 入口一个名字，和图标栏上的标签保持一致。 */
-  function codexPlusPageTitle(tab) {
-    if (tab === codexPlusExtensionsTab) return "拓展";
-    if (tab === codexPlusSponsorTab) return "推荐内容";
-    return "Codex++";
-  }
-
-  /**
-   * 左面板内容随当前分组刷新（切 tab 后调用）。
-   * 不传 tab 时按页面当前分组重画：拓展注册 / 撤销后的统一刷新（codexPlusRefreshExtensionHostsNow）不带参数，
-   * 落到 home 会把「拓展」页的左面板换成 Codex++ 主页的导航，启停一个拓展就回不到列表。
-   */
-  function refreshCodexPlusPageNav(tab = codexPlusModalTab(document.querySelector(".codex-plus-modal-content")?.dataset.codexPlusActiveTab)) {
+  /** 左面板内容随当前分组刷新（切 tab 后调用）。 */
+  function refreshCodexPlusPageNav(tab = "home") {
     const body = document.querySelector("[data-codex-plus-page-nav-body]");
     if (!body) return;
-    const title = document.querySelector(".codex-plus-page-nav-title");
-    if (title) title.textContent = tab === codexPlusExtensionsTab ? "拓展" : "Codex++";
     body.innerHTML = renderCodexPlusPageNavItems(tab);
     if (tab === "home" && typeof syncCodexPlusSettingsGroups === "function") syncCodexPlusSettingsGroups();
   }
 
-  /**
-   * 脚本清单变化后同步左面板。
-   *
-   * 原来这里还要往「用户脚本」区块的开关与目录文本里写值，那个区块已经删掉，
-   * 侧栏显示已安装清单，主区列表与详情由 refreshCodexPlusExtensionsView 同步。
-   */
-  function renderUserScripts() {
-    // 左面板也要跟着刷新，否则脚本的启停/状态变化不会反映到列表上。
-    if (codexPlusActiveEntry() === "extensions") refreshCodexPlusPageNav(codexPlusExtensionsTab);
-  }
-
-  async function loadUserScripts(path = "/user-scripts/list", payload = {}, runtimeUnknown = false) {
-    const requestPayload = path === "/user-scripts/list"
-      ? { ...payload, runtime_status: window.__codexPlusUserScripts?.scripts || {} }
-      : payload;
-    const result = await postJson(path, requestPayload);
-    if (result?.scripts) {
-      if (runtimeUnknown) result.scripts.forEach((script) => { script.status = "unknown"; });
-      codexPlusUserScripts = result;
-      codexPlusUserScriptsLoaded = true;
-      renderUserScripts();
-      syncCodexPlusBuiltinExtensionToggles();
-      // 已安装状态变了，市场的「已安装/有更新」标记也要跟着刷新。
-      if (codexPlusActiveEntry() === "extensions") refreshCodexPlusExtensionsView();
-    }
-  }
-
-  /**
-   * 拉市场清单。
-   *
-   * 清单与「已安装」状态都由后端合并好（见 script_market::market_scripts_payload），
-   * 前端只需合并本地脚本清单来显示来源与状态。
-   */
-  /** 后端市场 payload（script_market::market_scripts_payload）→ 页面状态。 */
-  function codexPlusScriptMarketFromPayload(result) {
-    return {
-      scripts: result.scripts,
-      packages: Array.isArray(result.packages) ? result.packages : [],
-      loaded: true,
-      loading: false,
-      message: result.message || "",
-    };
-  }
-
-  async function loadScriptMarket(force = false) {
-    if (codexPlusScriptMarket.loading) return;
-    if (codexPlusScriptMarket.loaded && !force) return;
-    codexPlusScriptMarket = { ...codexPlusScriptMarket, loading: true };
-    if (codexPlusActiveEntry() === "extensions") refreshCodexPlusExtensionsView();
-    const result = await postJson("/script-market/list", {});
-    if (Array.isArray(result?.scripts)) {
-      codexPlusScriptMarket = codexPlusScriptMarketFromPayload(result);
-    } else {
-      codexPlusScriptMarket = {
-        ...codexPlusScriptMarket,
-        loaded: true,
-        loading: false,
-        message: result?.message || "拓展加载失败",
-      };
-    }
-    if (codexPlusActiveEntry() === "extensions") refreshCodexPlusExtensionsView();
-  }
-
-  async function installScriptFromMarket(id) {
-    if (!id) return;
-    const result = await postJson("/script-market/install", { id });
-    if (Array.isArray(result?.scripts)) {
-      codexPlusScriptMarket = codexPlusScriptMarketFromPayload(result);
-    }
-    // 后端装完会把本地清单一起带回来，省一次往返。
-    if (result?.user_scripts?.scripts) {
-      codexPlusUserScripts = result.user_scripts;
-      codexPlusUserScriptsLoaded = true;
-      renderUserScripts();
-    } else {
-      await loadUserScripts();
-    }
-    if (codexPlusExtensionsSelected?.kind === "market" && codexPlusExtensionsSelected.key === id) {
-      const installed = (codexPlusUserScripts.scripts || []).find((script) => script.market_id === id);
-      if (installed) codexPlusExtensionsSelected = { kind: "installed", key: installed.key };
-    }
-    if (codexPlusActiveEntry() === "extensions") refreshCodexPlusExtensionsView();
-  }
-
-  /** 安装确认框里的能力清单，按风险从高到低（与管理器 permissionLines 同一套文案，改一边要同步改另一边）。 */
-  function codexPlusPackagePermissionLines(permissions = {}) {
-    const lines = [];
-    const list = (items) => (Array.isArray(items) ? items : []).join("、");
-    if (permissions.backend) {
-      lines.push(`常驻后台进程 ${permissions.backend}：可读写本机文件、访问网络`);
-      if (permissions.backendHttp) lines.push("后台处理本机 HTTP 请求：本机其它程序可以调用它");
-      if (permissions.schedules) lines.push(`定时任务 ${permissions.schedules} 条：按时调用它的后台`);
-    }
-    if (permissions.launchBefore) lines.push(`启动前脚本 ${permissions.launchBefore}：每次启动 Codex 前在本机运行，可读写本机文件、访问网络`);
-    if (permissions.launchAfter) lines.push(`退出后脚本 ${permissions.launchAfter}：每次 Codex 退出后在本机运行，可读写本机文件、访问网络`);
-    if (permissions.mcpServers?.length) lines.push(`MCP 服务器 ${list(permissions.mcpServers)}：写进 Codex 配置，由 Codex 在本机启动它指定的命令`);
-    for (const hook of permissions.hooks || []) {
-      lines.push(hook.matcher ? `Codex 钩子 ${hook.event}（匹配 ${hook.matcher}）：可拦截或改写工具调用` : `Codex 钩子 ${hook.event}：可拦截或改写工具调用`);
-    }
-    if (permissions.toolPipeline) lines.push(`工具调用管线 ${permissions.toolPipeline} 个：可改参数、拦截、代为执行工具调用或改写结果`);
-    if (permissions.gatewayRequest) lines.push(`网关请求中间件 ${permissions.gatewayRequest} 个：可读取并改写发往模型的完整请求`);
-    if (permissions.gatewayResponse) lines.push(`网关响应中间件 ${permissions.gatewayResponse} 个：可读取并改写模型回复`);
-    if (permissions.gatewayError) lines.push(`网关失败重试 ${permissions.gatewayError} 个：请求失败后可改写并重发`);
-    if (permissions.gatewayReplaces?.length) {
-      lines.push(permissions.gatewayReplaces.includes("builtin:auth-headers")
-        ? `关掉内置网关环节 ${list(permissions.gatewayReplaces)}：由它接管，其中鉴权头会把供应商 Key 交给它`
-        : `关掉内置网关环节 ${list(permissions.gatewayReplaces)}：由它接管`);
-    }
-    if (permissions.providers?.length) lines.push(`模型供应商 ${list(permissions.providers)}：并入供应商池，选用时请求发往它指定的地址`);
-    if (permissions.tools?.length) lines.push(`模型工具：${permissions.tools.join("、")}`);
-    if (permissions.launchArgs?.length) lines.push(`Codex 启动参数：${permissions.launchArgs.join(" ")}`);
-    if (permissions.instructions) lines.push("全局指令：追加到 Codex 的系统指令");
-    if (permissions.skills?.length) lines.push(`Skills：${list(permissions.skills)}（同步进 Codex 的技能目录）`);
-    if (permissions.agents?.length) lines.push(`子 Agent：${list(permissions.agents)}`);
-    if (permissions.prompts?.length) lines.push(`提示词：${list(permissions.prompts)}`);
-    if (permissions.replaces?.length) lines.push(`顶替内置拓展 ${list(permissions.replaces)}：对应的内置功能停用，由它接管`);
-    if (permissions.managerReplaces?.length) lines.push(`顶替管理器页面：${list(permissions.managerReplaces)}`);
-    if (permissions.managerData?.length) lines.push(`读取管理器数据：${list(permissions.managerData)}`);
-    for (const route of permissions.routes || []) lines.push(`本地路由 ${route}`);
-    if (permissions.preload?.length) lines.push(`页面最早期脚本 ${list(permissions.preload)}：在 Codex 自己的脚本之前运行`);
-    if (permissions.renderer?.length) lines.push(`在 Codex 页面里运行脚本：${permissions.renderer.join("、")}`);
-    return lines;
-  }
-
-  /**
-   * 安装前的确认框（与管理器 InstallDialog 同一套说明）：审核渠道、实际版本、它要的能力、同名冲突。
-   * 返回 `{ value: "install" | "enable" }`，取消时为 null。精选 / 社区安装共用。
-   */
-  function codexPlusConfirmPreparedInstall(prepared, fallbackName) {
-    const trust = prepared.channel === "official"
-      ? "Codex++ 官方拓展，安装的是审核过的版本。"
-      : prepared.channel === "curated"
-      ? "经 Codex++ 审核的精选拓展，安装的是审核过的那一版；作者之后的改动要再审核才会更新。"
-      : "⚠ 未经 Codex++ 审核，作者可以在新版本里加入任意代码。只安装你信任的作者的拓展。";
-    const sha = String(prepared.sha || "").slice(0, 7);
-    const version = prepared.fromDefaultBranch
-      ? `${prepared.repo} · 作者未发布版本，将安装默认分支的提交 ${sha}`
-      : `${prepared.repo} · 版本 ${prepared.tag || prepared.version}，锁定提交 ${sha}`;
-    // 本机已装着同 id 的包时，旧版本没有的能力标成「新增」（按文案逐条比，与管理器一致）。
-    const before = prepared.previousPermissions ? new Set(codexPlusPackagePermissionLines(prepared.previousPermissions)) : null;
-    const lines = codexPlusPackagePermissionLines(prepared.permissions).map((line) => (before && !before.has(line) ? `【新增】${line}` : line));
-    const addedCount = before ? lines.filter((line) => line.startsWith("【新增】")).length : 0;
-    const conflict = prepared.conflict
-      ? prepared.conflict.source === "github" && prepared.conflict.channel && prepared.conflict.channel !== "community" && prepared.channel === "community"
-        ? `本机已装 ${prepared.conflict.repo || ""} 的${prepared.conflict.channel === "official" ? "官方" : "精选"}版本 ${prepared.id}，社区里的同 id 拓展不能替换它。`
-        : prepared.conflict.source === "github"
-        ? `本机已有来自 ${prepared.conflict.repo || ""} 的同名拓展 ${prepared.id}，安装会替换它（旧版本移到备份目录）。`
-        : `本机已有手动或对话生成的同名拓展 ${prepared.id}，安装会替换它（旧版本移到备份目录）。`
-      : "";
-    const message = [
-      trust,
-      version,
-      "",
-      "它会获得这些能力：",
-      ...(lines.length ? lines.map((line) => `• ${line}`) : ["没有声明任何能力。"]),
-      ...(addedCount ? ["", `相比本机已装的版本，这一版新增了 ${addedCount} 项能力（上面标了【新增】）。`] : []),
-      ...(conflict ? ["", conflict] : []),
-    ].join("\n");
-    const verb = prepared.conflict ? "替换并安装" : "安装";
-    return codexPlusAsk({
-      title: `安装 ${prepared.name || fallbackName}`,
-      message,
-      options: [{ value: "install", label: `${verb}（暂不启用）` }, { value: "enable", label: `${verb}并启用` }],
-    });
-  }
-
-  /**
-   * 安装精选 / 官方拓展包：后端按清单锁定的提交下载并暂存 → 确认框列出能力 → 用户确认后放进拓展目录。
-   * 与管理器「精选」栏的安装是同一条流程（extension_discovery::CommunityStore）。
-   */
-  async function installPackageFromMarket(id) {
-    if (!id || codexPlusPackageInstalling) return;
-    const item = (codexPlusScriptMarket.packages || []).find((entry) => entry.id === id);
-    const name = item?.name || id;
-    codexPlusPackageInstalling = id;
-    if (codexPlusActiveEntry() === "extensions") refreshCodexPlusExtensionsView();
-    try {
-      const prepared = await postJson("/script-market/package/prepare", { id });
-      if (!prepared?.token) {
-        showToast(`准备安装 ${name} 失败：${prepared?.message || "未知错误"}`, { type: "error" });
-        return;
-      }
-      const answer = await codexPlusConfirmPreparedInstall(prepared, name);
-      if (!answer) {
-        void postJson("/script-market/package/discard", { token: prepared.token });
-        return;
-      }
-      const result = await postJson("/script-market/package/install", {
-        token: prepared.token,
-        enable: answer.value === "enable",
-        replace: !!prepared.conflict,
-      });
-      if (!Array.isArray(result?.scripts)) {
-        showToast(`安装 ${name} 失败：${result?.message || "未知错误"}`, { type: "error" });
-        return;
-      }
-      codexPlusScriptMarket = codexPlusScriptMarketFromPayload(result);
-      const installed = result.installed || {};
-      const tips = [answer.value === "enable" ? `${name} 已安装并启用` : `${name} 已安装，尚未启用`];
-      if (installed.hooksError) tips.push(`Codex 钩子配置未能同步：${installed.hooksError}`);
-      else if (installed.hooksAdded) tips.push("Codex 配置里新增了「Codex++ 拓展钩子」，请在 Codex 的 Hooks 设置里信任一次，新开对话生效");
-      showToast(tips.join("。"), installed.hooksError ? { type: "warn" } : null);
-      // 装好后热重载，拓展立刻跑起来（与启停流程一致）；重载会顺带刷新本地清单。
-      await reloadUserScriptsAfterChange();
-      if (codexPlusExtensionsSelected?.kind === "market" && codexPlusExtensionsSelected.key === id) {
-        const local = (codexPlusUserScripts.scripts || []).find((script) => script.key === installed.key);
-        if (local) codexPlusExtensionsSelected = { kind: "installed", key: local.key };
-      }
-    } finally {
-      codexPlusPackageInstalling = "";
-      if (codexPlusActiveEntry() === "extensions") refreshCodexPlusExtensionsView();
-    }
-  }
-
-  /**
-   * 市场条目与本地脚本合并后的视图。
-   *
-   * 本地有市场装来的脚本（带 market_id），据此判断「已安装」并给出卸载入口；
-   * 「市场」分组只列还没装的，避免同一脚本出现两次。
-   */
-  function codexPlusExtensionsEntries() {
-    const local = codexPlusUserScripts.scripts || [];
-    const marketById = new Map((codexPlusScriptMarket.scripts || []).map((item) => [item.id, item]));
-    const localByMarketId = new Map(
-      local.filter((script) => script.market_id).map((script) => [script.market_id, script]),
-    );
-    const installed = local.map((script) => ({
-      kind: "installed",
-      key: script.key,
-      name: marketById.get(script.market_id)?.name || script.name || script.key,
-      meta: `${typeof codexPlusScriptSourceLabel === "function" ? codexPlusScriptSourceLabel(script) : script.source === "builtin" ? "内置" : script.market_id ? "市场" : "用户"} · ${userScriptStatusLabel(script.status)}`,
-      enabled: !!script.enabled,
-      script,
-    }));
-    // 和管理器「精选」一样：拓展包（官方在前，后端已排好）排在单文件脚本前面；已装的（含本机源码）不再列。
-    const packages = (codexPlusScriptMarket.packages || [])
-      .filter((item) => !item.installed && !item.localSource)
-      .map((item) => ({
-        kind: "market",
-        key: item.id,
-        name: item.name || item.id,
-        meta: `${item.author || item.repo?.split("/")[0] || "未知作者"} · ${item.tag || `v${item.version}`}`,
-        item,
-      }));
-    const sortScripts = (items) => typeof codexPlusSortMarketScripts === "function" ? codexPlusSortMarketScripts(items) : items;
-    const scripts = sortScripts((codexPlusScriptMarket.scripts || [])
-      .filter((item) => !localByMarketId.has(item.id)))
-      .map((item) => ({
-        kind: "market",
-        key: item.id,
-        name: item.name || item.id,
-        meta: `${item.author || "未知作者"} · v${item.version}`,
-        item,
-      }));
-    const market = [...packages, ...scripts];
-    const available = (codexPlusScriptMarket.scripts || []).filter((item) => localByMarketId.has(item.id));
-    // 精选里「已安装」一节：装了的拓展包（含本机源码，有更新的排前面）和市场脚本，点开看本地详情。
-    const localByPackageId = new Map(
-      local.filter((script) => script.source === "user" && script.package?.id).map((script) => [script.package.id, script]),
-    );
-    const curatedEntry = (item, script) => script
-      ? { kind: "installed", key: script.key, name: item.name || item.id, enabled: !!script.enabled, script, item }
-      : { kind: "market", key: item.id, name: item.name || item.id, item };
-    const curated = [
-      ...(codexPlusScriptMarket.packages || [])
-        .filter((item) => item.installed || item.localSource)
-        .sort((a, b) => Number(!!b.updateAvailable) - Number(!!a.updateAvailable))
-        .map((item) => curatedEntry(item, localByPackageId.get(item.id))),
-      ...sortScripts(available).map((item) => curatedEntry(item, localByMarketId.get(item.id))),
-    ];
-    return { installed, market, available, curated, localByMarketId };
-  }
-
-  /**
-   * 取条目对应的市场清单项。
-   *
-   * 市场条目自带 `item`；已安装条目只有本地脚本（`script`），要靠脚本上的
-   * `market_id` 回查，否则拿不到图标、简介、标签。纯本地脚本两者都没有。
-   */
-  function codexPlusExtensionMarketItem(entry) {
-    if (entry.item) return entry.item;
-    if (entry.kind === "market") return null;
-    return codexPlusLocalMarketItem(entry.script);
-  }
-
-  /** 本地脚本对应的市场条目：市场脚本靠 `market_id`，精选拓展包靠拓展包 id。 */
-  function codexPlusLocalMarketItem(script) {
-    const marketId = script?.market_id;
-    if (marketId) return (codexPlusScriptMarket.scripts || []).find((item) => item.id === marketId) || null;
-    const packageId = script?.package?.id;
-    if (!packageId) return null;
-    return (codexPlusScriptMarket.packages || []).find((item) => item.id === packageId) || null;
-  }
-
-  /** 按 id 找市场条目（单文件脚本或拓展包）。 */
-  function codexPlusMarketItemById(id) {
-    return (codexPlusScriptMarket.scripts || []).find((item) => item.id === id)
-      || (codexPlusScriptMarket.packages || []).find((item) => item.id === id)
-      || null;
-  }
-
-  // 市场仓库本身：主页指向它的脚本不用作者头像（否则一排全是同一个头像），退回默认图标。
-  const codexPlusScriptMarketRepo = "bigpizzav3/codexplusplusscriptmarket";
-
-  /** GitHub 头像地址：`owner/repo` 或 GitHub 仓库地址（与管理器 githubAvatar 一致）。 */
-  function codexPlusGithubAvatar(repoOrUrl) {
-    const match = /^(?:https?:\/\/github\.com\/)?([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)/.exec(String(repoOrUrl || "").trim());
-    if (!match || `${match[1]}/${match[2]}`.toLowerCase() === codexPlusScriptMarketRepo) return "";
-    return `https://github.com/${match[1]}.png?size=64`;
-  }
-
-  /**
-   * 条目图标，与管理器同一套取法：清单给的图标 → 本地拓展包自带的图标 →
-   * 拓展包仓库 / 主页仓库作者的 GitHub 头像；都没有时由 extensionIconMarkup 退回默认字形。
-   */
-  function codexPlusExtensionIcon(item, local) {
-    if (item?.icon) return item.icon;
-    if (local?.package?.icon) return local.package.icon;
-    if (item?.kind === "package") return codexPlusGithubAvatar(item.repo);
-    return /^https?:\/\/github\.com\//i.test(String(item?.homepage || "")) ? codexPlusGithubAvatar(item.homepage) : "";
-  }
-
-  /** 「官方」徽标：只有清单标了官方且仓库属于官方账号的拓展包才有（后端已校验）。 */
-  function codexPlusOfficialBadge(item) {
-    return item?.official ? '<span class="codex-plus-extension-official" title="Codex++ 官方拓展">官方</span>' : "";
-  }
-
-  function filterCodexPlusExtensionsEntries(entries) {
-    const query = codexPlusExtensionsQuery.trim().toLowerCase();
-    if (!query) return entries;
-    return entries.filter((entry) => {
-      const marketItem = codexPlusExtensionMarketItem(entry);
-      return [entry.name, entry.key, entry.script?.name, entry.meta, marketItem?.description, marketItem?.author, marketItem?.repo, ...(marketItem?.tags || [])]
-        .filter(Boolean)
-        .some((text) => String(text).toLowerCase().includes(query));
-    });
-  }
-
-  const codexPlusAdsUrl = "/ads";
-  let codexPlusAds = [];
-  let codexPlusAdsLoaded = false;
-
-  function isCodexPlusAdExpired(ad) {
-    if (!ad.expires_at) return false;
-    const expiresAt = Date.parse(ad.expires_at);
-    return Number.isFinite(expiresAt) && expiresAt < Date.now();
-  }
-
-  /**
-   * 广告落地页只认 http(s)。
-   *
-   * 清单来自远程，`javascript:` 之类的 scheme 一旦写进 `<a href>`，点击就会在
-   * Codex 渲染进程里执行脚本；`escapeHtml` 只挡得住标签，挡不住 scheme。
-   */
-  function isCodexPlusAdWebUrl(value) {
-    return /^https?:\/\/[^\s/]/i.test(String(value || "").trim());
-  }
-
-  /** 清单里的一条推荐：标题、描述、落地页齐全，落地页是 http(s)，没过期。 */
-  function normalizeCodexPlusAd(ad) {
-    if (!ad || !ad.title || !ad.description || !isCodexPlusAdWebUrl(ad.url) || isCodexPlusAdExpired(ad)) return null;
-    return {
-      id: String(ad.id || ad.title),
-      type: ad.type,
-      title: String(ad.title),
-      description: String(ad.description),
-      url: String(ad.url),
-      image: ad.image ? String(ad.image) : "",
-      expires_at: ad.expires_at ? String(ad.expires_at) : "",
-      highlights: Array.isArray(ad.highlights) ? ad.highlights.map((item) => String(item)).filter(Boolean) : [],
-    };
-  }
-
-  function normalizeCodexPlusAds(payload) {
-    if (!payload || !Array.isArray(payload.ads)) return [];
-    // 只留赞助商推荐。上游清单里的 normal 条目不属于赞助商，
-    // 放进来只会让「有数据但渲染不出东西」的状态变得难以判断。
-    return payload.ads.filter((ad) => ad && ad.type === "sponsor").map(normalizeCodexPlusAd).filter(Boolean);
-  }
-
-  /**
-   * 置顶赞助位（「精选推荐」的大卡片），和管理器首页同一个来源：本地服务归一化后的 topAds / topAd，
-   * 直接拉的原始清单里是 top_ad（单个对象或数组）。
-   */
-  function normalizeCodexPlusTopAds(payload) {
-    const raw = payload?.topAds?.length ? payload.topAds
-      : payload?.topAd ? [payload.topAd]
-        : Array.isArray(payload?.top_ad) ? payload.top_ad
-          : payload?.top_ad ? [payload.top_ad] : [];
-    return raw.map(normalizeCodexPlusAd).filter(Boolean);
-  }
-
-  let codexPlusTopAds = [];
-
-  function formatCodexPlusAdTitle(title) {
-    const value = String(title || "");
-    return value.split(/[｜|]/, 1)[0].trim() || value;
-  }
-
-  /** 同一家的判据：落地页的域名 + 路径（不看 query、尾斜杠），和管理器首页一致；置顶过的不再列进下面。 */
-  function codexPlusAdIdentity(ad) {
-    try {
-      const url = new URL(ad.url);
-      return `${url.host}${url.pathname}`.replace(/\/+$/, "").toLowerCase();
-    } catch {
-      return String(ad.url || ad.title || "").replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase();
-    }
-  }
-
-  function codexPlusAdHost(url) {
-    try {
-      return new URL(url).host.replace(/^www\./, "");
-    } catch {
-      return "";
-    }
-  }
-
-  /** 卡片右边的外链箭头，跟 VSCode/Codex 的「新窗口打开」同一语义。 */
-  const codexPlusAdArrowIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 10.5 10.5 5.5"/><path d="M6.5 5.5h4v4"/></svg>';
-  const codexPlusAdCtaIcon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8h9"/><path d="M8.5 4l4 4-4 4"/></svg>';
-
-  /** 卡片外壳：整张可点，点了交给系统浏览器（见点击处理里的 data-codex-plus-ad-url）。 */
-  function codexPlusAdLinkAttrs(ad, className) {
-    return `class="${className}" data-codex-plus-ad-url="${escapeHtml(ad.url)}" href="${escapeHtml(ad.url)}" rel="noreferrer" title="${escapeHtml(`${ad.description}\n${ad.url}`)}"`;
-  }
-
-  /** 没有配图时用名称首字当占位，比空一块更整齐。 */
-  function codexPlusAdImage(ad, className) {
-    const name = formatCodexPlusAdTitle(ad.title);
-    return ad.image
-      ? `<img class="${className}" src="${escapeHtml(ad.image)}" alt="" draggable="false" />`
-      : `<span class="${className} codex-plus-sponsor-placeholder" aria-hidden="true">${escapeHtml(name.slice(0, 1))}</span>`;
-  }
-
-  /**
-   * 推荐内容页，照管理器首页的推荐区：上面「精选推荐」放置顶位（一条时左图右文横排，多条均分成列），
-   * 下面「更多赞助商」两列小卡片（图标、名称 + 两个亮点、一行描述、外链箭头），全部列出、不重复置顶过的。
-   */
-  function renderCodexPlusAds() {
-    if (!codexPlusAdsLoaded) return `<div class="codex-plus-ad-empty">推荐内容加载中…</div>`;
-    const heroes = codexPlusTopAds;
-    const featured = new Set(heroes.map(codexPlusAdIdentity));
-    const rest = codexPlusAds.filter((ad) => !featured.has(codexPlusAdIdentity(ad)));
-    if (!heroes.length && !rest.length) return `<div class="codex-plus-ad-empty">暂无推荐内容。</div>`;
-    const heroHtml = heroes.map((ad) => {
-      const chips = ad.highlights.slice(0, 4).map((item) => `<span>${escapeHtml(item)}</span>`).join("");
-      return `<a ${codexPlusAdLinkAttrs(ad, "codex-plus-sponsor-hero")}>
-          ${codexPlusAdImage(ad, "codex-plus-sponsor-hero-image")}
-          <span class="codex-plus-sponsor-hero-body">
-            <strong class="codex-plus-sponsor-hero-title">${escapeHtml(formatCodexPlusAdTitle(ad.title))}</strong>
-            <span class="codex-plus-sponsor-hero-text">${escapeHtml(ad.description)}</span>
-            ${chips ? `<span class="codex-plus-sponsor-hero-chips">${chips}</span>` : ""}
-            <span class="codex-plus-sponsor-hero-foot"><span class="codex-plus-sponsor-hero-host">${escapeHtml(codexPlusAdHost(ad.url))}</span><span class="codex-plus-sponsor-hero-cta">了解更多${codexPlusAdCtaIcon}</span></span>
-          </span>
-        </a>`;
-    }).join("");
-    const restHtml = rest.map((ad) => {
-      const chips = ad.highlights.slice(0, 2).map((item) => `<span class="codex-plus-sponsor-chip">${escapeHtml(item)}</span>`).join("");
-      return `<a ${codexPlusAdLinkAttrs(ad, "codex-plus-sponsor-card")}>
-          ${codexPlusAdImage(ad, "codex-plus-sponsor-thumb")}
-          <span class="codex-plus-sponsor-body">
-            <span class="codex-plus-sponsor-head"><strong>${escapeHtml(formatCodexPlusAdTitle(ad.title))}</strong>${chips}</span>
-            <span class="codex-plus-sponsor-desc">${escapeHtml(ad.description)}</span>
-          </span>
-          <span class="codex-plus-sponsor-go" aria-hidden="true">${codexPlusAdArrowIcon}</span>
-        </a>`;
-    }).join("");
-    return `${heroes.length ? `<section class="codex-plus-sponsor-section">
-        <div class="codex-plus-sponsor-section-head"><h2 class="codex-plus-discovery-section-title">精选推荐</h2><span class="codex-plus-sponsor-aside">赞助商推荐：支持 Codex++ 的服务</span></div>
-        <div class="codex-plus-sponsor-heroes"${heroes.length === 1 ? ' data-single="true"' : ""}${heroes.length >= 3 ? ' data-dense="true"' : ""} style="grid-template-columns: repeat(${heroes.length}, minmax(0, 1fr))">${heroHtml}</div>
-      </section>` : ""}${rest.length ? `<section class="codex-plus-sponsor-section">
-        <div class="codex-plus-sponsor-section-head"><h2 class="codex-plus-discovery-section-title">更多赞助商<span class="codex-plus-discovery-section-count">${rest.length}</span></h2></div>
-        <div class="codex-plus-sponsor-grid">${restHtml}</div>
-      </section>` : ""}`;
-  }
-
-  function cacheBustCodexPlusAdUrl(url, version) {
-    return `${url}${url.includes("?") ? "&" : "?"}v=${version}`;
-  }
-
-  async function directFetchCodexPlusAds() {
-    const urls = [
-      "https://ads.codexpp.cc/ads.json",
-      "https://raw.githubusercontent.com/BigPizzaV3/Ad-List/main/ads.json",
-      "https://cdn.jsdelivr.net/gh/BigPizzaV3/Ad-List@main/ads.json",
-    ];
-    let lastError = null;
-    const cacheBust = Date.now();
-    for (const url of urls) {
-      try {
-        const response = await fetch(cacheBustCodexPlusAdUrl(url, cacheBust), {
-          headers: { "Accept": "application/json" },
-          cache: "no-store",
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.json();
-      } catch (error) {
-        lastError = error;
-      }
-    }
-    throw lastError || new Error("ad list unavailable");
-  }
-
-  async function fetchCodexPlusAds() {
-    try {
-      const localPayload = await postJson(codexPlusAdsUrl, {});
-      let payload = localPayload?.ads ? localPayload : localPayload?.payload;
-      codexPlusAds = normalizeCodexPlusAds(payload);
-      if (!codexPlusAds.length) {
-        payload = await directFetchCodexPlusAds();
-        codexPlusAds = normalizeCodexPlusAds(payload);
-      }
-      codexPlusTopAds = normalizeCodexPlusTopAds(payload);
-    } catch (error) {
-      sendCodexPlusDiagnostic("ads_fetch_failed", {
-        errorName: error?.name || "",
-        errorMessage: error?.message || String(error),
-      });
-      codexPlusAds = [];
-      codexPlusTopAds = [];
-    } finally {
-      codexPlusAdsLoaded = true;
-      const panel = document.querySelector('[data-codex-plus-panel="sponsor"] .codex-plus-ad-remote');
-      if (panel) panel.innerHTML = renderCodexPlusAds();
-    }
-  }
-
   function selectCodexPlusTab(tab) {
-    // 归一化后再比对：panel 用的是 extensions，而旧调用点仍传 userScripts，
-    // 不统一就会两边都对不上、所有 panel 全被隐藏。
     const normalized = codexPlusModalTab(tab);
     document.querySelectorAll(".codex-plus-modal-content").forEach((modal) => {
       modal.dataset.codexPlusActiveTab = normalized;
@@ -1377,25 +378,14 @@
     document.querySelectorAll("[data-codex-plus-panel]").forEach((panel) => {
       panel.hidden = codexPlusModalTab(panel.getAttribute("data-codex-plus-panel")) !== normalized;
     });
-    if (normalized === codexPlusExtensionsTab) {
-      loadUserScripts();
-      // 市场清单拉过一次就缓存，切换分组不再重复请求；失败后可从界面手动刷新。
-      void loadScriptMarket();
-      if (typeof codexPlusExtensionSourceEnsureLoaded === "function") codexPlusExtensionSourceEnsureLoaded(codexPlusExtensionsFilter);
-    }
     refreshCodexPlusPageNav(normalized);
   }
 
-  /** 两个 rail 入口各自对应一个页面，激活态要分别判断，不能只看页面开着没有。 */
+  /** rail 入口对应一个页面，激活态用 tab 判断。 */
   function codexPlusActiveEntry() {
     const overlay = document.querySelector(`.${codexPlusPageClass}`);
     if (!overlay) return null;
     const tab = overlay.querySelector(".codex-plus-modal-content")?.dataset?.codexPlusActiveTab;
-    if (tab === codexPlusExtensionsTab) return "extensions";
-    if (tab === codexPlusSponsorTab) return "sponsor";
-    if (tab === codexPlusProviderTab) return "provider";
-    if (tab === codexPlusRemoteControlTab) return "remote";
-    if (tab === codexPlusWeixinConnectTab) return "weixin";
     if (tab === codexPlusTaskBoardTab) return "tasks";
     return "home";
   }
@@ -1411,10 +401,8 @@
     }
     // Codex++ 入口在设置页和收进它里面的页面（供应商、远程控制、微信连接）打开时都亮。
     [
-      [codexPlusRailNavId, ["home", ...codexPlusFoldedPages().map((page) => page.entry)]],
+      [codexPlusRailNavId, ["home"]],
       [codexPlusRailTasksId, ["tasks"]],
-      [codexPlusRailExtensionsId, ["extensions"]],
-      [codexPlusRailSponsorId, ["sponsor"]],
     ].forEach(([id, entries]) => {
       const railButton = document.querySelector(`#${id} > button`);
       if (!railButton) return;
@@ -1715,7 +703,7 @@
   /**
    * 图标栏入口的悬浮卡片内容：标题、左栏条目和点一项要做的事（打开那一页并停在那一组）。
    * 条目和页面里的左栏同一套标记，样式也共用（10-style.js 里 .codex-plus-rail-peek-content）。
-   * 任务面板、推荐内容没有左栏，没有卡片。
+   * 任务面板没有左栏，没有卡片。
    */
   function codexPlusRailPeekSpec(railId, load = true) {
     // 条目要等后台读完（设置项清单、用户拓展）：读完时卡片还开着就照新数据重画（重画不再触发读取）。
@@ -1734,32 +722,10 @@
         attrs: ' data-codex-plus-active-tab="home" data-codex-plus-section-nav="true"',
         items: codexPlusSettingsPeekNavItems(),
         pick(button) {
-          const link = button.getAttribute("data-codex-plus-page-link");
-          if (link) return openCodexPlusFoldedPage(link);
           const id = button.getAttribute("data-codex-plus-settings-nav");
           if (!id) return;
           openCodexPlusPage();
           selectCodexPlusSettingsGroup(id);
-        },
-      };
-    }
-    if (railId === codexPlusRailExtensionsId) {
-      if (!codexPlusUserScriptsLoaded) refreshAfter(loadUserScripts);
-      return {
-        label: "拓展",
-        titleHtml: escapeHtml(codexPlusPageTitle(codexPlusExtensionsTab)),
-        attrs: ` data-codex-plus-active-tab="${codexPlusExtensionsTab}"`,
-        items: renderCodexPlusExtensionsNav(),
-        pick(button) {
-          const select = button.getAttribute("data-codex-extensions-select");
-          if (!select && !button.hasAttribute("data-codex-extensions-browse")) return;
-          if (!select) codexPlusExtensionsFilter = "market";
-          openCodexPlusExtensions();
-          if (!select) return;
-          const [kind, ...rest] = select.split(":");
-          codexPlusExtensionsSelected = { kind, key: rest.join(":") };
-          if (typeof resetCodexPlusExtensionsDetailTab === "function") resetCodexPlusExtensionsDetailTab();
-          refreshCodexPlusExtensionsView();
         },
       };
     }
@@ -1778,82 +744,7 @@
     const menu = codexPlusExtensionItems(codexPlusRegistry.menuItems).length ? '<div data-codex-plus-ext-menu="true"></div>' : "";
     const root = document.createElement("div");
     root.innerHTML = `<div data-codex-plus-panel="home">${groups}${renderCodexPlusSettingsSectionGroups()}${renderCodexPlusSettingsGroup("ext-menu", "拓展设置", menu)}${renderCodexPlusSettingsGroup("tools", "工具与关于", "")}</div>`;
-    const html = renderCodexPlusSettingsNavItems(root);
-    // 开着的是收进 Codex++ 的页面（供应商等）时，选中的是「页面」里那一项，设置分组一个都不选。
-    const entry = codexPlusActiveEntry();
-    return codexPlusFoldedPages().some((page) => page.entry === entry)
-      ? html.replace(/(data-codex-plus-settings-nav="[^"]*") data-active="true" aria-current="page"/g, '$1 data-active="false"')
-      : html;
-  }
-
-  /**
-   * 收进 Codex++ 的页面（供应商、远程控制、微信连接）打开时，最左边照样是 Codex++ 的分组栏，
-   * 右边才是那一页自己的布局（供应商：列表 | 详情；远程控制、微信连接：分组 | 内容），
-   * 看起来就是在 Codex++ 页面里面换了一页，而不是跳到另一个页面。
-   * 页面挂进 body 之后调用：分组栏的选中项按当前开着的页面算。
-   * 左栏和设置页同一套样式（modal-content 打 data-codex-plus-section-nav）；侧栏收起时它照样浮成卡片
-   * （installCodexPlusNavPeek 认 .codex-plus-modal-content > .codex-plus-page-layout > .codex-plus-page-nav）。
-   */
-  function installCodexPlusEmbeddedNav(overlay, sectionNav = null) {
-    const content = overlay?.querySelector(".codex-plus-modal-content");
-    if (!content || overlay.dataset.codexPlusEmbedded === "true") return;
-    const pageBody = content.querySelector(".codex-plus-modal-body");
-    const layout = document.createElement("div");
-    layout.className = "codex-plus-page-layout";
-    const main = document.createElement("div");
-    main.className = "codex-plus-page-main";
-    main.append(...content.childNodes);
-    const nav = document.createElement("nav");
-    nav.className = "codex-plus-page-nav";
-    nav.setAttribute("aria-label", "Codex++ 设置分组");
-    nav.innerHTML = `<div class="codex-plus-page-nav-header"><div class="codex-plus-page-nav-title codex-plus-embedded-nav-title"><span class="codex-plus-backend-indicator" data-codex-backend-indicator="true" data-status="${escapeHtml(codexPlusBackendStatus.status || "checking")}"></span><span>Codex++ ${escapeHtml(codexPlusVersion)}</span></div></div>
-      <div class="codex-plus-page-nav-body" data-codex-plus-embedded-nav-body="true"></div>`;
-    layout.append(nav, main);
-    content.appendChild(layout);
-    content.dataset.codexPlusSectionNav = "true";
-    overlay.dataset.codexPlusEmbedded = "true";
-    const render = () => {
-      const body = nav.isConnected ? nav.querySelector("[data-codex-plus-embedded-nav-body]") : null;
-      if (body) body.innerHTML = codexPlusSettingsPeekNavItems();
-    };
-    // 这一页自己的分组：右边只显示选中的一组（页面整块重画后，MutationObserver 在绘制前补回 data-active），
-    // 选中的组记在同一个 localStorage 键里。
-    const section = sectionNav ? { entry: codexPlusActiveEntry(), nav: sectionNav, active: codexPlusSectionNavActive(sectionNav) } : null;
-    codexPlusEmbeddedSection = section;
-    const syncSection = () => {
-      if (!section || !pageBody) return;
-      pageBody.querySelectorAll("[data-codex-plus-section-group]").forEach((node) => {
-        const value = String(node.getAttribute("data-codex-plus-section-group") === section.active);
-        if (node.dataset.active !== value) node.dataset.active = value;
-      });
-    };
-    if (section && pageBody) new MutationObserver(syncSection).observe(pageBody, { childList: true, subtree: true });
-    syncSection();
-    nav.addEventListener("click", (event) => {
-      const button = event.target instanceof Element ? event.target.closest("button") : null;
-      if (!button) return;
-      // 不让页面自己的点击处理（挂在 overlay 上）再处理一遍。
-      event.stopPropagation();
-      const sectionId = button.getAttribute("data-codex-plus-embedded-section");
-      if (section && sectionId) {
-        section.active = sectionId;
-        try { window.localStorage.setItem(`codex-plus-section-nav:${section.nav.title}`, sectionId); } catch {}
-        syncSection();
-        render();
-        // 换一组从顶上看起。
-        if (pageBody) pageBody.scrollTop = 0;
-        return;
-      }
-      const link = button.getAttribute("data-codex-plus-page-link");
-      if (link) return openCodexPlusFoldedPage(link);
-      const group = button.getAttribute("data-codex-plus-settings-nav");
-      if (!group) return;
-      openCodexPlusPage();
-      selectCodexPlusSettingsGroup(group);
-    });
-    render();
-    // 设置分组清单要等后台读完；读完时页面还开着就照新清单重画。
-    if (!codexPlusSettingsCatalog) Promise.resolve(loadCodexPlusSettingsCatalog()).then(render, () => {});
+    return renderCodexPlusSettingsNavItems(root);
   }
 
   /**
@@ -2085,15 +976,8 @@
     overlay.dataset.codexPlusTheme = light ? "light" : "dark";
   }
 
-  /**
-   * 规范化页面/tab 名。
-   *
-   * 用户脚本从 Codex++ 弹窗里拆出来成了独立的「拓展」页面，
-   * 这里把旧名 userScripts 也映射过去，避免存量调用点失效。
-   */
+  /** 规范化页面/tab 名：现在只剩设置主页。 */
   function codexPlusModalTab(tab) {
-    if (tab === "extensions" || tab === "userScripts") return codexPlusExtensionsTab;
-    if (tab === "sponsor") return "sponsor";
     return "home";
   }
 
@@ -2169,40 +1053,11 @@
     return codexPlusSettingsNavSections[id] || "功能";
   }
 
-  /**
-   * 开着的那一页自己的分组（远程控制、微信连接，installCodexPlusEmbeddedNav 设置）：{ entry, nav, active }。
-   * 分组挂在左栏那一项下面，右边只显示选中的一组。
-   */
-  let codexPlusEmbeddedSection = null;
-
-  /**
-   * 左栏最上面的「页面」一节：收进 Codex++ 入口的页面，点一项打开那一页。
-   * 设置页和图标栏悬浮卡片共用；当前开着的那一页标成选中（设置页本身开着时一项都不选）。
-   * 开着的那一页有自己的分组时，分组缩进列在它下面，选中的是分组，页面那一项不再整行高亮。
-   */
-  function codexPlusFoldedPagesNavHtml() {
-    const current = codexPlusActiveEntry();
-    return `
-      <div class="codex-plus-page-nav-section-title" role="presentation">页面</div>${codexPlusFoldedPages().map((page) => {
-      const section = page.entry === current && codexPlusEmbeddedSection?.entry === page.entry ? codexPlusEmbeddedSection : null;
-      const on = page.entry === current && !section;
-      const children = section
-        ? `
-      <div class="codex-plus-page-nav-children" role="group" aria-label="${escapeHtml(page.label)}分组">${section.nav.groups.map((group) => {
-          const active = group.id === section.active;
-          return `<button type="button" class="codex-plus-page-nav-item codex-plus-page-nav-subitem" data-codex-plus-embedded-section="${escapeHtml(group.id)}" data-active="${String(active)}"${active ? ' aria-current="page"' : ""}><span class="codex-plus-page-nav-item-name">${escapeHtml(group.label)}</span></button>`;
-        }).join("")}</div>`
-        : "";
-      return `
-      <button type="button" class="codex-plus-page-nav-item" data-codex-plus-page-link="${escapeHtml(page.entry)}" data-active="${String(on)}"${on ? ' aria-current="page"' : ""}${section ? ' data-expanded="true"' : ""}><span class="codex-plus-page-nav-item-icon" aria-hidden="true">${page.icon}</span><span class="codex-plus-page-nav-item-name">${escapeHtml(page.label)}${page.tagHtml || ""}</span></button>${children}`;
-    }).join("")}`;
-  }
-
   function renderCodexPlusSettingsNavItems(root = document) {
     const groups = codexPlusSettingsGroupNodes(root);
     const active = codexPlusResolvedSettingsGroup(groups);
     let section = "";
-    return codexPlusFoldedPagesNavHtml() + groups.map((node) => {
+    return groups.map((node) => {
       const id = node.getAttribute("data-codex-plus-settings-group");
       const label = node.getAttribute("data-codex-plus-settings-label") || id;
       const current = id === active;
@@ -2456,30 +1311,6 @@
       const description = item ? codexPlusSettingsCatalogDescription(item) : "";
       if (item && node.textContent !== description) node.textContent = description;
     });
-    syncCodexPlusNativeFastStatus();
-  }
-
-  // 原生 Fast 的自检结果：补丁是否真的打进了当前 Codex。Codex 更新后结构变了时，
-  // 用户在这里就能看到「暂未适配」和原因，不用再猜按钮为什么不见了。
-  function codexPlusNativeFastStatusText() {
-    if (codexPlusBackendSettings.enhancementsEnabled === false || codexPlusBackendSettings.codexAppNativeFastUnlock !== true) return "";
-    const state = window.__codexPlusNativeFastPatchState;
-    if (window.__codexPlusNativeFastCompiled === "v1" || state === "patched") return "已生效：当前 Codex 版本已适配。";
-    if (state === "failed" || state === "unsupported") {
-      const reason = String(window.__codexPlusNativeFastFailureReason || window.__codexPlusNativeFastModuleDiagnostics?.reason || "").slice(0, 120);
-      return `当前 Codex 版本暂未适配，Fast 开关不会出现${reason ? `（${reason}）` : ""}。请把 codex-plus.log 里 bridge.native_module_patch_prepared 那一行反馈给我们。`;
-    }
-    return "";
-  }
-
-  function syncCodexPlusNativeFastStatus() {
-    document.querySelectorAll("[data-codex-plus-native-fast-status]").forEach((node) => {
-      const text = codexPlusNativeFastStatusText();
-      const failed = String(!!text && !text.startsWith("已生效"));
-      if (node.textContent !== text) node.textContent = text;
-      if (node.hidden !== !text) node.hidden = !text;
-      if (node.dataset.failed !== failed) node.dataset.failed = failed;
-    });
   }
 
   // 与管理器增强页一致：「（实验）」从标题里拿出来做成小标签；说明里写了要重启 Codex 的，标题旁加「需重启」。
@@ -2543,7 +1374,7 @@
                 </div>` : "";
     return `
                 <div class="codex-plus-row" data-codex-plus-setting-row="${escapeHtml(item.key)}"${builtin}${param}>
-                  <div><div class="codex-plus-row-title">${renderCodexPlusSettingsCatalogTitle(item, rawDescription)}</div><div class="codex-plus-row-description"${descriptionData}>${description}</div>${item.key === "codexAppNativeFastUnlock" ? '<div class="codex-plus-row-description" data-codex-plus-native-fast-status="true" role="status" hidden></div>' : ""}</div>
+                  <div><div class="codex-plus-row-title">${renderCodexPlusSettingsCatalogTitle(item, rawDescription)}</div><div class="codex-plus-row-description"${descriptionData}>${description}</div></div>
                   ${control}
                 </div>${storage}`;
   }
@@ -2604,6 +1435,16 @@
     });
   }
 
+  /** 读用户脚本清单：Codex++ 设置页只用来同步内置拓展的启停与顶替状态。 */
+  async function loadUserScripts(path = "/user-scripts/list", payload = {}) {
+    try {
+      const result = await postJson(path, payload);
+      if (result && typeof result === "object") codexPlusUserScripts = result;
+    } catch {}
+    syncCodexPlusBuiltinExtensionToggles();
+    return codexPlusUserScripts;
+  }
+
   /** 页面里切换一个内置拓展：后台写设置或用户脚本配置，回来后同步页面里的停用状态与设置。 */
   async function setCodexPlusBuiltinExtensionEnabled(id, enabled) {
     await loadUserScripts("/user-scripts/set-script-enabled", { key: `builtin:${id}`, enabled });
@@ -2644,8 +1485,6 @@
     const ambientGroupId = catalog.groups.some((group) => group.id === "chat")
       ? "chat"
       : catalog.groups[0]?.id;
-    // typeof 守卫：测试会把这段单独切出来执行，那时用户脚本状态不在作用域里。
-    if (typeof codexPlusUserScriptsLoaded !== "undefined" && !codexPlusUserScriptsLoaded) void loadUserScripts();
     return catalog.groups.map((group, index) => {
       const rows = renderCodexPlusSettingsGroupRows(catalog, group);
       if (group.id === ambientGroupId) rows.push(renderCodexAmbientSuggestionsRow());
@@ -2724,10 +1563,6 @@
                   <button type="button" class="codex-plus-action-button" data-codex-open-manager="true">打开管理工具</button>
                 </div>
                 <div class="codex-plus-row">
-                  <div><div class="codex-plus-row-title">刷新 UI 配置</div><div class="codex-plus-row-description">手动请求当前 Statsig 客户端重新评估远程配置，并显示 enable_i18n 的结果。</div></div>
-                  <button type="button" class="codex-plus-action-button" data-codex-refresh-statsig="true">刷新 UI 配置</button>
-                </div>
-                <div class="codex-plus-row">
                   <div><div class="codex-plus-row-title">打开 DevTools</div><div class="codex-plus-row-description">打开当前 Codex 页面开发者工具，方便查看用户拓展报错。</div></div>
                   <button type="button" class="codex-plus-action-button" data-codex-open-devtools="true">打开 DevTools</button>
                 </div>
@@ -2750,30 +1585,9 @@
             </section>
             </div>
           </div>
-          <div class="codex-plus-panel" data-codex-plus-panel="${codexPlusExtensionsTab}" hidden>
-            <div class="codex-plus-discovery codex-plus-extensions-page">
-              <div class="codex-plus-discovery-header">
-                <div><h1 class="codex-plus-discovery-title">拓展</h1><p class="codex-plus-discovery-description"><strong>万物皆拓展</strong>：界面、命令、模型工具、钩子、网关与后台都能由拓展接管，在对话里说一句就能造一个。</p></div>
-                <div class="codex-plus-discovery-toolbar">
-                  <label class="codex-plus-discovery-search">${codexPlusDiscoveryIcons.search}<input type="search" data-codex-extensions-search="true" aria-label="搜索拓展" placeholder="搜索拓展" value="${escapeHtml(codexPlusExtensionsQuery)}" spellcheck="false" /></label>
-                  <button type="button" class="codex-plus-discovery-icon-button" data-codex-market-refresh="true" title="刷新拓展" aria-label="刷新拓展">${codexPlusDiscoveryIcons.refresh}</button>
-                </div>
-              </div>
-              <div class="codex-plus-extensions-detail" data-codex-plus-extensions-detail="true">${renderCodexPlusExtensionsDetail()}</div>
-            </div>
-          </div>
-          <div class="codex-plus-panel" data-codex-plus-panel="sponsor" hidden>
-            <div class="codex-plus-discovery codex-plus-sponsor-page">
-              <div class="codex-plus-discovery-header">
-                <div><h1 class="codex-plus-discovery-title">推荐内容</h1><p class="codex-plus-discovery-description codex-plus-sponsor-text">以下推荐来自支持 Codex++ 继续维护的合作方。</p></div>
-              </div>
-              <div class="codex-plus-ad-remote">${renderCodexPlusAds()}</div>
-            </div>
-          </div>
         </div>
       </div>
     `;
-    if (typeof mountCodexPlusSettingsPanel === "function") mountCodexPlusSettingsPanel(overlay.querySelector("[data-codex-plus-extensions-detail]"));
     overlay.querySelectorAll(".codex-plus-toggle[data-codex-plus-setting], .codex-plus-toggle[data-codex-backend-setting]").forEach((button) => {
       button.setAttribute("role", "switch");
       button.setAttribute("aria-checked", "false");
@@ -2789,19 +1603,11 @@
     overlay.addEventListener("input", (event) => {
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
       if (typeof handleCodexPlusServiceSettingsChange === "function" && handleCodexPlusServiceSettingsChange(target)) return;
-      const searchInput = target?.closest("[data-codex-extensions-search]");
-      if (searchInput) {
-        codexPlusExtensionsQuery = searchInput.value;
-        codexPlusExtensionsSelected = null;
-        refreshCodexPlusExtensionsView();
-        return;
-      }
       const widthInput = target?.closest("[data-codex-plus-conversation-view-width]");
       if (widthInput) setConversationViewWidth(widthInput.value);
     }, true);
     overlay.addEventListener("change", (event) => {
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
-      if (typeof handleCodexPlusExtensionConfigChange === "function" && handleCodexPlusExtensionConfigChange(target)) return;
       const widthInput = target?.closest("[data-codex-plus-conversation-view-width]");
       if (widthInput) {
         const width = normalizeConversationViewWidth(widthInput.value);
@@ -2824,35 +1630,11 @@
       // 拓展注册的菜单项。放在最前面是因为它的判定完全基于自己的 data 属性，
       // 与下面那些内置分支不会重叠；万一将来重叠，也应当由拓展优先拿到。
       if (handleCodexPlusExtensionMenuClick(target)) return;
-      // 拓展详情的页签、设置表单开关、README 页内锚点。
-      if (typeof handleCodexPlusExtensionDetailClick === "function" && handleCodexPlusExtensionDetailClick(target, event)) return;
       if (typeof handleCodexPlusServiceSettingsClick === "function" && handleCodexPlusServiceSettingsClick(target)) return;
-      // 社区 / 我发布的分栏的按钮。
-      if (typeof handleCodexPlusExtensionSourcesClick === "function" && handleCodexPlusExtensionSourcesClick(target, event)) return;
-      const extensionsBrowse = target?.closest("[data-codex-extensions-browse]");
-      if (extensionsBrowse) {
-        codexPlusExtensionsFilter = codexPlusExtensionsFilterValue(extensionsBrowse.dataset.codexExtensionsBrowse);
-        codexPlusExtensionsSelected = null;
-        refreshCodexPlusExtensionsView();
-        if (typeof codexPlusExtensionSourceEnsureLoaded === "function") codexPlusExtensionSourceEnsureLoaded(codexPlusExtensionsFilter);
-        return;
-      }
-      // 设置页左栏「页面」一节：打开收进 Codex++ 入口的那一页。
-      const pageLink = target?.closest("[data-codex-plus-page-link]");
-      if (pageLink) {
-        openCodexPlusFoldedPage(pageLink.getAttribute("data-codex-plus-page-link"));
-        return;
-      }
       // 设置页左栏：切换右边显示的分组。
       const settingsNav = target?.closest("[data-codex-plus-settings-nav]");
       if (settingsNav) {
         selectCodexPlusSettingsGroup(settingsNav.getAttribute("data-codex-plus-settings-nav"));
-        return;
-      }
-      // 左面板的分组导航（拓展页）。
-      const pageNav = target?.closest("[data-codex-plus-page-nav]");
-      if (pageNav) {
-        selectCodexPlusTab(pageNav.getAttribute("data-codex-plus-page-nav"));
         return;
       }
       if (target?.closest("[data-codex-plus-settings-catalog-retry]")) {
@@ -2865,52 +1647,6 @@
       }
       if (target?.closest("[data-codex-open-manager]")) {
         openManagerFromCodex();
-        return;
-      }
-      const refreshStatsigButton = target?.closest("[data-codex-refresh-statsig]");
-      if (refreshStatsigButton) {
-        const button = refreshStatsigButton;
-        if (button.dataset.pending === "true") return;
-        button.dataset.pending = "true";
-        const originalLabel = button.textContent;
-        button.textContent = "刷新中…";
-        Promise.resolve(window.__codexPlusRefreshStatsigUiConfig?.())
-          .then((result) => {
-            if (!result || result.status === "unsupported") {
-              showToast("当前 Codex 构建没有可用的 Statsig 刷新接口", null);
-            } else if (result.status === "ok" && result.enable_i18n === true) {
-              showToast("UI 配置已刷新，enable_i18n=true", null);
-              // 只有用户主动点击且远端明确返回 true 时刷新页面，让 Codex
-              // 重新走语言包加载 gate；不在启动/网络恢复路径自动触发。
-              window.setTimeout(() => window.location.reload(), 150);
-            } else if (result.status === "ok" && result.enable_i18n === false) {
-              showToast("UI 配置已刷新，enable_i18n=false", null);
-            } else {
-              // showToast 的第二个参数若是字符串会被当成撤销 token（旧签名），
-              // 错误详情必须拼进正文并以对象参数标明类型。
-              const detail = result.errors?.join("；");
-              showToast(`UI 配置刷新${result.status === "partial" ? "部分完成" : "失败"}${detail ? `：${detail}` : ""}`, { type: result.status === "partial" ? "warn" : "error" });
-            }
-          })
-          .catch((error) => showToast(`UI 配置刷新失败：${error?.message || String(error)}`, { type: "error" }))
-          .finally(() => {
-            button.dataset.pending = "false";
-            button.textContent = originalLabel || "刷新 UI 配置";
-          });
-        return;
-      }
-      // 推荐卡片用 window.open 而非原生 <a target="_blank">：Codex 是 Electron
-      // 应用，原生新窗口跳转在它的 webview 里不会交给系统浏览器（同页的
-      // Discord / Telegram / Issues 按钮也一律走 window.open）。
-      const adCard = target?.closest("[data-codex-plus-ad-url]");
-      if (adCard) {
-        // 无论 URL 合不合法都先掐掉 <a> 的默认行为：留下它，非 http(s) 的
-        // scheme 就会走原生跳转，而不是被下面这层挡掉。
-        event.preventDefault();
-        const adUrl = adCard.getAttribute("data-codex-plus-ad-url") || "";
-        if (isCodexPlusAdWebUrl(adUrl)) {
-          window.open(adUrl, "_blank", "noopener,noreferrer");
-        }
         return;
       }
       if (target?.closest("[data-codex-plus-discord]")) {
@@ -2933,50 +1669,6 @@
         void setCodexPlusBuiltinExtensionEnabled(builtinToggle.getAttribute("data-codex-builtin-extension"), builtinToggle.dataset.enabled !== "true");
         return;
       }
-      const userScriptToggle = target?.closest("[data-codex-user-script-key]");
-      if (userScriptToggle) {
-        if (userScriptToggle.dataset.pending === "true") return;
-        userScriptToggle.dataset.pending = "true";
-        void setUserScriptEnabled(userScriptToggle.getAttribute("data-codex-user-script-key"), userScriptToggle.dataset.enabled !== "true")
-          .finally(() => { userScriptToggle.dataset.pending = "false"; });
-        return;
-      }
-      // 市场条目的「安装」。id 挂在行/按钮上，点按钮才算。
-      const marketInstall = target?.closest("[data-codex-market-install]");
-      if (marketInstall) {
-        void installScriptFromMarket(marketInstall.getAttribute("data-codex-market-install"));
-        return;
-      }
-      // 精选 / 官方拓展包的「安装」：先准备再弹确认框。
-      const packageInstall = target?.closest("[data-codex-package-install]");
-      if (packageInstall) {
-        if (!packageInstall.disabled) void installPackageFromMarket(packageInstall.getAttribute("data-codex-package-install"));
-        return;
-      }
-      const extensionsRefresh = target?.closest("[data-codex-market-refresh]");
-      if (extensionsRefresh) {
-        // 顺带丢掉 README 缓存：改过的 README 重新打开详情就能看到。
-        if (typeof clearCodexPlusExtensionReadmes === "function") clearCodexPlusExtensionReadmes();
-        void loadScriptMarket(true);
-        if (typeof codexPlusExtensionSourceEnsureLoaded === "function") codexPlusExtensionSourceEnsureLoaded(codexPlusExtensionsFilter, true);
-        return;
-      }
-      const extensionsUninstall = target?.closest("[data-codex-extensions-uninstall]");
-      if (extensionsUninstall) {
-        void uninstallUserScript(extensionsUninstall.getAttribute("data-codex-extensions-uninstall"));
-        return;
-      }
-      // 左面板点行 = 选中并在右侧显示详情。放在安装/卸载之后，
-      // 免得点了行内的按钮又被当成一次选中。
-      const extensionsSelect = target?.closest("[data-codex-extensions-select]");
-      if (extensionsSelect) {
-        const [kind, ...rest] = extensionsSelect.getAttribute("data-codex-extensions-select").split(":");
-        codexPlusExtensionsSelected = { kind, key: rest.join(":") };
-        if (typeof resetCodexPlusExtensionsDetailTab === "function") resetCodexPlusExtensionsDetailTab();
-        refreshCodexPlusExtensionsView();
-        overlay.querySelector(".codex-plus-extensions-back")?.focus({ preventScroll: true });
-        return;
-      }
       const ambientToggle = target?.closest("[data-codex-app-ambient-suggestions]");
       if (ambientToggle) {
         if (ambientToggle.disabled || ambientToggle.dataset.pending === "true") return;
@@ -2994,30 +1686,16 @@
       if (backendToggle) {
         const key = backendToggle.getAttribute("data-codex-backend-setting");
         const next = !codexPlusBackendSettings[key];
-        // 原生浏览器请求标识会把会话标识发给目标网站，开启前要用户明确同意（以前在管理器里确认）。
-        if (next && key === "codexAppNativeBrowserRequireIdentification") {
-          void Promise.resolve(codexPlusAsk({
-            title: "启用原生 Edge / Chrome 请求标识兼容？",
-            message: "受控标签页的目标网站可收到包含会话标识的 x-browser-agent 请求头。原生扩展会保留开启状态；关闭此兼容选项或恢复服务文件不会关闭扩展已保存的标识设置。\n\n此选项不代替站点授权、企业策略或浏览器操作审批。仅适配指定 Windows 原生运行时的 Edge / Chrome 稳定版扩展。\n\n保存后需由你关闭并重新启动 Codex / Codex++ 才能完成验收，不会自动重启。",
-            options: [{ value: "enable", label: "启用" }],
-          })).then((answer) => {
-            if (answer === "enable") setBackendSetting(key, true);
-          });
-          return;
-        }
         setBackendSetting(key, next);
         return;
       }
     }, true);
-    // 图标加载失败的回退：error 不冒泡，只能捕获阶段委托。
-    overlay.addEventListener("error", handleExtensionIconError, true);
     document.body.appendChild(overlay);
     if (pageMode) {
       observeCodexPlusPageLayout(overlay);
       // 必须在 selectCodexPlusTab 之前建好两栏，否则刷新左面板时找不到容器。
       installCodexPlusPageLayout(overlay, initialTab);
     }
-    if (!codexPlusAdsLoaded) fetchCodexPlusAds();
     selectCodexPlusTab(initialTab);
     // 必须在 selectCodexPlusTab 之后：激活态要靠 data-codex-plus-active-tab
     // 判断当前是 Codex++ 还是「拓展」，提前调用会永远落到 home 上。
@@ -3036,17 +1714,6 @@
     openCodexPlusModal({ page: true });
   }
 
-  /** 「拓展」页面：从弹窗里拆出来的用户脚本，形态对齐 VSCode 的扩展面板。 */
-  function openCodexPlusExtensions() {
-    codexPlusExtensionsSelected = null;
-    openCodexPlusModal({ page: true, tab: codexPlusExtensionsTab });
-  }
-
-  /** 「推荐内容」页面：从弹窗的二级 tab 提出来，成为图标栏上的一级入口。 */
-  function openCodexPlusSponsor() {
-    openCodexPlusModal({ page: true, tab: codexPlusSponsorTab });
-  }
-
   function closeCodexPlusPage() {
     clearTimeout(window.__codexPlusPageNavigationCloseTimer);
     window.__codexPlusPageNavigationCloseTimer = null;
@@ -3058,7 +1725,6 @@
     // typeof 守卫：测试会把关页函数单独切出来执行。
     if (typeof unmountCodexPlusSettingsSections === "function") unmountCodexPlusSettingsSections();
     document.querySelectorAll(`.${codexPlusPageClass}`).forEach((node) => node.remove());
-    if (typeof unmountCodexPlusSettingsPanel === "function") unmountCodexPlusSettingsPanel();
     setCodexPlusSidebarNavActive(false);
     restoreCodexPlusPageBackButton();
   }
@@ -3213,12 +1879,11 @@
   }
 
   function removeCodexPlusRailNavigation() {
-    [codexPlusRailNavId, codexPlusRailProviderId, codexPlusRailRemoteId, codexPlusRailWeixinId, codexPlusRailTasksId, codexPlusRailExtensionsId, codexPlusRailSponsorId, codexPlusRailPluginMarketId].forEach((id) => document.getElementById(id)?.remove());
+    [codexPlusRailNavId, codexPlusRailTasksId].forEach((id) => document.getElementById(id)?.remove());
   }
 
   function detachCodexPlusSidebarNavigation() {
     document.getElementById(codexPlusSidebarNavId)?.remove();
-    document.getElementById(codexPlusSidebarPluginMarketId)?.remove();
   }
 
   /**
@@ -3267,7 +1932,7 @@
     const wrapper = document.createElement("div");
     wrapper.id = id;
     wrapper.__codexPlusGeneration = codexPlusBackendGeneration;
-    wrapper.dataset.codexPlusRail = id === codexPlusRailExtensionsId ? "extensions" : id === codexPlusRailProviderId ? "provider" : "home";
+    wrapper.dataset.codexPlusRail = "home";
     // 模板拿不到时不回退到旧模式，而是自建一个按钮：rail 上 destination 可能在
     // 登录态/接口就绪前还是空的，那只是暂时状态，不该让入口整个消失。
     const button = template
@@ -3443,43 +2108,12 @@
     return {
       // Codex++ 入口直接用 Codex++ 自己的 logo（彩色），一眼能和原生入口区分开。
       home: `<img class="codex-plus-rail-logo" src="${codexPlusLogoDataUrl}" alt="" draggable="false">`,
-      // 「拓展」直接用 VSCode 的扩展字形（就是列表里默认图标那一份），
-      // 和页面内部保持同一个符号，不再另画一个近似图形。
-      extensions: `<svg viewBox="0 0 16 16" fill="currentColor"><path d="${codexPlusDefaultExtensionIconPath}"/></svg>`,
-      // Lucide 的 server：同一套 24 格线性风格。
-      provider: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01"/></svg>',
-      // Lucide 的 megaphone：同一套 24 格线性风格。
-      sponsor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>',
-      // Lucide 的 smartphone：同一套 24 格线性风格。
-      remote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>',
-      // Lucide 的 message-circle：同一套 24 格线性风格（管理器微信页的状态图标也是它）。
-      weixin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>',
       // Lucide 的 square-kanban：同一套 24 格线性风格。
       tasks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/></svg>',
     };
   }
 
-  /**
-   * 收进 Codex++ 入口的页面：不占图标栏的图标，列在 Codex++ 左栏（和侧栏收起时浮出的卡片）最上面的「页面」一节，
-   * 点开后仍在 Codex++ 页面里面显示（installCodexPlusEmbeddedNav）。entry 与 codexPlusActiveEntry 的取值一致。
-   * 远程控制与微信连接相邻：两者都是「在手机上用 Codex」，都由管理器托管、Codex 没开也能用。
-   * 任务面板、拓展、推荐内容仍各占一个图标（installCodexPlusRailNavigation）。
-   */
-  function codexPlusFoldedPages() {
-    const icons = codexPlusPageIcons();
-    return [
-      { entry: "provider", label: "供应商", icon: icons.provider, open: () => openCodexPlusProviderPage() },
-      { entry: "remote", label: "远程控制", icon: icons.remote, tagHtml: '<em class="codex-plus-feature-tag" data-tone="experimental">实验</em>', open: () => openCodexPlusRemoteControlPage() },
-      { entry: "weixin", label: "微信连接", icon: icons.weixin, open: () => openCodexPlusWeixinConnectPage() },
-    ];
-  }
-
-  function openCodexPlusFoldedPage(entry) {
-    codexPlusFoldedPages().find((page) => page.entry === entry)?.open();
-  }
-
-  /**
-   * 把 Codex++、任务面板、拓展、推荐内容四个入口挂到新版图标栏（收进 Codex++ 里面的页面见 codexPlusFoldedPages）。
+  /** 把 Codex++、任务面板入口挂到新版图标栏。
    *
    * Codex 的 rail 渲染晚于注入，所以这里每次 scan 都会被调用；靠 id 判存避免重复插入。
    */
@@ -3497,7 +2131,7 @@
       rail.dataset.codexPlusRailNavigationListener = "true";
       rail.addEventListener("click", (event) => {
         const target = event.target instanceof Element ? event.target : event.target?.parentElement;
-        if (target?.closest(`#${codexPlusRailNavId}, #${codexPlusRailProviderId}, #${codexPlusRailExtensionsId}, #${codexPlusRailSponsorId}, #${codexPlusRailRemoteId}, #${codexPlusRailWeixinId}, #${codexPlusRailTasksId}`)) return;
+        if (target?.closest(`#${codexPlusRailNavId}, #${codexPlusRailTasksId}`)) return;
         // 拓展入口的 id 是动态生成的，不在上面三个之内。不排除它，点拓展入口会被
         // 当成「点了原生导航按钮」，刚打开的拓展页面立刻被关掉。
         if (target?.closest(`[${codexPlusExtensionConstants.extensionAttribute}]`)) return;
@@ -3509,12 +2143,7 @@
     const specs = [
       { id: codexPlusRailNavId, label: "Codex++", iconMarkup: icons.home, withStatus: true, onActivate: openCodexPlusPage },
       { id: codexPlusRailTasksId, label: "任务面板", iconMarkup: icons.tasks, withStatus: false, onActivate: openCodexPlusTaskBoardPage },
-      { id: codexPlusRailExtensionsId, label: "拓展", iconMarkup: icons.extensions, withStatus: false, onActivate: openCodexPlusExtensions },
-      { id: codexPlusRailSponsorId, label: "推荐内容", iconMarkup: icons.sponsor, withStatus: false, onActivate: openCodexPlusSponsor },
     ];
-    // 供应商、远程控制、微信连接已经收进 Codex++：旧注入留下的入口摘掉。
-    [codexPlusRailProviderId, codexPlusRailRemoteId, codexPlusRailWeixinId]
-      .forEach((id) => document.getElementById(id)?.remove());
 
     const anchor = codexPlusRailPrimaryAnchor(rail);
     // 插到锚点所在的父容器里，而不是 nav 顶层：原生按钮可能嵌在 nav 内部的分组 div 中，
@@ -3528,7 +2157,7 @@
         wrapper = createCodexPlusRailButton({ ...spec, template });
         if (!wrapper) return;
       }
-      // 顺序：Codex++ 在前，「拓展」在后；紧跟在 primary 区锚点后面。
+      // 顺序：Codex++ 在前，任务面板在后；紧跟在 primary 区锚点后面。
       if (cursor?.nextSibling) {
         host.insertBefore(wrapper, cursor.nextSibling);
       } else if (cursor) {

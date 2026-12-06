@@ -4,7 +4,7 @@ import { test } from "node:test";
 import vm from "node:vm";
 
 const shard = (name: string) => readFileSync(new URL(`../../../assets/inject/renderer-inject/${name}`, import.meta.url), "utf8");
-const refs = shard("60-plugin-marketplace.js");
+const refs = shard("60-session-runtime.js");
 const deletion = shard("80-session-share.js");
 const actionGroups = shard("90-action-groups.js");
 const extensionHost = shard("92-extension-host.js");

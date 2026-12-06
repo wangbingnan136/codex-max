@@ -1087,8 +1087,6 @@ pub fn build_snapshot(settings: &BackendSettings, home: &Path, findings: &[Findi
         "relayProfilesEnabled": settings.relay_profiles_enabled,
         "enhancementsEnabled": settings.enhancements_enabled,
         "providerSyncEnabled": settings.provider_sync_enabled,
-        "codexAppDisableWorkView": settings.codex_app_disable_work_view,
-        "codexAppStandaloneQuotaUnlock": settings.codex_app_standalone_quota_unlock,
     });
 
     let config_path = home.join("config.toml");

@@ -436,18 +436,16 @@ test("代理设置按归属拆开：本地服务与请求避震移到网关设�
   assert.match(functionSource("App"), /<SharedServiceSettings[\s\S]*?form=\{settingsForm\}/);
 });
 
-test("首页：状态、精选推荐、其他赞助商、常用入口；广告只在首页，首页是侧栏第一项和启动落脚页", () => {
+test("首页：Agent 状态卡与薄型概览条；首页是侧栏第一项和启动落脚页", () => {
   const app = functionSource("App");
-  assert.match(app, /\{route === "home" \? \(\n\s*<HomeScreen\n\s*ads=\{ads\}/);
+  assert.match(app, /\{route === "home" \? \(\n\s*<HomeScreen\n\s*actions=\{actions\}/);
   assert.equal((text.match(/<HomeScreen\b/g) ?? []).length, 1);
   assert.doesNotMatch(text, /SponsorBoard|FloatingSponsor/);
   // 侧栏主模式第一项；旧「推荐内容」路由跳到首页，设置模式里不再有这一项。
   assert.match(functionSource("AppSidebar"), /const general: SideEntry\[\] = \[\n\s*\{ key: "home", route: "home", label: t\("首页"\), icon: House, match: \["home"\] \},/);
-  assert.match(app, /case "home":\n\s*loads\.push\(refreshAds\(true\)\);/);
   assert.doesNotMatch(text.slice(text.indexOf("const settingsModeRoutes"), text.indexOf("const customizeRoutes")), /"recommendations"/);
   const home = functionSource("HomeScreen");
-  // 首页不能全是广告：先是 Agent 双卡状态与薄型概览条，再是精选推荐和更多赞助商。
-  const order = ['title={t("状态")}', 'className="home-metrics"', 'title={t("精选推荐")}', 'title={t("更多赞助商")}'].map((needle) => home.indexOf(needle));
+  const order = ['title={t("状态")}', 'className="home-metrics"'].map((needle) => home.indexOf(needle));
   assert.ok(order.every((index, position) => index > 0 && (position === 0 || index > order[position - 1])), String(order));
   assert.match(home, /className="home-agent-grid"/);
   assert.match(home, /const gatewayInUse = connected\.size > 0;/);
@@ -455,21 +453,7 @@ test("首页：状态、精选推荐、其他赞助商、常用入口；广告�
   assert.match(home, /onClick=\{\(\) => onOpenAgent\("codex", "relay"\)\}/);
   assert.doesNotMatch(home, /route: "gatewayProviders"/);
   assert.match(app, /onOpenAgent=\{\(agent, destination\) => void switchTool\(agent, destination \?\? agentEntryRoute\(agent\)\)\}/);
-  // 推荐：置顶位不管几个都上横幅（单条左图右文、多条均分列排）；推荐池的赞助商不能上横幅；其他赞助商全部列出不折叠；同一家去重。卡片上不再单独标「推广」，赞助性质由这一节标题旁的说明交代。
-  assert.match(home, /const heroes = topAds;/);
-  assert.match(home, /const rest = adPool\.filter\(\(ad\) => ad\.type === "sponsor"\);/);
-  assert.match(home, /data-single=\{heroes\.length === 1 \|\| undefined\}/);
-  assert.match(home, /gridTemplateColumns: `repeat\(\$\{heroes\.length\}, minmax\(0, 1fr\)\)`/);
-  assert.match(home, /\{rest\.map\(\(ad\) => \(/);
-  assert.doesNotMatch(home, /showAllAds|rest\.slice\(0, 3\)/);
-  assert.match(home, /!topIdentities\.has\(adIdentity\(ad\)\)/);
-  assert.match(home, /\.filter\(\(ad\) => ad\.type === "sponsor"\)/);
-  assert.doesNotMatch(home, /t\("推广"\)/);
-  assert.match(home, /<span>\{t\("赞助商推荐：支持 Codex\+\+ 的服务"\)\}<\/span>/);
-  // 精选卡片不用 button：旧版 WebKit 里 button 做网格项会被大图撑宽、整页错位。
-  assert.match(home, /<div\n\s*className="home-hero"/);
-  assert.doesNotMatch(home, /<button[^>]*className="home-hero"/);
-  assert.match(functionSource("featuredAds"), /filter\(\(ad\) => !isExpiredAd\(ad\)\)/);
+  assert.doesNotMatch(home, /home-sponsor|home-hero|featuredAds|refreshAds/);
 });
 
 test("Codex 经本地服务：沿用上次接入设置（「共享」分页里选的那家换成默认模型），切回直连先预览还原", () => {

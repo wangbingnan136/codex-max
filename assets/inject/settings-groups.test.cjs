@@ -192,5 +192,5 @@ test("左栏按区插小标题（照原生的「个人 / 集成 / 编码」）�
   const html = h.renderNav();
   const sequence = [...html.matchAll(/codex-plus-page-nav-section-title" role="presentation">([^<]+)<|data-codex-plus-settings-nav="([^"]+)"/g)]
     .map((m) => m[1] ? `#${m[1]}` : m[2]);
-  assert.deepEqual(sequence, ["#页面", "#通用", "core", "plugins", "#拓展", `ext-section:${section.id}`, "ext-menu", "#其他", "tools"]);
+  assert.deepEqual(sequence, ["#通用", "core", "plugins", "#拓展", `ext-section:${section.id}`, "ext-menu", "#其他", "tools"]);
 });

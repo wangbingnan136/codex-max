@@ -542,7 +542,7 @@ export const EN_PLAIN: Record<string, string> = {
   "接入": "Connect",
   "精选推荐": "Featured",
   "更多推荐": "More",
-  "赞助商推荐：支持 Codex++ 的服务": "Sponsors: services that support Codex++",
+  "Codex 的运行状态与快捷入口": "Codex status and shortcuts",
   "Codex 正由 Codex++ 本地服务接管": "Codex is managed by the Codex++ local service",
   "Clash TUN、代理环境变量、.env 文件都正常": "Clash TUN, proxy environment variables and .env are all fine",
   "中转站环境检测": "Relay environment check",

@@ -1,5 +1,5 @@
 // Codex 统一供应商列表的纯函数：直连供应商和共享供应商合成一份，直连 / 聚合两种模式共用。
-// 管理器「连接与供应商」页和 Codex 里的供应商页（经 42 分片打包，scripts/assemble-provider-editing.mjs）用同一份规则。
+// 管理器「连接与供应商」页和 Codex 里的供应商页用同一份规则。
 import type { RelayProfile } from "./app-types";
 import { providerEnabled, quotaSupported, type GatewayPoolEntry } from "./gateway-model.ts";
 

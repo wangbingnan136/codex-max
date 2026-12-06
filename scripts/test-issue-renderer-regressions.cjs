@@ -13,7 +13,7 @@ function extract(source, name) {
 }
 
 async function diagnostics() {
-  const source = shard('60-plugin-marketplace.js');
+  const source = shard('60-session-runtime.js');
   for (const mode of ['success', 'rejected', 'failed-status', 'throw', 'absent', 'beacon-failed']) {
     const calls = { bridge: 0, beacon: 0, fetch: 0 };
     const scope = {

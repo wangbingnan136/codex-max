@@ -654,86 +654,68 @@ fn current_controls_prefer_thread_settings() {
     assert_eq!(current_controls(&fresh)["collaborationMode"], "default");
 }
 
-/// 管理器命令与 Codex 页面（bridge `/remote-control`）共用一份分发；bridge 只在管理器进程里放行。
+/// 管理器远程控制页的动作分发：参数校验与配对/设备操作。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn codex_page_bridge_route_shares_the_manager_dispatch() {
-    use codex_plus_core::remote_control::{bridge_route, dispatch, mark_hosted_by_this_process};
+async fn remote_control_dispatch_validates_actions() {
+    use codex_plus_core::remote_control::dispatch;
     let _guard = crate::common::global_state_lock();
     let _temp = TempState::new();
 
-    // 管理器还没标记托管时（例如 bridge 跑在别的进程）不能在这里起服务。
-    // 托管标记是进程级的：同进程里别的用例先标记过就跳过这一步。
-    if let Err(error) = bridge_route(&json!({ "action": "status" })) {
-        assert!(error.to_string().contains("管理器未运行"), "{error}");
-    }
-    mark_hosted_by_this_process();
-
-    let status = bridge_route(&json!({ "action": "status" })).unwrap();
-    assert_eq!(status["status"], "ok", "bridge 回包带 status: ok");
+    let status = dispatch("status", &json!({})).unwrap();
     assert_eq!(status["enabled"], false);
     assert_eq!(status["lan"]["enabled"], false);
     assert_eq!(status["devices"], json!([]));
-    assert_eq!(bridge_route(&json!({})).unwrap()["status"], "ok", "缺省动作是 status");
 
     assert!(dispatch("nope", &json!({})).unwrap_err().to_string().contains("未知操作"));
     assert!(dispatch("setDeviceRole", &json!({ "id": "x" })).unwrap_err().to_string().contains("role"), "缺参数要报出参数名");
     assert!(dispatch("startPairing", &json!({ "role": "full" })).unwrap_err().to_string().contains("局域网"), "没开局域网不能配对");
     assert!(dispatch("startPairing", &json!({ "role": "root" })).is_err(), "未知权限");
     assert!(dispatch("revokeDevice", &json!({ "id": "missing" })).is_err());
-    let cancelled = bridge_route(&json!({ "action": "cancelPairing" })).unwrap();
+    let cancelled = dispatch("cancelPairing", &json!({})).unwrap();
     assert_eq!(cancelled["pairing"], Value::Null);
 }
 
-/// Codex 远程控制页的「钉钉与飞书通知」（bridge `/remote-control/robots`）：与管理器共用一份分发，
-/// 只在管理器进程里放行；Webhook 和密钥读不回来；平台、地址、配置格式不对时整体拒绝。
+/// 管理器「钉钉与飞书通知」的动作分发：Webhook 和密钥读不回来；平台、地址、配置格式不对时整体拒绝。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn codex_page_robot_route_shares_the_manager_dispatch() {
-    use codex_plus_core::remote_control::{mark_hosted_by_this_process, robots_bridge_route};
+async fn chat_robot_dispatch_validates_and_redacts() {
+    use codex_plus_core::remote_control::chat_notifications::{dispatch, Provider, Update};
     let _guard = crate::common::global_state_lock();
     let _temp = TempState::new();
 
-    // 托管标记是进程级的：同进程里别的用例先标记过就跳过这一步。
-    if let Err(error) = robots_bridge_route(&json!({ "action": "status" })).await {
-        assert!(error.to_string().contains("管理器未运行"), "{error}");
+    async fn run(action: &str, provider: Option<Value>, update: Option<Value>) -> anyhow::Result<Value> {
+        let provider: Option<Provider> = provider.map(serde_json::from_value).transpose()?;
+        let update: Option<Update> = update.map(serde_json::from_value).transpose()?;
+        dispatch(action, provider, update).await
     }
-    mark_hosted_by_this_process();
 
-    let status = robots_bridge_route(&json!({})).await.unwrap();
-    assert_eq!(status["status"], "ok", "缺省动作是 status，回包带 status: ok");
+    let status = run("status", None, None).await.unwrap();
     assert_eq!(status["dingtalk"]["hasWebhook"], false);
 
-    let saved = robots_bridge_route(&json!({
-        "action": "save",
-        "provider": "dingtalk",
-        "update": {
-            "webhook": "https://oapi.dingtalk.com/robot/send?access_token=fixture-token",
-            "secret": "SECfixture",
-            "linkNetwork": "none",
-            "enabled": true
-        }
-    }))
-    .await
-    .unwrap();
+    let saved = run("save", Some(json!("dingtalk")), Some(json!({
+        "webhook": "https://oapi.dingtalk.com/robot/send?access_token=fixture-token",
+        "secret": "fixture-secret",
+        "linkNetwork": "none",
+        "enabled": true
+    }))).await.unwrap();
     assert_eq!(saved["dingtalk"]["hasWebhook"], true);
     assert_eq!(saved["dingtalk"]["hasSecret"], true);
     assert_eq!(saved["dingtalk"]["enabled"], true);
     assert_eq!(saved["dingtalk"]["linkNetwork"], "none");
     let text = saved.to_string();
-    assert!(!text.contains("fixture-token") && !text.contains("SECfixture"), "Webhook 和密钥读不回来：{saved}");
+    assert!(!text.contains("fixture-token") && !text.contains("fixture-secret"), "Webhook 和密钥读不回来：{saved}");
 
-    for (payload, needle) in [
-        (json!({ "action": "save", "provider": "dingtalk", "update": { "webhook": "https://evil.example/robot/send?access_token=x" } }), "Webhook"),
-        (json!({ "action": "save", "provider": "wechat", "update": {} }), "不支持的机器人平台"),
-        (json!({ "action": "save", "provider": "feishu", "update": { "url": "x" } }), "机器人配置格式不对"),
-        (json!({ "action": "save", "provider": "feishu" }), "缺少机器人配置"),
-        (json!({ "action": "nope" }), "不支持的机器人操作"),
+    for (provider, update, needle) in [
+        (Some(json!("dingtalk")), Some(json!({ "webhook": "https://evil.example/robot/send?access_token=x" })), "完整 HTTPS Webhook"),
+        (Some(json!("wechat")), Some(json!({})), "wechat"),
+        (Some(json!("feishu")), None, "缺少机器人配置"),
+        (None, None, "不支持的机器人操作"),
     ] {
-        let error = robots_bridge_route(&payload).await.unwrap_err();
-        assert!(format!("{error:#}").contains(needle), "{payload}: {error:#}");
+        let error = run("save", provider, update).await.unwrap_err();
+        assert!(format!("{error:#}").contains(needle), "{error:#}");
     }
-    assert_eq!(robots_bridge_route(&json!({ "action": "status" })).await.unwrap()["dingtalk"]["enabled"], true, "被拒的改动不动原配置");
+    assert_eq!(run("status", None, None).await.unwrap()["dingtalk"]["enabled"], true, "被拒的改动不动原配置");
 
-    let cleared = robots_bridge_route(&json!({ "action": "clear", "provider": "dingtalk" })).await.unwrap();
+    let cleared = run("clear", Some(json!("dingtalk")), None).await.unwrap();
     assert_eq!(cleared["dingtalk"]["hasWebhook"], false);
     assert_eq!(cleared["dingtalk"]["enabled"], false);
 }

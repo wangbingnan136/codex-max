@@ -82,7 +82,6 @@ export type BackendSettings = {
   hiddenSidebarAgents?: string[];
   threadModelFollowSwitchEnabled?: boolean;
   /** 非官方登录时保留本地项目（#2947 / #3018）：启动前挪走 Codex 的账号隔离容器，切回官方登录时放回。 */
-  keepProjectsWithoutAccount?: boolean;
   /** 纯 API Key 解锁 ChatGPT 登录专属入口：本地 ChatGPT 兼容服务 + 改写 ~/.codex，关闭时还原。 */
   chatgptCompatEnabled?: boolean;
   /** 本地账号显示的名字、用户名、邮箱；留空用默认值。 */
@@ -103,9 +102,6 @@ export type BackendSettings = {
   relayProfilesEnabled: boolean;
   localConfigProviderImported: boolean;
   enhancementsEnabled: boolean;
-  codexAppStandaloneQuotaUnlock: boolean;
-  codexAppPluginMarketplaceUnlock: boolean;
-  codexAppModelWhitelistUnlock: boolean;
   codexAppSessionDelete: boolean;
   codexAppSessionDeleteSkipConfirm: boolean;
   codexAppSideChatSave: boolean;
@@ -118,21 +114,13 @@ export type BackendSettings = {
   codexAppThreadScrollRestore: boolean;
   codexAppHistoryTurnRecovery: boolean;
   codexAppNativeMenuPlacement: boolean;
-  codexAppNativeBrowserRequireIdentification: boolean;
-  codexAppNativeFastUnlock: boolean;
   /** 原生输入预测（实验）：自定义 API 的本机对话使用 Codex 自带的灰字预测与 Tab 接受，默认关。 */
   /** 第三方模型回答完自动折叠过程（本地代理补阶段标记），默认关。 */
   codexAppThirdPartyReasoningCollapse: boolean;
   /** 拿不到远程功能开关（国内网络）时补开「替我审批」入口（#2817），默认关。 */
-  codexAppOfflineAutoReview: boolean;
-  /** Statsig 界面增强：隐藏升级推销、放宽网络超时、补开记忆，默认关。 */
-  codexAppStatsigOverrides: boolean;
-  /** Statsig 开关逐项覆盖（Codex 页面 Feature Lab 里改）：开关 ID → "on" / "off" / "native"。管理器只原样保留。 */
-  codexAppStatsigGateOverrides?: Record<string, "on" | "off" | "native">;
   /** Codex App 和 CLI 已经经过本地代理的请求按上报用量判断压缩，默认关。 */
   codexAppReportedUsageCompaction: boolean;
   /** 纯 API Key 模式启动 Codex 前把 Work 视图写回 Codex，避开 Work browser access 报错。 */
-  codexAppDisableWorkView: boolean;
   /** 启动 Codex 时透传 CODEX_APP_SERVER_FORCE_CLI=1，跳过云会话连接（#3435）。 */
   codexAppSkipCloudSession: boolean;
   /** 协议代理内部自动重试（与 Rust `protocol_proxy_auto_retry` 对应）。 */
@@ -152,7 +140,6 @@ export type BackendSettings = {
   upstreamStreamHeaderTimeoutSecs: number | null;
   codexAppCapacityAutoRetry: boolean;
   codexAppTurnRewind: boolean;
-  codexGoalsEnabled: boolean;
   weixinConnectEnabled: boolean;
   weixinConnectBaseUrl: string;
   weixinConnectToken: string;
@@ -783,26 +770,6 @@ export type UpdateResult = CommandResult<{
 /** 后台下载更新的状态：只下载、不安装。 */
 export type UpdateDownloadState = { version: string; state: "downloading" | "ready" | "failed"; percent: number | null; message?: string };
 
-export type AdItem = {
-  id?: string;
-  type: "sponsor" | "normal" | string;
-  title: string;
-  description: string;
-  url: string;
-  image?: string;
-  highlights?: string[];
-  expires_at?: string;
-};
-
-export type AdsResult = CommandResult<{
-  version: number;
-  ads: AdItem[];
-  /// 兼容旧数据和旧管理端消费者的首条置顶赞助位。
-  topAd?: AdItem;
-  /// 独立置顶赞助位列表，供概览横幅轮播。
-  topAds?: AdItem[];
-}>;
-
 export type ScriptMarketItem = {
   id: string;
   name: string;
@@ -883,7 +850,6 @@ export type Actions = {
   importMagpieProviders: (ids: string[]) => Promise<void>;
   refreshLiveContextEntries: () => Promise<LiveContextEntriesResult | null>;
   syncLiveContextEntries: (settings: BackendSettings, silent?: boolean) => Promise<LiveContextEntriesResult | null>;
-  refreshAds: () => Promise<void>;
   refreshScriptMarket: (silent?: boolean, preserveRuntime?: boolean, force?: boolean) => Promise<void>;
   refreshUserScriptInventory: () => Promise<SettingsResult | null>;
   reloadUserScripts: () => Promise<void>;

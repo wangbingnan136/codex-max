@@ -100,19 +100,7 @@ jobs:
         working-directory: apps/codex-plus-manager
         run: npm test
 
-      - name: Native Fast regression tests
-        if: matrix.run_tests
-        run: >-
-          node --test
-          assets/inject/native-fast-unlock.test.cjs
-          assets/inject/native-fast-module.test.cjs
-          assets/inject/native-fast-settings.test.cjs
-          assets/inject/native-fast-rspack.test.cjs
-          scripts/tests/check-native-fast.test.cjs
 
-      - name: Check native browser inspector bundle
-        if: matrix.run_tests
-        run: node scripts/assemble-native-browser-inspector.mjs --check
 
       - name: TypeScript check
         if: matrix.run_tests
@@ -246,18 +234,6 @@ jobs:
         working-directory: apps/codex-plus-manager
         run: npm ci
 
-      - name: Native Fast regression tests
-        run: >-
-          node --test
-          assets/inject/native-fast-unlock.test.cjs
-          assets/inject/native-fast-module.test.cjs
-          assets/inject/native-fast-settings.test.cjs
-          assets/inject/native-fast-rspack.test.cjs
-          scripts/tests/check-native-fast.test.cjs
-
-      - name: Check native browser inspector bundle
-        run: node scripts/assemble-native-browser-inspector.mjs --check
-
       - name: Build frontend
         working-directory: apps/codex-plus-manager
         run: npm run vite:build
@@ -371,18 +347,6 @@ jobs:
       - name: Frontend tests
         working-directory: apps/codex-plus-manager
         run: npm test
-
-      - name: Native Fast regression tests
-        run: >-
-          node --test
-          assets/inject/native-fast-unlock.test.cjs
-          assets/inject/native-fast-module.test.cjs
-          assets/inject/native-fast-settings.test.cjs
-          assets/inject/native-fast-rspack.test.cjs
-          scripts/tests/check-native-fast.test.cjs
-
-      - name: Check native browser inspector bundle
-        run: node scripts/assemble-native-browser-inspector.mjs --check
 
       - name: TypeScript check
         working-directory: apps/codex-plus-manager

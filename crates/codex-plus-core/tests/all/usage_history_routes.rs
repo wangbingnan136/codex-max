@@ -63,9 +63,6 @@ impl BridgeRuntimeService for UnusedRuntime {
     async fn codex_model_catalog(&self) -> anyhow::Result<Value> {
         panic!("runtime called")
     }
-    async fn ads(&self) -> anyhow::Result<Value> {
-        panic!("runtime called")
-    }
 }
 
 #[derive(Default)]

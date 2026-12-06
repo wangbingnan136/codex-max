@@ -65,23 +65,15 @@ pub fn mask_settings_with(mut settings: BackendSettings, replaced: &BTreeSet<Str
 
 /// Rust 侧生效的内置拓展：id → 对应的设置项。页面侧的内置拓展由页面运行时卸下，不在这里。
 pub const RUST_SIDE_BUILTINS: &[&str] = &[
-    "native-browser-identification",
-    "model-whitelist-unlock",
-    "native-fast-unlock",
     "reported-usage-compaction",
     "reasoning-collapse",
-    "disable-work-view",
     "history-turn-recovery",
 ];
 
 fn switch_off(settings: &mut BackendSettings, id: &str) {
     match id {
-        "native-browser-identification" => settings.codex_app_native_browser_require_identification = false,
-        "model-whitelist-unlock" => settings.codex_app_model_whitelist_unlock = false,
-        "native-fast-unlock" => settings.codex_app_native_fast_unlock = false,
         "reported-usage-compaction" => settings.codex_app_reported_usage_compaction = false,
         "reasoning-collapse" => settings.codex_app_third_party_reasoning_collapse = false,
-        "disable-work-view" => settings.codex_app_disable_work_view = false,
         "history-turn-recovery" => settings.codex_app_history_turn_recovery = false,
         _ => {}
     }

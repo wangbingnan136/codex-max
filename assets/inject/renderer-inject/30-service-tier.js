@@ -66,10 +66,6 @@
     if (relayMode === "pureApi") return "custom";
     return String(
       codexPlusBackendSettings.activeRelayCodexProvider
-      || codexModelCatalog?.codex_model_provider
-      || codexModelCatalog?.codexModelProvider
-      || codexModelCatalog?.model_provider
-      || codexModelCatalog?.modelProvider
       || (String(profile?.relayMode || "") === "pureApi" ? "custom" : "")
       || ""
     ).trim();
@@ -1629,14 +1625,6 @@
       if (typeof initializeCodexGatewayBaseline === "function") {
         void initializeCodexGatewayBaseline(codexGatewayRecoveryEnabled());
       }
-      if (typeof refreshCodexModelCatalogForSettings === "function") {
-        refreshCodexModelCatalogForSettings(previousSettings, codexPlusBackendSettings);
-      }
-      globalThis.window?.__codexPlusNativeFastUnlock?.runtime?.update?.({
-        enhancementsEnabled: codexPlusBackendSettings.enhancementsEnabled !== false,
-        codexAppNativeFastUnlock: codexPlusBackendSettings.codexAppNativeFastUnlock === true,
-        nativeFastLocalApiConfigured: codexPlusBackendSettings.nativeFastLocalApiConfigured === true,
-      });
     } catch (_) {
       return false;
     }

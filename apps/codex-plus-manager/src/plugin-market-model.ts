@@ -57,7 +57,7 @@ export type MarketShelf = { slug: string; title: string; plugins: MarketPlugin[]
 const shelfKey = (text: string) => text.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 /**
- * 按官方目录分组，和 Codex 插件页的排法一致（62-plugin-market-adapter 的 codexPlusPluginNativeArrange）：
+ * 按官方目录分组，和 Codex 插件页的排法一致：
  * 合集照列成员；分类里一个插件只列一次；目录没列到的按包里的分类归组，认不出的进「其他」。
  * 没有分组的旧索引返回空，页面直接平铺。
  */

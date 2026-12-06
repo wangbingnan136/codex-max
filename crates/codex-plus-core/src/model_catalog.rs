@@ -1710,7 +1710,7 @@ pub fn payload_model_modalities(
     modalities
 }
 
-/// 把这次拉到的模态记进对应的网关供应商（`provider_page` / 管理器「从上游获取」都会走到这里）。
+/// 把这次拉到的模态记进对应的网关供应商（管理器「从上游获取」会走到这里）。
 /// 没有同名供应商、或者上游没给模态时什么都不写。
 fn remember_upstream_modalities(profile: &RelayProfile, payload: &Value) {
     let modalities = payload_model_modalities(payload);

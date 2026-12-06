@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use codex_plus_core::app_paths::{
     build_codex_executable, codex_app_version, derive_packaged_app_user_model_id,
     find_bundled_codex_cli, find_latest_codex_app_dir, find_latest_codex_app_dir_from_roots,
-    find_linux_codex_app, find_macos_codex_app, normalize_codex_app_path,
+    find_macos_codex_app, normalize_codex_app_path,
     resolve_codex_app_dir_with_saved, user_data_candidates_from,
 };
 use codex_plus_core::launcher::{
@@ -1225,7 +1225,6 @@ async fn launch_lifecycle_runs_enabled_maintenance_without_applying_relay_profil
         .with_settings(BackendSettings {
             provider_sync_enabled: true,
             relay_profiles_enabled: true,
-            codex_app_plugin_marketplace_unlock: true,
             ..BackendSettings::default()
         })
         .with_launch_result(CodexLaunch::Process {
@@ -1276,65 +1275,6 @@ async fn launch_lifecycle_runs_enabled_maintenance_without_applying_relay_profil
             .as_deref(),
         Some(app_dir.to_string_lossy().as_ref())
     );
-}
-
-#[tokio::test]
-async fn native_module_reload_runs_only_after_successful_opt_in_launch_injection() {
-    let _state = crate::common::IsolatedTestState::new();
-    // Fast 需要一次启动重载；关着时不碰页面。
-    for (enhancements, native_fast, injection_ok) in [
-        (true, true, true),
-        (true, false, true),
-        (false, true, true),
-        (true, false, false),
-    ] {
-        let temp = tempfile::tempdir().unwrap();
-        let app_dir = temp.path().join("Codex.app");
-        std::fs::create_dir_all(&app_dir).unwrap();
-        let events = Arc::new(Mutex::new(Vec::<String>::new()));
-        let mut hooks = FakeHooks::new(events.clone()).with_settings(BackendSettings {
-            enhancements_enabled: enhancements,
-            codex_app_native_fast_unlock: native_fast,
-            relay_profiles_enabled: false,
-            ..BackendSettings::default()
-        });
-        if !injection_ok {
-            hooks = hooks.with_inject_error("fixture injection unavailable");
-        }
-        let handle = launch_and_inject_with_hooks(
-            LaunchOptions {
-                app_dir: Some(app_dir),
-                debug_port: 9229,
-                helper_port: 57321,
-                status_store: StatusStore::new(temp.path().join("status.json")),
-                ..Default::default()
-            },
-            &hooks,
-        )
-        .await
-        .unwrap();
-        handle.wait_for_codex_exit().await.unwrap();
-        let events = events.lock().unwrap();
-        let reload = events.iter().position(|event| event == "native-modules:9229");
-        assert_eq!(
-            reload.is_some(),
-            enhancements && native_fast && injection_ok
-        );
-        if let Some(reload) = reload {
-            let injection = events
-                .iter()
-                .position(|event| event == "inject:9229:57321")
-                .unwrap();
-            assert!(injection < reload);
-            assert_eq!(
-                events
-                    .iter()
-                    .filter(|event| *event == "native-modules:9229")
-                    .count(),
-                1
-            );
-        }
-    }
 }
 
 #[tokio::test]
@@ -2519,132 +2459,6 @@ async fn degraded_packaged_launch_captures_identity_before_monitoring_and_keeps_
 }
 
 #[tokio::test]
-async fn standalone_quota_unlock_disabled_does_not_connect_to_cdp() {
-    let _state = crate::common::IsolatedTestState::new();
-    let temp = tempfile::tempdir().unwrap();
-    let app_dir = temp.path().join("Codex.app");
-    std::fs::create_dir_all(&app_dir).unwrap();
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .unwrap();
-    let hooks = FakeHooks::new(Arc::new(Mutex::new(Vec::new()))).with_settings(BackendSettings {
-        enhancements_enabled: false,
-        codex_app_standalone_quota_unlock: false,
-        provider_sync_enabled: false,
-        ..BackendSettings::default()
-    });
-    let handle = launch_and_inject_with_hooks(
-        LaunchOptions {
-            app_dir: Some(app_dir),
-            debug_port: listener.local_addr().unwrap().port(),
-            status_store: StatusStore::new(temp.path().join("status.json")),
-            ..LaunchOptions::default()
-        },
-        &hooks,
-    )
-    .await
-    .unwrap();
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(100), listener.accept())
-            .await
-            .is_err()
-    );
-    handle.wait_for_codex_exit().await.unwrap();
-}
-
-#[tokio::test]
-async fn isolated_quota_gate_is_not_started_when_status_save_fails() {
-    let _state = crate::common::IsolatedTestState::new();
-    let temp = tempfile::tempdir().unwrap();
-    let app_dir = temp.path().join("Codex.app");
-    std::fs::create_dir_all(&app_dir).unwrap();
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .unwrap();
-    let hooks = FakeHooks::new(Arc::new(Mutex::new(Vec::new()))).with_settings(BackendSettings {
-        enhancements_enabled: false,
-        codex_app_standalone_quota_unlock: true,
-        provider_sync_enabled: false,
-        ..BackendSettings::default()
-    });
-    let result = launch_and_inject_with_hooks(
-        LaunchOptions {
-            app_dir: Some(app_dir),
-            debug_port: listener.local_addr().unwrap().port(),
-            status_store: StatusStore::new(temp.path().join("unwritable/status.json")),
-            ..LaunchOptions::default()
-        },
-        &hooks,
-    );
-    std::fs::write(temp.path().join("unwritable"), "not a directory").unwrap();
-    assert!(result.await.is_err());
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(100), listener.accept(),)
-            .await
-            .is_err()
-    );
-}
-
-#[tokio::test]
-async fn isolated_quota_gate_stops_on_exit_monitor_error_and_explicit_restart() {
-    let _state = crate::common::IsolatedTestState::new();
-    use tokio::io::AsyncReadExt;
-    for (wait_error, explicit_stop) in [(false, false), (true, false), (false, true)] {
-        let temp = tempfile::tempdir().unwrap();
-        let app_dir = temp.path().join("Codex.app");
-        std::fs::create_dir_all(&app_dir).unwrap();
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .unwrap();
-        let debug_port = listener.local_addr().unwrap().port();
-        let events = Arc::new(Mutex::new(Vec::new()));
-        let mut hooks = FakeHooks::new(events).with_settings(BackendSettings {
-            enhancements_enabled: false,
-            codex_app_standalone_quota_unlock: true,
-            provider_sync_enabled: false,
-            ..BackendSettings::default()
-        });
-        hooks.wait_error = wait_error;
-        let handle = launch_and_inject_with_hooks(
-            LaunchOptions {
-                app_dir: Some(app_dir),
-                debug_port,
-                status_store: StatusStore::new(temp.path().join("latest-status.json")),
-                ..LaunchOptions::default()
-            },
-            &hooks,
-        )
-        .await
-        .unwrap();
-        let (mut stream, _) =
-            tokio::time::timeout(std::time::Duration::from_secs(2), listener.accept())
-                .await
-                .unwrap()
-                .unwrap();
-        let mut buffer = [0; 2048];
-        stream.read(&mut buffer).await.unwrap();
-        if explicit_stop {
-            handle.stop_isolated_api_quota_gate().await;
-        } else {
-            assert_eq!(handle.wait_for_codex_exit().await.is_err(), wait_error);
-        }
-        // 同一端口仍被保留，旧会话不允许再探测或注入它。
-        assert_eq!(
-            tokio::time::timeout(std::time::Duration::from_secs(1), stream.read(&mut buffer),)
-                .await
-                .unwrap()
-                .unwrap(),
-            0
-        );
-        assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(550), listener.accept(),)
-                .await
-                .is_err()
-        );
-    }
-}
-
-#[tokio::test]
 async fn proxy_only_packaged_launch_captures_identity_without_attempting_renderer_injection() {
     let _state = crate::common::IsolatedTestState::new();
     let temp = tempfile::tempdir().unwrap();
@@ -2766,61 +2580,6 @@ async fn default_launch_hooks_provider_sync_enabled_returns_explicit_error() {
             .to_string()
             .contains("provider sync requires launcher hooks")
     );
-}
-
-#[tokio::test]
-async fn native_browser_lifecycle_uses_one_settings_snapshot_and_stops_on_success_or_failure() {
-    let _state = crate::common::IsolatedTestState::new();
-    for fail in [false, true] {
-        let temp = tempfile::tempdir().unwrap();
-        let app_dir = temp.path().join("Codex.app");
-        std::fs::create_dir(&app_dir).unwrap();
-        let events = Arc::new(Mutex::new(Vec::new()));
-        let settings = BackendSettings {
-            codex_app_native_browser_require_identification: true,
-            provider_sync_enabled: false,
-            ..BackendSettings::default()
-        };
-        let mut hooks = FakeHooks::new(events.clone()).with_settings(settings);
-        if fail {
-            hooks = hooks.with_launch_error("fixture launch failure");
-        }
-        let result = launch_and_inject_with_hooks(
-            LaunchOptions {
-                app_dir: Some(app_dir),
-                status_store: StatusStore::new(temp.path().join("status.json")),
-                ..LaunchOptions::default()
-            },
-            &hooks,
-        )
-        .await;
-        if fail {
-            assert!(result.is_err());
-        } else {
-            result.unwrap().wait_for_codex_exit().await.unwrap();
-        }
-        let events = events.lock().unwrap();
-        assert_eq!(
-            events
-                .iter()
-                .filter(|event| *event == "load-settings")
-                .count(),
-            1
-        );
-        let start = events
-            .iter()
-            .position(|event| event == "native-browser:start:true")
-            .unwrap();
-        let launch = events
-            .iter()
-            .position(|event| event == "launch:9229")
-            .unwrap();
-        let stop = events
-            .iter()
-            .position(|event| event == "native-browser:stop")
-            .unwrap();
-        assert!(start < launch && launch < stop);
-    }
 }
 
 #[tokio::test]
@@ -2994,24 +2753,6 @@ impl LaunchHooks for FakeHooks {
         Ok(self.settings.clone())
     }
 
-    async fn start_native_browser_compatibility(&self, settings: &BackendSettings) {
-        if settings.codex_app_native_browser_require_identification {
-            self.event(format!(
-                "native-browser:start:{}",
-                settings.enhancements_enabled
-            ));
-        }
-    }
-
-    async fn stop_native_browser_compatibility(&self) {
-        if self
-            .settings
-            .codex_app_native_browser_require_identification
-        {
-            self.event("native-browser:stop");
-        }
-    }
-
     async fn run_provider_sync(&self) -> anyhow::Result<()> {
         self.event("provider-sync");
         if self.provider_sync_unsupported {
@@ -3120,11 +2861,6 @@ impl LaunchHooks for FakeHooks {
     async fn ensure_injection(&self, debug_port: u16, helper_port: u16, _app_dir: &Path) -> bool {
         self.event(format!("inject:{debug_port}:{helper_port}"));
         self.inject_error.is_none()
-    }
-
-    async fn apply_native_module_patches_on_launch(&self, debug_port: u16) -> anyhow::Result<()> {
-        self.event(format!("native-modules:{debug_port}"));
-        Ok(())
     }
 
     async fn capture_injected_launch_identity(&self, debug_port: u16) {

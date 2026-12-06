@@ -201,33 +201,4 @@ test("backend heartbeat checks immediately, then at five-second intervals", () =
   assert.equal(checks, 2);
 });
 
-test("heartbeat forces a native model catalog refresh only when its fingerprint changes", async () => {
-  const source = fragment("40-backend-settings.js");
-  const refreshes: boolean[] = [];
-  let fingerprint = "before";
-  let loaded = true;
-  const context: any = vm.createContext({
-    codexPlusBackendSettingsLoaded: true,
-    codexPlusBackendSettings: { modelCatalogFingerprint: fingerprint },
-    codexPlusSettings: () => ({ conversationView: false }),
-    syncOfficialUsagePolicy: () => {}, renderCodexPlusMenu: () => {},
-    syncCodexPlusBackendToggleButtons: () => {}, emitCodexPlusSettingsLoaded: () => {},
-    loadCodexModelCatalog: async (force: boolean) => { refreshes.push(force); },
-  });
-  context.loadBackendSettingsState = async () => {
-    if (loaded) context.codexPlusBackendSettings = { modelCatalogFingerprint: fingerprint };
-    return loaded;
-  };
-  vm.runInContext(source.slice(source.indexOf("  let syncBackendSettingsInFlight"), source.indexOf("  async function setBackendSetting(")), context);
-  await context.syncBackendSettingsFromHeartbeat();
-  assert.deepEqual(refreshes, []);
-  fingerprint = "after";
-  await context.syncBackendSettingsFromHeartbeat();
-  assert.deepEqual(refreshes, [true]);
-  await context.syncBackendSettingsFromHeartbeat();
-  assert.deepEqual(refreshes, [true]);
-  loaded = false;
-  fingerprint = "unavailable";
-  await context.syncBackendSettingsFromHeartbeat();
-  assert.deepEqual(refreshes, [true]);
-});
+

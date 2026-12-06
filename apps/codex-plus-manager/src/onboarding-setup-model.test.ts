@@ -2,18 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { hasCodexEnhancements, serializeSetupState, setupDirectState, shouldAutoOpenSetup, shouldShowSetup, type SetupRelayProfile, type SetupRelaySettings } from "./onboarding-setup-model.ts";
 
-test("仅启用拓展不能绕过增强总开关，独立额度解锁可单独使用", () => {
+test("仅启用拓展不能绕过增强总开关", () => {
   const config = {
-    settings: { enhancementsEnabled: false, codexAppStandaloneQuotaUnlock: false },
+    settings: { enhancementsEnabled: false },
     user_scripts: { enabled: true, skip_next_start: false, scripts: [{ enabled: true, status: "not_loaded", error: "" }] },
   };
   assert.equal(hasCodexEnhancements(null), false);
   assert.equal(hasCodexEnhancements(config), false);
   config.user_scripts.enabled = false;
   assert.equal(hasCodexEnhancements(config), false);
-  config.settings.codexAppStandaloneQuotaUnlock = true;
-  assert.equal(hasCodexEnhancements(config), true);
-  config.settings.codexAppStandaloneQuotaUnlock = false;
   config.settings.enhancementsEnabled = true;
   assert.equal(hasCodexEnhancements(config), true);
 });

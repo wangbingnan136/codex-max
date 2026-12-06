@@ -72,8 +72,4 @@ test("retired fast startup flags cannot change native fetch or Statsig initializ
   assert.equal(client.loadingStatus, "Loading");
   assert.deepEqual(unexpectedCalls, []);
   assert.doesNotMatch(source, /installCodexPlusFastStartup|__CODEX_PLUS_FAST_STARTUP__|__codexPlusFastStartup|statsigTimeoutMs/);
-  // 模型白名单仍依赖原生 Statsig 动态配置，与已撤下的启动超时无关。
-  assert.match(source, /function patchStatsigModelDynamicConfig\(/);
-  assert.match(source, /function patchStatsigModelWhitelist\(/);
-  assert.match(source, /patchStatsigModelWhitelist\(\);/);
 });

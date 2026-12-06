@@ -28,9 +28,7 @@ pub async fn chat_robot_request(
     rc::chat_notifications::dispatch(&action, provider, update).await.map_err(|error| error.to_string())
 }
 
-/// 管理器启动时：标记服务由本进程托管（Codex 页面经 bridge 操作时据此放行），
-/// 开关打开就把服务拉起来（后台线程，不拖慢窗口出现）。
+/// 管理器启动时：开关打开就把服务拉起来（后台线程，不拖慢窗口出现）。
 pub fn start_from_saved_state_in_background() {
-    rc::mark_hosted_by_this_process();
     std::thread::spawn(rc::start_from_saved_state);
 }

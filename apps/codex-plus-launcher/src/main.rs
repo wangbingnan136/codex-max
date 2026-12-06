@@ -626,7 +626,6 @@ struct LauncherHooks {
     data: Arc<LauncherDataService>,
     runtime: Arc<LauncherRuntimeService>,
     bridge_context: Arc<Mutex<Option<BridgeContext>>>,
-    browser_monitor: Arc<Mutex<Option<codex_plus_core::native_browser::BrowserMonitor>>>,
     index_repair_due: Arc<AtomicBool>,
     session_state: Option<Arc<Mutex<SessionState>>>,
 }
@@ -642,7 +641,6 @@ impl Default for LauncherHooks {
                 default_user_script_manager(),
             )),
             bridge_context: Arc::new(Mutex::new(None)),
-            browser_monitor: Arc::new(Mutex::new(None)),
             index_repair_due: Arc::new(AtomicBool::new(false)),
             session_state: None,
         }
@@ -756,7 +754,6 @@ async fn run_embedded_session(
             .await;
             mark_session_closing(hooks.session_state.as_ref().unwrap());
             hooks.core.stop_bridge_watchdog().await;
-            handle.stop_isolated_api_quota_gate().await;
             stopped_by_host = host_stop;
             result
         }
@@ -766,7 +763,6 @@ async fn run_embedded_session(
     // 启动中取消也要显式清理。不能依赖进程退出，否则 GUI 仍在时端口和系统浏览器会残留。
     mark_session_closing(hooks.session_state.as_ref().unwrap());
     hooks.shutdown_helper(options.helper_port).await;
-    hooks.stop_native_browser_compatibility().await;
     if stopped_by_host {
         let started_at_ms = hooks
             .session_state
@@ -1151,17 +1147,6 @@ async fn activate_existing_codex_app(options: &LaunchOptions) -> anyhow::Result<
             "Codex 已打开，原后台增强服务不可用，请重启 Codex++ 后重试。");
         wait_for_existing_bridge(launch.debug_port().unwrap_or(options.debug_port)).await?;
     }
-    if settings.native_model_modules_requested()
-        && let Ok(launch) = &launch_result
-        && let Err(error) = hooks
-            .apply_native_module_patches_on_launch(launch.debug_port().unwrap_or(options.debug_port))
-            .await
-    {
-        let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-            "launcher.native_module_patch_failed",
-            json!({"message": error.to_string(), "phase": "activate_existing"}),
-        );
-    }
     let process_ids = codex_plus_core::watcher::find_codex_processes();
     #[cfg(windows)]
     let activated = process_ids
@@ -1247,37 +1232,6 @@ impl LaunchHooks for LauncherHooks {
 
     async fn load_settings(&self) -> anyhow::Result<codex_plus_core::settings::BackendSettings> {
         self.core.load_settings().await
-    }
-
-    async fn start_native_browser_compatibility(
-        &self,
-        settings: &codex_plus_core::settings::BackendSettings,
-    ) {
-        let started = std::time::Instant::now();
-        let monitor = codex_plus_core::native_browser::start_monitor(
-            settings.enhancements_enabled
-                && settings.codex_app_native_browser_require_identification,
-        )
-        .await;
-        *self
-            .browser_monitor
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = monitor;
-        let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-            "launcher.startup_phase",
-            json!({"phase": "native_browser", "elapsed_ms": started.elapsed().as_millis()}),
-        );
-    }
-
-    async fn stop_native_browser_compatibility(&self) {
-        let monitor = self
-            .browser_monitor
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        if let Some(monitor) = monitor {
-            monitor.stop().await;
-        }
     }
 
     fn cleanup_unsupported_config(
@@ -1604,16 +1558,6 @@ impl LaunchHooks for LauncherHooks {
             return Ok(());
         }
         self.core.reload_for_extension_preloads(debug_port).await
-    }
-
-    async fn apply_native_module_patches_on_launch(&self, debug_port: u16) -> anyhow::Result<()> {
-        // 恢复后台服务只补回桥接，不刷新用户正在使用的页面。
-        if self.attach_only {
-            return Ok(());
-        }
-        self.core
-            .apply_native_module_patches_on_launch(debug_port)
-            .await
     }
 
     async fn capture_injected_launch_identity(&self, debug_port: u16) {
@@ -2043,11 +1987,6 @@ impl BridgeRuntimeService for LauncherRuntimeService {
         Ok(serde_json::json!({ "status": "ok", "started": started }))
     }
 
-    async fn set_thread_goal_in_owner(&self, payload: Value) -> anyhow::Result<Value> {
-        let debug_port = *self.debug_port.lock().unwrap();
-        codex_plus_core::native_thread_goal::set_in_owner(debug_port, payload).await
-    }
-
     async fn script_market_list(&self) -> anyhow::Result<Value> {
         codex_plus_core::script_market::list_market_scripts(&self.user_scripts).await
     }
@@ -2113,10 +2052,6 @@ impl BridgeRuntimeService for LauncherRuntimeService {
 
     async fn codex_model_catalog(&self) -> anyhow::Result<Value> {
         Ok(codex_plus_core::model_catalog::read_codex_model_catalog().await)
-    }
-
-    async fn ads(&self) -> anyhow::Result<Value> {
-        codex_plus_core::ads::fetch_ad_list().await
     }
 }
 
@@ -2364,13 +2299,6 @@ mod tests {
         assert!(
             body.contains("wait_for_session_exit_or_stop(handle.wait_for_codex_exit(), &mut stop)")
         );
-        let quota_stop = body
-            .find("handle.stop_isolated_api_quota_gate().await")
-            .unwrap();
-        let helper_stop = body
-            .find("hooks.shutdown_helper(options.helper_port).await")
-            .unwrap();
-        assert!(quota_stop < helper_stop);
         let launch_start = source.find("async fn launcher_session(").unwrap();
         let launch_end = source[launch_start..]
             .find("async fn activate_and_write_running_status(")
@@ -3218,31 +3146,6 @@ mod tests {
         *NAVIGATION_HANDLER.get().unwrap().lock().unwrap() = None;
     }
 
-    #[tokio::test]
-    async fn thread_goal_uses_the_launchers_current_instance_port() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let server = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut request = vec![0; 4096];
-            let length = stream.read(&mut request).await.unwrap();
-            assert!(String::from_utf8_lossy(&request[..length]).starts_with("GET /json "));
-            stream.write_all(
-                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]"
-            ).await.unwrap();
-        });
-        let runtime = LauncherRuntimeService::new(1, default_user_script_manager());
-        runtime.set_debug_port(port);
-        let result = runtime.set_thread_goal_in_owner(json!({
-            "hostId": "local", "threadId": "synthetic-thread", "requestId": "test-request",
-            "params": { "objective": "synthetic objective" }
-        })).await;
-        let served = tokio::time::timeout(std::time::Duration::from_secs(3), server).await;
-        assert!(served.unwrap().is_ok());
-        assert_eq!(result.unwrap_err().to_string(), "会话所在窗口暂不可用，请稍后重试设置目标");
-    }
-
     #[test]
     fn existing_launcher_path_drains_pending_remote_control_recovery_before_activation() {
         let source = include_str!("main.rs");
@@ -3306,32 +3209,6 @@ mod tests {
             .find("let launch_result = hooks")
             .expect("Codex activation");
         assert!(sync < launch, "provider sync must run before activation");
-    }
-
-    #[test]
-    fn existing_launcher_path_applies_native_fast_after_successful_activation() {
-        let source = include_str!("main.rs");
-        let start = source
-            .find("async fn activate_existing_codex_app")
-            .expect("existing launcher activation function");
-        let end = source[start..]
-            .find("fn should_finalize_pending_remote_control_recovery")
-            .map(|offset| start + offset)
-            .expect("next function after existing launcher activation");
-        let body = &source[start..end];
-        let launch = body.find("let launch_result = hooks").unwrap();
-        let patch = body.find(".apply_native_module_patches_on_launch(").unwrap();
-
-        assert!(
-            launch < patch,
-            "Fast must be applied after Codex activation"
-        );
-        let guard = &body[launch..patch];
-        assert!(guard.contains("settings.native_model_modules_requested()"));
-        assert!(guard.contains("let Ok(launch) = &launch_result"));
-        assert!(body[patch..].contains("launch.debug_port().unwrap_or(options.debug_port)"));
-        assert!(body[patch..].contains("launcher.native_module_patch_failed"));
-        assert!(body[patch..].contains("launch_result.map(|_| ())"));
     }
 
     #[test]
@@ -3432,27 +3309,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn launcher_hooks_forward_native_fast_instead_of_using_the_default_noop() {
-        let hooks = LauncherHooks::default();
-        // 没有 CDP 端点时核心实现会返回错误；trait 默认的空实现则错误地成功。
-        let result = hooks.apply_native_module_patches_on_launch(0).await;
-        assert!(
-            result.is_err(),
-            "native Fast hook must reach the core launcher"
-        );
-    }
-
-    #[tokio::test]
-    async fn background_recovery_does_not_apply_or_reload_native_fast() {
-        let hooks = LauncherHooks {
-            attach_only: true,
-            ..LauncherHooks::default()
-        };
-        // 后台恢复不访问 CDP，因此相同的不可用端点也应成功跳过。
-        hooks.apply_native_module_patches_on_launch(0).await.unwrap();
-    }
-
-    #[tokio::test]
     async fn watchdog_reuses_bridge_context_with_data_service() {
         let test_dir = std::env::temp_dir().join(format!(
             "codex-plus-launcher-watchdog-test-{}",
@@ -3474,7 +3330,6 @@ mod tests {
                 ),
             )),
             bridge_context: Arc::new(Mutex::new(None)),
-            browser_monitor: Arc::new(Mutex::new(None)),
             index_repair_due: Arc::new(AtomicBool::new(false)),
             session_state: None,
         };

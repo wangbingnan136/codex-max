@@ -267,51 +267,10 @@ pub struct LaunchHandle {
     pub status_store: StatusStore,
     status_started_at_ms: u64,
     helper_started: bool,
-    isolated_quota_gate: Option<Arc<IsolatedQuotaGateRuntime>>,
     /// 启用中拓展的启动前后声明：Codex 退出后跑 `launch.after`。
     extension_launches: Vec<(String, Value, crate::extension_launch::ExtensionLaunch)>,
     extension_launch_context: crate::extension_launch::LaunchContext,
     hooks: Arc<dyn LaunchHooks>,
-}
-
-struct IsolatedQuotaGateRuntime {
-    shutdown: tokio::sync::watch::Sender<bool>,
-    task: Mutex<Option<tokio::task::JoinHandle<()>>>,
-}
-
-impl IsolatedQuotaGateRuntime {
-    fn start(debug_port: u16) -> Arc<Self> {
-        let (shutdown, receiver) = tokio::sync::watch::channel(false);
-        let task = tokio::spawn(crate::bridge::supervise_isolated_api_quota_gate(
-            debug_port, receiver,
-        ));
-        Arc::new(Self {
-            shutdown,
-            task: Mutex::new(Some(task)),
-        })
-    }
-
-    async fn stop(&self) {
-        self.shutdown.send_replace(true);
-        let mut owned_task = self.task.lock().await;
-        if let Some(mut task) = owned_task.take() {
-            // CDP 清理有自己的超时；最后兜底等待并终止任务，不能留下端口重连。
-            if tokio::time::timeout(std::time::Duration::from_secs(4), &mut task)
-                .await
-                .is_err()
-            {
-                task.abort();
-                let _ = task.await;
-            }
-        }
-    }
-}
-
-impl Drop for IsolatedQuotaGateRuntime {
-    fn drop(&mut self) {
-        // 最后一个会话 handle 被释放时也必须取消，包括等待 future 被提前丢弃。
-        self.shutdown.send_replace(true);
-    }
 }
 
 impl std::fmt::Debug for LaunchHandle {
@@ -328,22 +287,14 @@ impl std::fmt::Debug for LaunchHandle {
 }
 
 impl LaunchHandle {
-    pub async fn stop_isolated_api_quota_gate(&self) {
-        if let Some(runtime) = &self.isolated_quota_gate {
-            runtime.stop().await;
-        }
-    }
-
     pub async fn wait_for_codex_exit(&self) -> anyhow::Result<()> {
         let result = self
             .hooks
             .wait_for_codex_exit(&self.launch, self.debug_port)
             .await;
-        self.stop_isolated_api_quota_gate().await;
         if self.helper_started {
             self.hooks.shutdown_helper(self.helper_port).await;
         }
-        self.hooks.stop_native_browser_compatibility().await;
         crate::extension_launch::run_scripts("after", &self.extension_launch_context, &self.extension_launches).await;
         let (status, message) = match &result {
             Ok(()) => (
@@ -422,8 +373,6 @@ pub trait LaunchHooks: Send + Sync {
         crate::codex_local_storage::sanitize_local_storage_model_suffixes_nonfatal(debug_port)
             .await;
     }
-    async fn start_native_browser_compatibility(&self, _settings: &BackendSettings) {}
-    async fn stop_native_browser_compatibility(&self) {}
     fn cleanup_unsupported_config(&self, _settings: &BackendSettings) -> anyhow::Result<()> {
         Ok(())
     }
@@ -479,9 +428,6 @@ pub trait LaunchHooks: Send + Sync {
     }
     /// 有拓展的页面最早期脚本要求启动后重载一次时，整页重载并等页面就绪。
     async fn reload_for_extension_preloads(&self, _debug_port: u16) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn apply_native_module_patches_on_launch(&self, _debug_port: u16) -> anyhow::Result<()> {
         Ok(())
     }
     async fn inject_bridge(
@@ -884,8 +830,6 @@ where
         // 日志，用户无法区分「正在处理」与「已经卡死」。每个前置步骤前后都打一次
         // 阶段标记与耗时。
         let timeline = LaunchTimeline::new(options.status_store.clone());
-        timeline.mark("start_native_browser_compatibility", 5);
-        hooks.start_native_browser_compatibility(&settings).await;
         let home = hooks.codex_home_dir();
         timeline.mark("cleanup_unsupported_config", 10);
         hooks.cleanup_unsupported_config(&settings)?;
@@ -899,13 +843,6 @@ where
                 "launcher.after_provider_sync",
             );
         }
-        // #2947 / #3018：非官方登录时 Codex 每次启动都清空匿名身份的项目，开关打开时启动前挪走账号容器。
-        crate::codex_app_state::reconcile_account_scope_nonfatal(
-            &home,
-            &settings,
-            hooks.codex_desktop_running(),
-            "launcher.before_launch",
-        );
         if hooks.has_pending_remote_control_session_recoveries()
             && hooks.remote_control_session_recovery_is_safe_to_run()
         {
@@ -944,23 +881,6 @@ where
         // issue #2081：切换时只记录了待迁移项，这里 Codex 尚未启动，再回填旧会话模型。
         // 必须在下面的 align_live_config_model_with_goal_thread 之后执行（#3441）：
         // 对齐要先看到待迁移记录，才能不把用户刚明确切过去的默认模型拉回旧模型。
-        // issue #2632：纯 API 供应商下 Work 视图要求 ChatGPT 账号身份，发送即失败。
-        // 开关打开时在 Codex 启动前把详情模式写回 Codex 视图；失败不阻断启动。
-        match crate::work_view::apply_detail_mode_preference(&home, &settings) {
-            Ok(Some(previous)) => {
-                let _ = crate::diagnostic_log::append_diagnostic_log(
-                    "launcher.work_view_disabled",
-                    serde_json::json!({ "previous": previous }),
-                );
-            }
-            Ok(None) => {}
-            Err(error) => {
-                let _ = crate::diagnostic_log::append_diagnostic_log(
-                    "launcher.work_view_disable_failed",
-                    serde_json::json!({ "error": error.to_string() }),
-                );
-            }
-        }
         let protocol_proxy_enabled = relay_protocol_proxy_enabled(&settings)
             || remote_control_provider_proxy_enabled(&settings);
         // issue #2264：重启链路上的模型漂移修复。launcher 不重放完整 apply（那会
@@ -1088,14 +1008,6 @@ where
             timeline.mark("ensure_injection_done", 95);
             if injection_ready {
                 keep_launched_on_error = false;
-                if settings.native_model_modules_requested()
-                    && let Err(error) = hooks.apply_native_module_patches_on_launch(debug_port).await
-                {
-                    let _ = crate::diagnostic_log::append_diagnostic_log(
-                        "launcher.native_module_patch_failed",
-                        serde_json::json!({ "message": error.to_string() }),
-                    );
-                }
                 if let Err(error) = hooks.reload_for_extension_preloads(debug_port).await {
                     let _ = crate::diagnostic_log::append_diagnostic_log(
                         "launcher.extension_preload_reload_failed",
@@ -1142,9 +1054,6 @@ where
             hooks.write_status("running").await;
         }
 
-        // 全部可失败的启动步骤完成后才创建，错误清理路径不会遗留监督任务。
-        let isolated_quota_gate = should_start_isolated_quota_gate(&settings)
-            .then(|| IsolatedQuotaGateRuntime::start(debug_port));
         Ok(LaunchHandle {
             debug_port,
             helper_port,
@@ -1153,7 +1062,6 @@ where
             status_store: status_store.clone(),
             status_started_at_ms,
             helper_started,
-            isolated_quota_gate,
             extension_launches,
             extension_launch_context,
             hooks: Arc::clone(&hooks),
@@ -1164,7 +1072,6 @@ where
     match result {
         Ok(handle) => Ok(handle),
         Err(error) => {
-            hooks.stop_native_browser_compatibility().await;
             if helper_started {
                 hooks.shutdown_helper(helper_port).await;
             }
@@ -1262,10 +1169,6 @@ fn chatgpt_compat_launch_args(settings: &BackendSettings) -> Vec<String> {
             Vec::new()
         }
     }
-}
-
-fn should_start_isolated_quota_gate(settings: &BackendSettings) -> bool {
-    !settings.enhancements_enabled && settings.codex_app_standalone_quota_unlock
 }
 
 fn relay_protocol_proxy_enabled(settings: &BackendSettings) -> bool {
@@ -1859,9 +1762,6 @@ impl LaunchHooks for DefaultLaunchHooks {
         retry_injection(debug_port, helper_port).await
     }
 
-    async fn apply_native_module_patches_on_launch(&self, debug_port: u16) -> anyhow::Result<()> {
-        apply_native_module_patches_on_launch(debug_port).await
-    }
 
     fn effective_settings(&self, settings: BackendSettings) -> BackendSettings {
         crate::builtin_takeover::mask_settings(settings)
@@ -5789,16 +5689,6 @@ async fn retry_injection(debug_port: u16, helper_port: u16) -> anyhow::Result<()
     Err(last_error.unwrap_or_else(|| anyhow::anyhow!("Codex injection failed")))
 }
 
-async fn try_inject_isolated_quota_gate(debug_port: u16) -> anyhow::Result<()> {
-    let targets = crate::cdp::list_targets(debug_port).await?;
-    let target = crate::cdp::pick_injectable_codex_page_target(&targets)?;
-    let websocket_url = target
-        .web_socket_debugger_url
-        .as_deref()
-        .ok_or_else(|| anyhow::anyhow!("selected CDP target has no websocket URL"))?;
-    crate::bridge::install_isolated_api_quota_gate(websocket_url).await
-}
-
 pub async fn check_and_reinject_bridge(debug_port: u16, helper_port: u16) -> bool {
     // This one-shot entry point preserves its historical immediate-repair behavior.
     let mut health_failures = BRIDGE_HEALTH_FAILURE_THRESHOLD.saturating_sub(1);
@@ -6290,66 +6180,6 @@ async fn reload_page_for_extension_preloads(debug_port: u16) -> anyhow::Result<(
         }
     }
     anyhow::bail!("拓展 preload 重载后页面 30 秒内没有就绪")
-}
-
-// 仅在用户启动 Codex 的流程里重载一次；心跳重注入不重载正在使用的页面。
-async fn apply_native_module_patches_on_launch(debug_port: u16) -> anyhow::Result<()> {
-    let targets = crate::cdp::list_targets(debug_port).await?;
-    let target = crate::cdp::pick_injectable_codex_page_target(&targets)?;
-    let websocket_url = target
-        .web_socket_debugger_url
-        .as_deref()
-        .ok_or_else(|| anyhow::anyhow!("selected CDP target has no websocket URL"))?;
-    let probe = "JSON.stringify({ready:window.__codexPlusNativeFastAssetPatchReady===true,compiled:window.__codexPlusNativeFastCompiled==='v1',failed:['unsupported','failed'].includes(window.__codexPlusNativeFastPatchState)})";
-    let state = crate::bridge::evaluate_script(websocket_url, probe).await?;
-    let state = native_module_launch_state(&state);
-    if state.1 {
-        return Ok(());
-    }
-    anyhow::ensure!(
-        !state.2,
-        "当前 Codex 资产不支持原生模块补丁，保留原生界面"
-    );
-    anyhow::ensure!(state.0, "原生模块补丁未就绪，保留原生界面");
-    crate::bridge::send_cdp_command(
-        websocket_url,
-        "Page.reload",
-        serde_json::json!({ "ignoreCache": true }),
-    )
-    .await?;
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
-    while tokio::time::Instant::now() < deadline {
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-        if let Ok(result) = crate::bridge::evaluate_script(websocket_url, probe).await {
-            let state = native_module_launch_state(&result);
-            anyhow::ensure!(
-                !state.2,
-                "当前 Codex 资产不支持原生模块补丁，保留原生界面"
-            );
-            if state.1 {
-                let _ = crate::diagnostic_log::append_diagnostic_log(
-                    "launcher.native_module_patch_ready",
-                    serde_json::json!({ "debug_port": debug_port }),
-                );
-                return Ok(());
-            }
-        }
-    }
-    anyhow::bail!("当前 Codex 版本未完成原生模块补丁加载，保留原生界面")
-}
-
-fn native_module_launch_state(result: &Value) -> (bool, bool, bool) {
-    let Some(text) = result.pointer("/result/result/value").and_then(Value::as_str) else {
-        return (false, false, false);
-    };
-    let Ok(value) = serde_json::from_str::<Value>(text) else {
-        return (false, false, false);
-    };
-    (
-        value.get("ready").and_then(Value::as_bool) == Some(true),
-        value.get("compiled").and_then(Value::as_bool) == Some(true),
-        value.get("failed").and_then(Value::as_bool) == Some(true),
-    )
 }
 
 pub fn build_macos_open_command(
@@ -6883,58 +6713,6 @@ mod tests {
         for path in ["/v1/models", "/health"] {
             assert!(!is_billable_proxy_path(path), "{path}");
         }
-    }
-
-    #[test]
-    fn standalone_quota_unlock_is_opt_in_and_does_not_duplicate_full_enhancements() {
-        let mut settings = BackendSettings::default();
-        for enhancements in [false, true] {
-            for standalone in [false, true] {
-                settings.enhancements_enabled = enhancements;
-                settings.codex_app_standalone_quota_unlock = standalone;
-                assert_eq!(
-                    should_start_isolated_quota_gate(&settings),
-                    !enhancements && standalone
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn isolated_quota_runtime_stops_and_joins_before_restart() {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .unwrap();
-        let runtime = IsolatedQuotaGateRuntime::start(listener.local_addr().unwrap().port());
-        let clone = Arc::clone(&runtime);
-        runtime.stop().await;
-        assert!(*runtime.shutdown.borrow());
-        assert!(runtime.task.lock().await.is_none());
-        clone.stop().await;
-        assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(50), listener.accept())
-                .await
-                .is_err()
-        );
-    }
-
-    #[tokio::test]
-    async fn isolated_quota_runtime_cancels_only_when_last_owner_is_dropped() {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .unwrap();
-        let runtime = IsolatedQuotaGateRuntime::start(listener.local_addr().unwrap().port());
-        let mut receiver = runtime.shutdown.subscribe();
-        let task = runtime.task.lock().await.take().unwrap();
-        let clone = Arc::clone(&runtime);
-        drop(runtime);
-        assert!(!*receiver.borrow());
-        drop(clone);
-        let _ = receiver.wait_for(|stop| *stop).await;
-        tokio::time::timeout(std::time::Duration::from_secs(3), task)
-            .await
-            .unwrap()
-            .unwrap();
     }
 
     // 提权分支依赖 issue #2351 的手动复现步骤验收（勾选兼容性「以管理员身份运行」

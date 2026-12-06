@@ -77,8 +77,6 @@ async fn main() -> Result<()> {
         .context("没有页面调试连接")?;
     let mut settings = BackendSettings::default();
     settings.relay_profiles_enabled = false;
-    settings.codex_app_model_whitelist_unlock = false;
-    settings.codex_app_plugin_marketplace_unlock = true;
     let context = BridgeContext::new(
         Arc::new(SmokeSettings(settings.clone())),
         Arc::new(CoreRuntimeService::new(debug_port, StatusStore::default())),

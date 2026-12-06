@@ -14,67 +14,6 @@
 
   let codexPlusBackendSettings = { providerSyncEnabled: false, enhancementsEnabled: true, codexAppVersion: "" };
   let codexPlusBackendSettingsSeq = 0;
-  const codexPluginLegacyEntryUnlockBeforeVersion = "26.601.2237";
-  const codexPluginBridgeRequestUnlockFromVersion = "26.616.0";
-  const codexPluginBroadCatalogKindsFromVersion = "26.803.0";
-
-  function parseCodexVersionParts(version) {
-    const raw = String(version || "").trim();
-    if (!raw) return null;
-    const match = raw.match(/\d+(?:\.\d+)*/);
-    if (!match) return null;
-    const parts = match[0].split(".").map((part) => Number(part));
-    if (!parts.length || parts.some((part) => !Number.isInteger(part) || part < 0)) return null;
-    return parts;
-  }
-
-  function compareCodexVersions(left, right) {
-    const leftParts = parseCodexVersionParts(left);
-    const rightParts = parseCodexVersionParts(right);
-    if (!leftParts || !rightParts) return null;
-    const length = Math.max(leftParts.length, rightParts.length);
-    for (let index = 0; index < length; index += 1) {
-      const leftPart = leftParts[index] || 0;
-      const rightPart = rightParts[index] || 0;
-      if (leftPart !== rightPart) return leftPart < rightPart ? -1 : 1;
-    }
-    return 0;
-  }
-
-  function codexPluginUnlockStrategy() {
-    const version = String(codexPlusBackendSettings.codexAppVersion || "").trim();
-    const comparison = compareCodexVersions(version, codexPluginLegacyEntryUnlockBeforeVersion);
-    if (comparison == null) return "unknown";
-    return comparison < 0 ? "legacy" : "modern";
-  }
-
-  function logCodexPluginUnlockStrategy(strategy) {
-    const codexAppVersion = String(codexPlusBackendSettings.codexAppVersion || "").trim();
-    const signature = `${strategy}:${codexAppVersion || "unknown"}`;
-    if (window.__codexPluginUnlockStrategyLogged === signature) return;
-    window.__codexPluginUnlockStrategyLogged = signature;
-    sendCodexPlusDiagnostic("plugin_unlock_strategy_selected", {
-      strategy,
-      codexAppVersion,
-      cutoff: codexPluginLegacyEntryUnlockBeforeVersion,
-    });
-  }
-
-  function codexPluginMarketplaceRequestPatchStrategy() {
-    const pluginStrategy = codexPluginUnlockStrategy();
-    if (pluginStrategy === "legacy") return "none";
-    const version = String(codexPlusBackendSettings.codexAppVersion || "").trim();
-    const comparison = compareCodexVersions(version, codexPluginBridgeRequestUnlockFromVersion);
-    if (comparison == null) return "unknown";
-    return comparison >= 0 ? "bridge" : "client";
-  }
-
-  function codexPluginUsesBroadCatalogKinds() {
-    const version = String(codexPlusBackendSettings.codexAppVersion || "").trim();
-    const comparison = compareCodexVersions(version, codexPluginBroadCatalogKindsFromVersion);
-    return comparison != null && comparison >= 0;
-  }
-
   let codexPlusBackendSettingsLoaded = false;
   const codexServiceTierModulePromises = new Map();
   // namePart -> { at, attempts, error }，见 loadCodexAppModule 里的说明。
@@ -99,8 +38,6 @@
 
   function codexAppAssetCandidateUrls() {
     return uniqueCodexAppAssetUrls([
-      // Fast 的 import map 让实际加载记录指向 Blob；定位原生类仍需要原资产 URL。
-      window.__codexPlusNativeFastCompiled === "v1" ? window.__codexPlusNativeFastModuleDiagnostics?.url : null,
       ...Array.from(document.scripts || []).map((script) => script.src),
       ...Array.from(document.querySelectorAll("link[href]") || []).map((link) => link.href),
       ...performance.getEntriesByType("resource").map((entry) => entry.name),
@@ -529,7 +466,9 @@
   }
 
   function codexServiceTierCurrentModelName() {
-    return codexServiceTierModelFromValue(codexModelCatalog.model) || codexServiceTierModelFromValue(codexModelCatalog.default_model);
+    const profiles = Array.isArray(codexPlusBackendSettings.relayProfiles) ? codexPlusBackendSettings.relayProfiles : [];
+    const active = profiles.find((profile) => profile?.id === codexPlusBackendSettings.activeRelayId);
+    return codexServiceTierModelFromValue(active?.model) || "";
   }
 
   // threadId -> 模型名。挂在 window 上跨重注入保留（重注入不该丢掉已知的线程模型）。

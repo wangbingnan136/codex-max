@@ -492,7 +492,7 @@ fn codex_model_auto_compact(
 
 /// 没登录 ChatGPT 时的托管供应商：显式写 `requires_openai_auth = false`，与直连模式手加的
 /// 纯 API 供应商一致。Codex 这时没有账号身份，原生 Fast 只认这个明确声明的本机 API 配置
-/// （见 [`crate::native_fast`]），缺这一行时 Fast 按钮整个不显示（#2746）。
+/// 缺这一行时原生客户端不会把它认成本机 API 配置（#2746）。
 fn with_local_api_identity(contents: &str, image_generation: bool) -> anyhow::Result<String> {
     let mut doc = contents
         .parse::<toml_edit::DocumentMut>()
@@ -526,7 +526,7 @@ fn with_local_api_identity(contents: &str, image_generation: bool) -> anyhow::Re
 const PROVIDER_MARK: &str = "\u{200B}";
 const AUTO_MARK: &str = "\u{200C}";
 
-/// Codex 模型选择器的注入层能从显示名尾部 `（…）` 认出的供应商名最长多少字（见 71-model-picker-groups.js）。
+/// Codex 模型选择器的注入层能从显示名尾部 `（…）` 认出的供应商名最长多少字。
 const CODEX_GROUP_SUFFIX_MAX: usize = 24;
 
 /// 多家都有的模型的「自动切换」入口在 Codex 模型选择器里的分组身份。
@@ -5492,57 +5492,6 @@ mod tests {
                 .input_modalities,
             vec!["text"]
         );
-    }
-
-    /// #2746：没登录时的托管供应商要被原生 Fast 认成本机 API 配置；登录后是 openai 身份，
-    /// 交给原生的账号门控。
-    #[test]
-    fn unsigned_gateway_profile_counts_as_local_api_for_native_fast() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = GatewayStore::at(temp.path().join("gateway.json"));
-        create_provider(
-            &store,
-            &ProviderInput {
-                name: "Relay".into(),
-                base_url: "https://relay.test/v1".into(),
-                protocol: RelayProtocol::Responses,
-                keys: vec!["sk-relay".into()],
-                model: "gpt-6-astra".into(),
-                model_list: "gpt-6-astra".into(),
-                price: None,
-                model_prices: None,
-                proxy: None,
-                strip_image_generation_tool: None,
-                subscription_policy: None,
-                strip_responses_image_detail: None,
-                strip_responses_output_encrypted_content: None,
-                image_compress: None,
-                disable_tool_search: None,
-                multi_agent: None,
-                custom_headers: None,
-            },
-            "",
-            None,
-        )
-        .unwrap();
-        let gateway = store.load().unwrap();
-        let binding = AgentBinding {
-            model: "gpt-6-astra".into(),
-            token: crate::gateway::store::new_client_token(&ToolId::Codex),
-            ..AgentBinding::default()
-        };
-        for (signed_in, expected) in [(false, true), (true, false)] {
-            let profile = codex_gateway_profile(&gateway, &binding, 57390, signed_in).unwrap();
-            let home = temp.path().join(format!("codex-{signed_in}"));
-            std::fs::create_dir_all(&home).unwrap();
-            std::fs::write(home.join("config.toml"), &profile.config_contents).unwrap();
-            assert_eq!(
-                crate::native_fast::local_api_configured_from_home(&home),
-                expected,
-                "signed_in={signed_in}：{}",
-                profile.config_contents
-            );
-        }
     }
 
     /// #2773：Codex 在 WSL 里运行时，托管供应商直连 WSL 网卡上的网关入口（带网关 token），

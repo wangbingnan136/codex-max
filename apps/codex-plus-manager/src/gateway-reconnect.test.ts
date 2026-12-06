@@ -452,14 +452,14 @@ describe("bridge preparation read deadlines (#3137)", () => {
   });
 
   it("widens only the reads a new chat cannot start without", () => {
-    const catalog = readFileSync(new URL("../../../assets/inject/renderer-inject/70-model-catalog.js", import.meta.url), "utf8");
+    const catalog = readFileSync(new URL("../../../assets/inject/renderer-inject/60-app-server-runtime.js", import.meta.url), "utf8");
     assert.match(source, /readCodexAppServerPreparation\("\/gateway\/connection-generation", \{\},\s*codexBridgePreparationReadTimeoutMs\)/);
     assert.match(catalog, /loadCodexModelCatalog\(true, codexBridgePreparationReadTimeoutMs\)/);
   });
 });
 
 describe("gateway creation through installed request wrappers", () => {
-  const catalog = readFileSync(new URL("../../../assets/inject/renderer-inject/70-model-catalog.js", import.meta.url), "utf8");
+  const catalog = readFileSync(new URL("../../../assets/inject/renderer-inject/60-app-server-runtime.js", import.meta.url), "utf8");
   const instancePatch = catalog.slice(catalog.indexOf("  function patchAppServerModelRequestClient("),
     catalog.indexOf("  // issue #2177"));
   const prototypePatch = catalog.slice(catalog.indexOf("    function installCodexAppServerClientPrototypePatch()"),

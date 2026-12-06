@@ -599,28 +599,6 @@
     };
   }
 
-  /** 插件市场解锁的补丁（内置拓展「插件市场解锁」登记成扫描步骤；补丁撤不掉，停用后刷新页面才完全恢复）。 */
-  function installCodexPluginMarketplacePatches() {
-    if (codexPluginMarketplacePatchEnabled()) {
-      const pluginUnlockStrategy = codexPluginUnlockStrategy();
-      const settings = codexPlusSettings();
-      logCodexPluginUnlockStrategy(pluginUnlockStrategy);
-      if ((pluginUnlockStrategy === "modern" || pluginUnlockStrategy === "unknown") && settings.pluginMarketplaceUnlock) {
-        const marketplaceRequestPatchStrategy = codexPluginMarketplaceRequestPatchStrategy();
-        installPluginBuildFlavorFilterPatch();
-        if (marketplaceRequestPatchStrategy === "bridge") {
-          installPluginMarketplaceBridgePatch();
-        } else if (marketplaceRequestPatchStrategy === "client") {
-          installPluginMarketplaceRequestPatch();
-        } else {
-          installPluginMarketplaceWindowEventPatchOnly();
-          installPluginMarketplaceBridgePatch();
-          installPluginMarketplaceRequestPatch();
-        }
-      }
-    }
-  }
-
   function scanDeferred() {
     // 内置拓展登记的扫描步骤（桌宠与大肥鱼、梦皮、侧聊保存……）：拓展卸下时步骤跟着撤掉，不再由扫描循环直接点名调用。
     // 已删会话的行过滤（会话删除）、对话宽度、滚动位置恢复也都是内置拓展经公开的 ctx.onScan 登记的步骤。
@@ -632,7 +610,7 @@
     updateDeleteButtonOffsets();
     archivedPageRows().forEach(attachArchivedPageDeleteButton);
     removeLegacyCodexServiceTierBadges();
-    refreshCodexModelWhitelistFromScan(window.__codexSessionDeleteLastMutations);
+    ensureCodexAppServerRuntimeInstalls();
   }
 
   /**

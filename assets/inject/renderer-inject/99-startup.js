@@ -1,8 +1,3 @@
-  installCodexConfigReadDeadline();
-  void installCodexForkReadinessFallback();
-  installCodexForkStatsigFallback();
-  installCodexPlusPluginCategoryLinks();
-
   let codexPlusResizeRafId = 0;
   window.__codexPlusResizeHandler = () => {
     cancelAnimationFrame(codexPlusResizeRafId);

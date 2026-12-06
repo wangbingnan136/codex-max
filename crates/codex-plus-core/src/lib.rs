@@ -1,7 +1,6 @@
 #![recursion_limit = "256"]
 
 
-pub mod ads;
 pub mod aggregate_catalog;
 pub mod agent_cache;
 pub mod agent_mcp;
@@ -68,10 +67,6 @@ pub mod model_suffix;
 pub mod models;
 pub mod multi_worker;
 pub mod native_auth;
-pub mod native_browser;
-pub mod native_browser_connection;
-pub(crate) mod native_fast;
-pub mod native_thread_goal;
 pub mod official_login;
 pub mod packaged_launch;
 pub mod paths;
@@ -81,7 +76,6 @@ pub mod plugin_market;
 pub mod protocol_proxy;
 pub(crate) mod responses_websocket;
 pub mod provider_import;
-pub mod provider_page;
 pub mod proxy;
 pub mod relay_billing;
 pub mod relay_config;
@@ -135,7 +129,6 @@ pub mod user_scripts;
 pub mod version;
 pub mod vision;
 pub mod watcher;
-pub mod work_view;
 pub mod wsl_network;
 pub(crate) mod xai_responses;
 // 不加 `#[cfg(windows)]`：模块内部各项已各自标注平台门控，在非 Windows 平台上

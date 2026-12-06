@@ -148,12 +148,6 @@ export function builtinSettingValue(settings: object, path: string): unknown {
   return path.split(".").reduce<unknown>((value, key) => (value && typeof value === "object" ? (value as Record<string, unknown>)[key] : undefined), settings);
 }
 
-export function managerStandaloneGroup(catalog = enhancementCatalog): EnhancementSettingGroup {
-  const group = catalog.groups.find((candidate) => candidate.managerTab === "general" && candidate.standalone);
-  if (!group) throw new Error("enhancement catalog is missing the standalone group");
-  return group;
-}
-
 export function isEnhancementItemMasterGated(item: EnhancementSettingItem): boolean {
   return item.masterGated !== false;
 }

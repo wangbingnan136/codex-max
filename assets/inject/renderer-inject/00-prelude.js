@@ -11,62 +11,6 @@
   const codexPlusRuntimeGeneration = (window.__codexPlusRuntimeGeneration || 0) + 1;
   window.__codexPlusRuntimeGeneration = codexPlusRuntimeGeneration;
 
-  function codexPlusStatsigClients() {
-    const root = window.__STATSIG__ || globalThis.__STATSIG__;
-    if (!root || typeof root !== "object") return [];
-    const clients = [root.firstInstance, typeof root.instance === "function" ? root.instance() : null];
-    if (root.instances && typeof root.instances === "object") clients.push(...Object.values(root.instances));
-    return clients.filter((client, index, array) => client && typeof client === "object" && array.indexOf(client) === index);
-  }
-
-  /**
-   * User-triggered Statsig refresh. SDK versions expose different refresh
-   * methods, so only invoke methods proven to exist on the live client and
-   * report unsupported when none is available.
-   */
-  window.__codexPlusRefreshStatsigUiConfig = async () => {
-    const clients = codexPlusStatsigClients();
-    const methods = [];
-    const errors = [];
-    for (const client of clients) {
-      try {
-        if (typeof client.updateUserAsync === "function") {
-          const user = typeof client.getUser === "function" ? client.getUser() : client.user;
-          await client.updateUserAsync(user);
-          methods.push("updateUserAsync");
-        } else if (typeof client.initializeAsync === "function") {
-          await client.initializeAsync();
-          methods.push("initializeAsync");
-        } else if (typeof client.fetchValues === "function") {
-          await client.fetchValues();
-          methods.push("fetchValues");
-        }
-      } catch (error) {
-        errors.push(String(error?.message || error));
-      }
-    }
-    const current = clients[0];
-    let enableI18n = null;
-    try {
-      const layer = typeof current?.getLayer === "function" ? current.getLayer("72216192") : null;
-      if (layer && typeof layer.get === "function") enableI18n = layer.get("enable_i18n", null);
-      if (enableI18n === null && typeof current?.getDynamicConfig === "function") {
-        enableI18n = current.getDynamicConfig("72216192", { disableExposureLog: true })?.get?.("enable_i18n", null) ?? null;
-      }
-    } catch (error) {
-      errors.push(String(error?.message || error));
-    }
-    const result = {
-      status: methods.length ? (errors.length ? "partial" : "ok") : "unsupported",
-      methods: Array.from(new Set(methods)),
-      clientCount: clients.length,
-      enable_i18n: typeof enableI18n === "boolean" ? enableI18n : null,
-      errors,
-    };
-    window.dispatchEvent(new CustomEvent("codex-plus-statsig-refreshed", { detail: result }));
-    return result;
-  };
-
   const helperBase = window.__CODEX_SESSION_DELETE_HELPER__ || "http://127.0.0.1:57321";
   const buttonClass = "codex-delete-button";
   const exportButtonClass = "codex-export-button";
@@ -102,28 +46,12 @@
   const codexPlusSidebarNavId = "codex-plus-sidebar-nav";
   const codexPlusPageClass = "codex-plus-page-overlay";
   // 新版 Codex 在最左侧多出一条导航图标栏（navigation rail）。
-  // 三个入口分别挂进去：Codex++ 主页、「拓展」（原用户脚本）和「推荐内容」。
-  // 三者各自是一个独立页面，不再作为弹窗里的二级 tab。
+  // 两个入口分别挂进去：Codex++ 主页和任务面板。
   const codexPlusRailNavId = "codex-plus-rail-nav";
-  const codexPlusRailExtensionsId = "codex-plus-rail-extensions";
-  const codexPlusRailSponsorId = "codex-plus-rail-sponsor";
-  // 「供应商」：在 Codex 里直接增删改切 Codex 的供应商（43-provider-page.js）。
-  const codexPlusRailProviderId = "codex-plus-rail-provider";
-  // 「远程控制」：在 Codex 里开关远程控制、给手机配对、管理设备（45-remote-control-page.js）。
-  const codexPlusRailRemoteId = "codex-plus-rail-remote";
-  // 「微信连接」：在 Codex 里扫码登录、启停微信连接、改常用设置（45-weixin-connect-page.js）。
-  const codexPlusRailWeixinId = "codex-plus-rail-weixin";
   // 「任务面板」：记下要做什么、看清每件事到了哪一步（47-task-board-page.js）。
   const codexPlusRailTasksId = "codex-plus-rail-tasks";
-  const codexPlusRailPluginMarketId = "codex-plus-rail-plugin-market";
-  const codexPlusSidebarPluginMarketId = "codex-plus-sidebar-plugin-market";
   const codexPlusRailSelector = "nav[data-app-navigation-rail]";
   const codexPlusRailDestinationSelector = "[data-sidebar-destination]";
-  const codexPlusExtensionsTab = "extensions";
-  const codexPlusSponsorTab = "sponsor";
-  const codexPlusProviderTab = "provider";
-  const codexPlusRemoteControlTab = "remote-control";
-  const codexPlusWeixinConnectTab = "weixin-connect";
   const codexPlusTaskBoardTab = "task-board";
   // Codex 的界面缩放是给内层布局节点设 CSS zoom，不是改 documentElement。
   // 我们的 overlay 挂在 body 下、落在那棵缩放子树之外，只能自己读这个变量跟随。
@@ -147,7 +75,6 @@
   const codexAppServerClientCaptureMarker = "AppServerRequestClient is missing a message dispatcher";
   const codexAppServerClientCaptureAnchor = "async sendRequest(";
   const codexRemoteSessionRecoveryVersion = "8";
-  const codexPluginMarketplaceUnlockVersion = "17";
   const codexThreadScrollMaxEntries = 120;
   const codexThreadScrollAnchorBlocks = "p, pre, li, h1, h2, h3, h4, h5, h6, table, blockquote";
   const codexThreadScrollSaveThrottleMs = 120;
@@ -181,7 +108,6 @@
     threadTitle: "[data-thread-title]",
     appHeader: '[class*="ApplicationMenuTopBar"], .app-header-tint',
     archiveNav: 'button[aria-label="已归档对话"], button[aria-label="Archived conversations"]',
-    disabledInstallButton: 'button:disabled, button[aria-disabled="true"], [role="button"][aria-disabled="true"], button[data-disabled], [role="button"][data-disabled], button.cursor-not-allowed, [role="button"].cursor-not-allowed, button.pointer-events-none, [role="button"].pointer-events-none',
     pluginNavButton: 'nav[role="navigation"] button.h-token-nav-row.w-full',
     pluginSvgPath: 'svg path[d^="M7.94562 14.0277"]',
     // 会话视图对齐的目标锚点。全部走 data-* / 结构性写法，不绑 Codex 的哈希类名，

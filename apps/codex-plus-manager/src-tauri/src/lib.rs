@@ -20,7 +20,6 @@ mod runtime_health;
 mod skill_backup_usage;
 mod tray_panel;
 mod shutdown_watchdog;
-pub mod weixin_connect_bridge;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -211,19 +210,6 @@ pub fn run_computer_use_cli(args: &[std::ffi::OsString]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Codex 拓展页的「社区 / 我发布的 / dsh 插件」分栏、Codex 里的「微信连接」页与「皮肤」分区：实现在管理器里，
-/// 经 helper 桥接分发给页面。helper 跑在本进程里，登记一次即可。
-fn register_codex_bridge_routes() {
-    use codex_plus_core::routes::{HostRouteHandler, register_host_route};
-    let community: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(extension_community_commands::bridge_request(payload)));
-    let published: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(extension_publish_commands::bridge_request(payload)));
-    // 扫码会话和运行中的微信连接都在本进程内存里，与管理器微信页共用同一组命令函数。
-    let weixin: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(weixin_connect_bridge::bridge_request(payload)));
-    register_host_route("/extension-market/community", community);
-    register_host_route("/extension-market/published", published);
-    register_host_route(codex_plus_core::connect::page::BRIDGE_ROUTE, weixin);
-}
-
 pub fn run() {
     install_panic_logger();
     let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
@@ -235,7 +221,6 @@ pub fn run() {
     let Some(_guard) = acquire_single_instance_guard() else {
         return;
     };
-    register_codex_bridge_routes();
     #[cfg(target_os = "macos")]
     if let Some(root) = codex_plus_core::install::default_install_root() {
         match codex_plus_core::install::macos::migrate_legacy_manager_bundle(&root) {
@@ -333,9 +318,6 @@ pub fn run() {
                     gateway_commands::notify_settings_changed();
                 },
             );
-            // Codex 页面里的「供应商」页经 bridge 调这里的保存 / 切换（core `provider_page`）。
-            codex_plus_core::provider_page::set_provider_page_host(commands::provider_page_host());
-            // Codex 设置页里的「全局听写热键」经 bridge 调这里保存并重新注册（热键回调在管理器进程里）。
             if start_minimized {
                 set_manager_activation_policy(app.handle(), false);
             }
@@ -445,7 +427,6 @@ pub fn run() {
             computer_use_commands::computer_use_preview_request_permission,
             computer_use_commands::computer_use_preview_start,
             computer_use_commands::computer_use_preview_stop,
-            commands::native_browser_status,
             commands::save_settings,
             commands::set_manager_agent_focus,
             commands::list_tools,
@@ -587,7 +568,6 @@ pub fn run() {
             commands::sync_providers_now,
             commands::load_provider_sync_recovery,
             commands::recover_provider_sync,
-            commands::load_ads,
             commands::refresh_script_market,
             commands::list_native_installed_plugins,
             commands::refresh_plugin_market,

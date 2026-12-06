@@ -729,46 +729,6 @@ pub fn dispatch(action: &str, args: &Value) -> anyhow::Result<Value> {
     }
 }
 
-/// 服务由管理器进程托管：管理器启动时标记。Codex 页面经 bridge 调用时，若 bridge 跑在别的进程
-/// （没有管理器），就不能在那里起服务——否则和管理器抢端口、开关状态两边对不上。
-static HOSTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn mark_hosted_by_this_process() {
-    HOSTED.store(true, std::sync::atomic::Ordering::SeqCst);
-}
-
-/// Codex 页面（`46-remote-control-page.js`）的 bridge 路由 `/remote-control`：`{ action, ...args }`。
-/// 不在拓展路由白名单里：能开关服务、发配对码、移除设备。
-pub fn bridge_route(payload: &Value) -> anyhow::Result<Value> {
-    if !HOSTED.load(std::sync::atomic::Ordering::SeqCst) {
-        anyhow::bail!("Codex++ 管理器未运行，暂时不能在 Codex 里操作远程控制；请先打开 Codex++。");
-    }
-    let action = payload.get("action").and_then(Value::as_str).unwrap_or("status");
-    let mut value = dispatch(action, payload)?;
-    if let Some(object) = value.as_object_mut() {
-        object.insert("status".into(), json!("ok"));
-    }
-    Ok(value)
-}
-
-/// Codex 远程控制页里「钉钉与飞书通知」的 bridge 路由 `/remote-control/robots`：`{ action, provider?, update? }`，
-/// 动作同管理器（`chat_notifications::dispatch`）。通知由管理器里的远程控制服务发出，机器人配置也缓存在它的内存里，
-/// 所以同样只在管理器进程里放行。不在拓展路由白名单里。
-pub async fn robots_bridge_route(payload: &Value) -> anyhow::Result<Value> {
-    if !HOSTED.load(std::sync::atomic::Ordering::SeqCst) {
-        anyhow::bail!("Codex++ 管理器未运行，暂时不能在 Codex 里设置钉钉与飞书通知；请先打开 Codex++。");
-    }
-    let field = |key: &str| payload.get(key).filter(|value| !value.is_null()).cloned();
-    let provider = field("provider").map(serde_json::from_value).transpose().context("不支持的机器人平台")?;
-    let update = field("update").map(serde_json::from_value).transpose().context("机器人配置格式不对")?;
-    let action = payload.get("action").and_then(Value::as_str).unwrap_or("status");
-    let mut value = chat_notifications::dispatch(action, provider, update).await?;
-    if let Some(object) = value.as_object_mut() {
-        object.insert("status".into(), json!("ok"));
-    }
-    Ok(value)
-}
-
 fn render_qr_svg(content: &str) -> Option<String> {
     let code = qrcode::QrCode::new(content.as_bytes()).ok()?;
     Some(
@@ -896,12 +856,6 @@ mod tests {
         hosts.stop_focus();
         assert!(start.elapsed() < SHUTDOWN_GRACE + Duration::from_secs(5));
         assert!(focus.upgrade().is_none());
-    }
-
-    #[test]
-    fn weixin_focus_bridge_rejects_updates_without_a_manager() {
-        let error = bridge_route(&json!({ "action": "setWeixinFocus", "enabled": true })).unwrap_err();
-        assert!(error.to_string().contains("管理器未运行"));
     }
 
     #[test]

@@ -7,12 +7,6 @@
       "description": "内置拓展总开关。"
     },
     {
-      "id": "plugins",
-      "title": "模型与插件",
-      "description": "插件市场、模型列表、原生 Fast 与 Codex 实验开关。",
-      "managerTab": "general"
-    },
-    {
       "id": "input",
       "title": "输入与发送",
       "description": "发送失败后的自动重试。",
@@ -29,13 +23,6 @@
       "title": "外观与阅读",
       "description": "对话宽度、回答折叠与多开标识。",
       "managerTab": "general"
-    },
-    {
-      "id": "standalone",
-      "title": "独立模式",
-      "description": "增强总开关关闭后仍会生效的补丁。",
-      "managerTab": "general",
-      "standalone": true
     },
     {
       "id": "ext-permissions",
@@ -57,55 +44,6 @@
       ]
     },
     {
-      "key": "codexAppNativeBrowserRequireIdentification",
-      "builtin": "native-browser-identification",
-      "group": "plugins",
-      "control": "bool",
-      "title": "原生 Edge / Chrome 请求标识兼容（实验）",
-      "description": "此兼容补丁仅适配 Windows 上的 Edge / Chrome；下次启动 Codex 时应用。扩展可能保留请求标识设置。",
-      "platforms": [
-        "windows"
-      ],
-      "surfaces": [
-        "codex"
-      ],
-      "restart": true
-    },
-    {
-      "key": "codexAppPluginMarketplaceUnlock",
-      "builtin": "plugin-market-unlock",
-      "group": "plugins",
-      "control": "bool",
-      "title": "插件市场解锁",
-      "description": "API Key 模式下扩展插件市场请求，尽量显示完整插件列表；官方/混合模式通常不需要。",
-      "surfaces": [
-        "codex"
-      ]
-    },
-    {
-      "key": "codexAppModelWhitelistUnlock",
-      "builtin": "model-whitelist-unlock",
-      "group": "plugins",
-      "control": "bool",
-      "title": "模型白名单解锁",
-      "description": "从环境变量和 config.toml 的 /v1/models 拉取模型并补进模型列表。",
-      "surfaces": [
-        "codex"
-      ]
-    },
-    {
-      "key": "codexAppNativeFastUnlock",
-      "builtin": "native-fast-unlock",
-      "group": "plugins",
-      "control": "bool",
-      "title": "原生 Fast 强制解锁",
-      "description": "纯 API Key 模式恢复原生 Fast 开关；重新启动 Codex 后生效，实际支持与计费由供应商决定。",
-      "surfaces": [
-        "codex"
-      ],
-      "restart": true
-    },
-    {
       "key": "codexAppThirdPartyReasoningCollapse",
       "builtin": "reasoning-collapse",
       "group": "appearance",
@@ -115,29 +53,6 @@
       "surfaces": [
         "codex"
       ]
-    },
-    {
-      "key": "codexAppOfflineAutoReview",
-      "builtin": "offline-auto-review",
-      "group": "plugins",
-      "control": "bool",
-      "title": "拿不到远程开关时补开「替我审批」",
-      "description": "国内网络下 Codex 拉不到 OpenAI 的远程功能开关，权限菜单里的「替我审批」会消失。开启后只在远程开关完全为空时补开这一项，审批请求走当前供应商；能正常拿到远程开关时不做任何改动。关闭后重新启动 Codex 生效。",
-      "surfaces": [
-        "codex"
-      ]
-    },
-    {
-      "key": "codexAppStatsigOverrides",
-      "builtin": "statsig-overrides",
-      "group": "plugins",
-      "control": "bool",
-      "title": "Statsig 界面增强",
-      "description": "强制打开几项界面侧的远程开关：隐藏升级与额度推销提示、放宽网络重试与流式超时、补开记忆、消息队列、会话时间线、侧聊 attach 与会话内权限刷新。每个开关都能在 Codex++ 设置的 Feature Lab →「Statsig 开关」里单独改，也能记录页面查询过的其他开关。只影响本机界面与超时参数，云端能力与配额不受影响；关闭后重新启动 Codex 生效。",
-      "surfaces": [
-        "codex"
-      ],
-      "restart": true
     },
     {
       "key": "codexAppReportedUsageCompaction",
@@ -193,18 +108,6 @@
       "surfaces": [
         "codex"
       ]
-    },
-    {
-      "key": "codexAppDisableWorkView",
-      "builtin": "disable-work-view",
-      "group": "plugins",
-      "control": "bool",
-      "title": "纯 API 模式禁用 Work 视图",
-      "description": "Work 视图要求 ChatGPT 账号身份，纯 API Key 下发送消息会报 Work browser access requires an authenticated account。开启后每次启动 Codex 前把详情模式写回 Codex；重新启动 Codex 后生效。",
-      "surfaces": [
-        "codex"
-      ],
-      "restart": true
     },
     {
       "key": "codexAppMarkdownExport",
@@ -328,34 +231,6 @@
       ]
     },
     {
-      "key": "keepProjectsWithoutAccount",
-      "group": "chat",
-      "control": "bool",
-      "title": "非官方登录时保留本地项目",
-      "description": "登录过 ChatGPT 后改用 API Key、本地服务或聚合供应商，Codex 每次启动都会清空项目列表。开启后由 Codex++ 启动前把最近使用账号的项目带到当前模式，切回官方登录时归还该账号；写入前自动备份。重新启动 Codex 后生效。",
-      "masterGated": false,
-      "surfaces": [
-        "manager",
-        "codex"
-      ]
-    },
-    {
-      "key": "codexAppStandaloneQuotaUnlock",
-      "builtin": "standalone-quota-unlock",
-      "replaceable": false,
-      "group": "standalone",
-      "control": "bool",
-      "title": "官方额度解锁",
-      "description": "官方订阅额度耗尽后仍可发送，不区分供应商模式；纯官方登录发出的请求仍可能被官方拒绝。只改客户端发送状态，不改变真实用量与计费。重启 Codex 后生效。",
-      "descriptionWhenEnhancementsOn": "增强开启时此能力已自动生效；此开关只在关闭增强后生效。",
-      "masterGated": false,
-      "surfaces": [
-        "manager",
-        "codex"
-      ],
-      "restart": true
-    },
-    {
       "key": "usageHistoryEnabled",
       "group": "ext-permissions",
       "control": "bool",
@@ -369,22 +244,10 @@
   ],
   "builtins": [
     {
-      "id": "feature-lab",
-      "title": "Feature Lab",
-      "description": "在 Codex 设置页列出原生实验开关（阶段 / 默认值 / 说明），可直接启停",
-      "group": "plugins"
-    },
-    {
       "id": "session-title-hook",
       "title": "会话标题中间件",
       "description": "首轮结束后按拓展的 session/title 中间件改会话标题",
       "group": "chat"
-    },
-    {
-      "id": "model-picker-groups",
-      "title": "模型分组",
-      "description": "模型选择器里按供应商分组折叠",
-      "group": "plugins"
     },
     {
       "id": "instance-identity",

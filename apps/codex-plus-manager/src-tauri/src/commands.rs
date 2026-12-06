@@ -1055,18 +1055,6 @@ pub struct WatcherPayload {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct AdsPayload {
-    pub version: u64,
-    pub ads: Vec<Value>,
-    /// 单条兼容字段，保留给仍使用旧格式的管理端消费者。
-    #[serde(rename = "topAd", skip_serializing_if = "Option::is_none")]
-    pub top_ad: Option<Value>,
-    /// 独立于推荐池的置顶赞助位，支持概览横幅轮播。
-    #[serde(rename = "topAds", skip_serializing_if = "Vec::is_empty")]
-    pub top_ads: Vec<Value>,
-}
-
-#[derive(Debug, Clone, Serialize)]
 pub struct ScriptMarketPayload {
     pub market: Value,
     pub user_scripts: Value,
@@ -3667,12 +3655,11 @@ fn restart_codex_plus_blocking(request: LaunchRequest) -> CommandResult<Value> {
         "restart_stopping",
         10,
     ));
-    let native_browser_shutdown = match stop_codex_plus_for_restart(
+    match stop_codex_plus_for_restart(
         || stop_main_codex_process(&request).map(|_| ()),
         codex_plus_launcher::stop,
-        wait_native_browser_shutdown,
     ) {
-        Ok(shutdown) => shutdown,
+        Ok(()) => {}
         Err(error) => {
             let message = restart_stop_failure_message(&error);
             if matches!(error, RestartStopError::Runtime(_)) {
@@ -3693,16 +3680,6 @@ fn restart_codex_plus_blocking(request: LaunchRequest) -> CommandResult<Value> {
             );
         }
     };
-    let native_browser_restore_failed = matches!(
-        native_browser_shutdown,
-        codex_plus_core::native_browser::NativeBrowserShutdown::RestoreFailed
-    );
-    if native_browser_restore_failed {
-        let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-            "native_browser.cleanup_not_restored",
-            json!({"state": "blocked"}),
-        );
-    }
     if let Err(error) = prepare_fixed_helper_port_for_restart(settings.as_ref()) {
         return failed(
             &format!("重启 Codex 失败：{error:#}"),
@@ -3758,7 +3735,6 @@ fn restart_codex_plus_blocking(request: LaunchRequest) -> CommandResult<Value> {
                     "helperPort": helper_port,
                     "syncActiveRelay": request.sync_active_relay,
                     "launchStartedAtMs": started_at_ms,
-                    "nativeBrowserRestoreFailed": native_browser_restore_failed,
                     "forcedStoppedLauncherCount": 0
                 }),
             }
@@ -3773,8 +3749,7 @@ fn restart_codex_plus_blocking(request: LaunchRequest) -> CommandResult<Value> {
                     "debugPort": request.debug_port,
                     "helperPort": request.helper_port,
                     "syncActiveRelay": request.sync_active_relay,
-                    "launchStartedAtMs": launch_started_at_ms,
-                    "nativeBrowserRestoreFailed": native_browser_restore_failed
+                    "launchStartedAtMs": launch_started_at_ms
                 }),
             )
         }
@@ -3878,11 +3853,6 @@ fn main_codex_running_without_debug_port() -> bool {
     false
 }
 
-fn wait_native_browser_shutdown()
--> anyhow::Result<codex_plus_core::native_browser::NativeBrowserShutdown> {
-    codex_plus_core::native_browser::wait_for_monitor_shutdown(std::time::Duration::from_secs(10))
-}
-
 /// 侧栏 Codex 行的「停止」：走和重启相同的停止流程（结束进程 → 清理后台服务 → 等浏览器恢复），
 /// 只是不再启动新实例。状态记为 stopped / user_stopped，前端据此不把它当成「意外停止」。
 #[tauri::command]
@@ -3938,7 +3908,6 @@ fn stop_codex_plus_blocking(request: LaunchRequest) -> CommandResult<Value> {
             Ok(())
         },
         codex_plus_launcher::stop,
-        wait_native_browser_shutdown,
     ) {
         Ok(_) => {
             let stopped_count = stopped_count.unwrap_or_default();
@@ -3974,9 +3943,6 @@ fn stop_codex_plus_blocking(request: LaunchRequest) -> CommandResult<Value> {
 fn stop_failure_message(error: &RestartStopError) -> String {
     match error {
         RestartStopError::Codex(error) => format!("Codex 进程尚未确认退出：{error}"),
-        RestartStopError::NativeBrowser(error) => {
-            format!("Codex 已停止，但原生浏览器文件尚未恢复：{error}")
-        }
         RestartStopError::Runtime(error) => {
             format!("Codex 已停止，但后台服务尚未清理完成：{error}")
         }
@@ -3986,36 +3952,22 @@ fn stop_failure_message(error: &RestartStopError) -> String {
 fn stop_codex_plus_for_restart(
     stop_codex: impl FnOnce() -> anyhow::Result<()>,
     stop_runtime: impl FnOnce() -> anyhow::Result<()>,
-    wait_native: impl FnOnce() -> anyhow::Result<codex_plus_core::native_browser::NativeBrowserShutdown>,
-) -> Result<codex_plus_core::native_browser::NativeBrowserShutdown, RestartStopError> {
-    // 后台服务持有浏览器恢复任务。停止服务须等待它清理，不能结束主进程。
+) -> Result<(), RestartStopError> {
     stop_codex().map_err(RestartStopError::Codex)?;
     stop_runtime().map_err(RestartStopError::Runtime)?;
-    wait_native().map_err(RestartStopError::NativeBrowser)
+    Ok(())
 }
 
 #[derive(Debug)]
 enum RestartStopError {
     Codex(anyhow::Error),
-    NativeBrowser(anyhow::Error),
     Runtime(anyhow::Error),
 }
 
 fn restart_stop_failure_message(error: &RestartStopError) -> String {
     match error {
         RestartStopError::Codex(error) => {
-            format!("Codex 进程尚未确认退出，未清理原生浏览器或启动新实例：{error}")
-        }
-        RestartStopError::NativeBrowser(error) => {
-            let summary = if error
-                .downcast_ref::<codex_plus_core::native_browser::NativeBrowserCleanupStillRunning>()
-                .is_some()
-            {
-                "仍在恢复"
-            } else {
-                "恢复失败"
-            };
-            format!("Codex 已请求停止，但原生浏览器文件{summary}，未启动新实例：{error}")
+            format!("Codex 进程尚未确认退出，未启动新实例：{error}")
         }
         RestartStopError::Runtime(error) => {
             format!("Codex 已请求停止，但后台服务尚未清理完成，未启动新实例：{error}")
@@ -5162,28 +5114,6 @@ fn empty_weixin_qr_payload(status: &str) -> WeixinQrPayload {
         account_id: String::new(),
         linked_user_id: String::new(),
         has_token: false,
-    }
-}
-
-#[derive(serde::Serialize)]
-pub struct NativeBrowserDiagnostics {
-    compatibility: codex_plus_core::native_browser::BrowserStatus,
-    connection: codex_plus_core::native_browser_connection::ConnectionStatus,
-}
-
-#[tauri::command]
-pub async fn native_browser_status() -> NativeBrowserDiagnostics {
-    let compatibility =
-        tauri::async_runtime::spawn_blocking(codex_plus_core::native_browser::read_status)
-            .await
-            .unwrap_or_else(|_| codex_plus_core::native_browser::BrowserStatus {
-                state: "unavailable".into(),
-                detail: String::new(),
-            });
-    let connection = codex_plus_core::native_browser_connection::check_connection().await;
-    NativeBrowserDiagnostics {
-        compatibility,
-        connection,
     }
 }
 
@@ -6993,22 +6923,6 @@ fn persist_provider_sync_selection(provider: &str) {
     settings.provider_sync_saved_providers =
         normalize_provider_sync_provider_list(settings.provider_sync_saved_providers);
     let _ = store.save(&settings);
-}
-
-#[tauri::command]
-pub async fn load_ads() -> CommandResult<AdsPayload> {
-    match codex_plus_core::ads::fetch_ad_list().await {
-        Ok(payload) => ok("推荐内容已加载。", ads_payload(payload)),
-        Err(error) => failed(
-            &format!("推荐内容加载失败：{error}"),
-            AdsPayload {
-                version: 1,
-                ads: Vec::new(),
-                top_ad: None,
-                top_ads: Vec::new(),
-            },
-        ),
-    }
 }
 
 /// 读拓展市场清单。`force` 省略或为 false 时用内存缓存（进页面、装完拓展后刷新都走这条），
@@ -9867,34 +9781,6 @@ pub fn switch_relay_profile(
     }
 }
 
-/// Codex 页面里「供应商」页的宿主实现（见 core `provider_page`）：直接复用管理器自己的
-/// 保存与切换命令，页面和管理器走同一条路径（归一化、切换锁、live 文件、网关绑定、常驻 helper）。
-pub fn provider_page_host() -> codex_plus_core::provider_page::ProviderPageHost {
-    use codex_plus_core::provider_page::{ProviderLiveConflict, ProviderPageHost, ProviderSwitchResult};
-    ProviderPageHost {
-        save: std::sync::Arc::new(|settings, revision| {
-            let result = save_settings(settings, revision);
-            if result.status == "failed" { Err(result.message) } else { Ok(result.message) }
-        }),
-        switch: std::sync::Arc::new(|settings, previous_active_relay_id, live_conflict_resolution| {
-            let result = switch_relay_profile(RelayProfileSwitchRequest {
-                settings,
-                previous_active_relay_id,
-                live_conflict_resolution,
-            });
-            ProviderSwitchResult {
-                ok: result.status != "failed",
-                message: result.message,
-                live_conflict: result.payload.live_conflict.map(|conflict| ProviderLiveConflict {
-                    profile_id: conflict.profile_id,
-                    profile_name: conflict.profile_name,
-                }),
-            }
-        }),
-        gateway: std::sync::Arc::new(crate::gateway_commands::provider_page_gateway_call),
-    }
-}
-
 #[tauri::command]
 pub fn write_diagnostic_event(event: String, detail: Value) -> CommandResult<Value> {
     let event = sanitize_manager_event(&event);
@@ -11461,23 +11347,6 @@ fn read_optional_text_file(path: &std::path::Path) -> anyhow::Result<String> {
     }
 }
 
-fn ads_payload(payload: Value) -> AdsPayload {
-    AdsPayload {
-        version: payload.get("version").and_then(Value::as_u64).unwrap_or(1),
-        ads: payload
-            .get("ads")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default(),
-        top_ad: payload.get("topAd").cloned(),
-        top_ads: payload
-            .get("topAds")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default(),
-    }
-}
-
 fn open_url(url: &str) -> anyhow::Result<()> {
     #[cfg(windows)]
     {
@@ -12223,32 +12092,6 @@ mod tests {
         GLOBAL_STATE_TEST_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    #[test]
-    fn native_browser_diagnostics_keeps_connection_independent_from_patch_status() {
-        let result = NativeBrowserDiagnostics {
-            compatibility: codex_plus_core::native_browser::BrowserStatus {
-                state: "runtime_unverified".into(),
-                detail: "Legacy runtime mismatch".into(),
-            },
-            connection: codex_plus_core::native_browser_connection::ConnectionStatus {
-                state: "available".into(),
-                failed_checks: 0,
-                browsers: vec![
-                    codex_plus_core::native_browser_connection::ConnectedBrowser {
-                        family: "edge".into(),
-                        header_enabled: Some(true),
-                        recognized: true,
-                    },
-                ],
-            },
-        };
-        let json = serde_json::to_value(result).unwrap();
-        assert_eq!(json["compatibility"]["state"], "runtime_unverified");
-        assert_eq!(json["connection"]["state"], "available");
-        assert_eq!(json["connection"]["browsers"][0]["headerEnabled"], true);
-        assert_eq!(json["connection"]["failedChecks"], 0);
     }
 
     #[test]
@@ -13375,7 +13218,7 @@ base_url = "https://example.invalid/v1"
     }
 
     #[test]
-    fn restart_stops_codex_then_runtime_before_checking_native_cleanup() {
+    fn restart_stops_codex_then_runtime() {
         let events = std::cell::RefCell::new(Vec::new());
         stop_codex_plus_for_restart(
             || {
@@ -13386,53 +13229,21 @@ base_url = "https://example.invalid/v1"
                 events.borrow_mut().push("runtime");
                 Ok(())
             },
-            || {
-                events.borrow_mut().push("cleanup");
-                Ok(codex_plus_core::native_browser::NativeBrowserShutdown::Ready)
-            },
         )
         .unwrap();
-        assert_eq!(*events.borrow(), ["codex", "runtime", "cleanup"]);
-    }
-
-    #[test]
-    fn restore_failure_is_reported_after_runtime_has_stopped() {
-        let stopped = std::cell::Cell::new(false);
-        let shutdown = stop_codex_plus_for_restart(
-            || Ok(()),
-            || {
-                stopped.set(true);
-                Ok(())
-            },
-            || Ok(codex_plus_core::native_browser::NativeBrowserShutdown::RestoreFailed),
-        )
-        .unwrap();
-        assert!(stopped.get());
-        assert_eq!(
-            shutdown,
-            codex_plus_core::native_browser::NativeBrowserShutdown::RestoreFailed
-        );
+        assert_eq!(*events.borrow(), ["codex", "runtime"]);
     }
 
     #[test]
     fn restart_stop_errors_name_the_step_that_failed() {
-        let browser = restart_stop_failure_message(&RestartStopError::NativeBrowser(
-            anyhow::Error::new(codex_plus_core::native_browser::NativeBrowserCleanupStillRunning),
-        ));
         let runtime = restart_stop_failure_message(&RestartStopError::Runtime(anyhow::anyhow!(
             "runtime still exiting"
         )));
-        assert!(browser.contains("原生浏览器文件仍在恢复"));
         assert!(runtime.contains("后台服务尚未清理完成"));
-        assert!(!runtime.contains("原生浏览器文件仍在恢复"));
         let codex = restart_stop_failure_message(&RestartStopError::Codex(anyhow::anyhow!(
             "app remains running"
         )));
         assert!(codex.contains("Codex 进程尚未确认退出"));
-        let failed = restart_stop_failure_message(&RestartStopError::NativeBrowser(
-            anyhow::anyhow!("Invalid native cleanup receipt"),
-        ));
-        assert!(failed.contains("原生浏览器文件恢复失败"));
     }
 
     #[test]
@@ -13444,12 +13255,9 @@ base_url = "https://example.invalid/v1"
         let runtime = stop_failure_message(&RestartStopError::Runtime(anyhow::anyhow!(
             "runtime still exiting"
         )));
-        let browser =
-            stop_failure_message(&RestartStopError::NativeBrowser(anyhow::anyhow!("receipt")));
         assert!(codex.contains("Codex 进程尚未确认退出"));
         assert!(runtime.contains("后台服务尚未清理完成"));
-        assert!(browser.contains("原生浏览器文件尚未恢复"));
-        for message in [codex, runtime, browser] {
+        for message in [codex, runtime] {
             assert!(!message.contains("新实例"), "{message}");
         }
     }
@@ -13459,7 +13267,6 @@ base_url = "https://example.invalid/v1"
         let result = stop_codex_plus_for_restart(
             || Ok(()),
             || anyhow::bail!("runtime still running"),
-            || panic!("must not continue before runtime cleanup"),
         );
         assert!(matches!(result, Err(RestartStopError::Runtime(_))));
     }
@@ -13469,7 +13276,6 @@ base_url = "https://example.invalid/v1"
         let result = stop_codex_plus_for_restart(
             || anyhow::bail!("app remains running"),
             || panic!("must not stop runtime"),
-            || panic!("must not wait on cleanup"),
         );
         assert!(matches!(result, Err(RestartStopError::Codex(_))));
     }
@@ -14558,26 +14364,6 @@ model_reasoning_effort = "high"
                 .relay_context_config_contents
                 .contains("[mcp_servers.context7]")
         );
-    }
-
-    #[test]
-    fn ads_payload_keeps_version_and_ad_items() {
-        let payload = ads_payload(json!({
-            "version": 1,
-            "ads": [{"id": "ad-1", "type": "normal", "title": "Ad"}],
-            "topAd": {"id": "banner-1", "type": "sponsor", "title": "Banner 1"},
-            "topAds": [
-                {"id": "banner-1", "type": "sponsor", "title": "Banner 1"},
-                {"id": "banner-2", "type": "sponsor", "title": "Banner 2"}
-            ]
-        }));
-
-        assert_eq!(payload.version, 1);
-        assert_eq!(payload.ads.len(), 1);
-        assert_eq!(payload.ads[0]["id"], json!("ad-1"));
-        assert_eq!(payload.top_ad.as_ref().unwrap()["id"], json!("banner-1"));
-        assert_eq!(payload.top_ads.len(), 2);
-        assert_eq!(payload.top_ads[1]["id"], json!("banner-2"));
     }
 
     #[test]

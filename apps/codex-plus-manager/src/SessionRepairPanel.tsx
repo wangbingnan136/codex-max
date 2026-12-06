@@ -22,7 +22,6 @@ import { formatProgressPercent, formatTime, SettingRow, SettingsAutoSave, Toggle
 const providerSyncItem = enhancementItem("providerSyncEnabled");
 const sessionIndexRepairItem = enhancementItem("sessionIndexRepairEnabled");
 const threadModelFollowItem = enhancementItem("threadModelFollowSwitchEnabled");
-const keepProjectsItem = enhancementItem("keepProjectsWithoutAccount");
 
 const providerSyncSourceLabels: Record<ProviderSyncTargetSource, string> = {
   get config() { return t("配置"); },
@@ -120,17 +119,6 @@ export function SessionRepairPanel({ dirty, form, providerSyncProgress, sessionI
                   aria-label={t(threadModelFollowItem.title)}
                   checked={Boolean(form.threadModelFollowSwitchEnabled)}
                   onChange={(event) => onFormChange({ ...form, threadModelFollowSwitchEnabled: event.currentTarget.checked })}
-                  type="checkbox"
-                />
-                <ToggleVisual />
-              </label>
-            </SettingRow>
-            <SettingRow title={t(keepProjectsItem.title)} description={t(keepProjectsItem.description)}>
-              <label className="relay-bare-switch">
-                <input
-                  aria-label={t(keepProjectsItem.title)}
-                  checked={Boolean(form.keepProjectsWithoutAccount)}
-                  onChange={(event) => onFormChange({ ...form, keepProjectsWithoutAccount: event.currentTarget.checked })}
                   type="checkbox"
                 />
                 <ToggleVisual />

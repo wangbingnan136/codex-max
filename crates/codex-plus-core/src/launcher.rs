@@ -1368,8 +1368,6 @@ impl LaunchHooks for DefaultLaunchHooks {
                 "address": format!("http://{bind_host}:{helper_port}")
             }),
         );
-        // 端口绑定成功后立刻落凭据：Claude 汉化注入的 hook 靠它调用听写路由。
-        write_helper_receipt(helper_port);
         let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(async move {
             loop {
@@ -1991,21 +1989,11 @@ impl LaunchHooks for DefaultLaunchHooks {
         Ok(())
     }
 
-    async fn shutdown_helper(&self, helper_port: u16) {
+    async fn shutdown_helper(&self, _helper_port: u16) {
         self.stop_bridge_watchdog().await;
         if let Some(runtime) = self.helper.lock().await.take() {
             let _ = runtime.shutdown.send(());
             let _ = runtime.task.await;
-            // 只有真正持有 helper 的实例才删除听写凭据：复用了常驻 helper 的
-            // 会话收尾时不能把常驻 helper 的凭据删掉。
-            remove_helper_receipt_for_port(helper_port);
-        }
-        // 会话 helper 启动时会写凭据并覆盖掉常驻 helper 的；收尾后若常驻实例
-        // 还在监听，把凭据补回常驻端口，避免听写路由因为凭据指向已关闭端口而失效。
-        if let Some(port) = crate::resident_helper::resident_helper_port()
-            && port != helper_port
-        {
-            write_helper_receipt(port);
         }
     }
 
@@ -2044,105 +2032,10 @@ impl LaunchHooks for DefaultLaunchHooks {
     }
 }
 
-/// helper 运行期间把端口与能力令牌写进用户态目录（Claude 页面拓展的后台凭据）。
-fn write_helper_receipt(helper_port: u16) {
-    write_helper_receipt_at(
-        &crate::claude_page_host::receipt_path(),
-        helper_port,
-        crate::claude_page_host::token(),
-    );
-}
 
-fn write_helper_receipt_at(path: &Path, helper_port: u16, token: &str) {
-    let Ok(text) = serde_json::to_vec(&serde_json::json!({
-        "port": helper_port,
-        "token": token,
-    })) else {
-        return;
-    };
-    let Some(parent) = path.parent() else {
-        return;
-    };
-    if std::fs::create_dir_all(parent).is_err() {
-        return;
-    }
-    // 先写临时文件再改名：读到写了一半的凭据会让调用方白失败一轮。
-    let temporary = path.with_extension("json.tmp");
-    if std::fs::write(&temporary, &text).is_err() {
-        return;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600));
-    }
-    // Windows 上 rename 不覆盖已存在的目标，先删再加。
-    let _ = std::fs::remove_file(path);
-    let _ = std::fs::rename(&temporary, path);
-}
 
-/// 删除属于指定端口的听写 helper 凭据。
-///
-/// 同一进程里可能同时存在常驻 helper 与会话 helper（例如协议转换已关闭但
-/// 常驻实例还没退出）：只删除端口匹配的凭据，避免一方收尾时把另一方的凭据
-/// 误删。凭据整体只在 helper 停止时清理，与旧行为一致。
-fn remove_helper_receipt_for_port(helper_port: u16) {
-    remove_helper_receipt_at_for_port(&crate::claude_page_host::receipt_path(), helper_port);
-}
 
-fn remove_helper_receipt_at_for_port(path: &Path, helper_port: u16) {
-    let matches = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|contents| serde_json::from_str::<Value>(&contents).ok())
-        .and_then(|value| value.get("port").and_then(Value::as_u64))
-        .is_some_and(|port| port == u64::from(helper_port));
-    if matches {
-        let _ = std::fs::remove_file(path);
-    }
-}
 
-/// `/claude-ext/v1/<op>`：只认带本进程令牌的 POST，不接受网页发来的请求（带 Origin 的一律拒绝）。
-async fn handle_claude_page_host_connection(
-    stream: &mut tokio::net::TcpStream,
-    method: &str,
-    op: &str,
-    request_headers: &str,
-    body: &[u8],
-) -> anyhow::Result<()> {
-    use crate::claude_page_host::{HostError, TOKEN_HEADER, handle, token_matches};
-    let refused = |status: u16, message: &str| HostError {
-        status,
-        code: (status == 403).then_some("unauthorized"),
-        message: message.to_string(),
-    };
-    let from_page = header_value_from_headers(request_headers, "origin").is_some_and(|origin| !origin.trim().is_empty());
-    let authorized = header_value_from_headers(request_headers, TOKEN_HEADER).is_some_and(|given| token_matches(given.trim()));
-    let outcome = if method != "POST" {
-        Err(refused(405, "只接受 POST"))
-    } else if from_page || !authorized {
-        Err(refused(403, "令牌不对"))
-    } else {
-        match serde_json::from_slice::<Value>(body) {
-            Ok(body) if body.is_object() => handle(op, &body).await,
-            _ => Err(refused(400, "请求体必须是 JSON 对象")),
-        }
-    };
-    let (status, reply) = match &outcome {
-        Ok(result) => (200, serde_json::json!({ "ok": true, "result": result })),
-        Err(error) => (error.status, error.reply()),
-    };
-    let status_line = match status {
-        200 => "200 OK".to_string(),
-        400 => "400 Bad Request".to_string(),
-        403 => "403 Forbidden".to_string(),
-        404 => "404 Not Found".to_string(),
-        405 => "405 Method Not Allowed".to_string(),
-        other => format!("{other} Error"),
-    };
-    write_http_response(stream, &status_line, "application/json; charset=utf-8", &serde_json::to_vec(&reply)?).await?;
-    stream.shutdown().await?;
-    Ok(())
-}
 
 /// helper 的连接来自哪个监听。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2245,10 +2138,6 @@ pub(crate) async fn handle_helper_connection_on(
             .await?;
         stream.shutdown().await?;
         return Ok(());
-    }
-    // Claude 页面拓展的后台调用（claude-local 的本地服务、补丁副本的主进程 hook、Mods 的 MCP 进程转来的）。
-    if let Some(op) = path.strip_prefix(crate::claude_page_host::ROUTE_PREFIX) {
-        return handle_claude_page_host_connection(&mut stream, method, op, &request_headers, &request.body).await;
     }
     // 拓展挂的 HTTP 路由（webhook）：/ext/<拓展 id>/…，交给声明了 backend.http 的拓展后台处理。
     if path.starts_with("/ext/") {
@@ -3635,82 +3524,6 @@ pub(crate) fn non_stream_body_to_responses(
         usage.cached_tokens_known = true;
     }
     Ok((response_json, usage))
-}
-
-#[cfg(test)]
-mod helper_receipt_tests {
-    use super::*;
-
-    /// Claude 页面拓展的后台接口只认带本进程令牌的 POST；网页（带 Origin）发来的一律拒绝。
-    #[tokio::test]
-    async fn claude_page_host_route_requires_the_token_and_refuses_web_pages() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            while let Ok((stream, remote)) = listener.accept().await {
-                tokio::spawn(async move {
-                    let _ = handle_helper_connection_on(stream, Some(remote), HelperListener::Loopback).await;
-                });
-            }
-        });
-        let token = crate::claude_page_host::token();
-        let send = |method: &'static str, headers: String, body: &'static str| async move {
-            let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
-            let request = format!(
-                "{method} /claude-ext/v1/nope HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{headers}\r\n{body}",
-                body.len()
-            );
-            client.write_all(request.as_bytes()).await.unwrap();
-            let mut response = String::new();
-            client.read_to_string(&mut response).await.unwrap();
-            let status: u16 = response.split_whitespace().nth(1).unwrap().parse().unwrap();
-            let reply: Value = serde_json::from_str(response.split("\r\n\r\n").nth(1).unwrap()).unwrap();
-            (status, reply)
-        };
-        let good = format!("X-Codex-Plus-Claude-Ext: {token}\r\n");
-        for (label, method, headers, body, status, code) in [
-            ("没有令牌", "POST", String::new(), "{}", 403, Some("unauthorized")),
-            ("令牌不对", "POST", "X-Codex-Plus-Claude-Ext: wrong\r\n".to_string(), "{}", 403, Some("unauthorized")),
-            ("网页发来的", "POST", format!("{good}Origin: https://claude.ai\r\n"), "{}", 403, Some("unauthorized")),
-            ("不是 POST", "GET", good.clone(), "", 405, None),
-            ("请求体不是对象", "POST", good.clone(), "[]", 400, None),
-            ("没有这个接口", "POST", good.clone(), "{}", 404, None),
-        ] {
-            let (got, reply) = send(method, headers, body).await;
-            assert_eq!(got, status, "{label}: {reply}");
-            assert_eq!(reply["ok"], false, "{label}");
-            assert_eq!(reply.get("code").and_then(Value::as_str), code, "{label}");
-        }
-        assert!(crate::claude_page_host::token_matches(token));
-        assert!(!crate::claude_page_host::token_matches(&token[..token.len() - 1]));
-    }
-
-    #[test]
-    fn receipt_round_trip_keeps_port_token_and_owner_only_permissions() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("helper.json");
-        write_helper_receipt_at(&path, 57321, "token-abc");
-        let value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(value["port"], 57321);
-        assert_eq!(value["token"], "token-abc");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode, 0o600, "凭据文件必须只对当前用户可读");
-        }
-        // 覆盖写不能失败：Windows 上 rename 到已存在的目标会报错。
-        write_helper_receipt_at(&path, 57322, "token-def");
-        let again: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(again["port"], 57322);
-        assert_eq!(again["token"], "token-def");
-        assert!(!path.with_extension("json.tmp").exists(), "临时文件必须被改名走");
-        // 端口不匹配时不能误删：常驻 helper 与会话 helper 可能同时在跑。
-        remove_helper_receipt_at_for_port(&path, 57321);
-        assert!(path.exists(), "非本端口的凭据必须保留");
-        remove_helper_receipt_at_for_port(&path, 57322);
-        assert!(!path.exists());
-    }
 }
 
 /// #2773：WSL 网卡上的额外监听只服务网关，网关照常校验 token。

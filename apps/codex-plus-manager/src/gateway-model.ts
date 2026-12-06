@@ -447,10 +447,6 @@ export type GatewayPayload = {
   /** 能在网关里登录的私有接口订阅（Cursor、Kiro 等）；旧版后端没有。 */
   subscriptions?: SubscriptionView[];
   claudeProviders: Array<{ id: string; name: string }>;
-  /** CC Switch 里的 Claude / Claude Desktop 供应商（旧后端没有这一项）。 */
-  ccSwitchClaude?: Array<{ id: string; name: string }>;
-  /** ClaudeMom 的上游（旧后端没有这一项）。 */
-  claudeMomProfiles?: Array<{ id: string; name: string }>;
   /** Magpie 的供应商（旧后端没有这一项）。 */
   magpieProviders?: Array<{ id: string; name: string }>;
   grokProfiles: Array<{ id: string; name: string }>;
@@ -1887,7 +1883,7 @@ function maskToken(value: string): string {
 
 /* —————————————— 从直连模式导入 —————————————— */
 
-export type ImportSource = "codex" | "claude" | "ccswitch" | "claudemom" | "magpie" | "grok" | "opencode" | "aggregate";
+export type ImportSource = "codex" | "claude" | "magpie" | "grok" | "opencode" | "aggregate";
 export type ImportCandidate = { source: ImportSource; id: string; name: string; imported: boolean };
 
 /** 能导入网关的供应商（不含官方登录账号）：已导入过的标 `imported`。 */
@@ -1899,8 +1895,6 @@ export function importCandidates(payload: GatewayPayload | null): ImportCandidat
     ...plain("codex", payload?.codexProviders),
     ...(payload?.codexAggregates ?? []).map((item) => ({ source: "aggregate" as const, id: item.id, name: item.name, imported: item.imported })),
     ...plain("claude", payload?.claudeProviders),
-    ...plain("ccswitch", payload?.ccSwitchClaude),
-    ...plain("claudemom", payload?.claudeMomProfiles),
     ...plain("magpie", payload?.magpieProviders),
     ...plain("grok", payload?.grokProfiles),
     ...plain("opencode", payload?.opencodeKeys),

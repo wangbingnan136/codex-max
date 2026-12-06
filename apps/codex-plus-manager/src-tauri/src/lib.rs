@@ -3,7 +3,6 @@ mod extension_creator_commands;
 mod agent_launch_commands;
 mod agent_mcp_commands;
 mod auto_takeover;
-mod claude_auto_takeover;
 pub mod commands;
 mod computer_use_commands;
 mod config_doctor_commands;
@@ -264,24 +263,6 @@ pub fn run() {
             );
         }
     });
-    // Codex++ 重启后在原端口恢复 Claude 仍挂接着的本地代理（后台做，不阻塞启动）。
-    std::thread::spawn(|| {
-        match codex_plus_core::claude_local_backend::resume_attached_proxy() {
-            Ok(Some(port)) => {
-                let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                    "claude_local.resumed",
-                    serde_json::json!({"port": port}),
-                );
-            }
-            Ok(None) => {}
-            Err(error) => {
-                let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                    "claude_local.resume_failed",
-                    serde_json::json!({"message": format!("{error:#}")}),
-                );
-            }
-        }
-    });
     if let Ok(settings) = codex_plus_core::settings::SettingsStore::default().load() {
         codex_plus_launcher::sync_usage_history_capture();
         // 请求体上限是运行期策略：管理器启动即按设置应用，之后启动的 helper 直接继承，
@@ -346,8 +327,6 @@ pub fn run() {
             gateway_commands::start_model_watch();
             // 自动接管官方 App（默认关闭）：设置里开着才起守护线程。
             auto_takeover::start_supervisor();
-            // Claude 自动接管（默认关闭，只在完整功能模式下动作）：同上，开着才起守护线程。
-            claude_auto_takeover::start_supervisor();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -377,31 +356,6 @@ pub fn run() {
             commands::load_request_logs,
             commands::load_request_flow,
             commands::clear_request_logs,
-            commands::dictation_local_model_status,
-            commands::enable_local_sensevoice_for_claude,
-            commands::download_dictation_local_model,
-            commands::claude_local_status,
-            commands::claude_local_configure,
-            commands::claude_local_action,
-            commands::claude_localization_status,
-            commands::claude_localization_bash_timeout_status,
-            commands::claude_localization_action,
-            commands::claude_localization_set_voice_input,
-            commands::claude_localization_set_extensions,
-            commands::claude_localization_set_localization,
-            commands::claude_localization_set_computer_use,
-            commands::claude_localization_set_bash_timeout,
-            commands::claude_enhance_status,
-            commands::claude_enhance_set_delivery,
-            commands::claude_enhance_set_bash_timeout,
-            commands::claude_page_extensions,
-            commands::claude_page_extension_enable,
-            commands::claude_page_extension_import,
-            commands::claude_page_extension_remove,
-            commands::claude_page_extension_config,
-            commands::claude_page_extension_open_folder,
-            commands::claude_page_extension_market,
-            commands::claude_page_extension_install,
             computer_use_commands::computer_use_status,
             computer_use_commands::computer_use_install,
             computer_use_commands::computer_use_uninstall,
@@ -637,11 +591,6 @@ pub fn run() {
             commands::load_auto_takeover_state,
             commands::take_over_codex_now,
             commands::pause_auto_takeover_for_instance,
-            // Claude 自动接管：同样只能靠这里注册（契约测试会守）。
-            commands::load_claude_auto_takeover_state,
-            commands::set_claude_auto_takeover,
-            commands::take_over_claude_now,
-            commands::pause_claude_auto_takeover_for_instance,
             commands::read_latest_logs,
             commands::clear_logs,
             commands::scan_agent_cache,
@@ -720,7 +669,6 @@ pub fn run() {
                 record_shutdown_entry("app.exit_requested", detail);
                 if start_shutdown {
                     auto_takeover::stop_supervisor();
-                    claude_auto_takeover::stop_supervisor();
                     let app = app_handle.clone();
                     tauri::async_runtime::spawn_blocking(move || {
                         // 退出前先等待自有 CLI 任务清理，避免进程退出后遗留执行器。
@@ -736,7 +684,6 @@ pub fn run() {
                         // 常驻本地代理只在 Codex++ 退出时停止；Codex 会话结束
                         // 不会关它（见 core::resident_helper）。
                         gateway_commands::restore_for_exit();
-                        codex_plus_core::claude_local_backend::stop_backend();
                         codex_plus_core::resident_helper::stop_resident_helper();
                         // 远程控制服务停掉侧车 app-server，别留孤儿进程。
                         codex_plus_core::remote_control::shutdown();

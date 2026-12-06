@@ -1308,7 +1308,6 @@ details.relay-common-config-panel[open] > .relay-common-config-body {
   gap: 12px;
 }
 
-
 /* 供应商编辑区统一折叠壳：收起时只保留标题，字段保持挂载。 */
 .relay-fold {
   min-width: 0;
@@ -2861,8 +2860,6 @@ input[type="range"]:disabled {
   animation: toast-in 180ms ease-out;
 }
 
-
-
 .toast-icon {
   display: grid;
   place-items: center;
@@ -2872,7 +2869,6 @@ input[type="range"]:disabled {
   background: hsl(var(--accent));
   color: hsl(var(--brand-accent));
 }
-
 
 .toast-body h2 {
   margin: 0 0 6px;
@@ -3520,7 +3516,6 @@ input[type="range"]:disabled {
 .relay-model-import-button.relay-model-import-custom {
   border: 1px solid hsl(var(--primary) / 0.9);
 }
-
 
 .relay-model-metadata-import-actions {
   display: flex;
@@ -4613,58 +4608,6 @@ select {
    再加固定外边距会在 width:100% 之外多出一截，整块被挤出右边缘裁掉。 */
 .mg-page{margin:0 auto 22px;border:1px solid hsl(var(--border));border-radius:14px;overflow:hidden}.mg-page>.mg-content{margin:0;border:0;border-radius:0;background:transparent;box-shadow:none;padding:20px}@media(max-width:760px){.mg-page{margin:0 auto 18px}.mg-page>.mg-content{padding:14px}}
 
-/* 顶部通栏是所有增强共同依赖的受管副本（状态 + 操作）；下方左栏增强开关、右栏上手步骤。 */
-.claude-localization-page {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 14px; align-items: start; max-width: 1180px;
-}
-.claude-localization-page > .claude-l10n-hero { grid-column: 1 / -1; }
-/* Bash 时间限制展开项：两个覆盖值各自启停，数字输入固定显示秒。 */
-.claude-bash-timeout-editor {
-  grid-column: 1 / -1;
-  display: grid; gap: 10px; margin-top: 12px; padding: 12px;
-  border: 1px solid hsl(var(--border)); border-radius: 8px;
-  background: hsl(var(--surface-sunken) / 0.45);
-}
-.claude-bash-timeout-editor > p {
-  margin: 0; color: hsl(var(--muted-foreground)); font-size: 12px; line-height: 1.6;
-}
-.claude-l10n-feature-grid > .claude-bash-timeout-master { grid-column: 1 / -1; }
-.claude-l10n-warning { padding: 10px 14px; border: 1px solid hsl(var(--status-warning) / 0.45); border-radius: 10px; background: hsl(var(--status-warning) / 0.08); color: hsl(var(--status-warning)); font-size: 13px; font-weight: 600; line-height: 1.6; overflow-wrap: anywhere; }
-.claude-bash-timeout-value {
-  display: grid; grid-template-columns: minmax(0, 1fr) 132px 18px;
-  gap: 8px; align-items: center; padding: 0 10px 10px;
-}
-.claude-bash-timeout-value > span:first-child {
-  color: hsl(var(--muted-foreground)); font-size: 12.5px;
-}
-.claude-bash-timeout-value > span:last-child {
-  color: hsl(var(--muted-foreground)); font-size: 12px;
-}
-@media (max-width: 560px) {
-  .claude-bash-timeout-value { grid-template-columns: minmax(0, 1fr) 108px 18px; padding-left: 0; padding-right: 0; }
-}
-.claude-l10n-hint { margin: 14px 0 0; padding-top: 14px; border-top: 1px solid hsl(var(--border)); color: hsl(var(--muted-foreground)); font-size: 12.5px; line-height: 1.7; }
-/* 增强版电脑控制与 codex-plus-cu 同时接给 Claude Desktop 时的冲突提醒。 */
-.claude-l10n-hint.is-warning { color: hsl(var(--status-warning)); }
-@media (max-width: 1040px) { .claude-localization-page { grid-template-columns: minmax(0, 1fr); } }
-/* 卡片内部靠 grid gap 控制间距，子块自带的上边距会叠出大空洞。 */
-.claude-l10n-hero .claude-l10n-progress,
-.claude-l10n-hero .claude-l10n-hint { margin-top: 0; padding-top: 0; border-top: 0; }
-
-.claude-l10n-progress { display: grid; gap: 8px; margin-top: 16px; }
-.claude-l10n-progress-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: hsl(var(--muted-foreground)); font-size: 12.5px; }
-.claude-l10n-progress-pct { font-variant-numeric: tabular-nums; color: hsl(var(--brand-accent)); font-weight: 600; }
-.claude-l10n-progress-track { height: 6px; border-radius: 999px; background: hsl(var(--border)); overflow: hidden; }
-.claude-l10n-progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, hsl(var(--brand-accent)), hsl(var(--brand-accent) / 0.55)); transition: width 0.25s ease; }
-.claude-l10n-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px 12px; flex-wrap: wrap; padding-top: 18px; border-top: 1px solid hsl(var(--border)); }
-/* 操作失败（例如 Claude 还开着）：醒目的警示条，而不是一行裸文字。 */
-.claude-l10n-error {
-  padding: 10px 14px; border: 1px solid hsl(var(--status-warning) / 0.45); border-radius: 10px;
-  background: hsl(var(--status-warning) / 0.08); color: hsl(var(--status-warning));
-  font-size: 12.5px; line-height: 1.6;
-}
-
 /* 聚合「默认成员登录同步」开关：跟默认供应商提示同处一块，但要能一眼看出是可选项。 */
 .aggregate-default-login-sync {
   display: grid;
@@ -4770,9 +4713,6 @@ select {
   .release-notes { padding: 12px 14px; }
 }
 
-/* ── 代理设置页 ──────────────────────────────────────────────── */
-/* 只在本页生效：StatusRow / settings-block / form-row 别的页面也在用。 */
-
 /* 数字输入与下拉都是短值：固定宽度并排，不再一个占满一个挤窄。 */
 .proxy-settings-page .form-row {
   grid-template-columns: repeat(auto-fill, minmax(200px, 240px));
@@ -4788,7 +4728,6 @@ select {
   font-size: 12.5px;
 }
 
-/* ── 请求日志页 ──────────────────────────────────────────────── */
 /* 铺满可视区域：卡片撑到页面底部，列表在卡片内部滚动，避免大片留白。 */
 .screen.request-log-screen {
   align-content: stretch;
@@ -5009,7 +4948,6 @@ select {
   font-size: 10px;
 }
 
-/* ── 供应商列表 ─────────────────────────────────────────────── */
 /* 当前供应商一眼可见：名字旁常驻「使用中」，「使用」按钮常驻；
    测试 / 编辑 / 复制 / 删除这类次要操作仍悬停才出现，列表保持安静。 */
 .relay-management-page .relay-profile-card .relay-card-actions {
@@ -5086,8 +5024,6 @@ select {
   flex-direction: row-reverse;
 }
 
-/* ── 状态色 ───────────────────────────────────────────────────── */
-
 /* 中性状态（如「等待启动」）：灰色，不算问题。 */
 .idle {
   color: hsl(var(--muted-foreground));
@@ -5098,7 +5034,6 @@ select {
   background: hsl(var(--muted) / 0.5);
 }
 
-/* ── 供应商编辑页 ───────────────────────────────────────────── */
 /* 分区导航：在固定的标题栏下面，不随内容滚动。 */
 .relay-section-nav {
   display: flex;
@@ -5601,20 +5536,6 @@ select {
   align-items: start;
 }
 
-/* ── Claude 增强：进度步骤 + 版本信息行 + 整宽功能区 ───────────── */
-.claude-localization-page > .claude-l10n-features { grid-column: 1 / -1; }
-
-/* 三个开关并排：每项一张小卡，取消原来竖排时的分隔线。 */
-.claude-l10n-feature-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
-}
-.claude-l10n-feature-grid > .switch-row { align-items: start; margin: 0; height: 100%; }
-.claude-l10n-feature-grid > .claude-l10n-hint { grid-column: 1 / -1; }
-.claude-l10n-hero .claude-l10n-hint { display: flex; align-items: flex-start; gap: 8px; }
-.claude-l10n-hero .claude-l10n-hint > svg { flex-shrink: 0; margin-top: 2px; color: hsl(var(--brand-accent)); }
-
 /* 供应商行的标签：接入方式 / 非 Responses 协议，参照 CC Switch 的胶囊样式。 */
 .relay-summary-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .relay-tag {
@@ -5690,7 +5611,6 @@ select {
   white-space: nowrap;
 }
 
-/* ── 聚合供应商编辑页 ─────────────────────────────────────────── */
 /* 模型聚合模式：名称与会话身份并排，不再各占一行。 */
 .aggregate-editor[data-aggregate-mode="model"] .aggregate-fields .relay-field-name { grid-column: auto; }
 
@@ -5749,7 +5669,6 @@ select {
   text-transform: none;
 }
 
-/* ── 设置行（代理设置 / Codex 设置共用）──────────────────────── */
 /* 左边标题 + 一句说明，右边控件；行与行之间细线分隔。 */
 .setting-row {
   display: grid;

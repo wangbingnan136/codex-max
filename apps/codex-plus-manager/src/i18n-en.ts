@@ -778,7 +778,7 @@ export const EN_PLAIN: Record<string, string> = {
   "下一步：启动 Codex": "Next: start Codex",
   "不再显示启动引导": "Don't show the getting-started guide again",
   "先让 Codex 连上模型": "First, connect Codex to a model",
-  "Codex++ 给 Codex 和 Claude 加上增强与拓展，也替你管理供应商。在 Codex 里登录 ChatGPT 账号，或者添加一个 API 供应商，两种都可以，之后随时能切换。": "Codex++ adds enhancements and extensions to Codex and Claude, and manages providers for you. Sign in to ChatGPT in Codex or add an API provider. Either works, and you can switch at any time.",
+  "Codex++ 给 Codex 加上增强与拓展，也替你管理供应商。在 Codex 里登录 ChatGPT 账号，或者添加一个 API 供应商，两种都可以，之后随时能切换。": "Codex++ adds enhancements and extensions to Codex, and manages providers for you. Sign in to ChatGPT in Codex or add an API provider. Either works, and you can switch at any time.",
   "已经连上": "Connected",
   "正在读取": "Loading",
   "还没有连上": "Not connected yet",

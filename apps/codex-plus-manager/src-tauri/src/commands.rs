@@ -24,380 +24,7 @@ use crate::install::{self, InstallActionResult};
 static AGENT_CACHE_PLAN: OnceLock<Mutex<Option<codex_plus_core::agent_cache::CachePlan>>> =
     OnceLock::new();
 
-#[tauri::command]
-pub fn dictation_local_model_status() -> Value {
-    json!({ "state": "unavailable" })
-}
 
-/// 语音听写已下线；保留命令供 Claude Desktop 页面在删除前调用时不报错。
-#[tauri::command]
-pub fn enable_local_sensevoice_for_claude(_replace_remote: Option<bool>) -> CommandResult<Value> {
-    failed("语音听写已下线。", json!({}))
-}
-
-/// 只注册为管理器命令，不开放给用户脚本或公开 HTTP 路由。
-#[tauri::command]
-pub async fn download_dictation_local_model() -> CommandResult<Value> {
-    failed("语音听写已下线。", json!({}))
-}
-
-#[tauri::command]
-pub async fn claude_local_status() -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(codex_plus_core::claude_local_backend::status).await {
-        Ok(Ok(status)) => ok(
-            "Claude 原版本地模式状态已读取。",
-            serde_json::to_value(status).unwrap_or_else(|_| json!({})),
-        ),
-        Ok(Err(error)) => failed(&error.to_string(), json!({})),
-        Err(error) => failed(&format!("Claude 状态读取失败：{error}"), json!({})),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_local_configure(
-    config: codex_plus_core::settings::ClaudeLocalSettings,
-) -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(move || {
-        let status = codex_plus_core::claude_local_backend::configure(config)?;
-        sync_resident_helper();
-        Ok::<_, anyhow::Error>(status)
-    })
-    .await
-    {
-        Ok(Ok(status)) => ok(
-            "Claude 本地模式设置已保存。",
-            serde_json::to_value(status).unwrap_or_else(|_| json!({})),
-        ),
-        Ok(Err(error)) => failed(&error.to_string(), json!({})),
-        Err(error) => failed(&format!("Claude 设置失败：{error}"), json!({})),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_local_action(action: String) -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(move || {
-        codex_plus_core::claude_local_backend::perform(&action)
-    })
-    .await
-    {
-        Ok(Ok(payload)) => ok(
-            &payload.message,
-            serde_json::to_value(payload.status).unwrap_or_else(|_| json!({})),
-        ),
-        Ok(Err(error)) => failed(&error.to_string(), json!({})),
-        Err(error) => failed(&format!("Claude 本地模式操作失败：{error}"), json!({})),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_localization_status() -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(codex_plus_core::claude_localization::status).await {
-        Ok(Ok(status)) => ok(
-            "补丁 Desktop 状态已读取。",
-            serde_json::to_value(status).unwrap_or_else(|_| json!({})),
-        ),
-        Ok(Err(error)) => failed(&error.to_string(), json!({})),
-        Err(error) => failed(&format!("Claude 检测失败：{error}"), json!({})),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_localization_bash_timeout_status() -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(codex_plus_core::claude_localization::bash_timeout_status).await {
-        Ok(status) => ok("Claude Bash 加载状态已读取。", serde_json::to_value(status).unwrap_or_else(|_| json!({}))),
-        Err(error) => failed(&format!("Claude Bash 状态读取失败：{error}"), json!({})),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_localization_action(
-    app: tauri::AppHandle,
-    action: String,
-) -> CommandResult<Value> {
-    use tauri::Emitter;
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let result = codex_plus_core::claude_localization::perform_with_progress(
-            &action,
-            &move |percent, message| {
-                let _ = app.emit(
-                    "claude-localization-progress",
-                    json!({ "percent": percent, "message": message }),
-                );
-            },
-        );
-        // 刚制作好副本或刚启动副本时，语音入口需要 helper 在线（见 sync_resident_helper）。
-        if result.is_ok() {
-            sync_resident_helper();
-        }
-        result
-    })
-    .await;
-    match result {
-        Ok(Ok(payload)) => ok(
-            &payload.message,
-            serde_json::to_value(payload.status).unwrap_or_else(|_| json!({})),
-        ),
-        Ok(Err(error)) => failed(&error.to_string(), json!({})),
-        Err(error) => failed(&format!("补丁 Desktop 操作失败：{error}"), json!({})),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_localization_set_voice_input(enabled: bool) -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(move || {
-        let status = codex_plus_core::claude_localization::set_voice_input(enabled);
-        // 打开时立即拉起 helper；关闭时不停，helper 可能还在给协议代理用。
-        if enabled && status.is_ok() {
-            sync_resident_helper();
-        }
-        status
-    })
-    .await
-    {
-        Ok(Ok(status)) => ok(
-            if enabled {
-                "语音输入已开启。"
-            } else {
-                "语音输入已关闭。"
-            },
-            serde_json::to_value(status).unwrap_or_else(|_| json!({})),
-        ),
-        Ok(Err(error)) => failed(&error.to_string(), json!({})),
-        Err(error) => failed(&format!("Claude 设置失败：{error}"), json!({})),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_localization_set_extensions(enabled: bool) -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(move || {
-        codex_plus_core::claude_localization::set_extensions_enabled(enabled)
-    })
-    .await
-    {
-        Ok(Ok(status)) => ok(
-            if enabled {
-                "Claude 拓展已开启，重启补丁版后应用。"
-            } else {
-                "Claude 拓展已关闭，重启补丁版后应用。"
-            },
-            serde_json::to_value(status).unwrap_or_else(|_| json!({})),
-        ),
-        Ok(Err(error)) => failed(&error.to_string(), json!({})),
-        Err(error) => failed(&format!("Claude 设置失败：{error}"), json!({})),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_localization_set_localization(enabled: bool) -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(move || {
-        codex_plus_core::claude_localization::set_localization(enabled)
-    })
-    .await
-    {
-        Ok(Ok(status)) => ok(
-            if enabled {
-                "界面汉化已开启。"
-            } else {
-                "界面汉化已关闭。"
-            },
-            serde_json::to_value(status).unwrap_or_else(|_| json!({})),
-        ),
-        Ok(Err(error)) => failed(&error.to_string(), json!({})),
-        Err(error) => failed(&format!("Claude 设置失败：{error}"), json!({})),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_localization_set_computer_use(enabled: bool) -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(move || {
-        codex_plus_core::claude_localization::set_computer_use(enabled)
-    })
-    .await
-    {
-        Ok(Ok(status)) => ok(
-            if enabled {
-                "Computer Use 已勾选；重新准备副本后生效。"
-            } else {
-                "Computer Use 已关闭；重新准备副本后移除。"
-            },
-            serde_json::to_value(status).unwrap_or_else(|_| json!({})),
-        ),
-        Ok(Err(error)) => failed(&error.to_string(), json!({})),
-        Err(error) => failed(&format!("Claude 设置失败：{error}"), json!({})),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_localization_set_bash_timeout(
-    timeout: codex_plus_core::settings::ClaudeBashTimeoutSettings,
-) -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(move || {
-        codex_plus_core::claude_localization::set_bash_timeout(timeout)
-    }).await {
-        Ok(Ok(status)) => ok(
-            "Bash 时间限制设置已保存；重启补丁版后生效。",
-            serde_json::to_value(status).unwrap_or_else(|_| json!({})),
-        ),
-        Ok(Err(error)) => failed(&error.to_string(), json!({})),
-        Err(error) => failed(&format!("Claude 设置失败：{error}"), json!({})),
-    }
-}
-
-/// Claude 增强的轻量状态：生效方式和两种方式共用的设置。不探测副本和进程，切页面时随便读。
-fn claude_enhance_payload() -> anyhow::Result<Value> {
-    let settings = codex_plus_core::settings::SettingsStore::default().load()?;
-    Ok(json!({
-        "delivery": codex_plus_core::claude_localization::enhance_delivery(&settings),
-        "bashTimeout": settings.claude_app_bash_timeout,
-        "claudeExtensions": settings.claude_app_extensions,
-    }))
-}
-
-fn claude_enhance_result(message: &str, result: anyhow::Result<Value>) -> CommandResult<Value> {
-    match result {
-        Ok(payload) => ok(message, payload),
-        Err(error) => failed(&format!("{error:#}"), json!({})),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_enhance_status() -> CommandResult<Value> {
-    claude_enhance_result("Claude 增强状态已读取。", claude_enhance_payload())
-}
-
-#[tauri::command]
-pub async fn claude_enhance_set_delivery(mode: String) -> CommandResult<Value> {
-    let result = codex_plus_core::claude_localization::set_enhance_delivery(&mode)
-        .and_then(|_| claude_enhance_payload());
-    claude_enhance_result("生效方式已保存。", result)
-}
-
-/// 只存设置、不探测副本：完整功能模式页改 Bash 时限用（副本页仍走 claude_localization_set_bash_timeout）。
-#[tauri::command]
-pub async fn claude_enhance_set_bash_timeout(
-    mut timeout: codex_plus_core::settings::ClaudeBashTimeoutSettings,
-) -> CommandResult<Value> {
-    let result = (|| {
-        timeout.normalize();
-        let store = codex_plus_core::settings::SettingsStore::default();
-        let mut settings = store.load()?;
-        settings.claude_app_bash_timeout = timeout;
-        store.save(&settings)?;
-        claude_enhance_payload()
-    })();
-    claude_enhance_result("Bash 时间限制已保存，重新启动 Claude 后生效。", result)
-}
-
-/// 读一次列表（claude-local 顺带重写完整功能模式的注入计划），再把补丁副本那份也换成新的。
-fn page_extensions_payload() -> Value {
-    let extensions = codex_plus_core::claude_local_backend::page_extensions();
-    codex_plus_core::claude_localization::refresh_page_injection();
-    // pageStatus：Claude 页面回报的各拓展加载结果，按脚本 key；「万物皆拓展」里 Codex++ 拓展目录的那几行也用它。
-    json!({ "extensions": extensions, "pageStatus": codex_plus_core::claude_local_backend::page_status() })
-}
-
-#[tauri::command]
-pub async fn claude_page_extensions() -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(page_extensions_payload).await {
-        Ok(payload) => ok("页面扩展已读取。", payload),
-        Err(error) => failed(&format!("读取页面扩展失败：{error}"), json!({})),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_page_extension_enable(id: String, enabled: bool) -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(move || {
-        codex_plus_core::claude_local_backend::set_page_extension_enabled(&id, enabled)
-    })
-    .await
-    {
-        Ok(Ok(list)) => {
-            codex_plus_core::claude_localization::refresh_page_injection();
-            ok(
-                if enabled { "扩展已启用，刷新 Claude 页面后生效。" } else { "扩展已停用，刷新 Claude 页面后生效。" },
-                json!({ "extensions": list, "pageStatus": codex_plus_core::claude_local_backend::page_status() }),
-            )
-        }
-        Ok(Err(error)) => failed(&format!("{error:#}"), page_extensions_payload()),
-        Err(error) => failed(&format!("设置扩展失败：{error}"), page_extensions_payload()),
-    }
-}
-
-/// 新装的扩展默认启用；更新（同 id 换版本）保留原来的开关。
-fn enable_new_install(imported: &codex_plus_core::claude_local_backend::PageExtensionImported) -> anyhow::Result<String> {
-    let manifest = &imported.manifest;
-    match &imported.replaced {
-        Some(old) => Ok(format!("「{}」已从 {old} 更新到 {}。", manifest.name, manifest.version)),
-        None => {
-            codex_plus_core::claude_local_backend::set_page_extension_enabled(&manifest.id, true)?;
-            Ok(format!("「{}」已安装并启用，刷新 Claude 页面后生效。", manifest.name))
-        }
-    }
-}
-
-#[tauri::command]
-pub async fn claude_page_extension_import(path: String) -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(move || {
-        let imported = codex_plus_core::claude_local_backend::import_page_extension(std::path::Path::new(&path))?;
-        enable_new_install(&imported)
-    })
-    .await
-    {
-        Ok(Ok(message)) => ok(&message, page_extensions_payload()),
-        Ok(Err(error)) => failed(&format!("{error:#}"), page_extensions_payload()),
-        Err(error) => failed(&format!("导入扩展失败：{error}"), page_extensions_payload()),
-    }
-}
-
-/// 保存一个装在 Claude 页面扩展目录里的拓展包（codexpp.json）的配置。
-#[tauri::command]
-pub async fn claude_page_extension_config(id: String, values: serde_json::Map<String, Value>) -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(move || codex_plus_core::claude_local_backend::set_page_extension_config(&id, &values)).await {
-        Ok(Ok(_)) => ok("设置已保存，刷新 Claude 页面后生效。", page_extensions_payload()),
-        Ok(Err(error)) => failed(&format!("{error:#}"), page_extensions_payload()),
-        Err(error) => failed(&format!("保存设置失败：{error}"), page_extensions_payload()),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_page_extension_remove(id: String) -> CommandResult<Value> {
-    match tauri::async_runtime::spawn_blocking(move || codex_plus_core::claude_local_backend::remove_page_extension(&id)).await {
-        Ok(Ok(name)) => ok(&format!("「{name}」已删除。"), page_extensions_payload()),
-        Ok(Err(error)) => failed(&format!("{error:#}"), page_extensions_payload()),
-        Err(error) => failed(&format!("删除扩展失败：{error}"), page_extensions_payload()),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_page_extension_open_folder() -> CommandResult<Value> {
-    match codex_plus_core::claude_local_backend::open_page_extension_folder() {
-        Ok(()) => ok("已打开扩展文件夹。", json!({})),
-        Err(error) => failed(&format!("{error:#}"), json!({})),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_page_extension_market() -> CommandResult<Value> {
-    match codex_plus_core::claude_page_market::fetch().await {
-        Ok(entries) => ok("扩展市场已读取。", json!({ "entries": entries })),
-        Err(error) => failed(&format!("{error:#}"), json!({ "entries": [] })),
-    }
-}
-
-#[tauri::command]
-pub async fn claude_page_extension_install(
-    entry: codex_plus_core::claude_page_market::MarketEntry,
-) -> CommandResult<Value> {
-    let result = async {
-        let imported = codex_plus_core::claude_page_market::install(&entry).await?;
-        tauri::async_runtime::spawn_blocking(move || enable_new_install(&imported)).await?
-    }
-    .await;
-    match result {
-        Ok(message) => ok(&message, page_extensions_payload()),
-        Err(error) => failed(&format!("{error:#}"), page_extensions_payload()),
-    }
-}
 
 #[tauri::command]
 pub async fn scan_agent_cache() -> CommandResult<Value> {
@@ -1138,24 +765,11 @@ pub fn list_tools() -> CommandResult<ToolsPayload> {
     ok("工具列表已加载。", payload)
 }
 
-/// 工具栏提示里的「当前供应商 / 供应商数」。Claude 的供应商存在独立文件里。
+/// 工具栏提示里的「当前供应商 / 供应商数」。
 fn tool_provider_summary(
     settings: &BackendSettings,
     id: &codex_plus_core::tools::ToolId,
 ) -> (Option<String>, usize) {
-    use codex_plus_core::tools::{ToolId, claude};
-    if *id == ToolId::Claude {
-        return claude::load(&claude::ClaudeContext::default_paths())
-            .map(|payload| {
-                let name = payload
-                    .providers
-                    .iter()
-                    .find(|provider| provider.id == payload.current_id)
-                    .map(|provider| provider.name.clone());
-                (name, payload.providers.len())
-            })
-            .unwrap_or((None, 0));
-    }
     let config = settings.tool_config(id);
     let active_relay_name = config
         .relay_profiles
@@ -3520,54 +3134,6 @@ pub fn pause_auto_takeover_for_instance() -> CommandResult<crate::auto_takeover:
     }
 }
 
-type ClaudeAutoTakeoverResult = CommandResult<crate::claude_auto_takeover::ClaudeAutoTakeoverPayload>;
-
-/// Claude 自动接管的几个命令都要探测进程（pgrep / ps），放到阻塞线程里跑，不占主线程。
-async fn claude_auto_takeover_command(
-    success: &'static str,
-    action: impl FnOnce() -> Result<(), String> + Send + 'static,
-) -> ClaudeAutoTakeoverResult {
-    let result = tauri::async_runtime::spawn_blocking(action)
-        .await
-        .unwrap_or_else(|error| Err(format!("Claude 自动接管操作失败：{error}")));
-    let payload = tauri::async_runtime::spawn_blocking(crate::claude_auto_takeover::payload)
-        .await
-        .unwrap_or_else(|_| crate::claude_auto_takeover::payload());
-    match result {
-        Ok(()) => ok(success, payload),
-        Err(message) => failed(&message, payload),
-    }
-}
-
-#[tauri::command]
-pub async fn load_claude_auto_takeover_state() -> ClaudeAutoTakeoverResult {
-    claude_auto_takeover_command("Claude 自动接管状态已加载。", || Ok(())).await
-}
-
-/// 开关单独写 settings.json（前端随后广播设置已变，App 只合并这个键），保存后立刻生效。
-#[tauri::command]
-pub async fn set_claude_auto_takeover(enabled: bool) -> ClaudeAutoTakeoverResult {
-    claude_auto_takeover_command(
-        if enabled { "Claude 自动接管已开启。" } else { "Claude 自动接管已关闭。" },
-        move || crate::claude_auto_takeover::set_enabled(enabled),
-    )
-    .await
-}
-
-#[tauri::command]
-pub async fn take_over_claude_now() -> ClaudeAutoTakeoverResult {
-    claude_auto_takeover_command("已发起接管。", crate::claude_auto_takeover::take_over_now).await
-}
-
-#[tauri::command]
-pub async fn pause_claude_auto_takeover_for_instance() -> ClaudeAutoTakeoverResult {
-    claude_auto_takeover_command(
-        "本次不再自动接管，重开 Claude 后恢复。",
-        crate::claude_auto_takeover::pause_until_next_instance,
-    )
-    .await
-}
-
 #[derive(Debug, PartialEq, Eq)]
 enum RestartDisposition {
     LaunchOnly,
@@ -3981,8 +3547,7 @@ fn restart_stop_failure_message(error: &RestartStopError) -> String {
 /// 而 live `config.toml` 里写死了本地代理地址，于是终端 `codex`、IDE 插件等
 /// 不经过 Codex++ 启动的客户端会连到一个没人监听的端口。现在只要管理器在跑、
 /// 且当前供应商需要本地代理，就把 helper 托管在管理器进程里：Codex 会话退出
-/// 不影响它，只有 Codex++ 退出才停止。Claude 副本开着语音输入时同理常驻，
-/// 它的转写也走这个 helper。
+/// 不影响它，只有 Codex++ 退出才停止。
 ///
 /// 返回实际监听的端口；当前配置不需要本地代理或启动失败时返回 `None`。
 /// 失败只记诊断日志，不打断调用方（启动链路会按旧逻辑自行 bind/重试）。
@@ -4006,19 +3571,10 @@ pub fn sync_resident_helper() -> Option<u16> {
         .as_ref()
         .and_then(codex_plus_core::launcher::required_fixed_helper_port)
         .is_some();
-    // 第三个信号：Claude 副本的语音入口要靠 helper 转写，没在跑 Codex 时也得有人监听。
-    let claude_voice_needs_helper = settings
-        .as_ref()
-        .is_some_and(codex_plus_core::claude_localization::voice_input_needs_helper);
-    // 第四个信号：有 Agent 开着网关模式，它的请求随时会打到 helper 的 `/gw/*`。
+    // 第三个信号：有 Agent 开着网关模式，它的请求随时会打到 helper 的 `/gw/*`。
     let gateway_needs_helper = codex_plus_core::gateway::needs_helper();
-    let claude_local_needs_helper = settings
-        .as_ref()
-        .is_some_and(|settings| settings.claude_desktop_local.enabled);
     if !settings_need_proxy
-        && !claude_voice_needs_helper
         && !gateway_needs_helper
-        && !claude_local_needs_helper
         && !codex_plus_core::relay_config::live_config_uses_managed_protocol_proxy_in_home(&home)
     {
         return None;
@@ -5265,7 +4821,6 @@ pub fn save_settings(
             }
             // 自动接管是常驻行为，保存后立刻生效，不必重启管理器。
             crate::auto_takeover::apply_enabled(settings.codex_app_auto_takeover);
-            crate::claude_auto_takeover::apply_enabled(settings.claude_app_auto_takeover);
             // 请求体上限是运行期策略：保存后立刻让正在运行的本地代理按新上限收请求，
             // 不必重启 Codex++/Codex。等待下一次 helper 启动的路径也会读到同一设置。
             codex_plus_core::launcher::set_http_body_limit_bytes(
@@ -7020,8 +6575,6 @@ pub async fn refresh_user_script_inventory() -> CommandResult<SettingsPayload> {
         .and_then(|status| status.debug_port)
         .unwrap_or_else(default_debug_port);
     let manager = default_user_script_manager();
-    // 装了新拓展、手改了清单之后界面都会重读一次清单：顺带把 Claude 页面的注入计划换成新的。
-    let _ = tauri::async_runtime::spawn_blocking(codex_plus_core::claude_localization::refresh_page_injection).await;
     let (user_scripts, message) = match codex_plus_core::user_scripts::live_runtime_status(
         debug_port,
     )
@@ -7152,31 +6705,14 @@ pub async fn install_market_script(id: String) -> CommandResult<ScriptMarketPayl
 }
 
 #[tauri::command]
-pub fn set_user_scripts_enabled(enabled: bool, host: Option<String>) -> CommandResult<SettingsPayload> {
-    let claude = match host.as_deref() {
-        None | Some("codex") => false,
-        Some("claude") => true,
-        Some(_) => return failed("不支持的拓展宿主。", fallback_settings_payload()),
-    };
+pub fn set_user_scripts_enabled(enabled: bool) -> CommandResult<SettingsPayload> {
     let manager = default_user_script_manager();
-    let result = if claude {
-        manager.set_claude_extensions_enabled(enabled)
-    } else {
-        manager.set_global_enabled(enabled).map(|_| ())
-    };
+    let result = manager.set_global_enabled(enabled);
     // 拓展声明的 Codex 钩子跟着拓展开关走：同步 Codex 配置里的分发条目（失败只记日志）。
-    if !claude {
-        codex_plus_core::extension_hooks::sync_default(&manager);
-    }
-    // Claude 页面里的拓展脚本跟着两个总开关走：重新生成注入计划，刷新 Claude 页面就按新的来。
-    codex_plus_core::claude_localization::refresh_page_injection();
+    codex_plus_core::extension_hooks::sync_default(&manager);
     match result {
         Ok(_) => settings_payload(
-            if claude && enabled {
-                "Claude Desktop 拓展已开启：页面里的脚本刷新 Claude 页面后生效，Code 会话里的按钮和工具重新启动 Claude 后加载。"
-            } else if claude {
-                "Claude Desktop 拓展已关闭，刷新 Claude 页面后生效。"
-            } else if enabled {
+            if enabled {
                 "本地拓展整体已开启。"
             } else {
                 "本地拓展整体已关闭。"
@@ -7318,8 +6854,6 @@ pub fn set_extension_config(key: String, values: serde_json::Map<String, Value>,
     } else {
         manager.set_extension_config(trimmed, &values)
     };
-    // 配置也给 Claude 页面里的拓展脚本和它的后台用：注入计划跟着换。
-    codex_plus_core::claude_localization::refresh_page_injection();
     match saved {
         Ok(_) => settings_payload("拓展配置已保存。", "拓展配置保存失败"),
         Err(error) => failed(&format!("拓展配置保存失败：{error:#}"), fallback_settings_payload()),
@@ -7342,33 +6876,17 @@ pub async fn update_extension_config_live(key: String) -> Result<String, String>
 }
 
 #[tauri::command]
-pub fn set_user_script_enabled(key: String, enabled: bool, host: Option<String>) -> CommandResult<SettingsPayload> {
-    let claude = match host.as_deref() {
-        None | Some("codex") => false,
-        Some("claude") => true,
-        Some(_) => return failed("不支持的拓展宿主。", fallback_settings_payload()),
-    };
+pub fn set_user_script_enabled(key: String, enabled: bool) -> CommandResult<SettingsPayload> {
     let trimmed = key.trim();
     if trimmed.is_empty() {
         return failed("脚本 key 不能为空。", fallback_settings_payload());
     }
     let manager = default_user_script_manager();
-    let result = if claude {
-        manager.set_claude_script_enabled(trimmed, enabled)
-    } else {
-        manager.set_script_enabled(trimmed, enabled)
-    };
-    if !claude {
-        codex_plus_core::extension_hooks::sync_default(&manager);
-    }
-    codex_plus_core::claude_localization::refresh_page_injection();
+    let result = manager.set_script_enabled(trimmed, enabled);
+    codex_plus_core::extension_hooks::sync_default(&manager);
     match result {
         Ok(_) => settings_payload(
-            if claude && enabled {
-                "Claude Desktop 拓展已启用：页面里的脚本刷新 Claude 页面后生效，Code 会话里的按钮和工具重新启动 Claude 后加载。"
-            } else if claude {
-                "Claude Desktop 拓展已停用，刷新 Claude 页面后生效。"
-            } else if enabled {
+            if enabled {
                 "脚本已启用。"
             } else {
                 "脚本已禁用。"
@@ -7391,7 +6909,6 @@ pub fn delete_user_script(key: String) -> CommandResult<SettingsPayload> {
     let manager = default_user_script_manager();
     let result = manager.delete_user_script(trimmed);
     codex_plus_core::extension_hooks::sync_default(&manager);
-    codex_plus_core::claude_localization::refresh_page_injection();
     match result {
         Ok(_) => settings_payload("脚本已删除。", "脚本删除失败"),
         Err(error) => failed(
@@ -12747,9 +12264,6 @@ base_url = "https://example.invalid/v1"
         assert_eq!(result.payload.file_size, 0);
     }
 
-
-
-
     #[test]
     fn tray_menu_only_has_show_and_quit_in_both_languages() {
         let source =
@@ -12760,7 +12274,6 @@ base_url = "https://example.invalid/v1"
         assert!(!source.contains("tray_apply_dream_skin"));
         assert!(!source.contains("apply_dream_skin_from_tray"));
     }
-
 
     #[test]
     fn read_tail_returns_requested_lines_from_file_end() {
@@ -14102,7 +13615,7 @@ enabled = true
     }
 
     #[test]
-    fn list_tools_reports_each_tool_with_its_own_provider_state() {
+    fn list_tools_reports_only_codex_with_its_provider_state() {
         let _guard = lock_codex_home_for_test();
         let temp = tempfile::tempdir().unwrap();
         let settings_path = temp.path().join("settings.json");
@@ -14116,21 +13629,6 @@ enabled = true
                 relay_mode: codex_plus_core::settings::RelayMode::PureApi,
                 ..RelayProfile::default()
             }],
-            active_tool: codex_plus_core::tools::ToolId::Grok,
-            tools: [(
-                codex_plus_core::tools::ToolId::Grok,
-                codex_plus_core::tools::ToolConfig {
-                    relay_profiles: vec![RelayProfile {
-                        id: "grok-a".to_string(),
-                        name: "Grok 供应商".to_string(),
-                        ..RelayProfile::default()
-                    }],
-                    active_relay_id: "grok-a".to_string(),
-                    ..codex_plus_core::tools::ToolConfig::default()
-                },
-            )]
-            .into_iter()
-            .collect(),
             ..BackendSettings::default()
         };
         SettingsStore::default().save(&settings).unwrap();
@@ -14139,42 +13637,14 @@ enabled = true
         codex_plus_core::paths::set_settings_path_for_tests(previous);
 
         assert_eq!(result.status, "ok");
-        assert_eq!(result.payload.active_tool, "grok");
-
-        let codex = result
-            .payload
-            .tools
-            .iter()
-            .find(|tool| tool.id == "codex")
-            .expect("codex 必须在工具列表里");
+        assert_eq!(result.payload.active_tool, "codex");
+        let ids: Vec<_> = result.payload.tools.iter().map(|tool| tool.id.as_str()).collect();
+        assert_eq!(ids, ["codex"], "Claude Code / Grok 已移除，只剩 Codex");
+        let codex = &result.payload.tools[0];
         assert!(codex.switchable);
-        assert!(!codex.active);
+        assert!(codex.active);
         assert_eq!(codex.active_relay_name.as_deref(), Some("供应商 A"));
         assert_eq!(codex.relay_count, 1);
-
-        // 两个工具各读各的分片，互不串 —— 这是分区的核心契约。
-        let grok = result
-            .payload
-            .tools
-            .iter()
-            .find(|tool| tool.id == "grok")
-            .expect("grok 必须在工具列表里");
-        assert!(grok.switchable);
-        assert!(grok.active);
-        assert_eq!(grok.active_relay_name.as_deref(), Some("Grok 供应商"));
-        assert_eq!(grok.relay_count, 1);
-        assert!(grok.home_dir.ends_with(".grok"));
-
-        // Claude Code 已注册展示，可进入本地化管理页。
-        let claude = result
-            .payload
-            .tools
-            .iter()
-            .find(|tool| tool.id == "claude")
-            .expect("claude 必须在工具列表里");
-        assert!(claude.switchable);
-        assert!(!claude.active);
-        assert!(claude.home_dir.ends_with(".claude"));
     }
 
     #[test]

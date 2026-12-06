@@ -24,7 +24,6 @@ const CFG_LOOKBACK_LINES: usize = 8;
 
 /// 内部统一设置了 `CREATE_NO_WINDOW` 的封装：调用点把 `Command::new(..)` 直接传给它们即可。
 const HIDING_HELPERS: &[&str] = &[
-    "probe_output(",   // claude_localization.rs
     "command_output(", // plugin_market.rs
     "git_output(",     // plugin_market.rs（upstream_worktree 的同名函数在停用模块里）
 ];

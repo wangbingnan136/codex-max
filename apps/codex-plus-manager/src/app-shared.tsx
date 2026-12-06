@@ -22,15 +22,12 @@ import {
   normalizeRelayProfile,
 } from "./relay-profile-editing";
 import { runningInstancesForProfile } from "./multi-launch-model";
-import { normalizeHiddenSidebarAgents } from "./sidebar-agents";
 import { CxBadge } from "./cx-layout";
 import type {
   Actions,
   AutoSaveOutcome,
   AutoTakeoverResult,
   BackendSettings,
-  ClaudeLocalizationStatus,
-  ClaudeLocalStatus,
   CommandResult,
   OverviewResult,
   RelayContextSelection,
@@ -57,8 +54,6 @@ export const defaultSettings: BackendSettings = {
   codexAppPath: "",
   codexAppAutoTakeover: false,
   codexAppAutoTakeoverWhenActive: "defer",
-  claudeAppAutoTakeover: false,
-  claudeDesktopLocal: { enabled: false, model: "", localization: true, voiceInput: true, computerUse: false, backgroundMode: false },
   codexExtraArgs: [],
   providerSyncEnabled: false,
   sessionIndexRepairEnabled: true,
@@ -165,7 +160,6 @@ export const defaultSettings: BackendSettings = {
   relayTestModel: "gpt-5.4-mini",
   tools: {},
   activeTool: "codex",
-  hiddenSidebarAgents: [],
 };
 
 /** 请求来自哪个 Agent：网关记录带 agent 字段，Codex 直连代理的记录没有。 */
@@ -383,24 +377,6 @@ export function TaskProgressBox({ progress, title, completedTitle = t("上次修
     </div>
   );
 }
-
-/** 隐藏模型列表最多列 5 个，其余用「等」收尾。 */
-export const claudeLocalMemo: {
-  status: CommandResult<ClaudeLocalStatus> | null;
-  autoDetected: boolean;
-} = { status: null, autoDetected: false };
-
-/**
- * Claude 增强页跨挂载的记忆：Codex++ 运行期间只在第一次进入时自动检测一次，
- * 之后再进来直接显示上次结果，需要时手动点「检测 Claude」刷新。
- *
- * 检测已在后台线程跑、带 15 秒超时，未安装 Claude 时直接早退（#2539 的死机不会再现），
- * 所以首次进入自动检测是安全的；但每次切回来都重新探测进程和运行时没有必要。
- */
-export const claudeLocalizationMemo: {
-  status: CommandResult<ClaudeLocalizationStatus> | null;
-  autoDetected: boolean;
-} = { status: null, autoDetected: false };
 
 /// 设置行：左边标题 + 一句短说明，右边控件；长说明放进悬停提示（`detail`）。
 /// `stacked` 时控件放到说明下方，给状态码编辑、多行输入这类宽控件用。
@@ -681,7 +657,6 @@ export function normalizeSettings(settings: BackendSettings): BackendSettings {
   return syncLegacyRelayFields({
     ...defaultSettings,
     ...settings,
-    hiddenSidebarAgents: normalizeHiddenSidebarAgents(settings.hiddenSidebarAgents),
     usageHistoryEnabled: settings.usageHistoryEnabled === true,
     ccsDbPath: (settings.ccsDbPath || "").trim(),
     weixinConnectReasoningEffort: (settings.weixinConnectReasoningEffort || "").trim(),

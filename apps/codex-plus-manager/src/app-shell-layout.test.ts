@@ -50,7 +50,7 @@ test("本地服务在主侧栏只占一个入口，页内两个页签（服务�
   assert.match(sidebar, /if \(gateway\) storeCachedGatewayInUse\(gatewayInUse\);/);
   assert.match(sidebar, /\{!gatewayInUse \? null : <i aria-hidden="true" className="side-dot" data-tone=\{access\.tone\} \/>\}/);
   assert.doesNotMatch(sidebar, /aria-label=\{t\("接入 Agent"\)\}/);
-  assert.match(text, /const agentHomeRoute: Record<string, Route> = \{\s*codex: "relay",\s*claude: "claudeProviders",\s*"claude-desktop": "claudeDesktopProviders",\s*grok: "gateway",?\s*\}/);
+  assert.match(text, /const agentHomeRoute: Record<string, Route> = \{\s*codex: "relay",?\s*\}/);
   assert.match(text, /const agentEntryRoute = \(toolId: ToolId\) => agentTarget\(agentRoutes\(toolId\), lastAgentRoute\.get\(toolId\), agentHomeRoute\[toolId\] \?\? "relay"\)/);
   assert.match(functionSource("App"), /onOpenAgent=\{\(toolId, destination\) => void switchTool\(toolId, destination \?\? agentEntryRoute\(toolId\)\)\}/);
   assert.match(functionSource("App"), /if \(!globalNavigationRoutes\.includes\(route\)\) lastAgentRoute\.set\(activeTool, route\);/);
@@ -74,30 +74,22 @@ test("Agent 一行一个始终可见（与设计图一致）；点开 Agent 后�
   assert.match(sidebar, /tone: "direct"/);
   const access = sidebar.slice(sidebar.indexOf("const access ="), sidebar.indexOf("return (", sidebar.indexOf("const access =")));
   assert.doesNotMatch(access, /running/);
-  // 只有 Codex 和 Claude 行有播放 / 停止：其它命令行 Agent 没有常驻进程可启停。
+  // Codex 行有播放 / 停止。
   assert.match(sidebar, /\{tool\.id === "codex" && tool\.switchable \? \(\(\) => \{/);
   assert.match(sidebar, /const label = unattached \? t\("重启并挂载"\) : codexRun\.running \? t\("停止 Codex"\) : t\("启动 Codex"\);/);
   assert.match(sidebar, /aria-label=\{label\}/);
   assert.match(sidebar, /onClick=\{unattached \? codexRun\.onRestart : codexRun\.running \? codexRun\.onStop : codexRun\.onStart\}/);
-  // Claude Desktop 行同样有播放 / 停止（Claude Desktop 本地模式），Claude Code 是命令行工具不放启动键。
-  assert.match(sidebar, /\) : tool\.id === "claude-desktop" \? \(\(\) => \{/);
-  // 启动模式是补丁副本时，播放键去 Desktop 增强页启动补丁版。
-  assert.match(sidebar, /\{tool\.id === "claude-desktop" && claudeDelivery === "copy" && !claudeRun\.running \? \(/);
-  assert.match(sidebar, /onClick=\{\(\) => onOpenAgent\("claude-desktop", "claude"\)\}/);
-  assert.match(sidebar, /const label = claudeRun\.running \? t\("停止本地服务"\) : t\("启动 Claude Desktop"\);/);
-  assert.match(sidebar, /onClick=\{claudeRun\.running \? claudeRun\.onStop : claudeRun\.onStart\}/);
-  assert.match(sidebar, /title=\{claudeRun\.busy \? t\("处理中…"\) : claudeRun\.running \? t\("停止本地服务"\) : claudeRun\.unavailableReason \?\? t\("启动 Claude Desktop"\)\}/);
-  assert.match(sidebar, /className="cx-side-run"\n\s*data-running=\{claudeRun\.running\}/);
+  assert.doesNotMatch(sidebar, /claudeRun|claude-desktop/);
   // 主动停止写 user_stopped，崩溃检测不把它当成意外停止。
   assert.match(text, /const stoppedByUser = result\.latest_launch\?\.phase === "user_stopped";/);
   const lib = readSource("../src-tauri/src/lib.rs");
   assert.match(lib, /commands::stop_codex_plus,/);
   // 侧栏里当前 Agent 下面缩进列出它的页面（连接与供应商 / 增强 / 皮肤 / 插件市场 / 微信 / 多开），按页面的 tool 归属过滤。
-  assert.match(sidebar, /\.flatMap\(\(entry\) => entry\.routes\)\n[^\n]*\n\s*\.filter\(\(routeId\) => routeId !== "claudePatch" \|\| route === "claudePatch"\);\n\s*if \(pages\.length < 2\) return null;/);
+  assert.match(sidebar, /const pages = agentTabGroups\(navigationSections, routeTool, tool\.id\)\.flatMap\(\(entry\) => entry\.routes\);\n\s*if \(pages\.length < 2\) return null;/);
   // Agent 没有概览页了；「连接与供应商」（原旧版供应商配置 + 旧版代理设置）排第一，是 Codex 自己的页面：直连用户每天在这里切供应商，
   // 不藏进设置；Codex 设置（启动参数、维护）在设置模式里。
   const sections = text.slice(text.indexOf("const navigationSections"), text.indexOf("const globalNavigationRoutes"));
-  assert.match(sections, /\{ id: "providers", routes: \["relay", "claudeProviders", "claudeDesktopProviders"\] \}/);
+  assert.match(sections, /\{ id: "providers", routes: \["relay"\] \}/);
   assert.doesNotMatch(text, /id: "overview"/);
   for (const id of ["providers", "enhance"]) assert.match(sections, new RegExp(`id: "${id}"`));
   assert.doesNotMatch(sections, /"agentSettings"|"relayEnvironment"/);
@@ -145,7 +137,7 @@ test("启动 Codex 一眼可见：Codex 页面顶栏最右侧一个主按钮，�
   for (const id of ["relay", "multiLaunch", "enhance", "userScripts", "pluginMarket", "weixin", "agentSettings"]) {
     assert.ok(codexRoutes.includes(id), `${id} 属于 Codex，顶栏要显示启动按钮`);
   }
-  for (const id of ["hub", "gatewayProviders", "gateway", "gatewayUsage", "sessions", "claude", "settings"]) {
+  for (const id of ["hub", "gatewayProviders", "gateway", "gatewayUsage", "sessions", "settings"]) {
     assert.ok(!codexRoutes.includes(id), `${id} 不属于 Codex，顶栏不放启动按钮`);
   }
   // 网关总览面向所有 Agent，不放专门的「启动 Codex」按钮。
@@ -153,7 +145,7 @@ test("启动 Codex 一眼可见：Codex 页面顶栏最右侧一个主按钮，�
   assert.doesNotMatch(entry, /codexLaunch=\{codexLaunch\}/);
   // 侧栏播放键：常显、点击区放大、不依赖悬停；没找到 Codex 时置灰。
   const sidebar = functionSource("AppSidebar");
-  assert.match(sidebar, /\(tool\.id === "codex" && tool\.switchable\) \|\| tool\.id === "claude-desktop" \? "has-run" : ""/);
+  assert.match(sidebar, /tool\.id === "codex" && tool\.switchable \? "has-run" : ""/);
   assert.match(sidebar, /disabled=\{codexRun\.busy \|\| \(!codexRun\.running && Boolean\(codexRun\.unavailableReason\)\)\}/);
   // 侧栏与「Agent 接入」里的 Codex 行共用同一份运行时对象，不再各写一份。
   assert.match(entry, /const codexRun = \{\n\s*running: codexAppRunning,\n\s*unattached: Boolean\(overview\?\.runtime_health\?\.codex_unattached\),\n\s*busy: launchPending,\n\s*unavailableReason: codexLaunch\.unavailableReason,\n\s*onStart: codexLaunch\.onLaunch,/);
@@ -170,13 +162,11 @@ test("提示卡按语气分色、悬停暂停、不显示进度条，失败可�
   assert.doesNotMatch(styles, /\.toast-progress\b|@keyframes toast-progress/);
 });
 
-test("Claude / Grok 的供应商配置页已去掉：要么经网关接入共享供应商，要么照 Agent 自己的配置直连", () => {
-  assert.doesNotMatch(text, /id: "claudeRelay"/);
-  assert.doesNotMatch(text, /id: "grok", get label/);
-  assert.doesNotMatch(text, /<ClaudeProviderPage|function GrokScreen/);
+test("Claude Code / Claude Desktop / Grok 已整体移除：没有它们的页面和路由", () => {
+  assert.doesNotMatch(text, /id: "claude\w*"|id: "grok"/);
+  assert.doesNotMatch(text, /<ClaudeProviders|<ClaudeLocalizationScreen|function GrokScreen/);
   const sections = text.slice(text.indexOf("const navigationSections"), text.indexOf("const globalNavigationRoutes"));
-  assert.doesNotMatch(sections, /"claudeRelay"|"grok"/);
-  assert.match(sections, /"claude"/, "Claude 增强保留");
+  assert.doesNotMatch(sections, /"claude|"grok"/);
 });
 
 test("页面不再画第二条标题栏：PageHeader 和工具页的操作都送进外壳顶栏", () => {
@@ -325,7 +315,7 @@ test("Skills 与 MCP 同一种行：每个 Skill 一行，右侧每个 Agent 一
   const css = readSource("./ManagementPages.css");
   assert.match(extra, /<CxRow className="cx-skill-row"/);
   // 列数组是每一行的属性，按隐藏设置过滤并用 useMemo 保持引用稳定。
-  assert.match(extra, /const agentColumns = useMemo<McpAgentId\[\]>\(\n\s*\(\) => filterVisibleMcpAgents\(MCP_AGENTS, hiddenAgents\)/);
+  assert.match(extra, /const agentColumns: McpAgentId\[\] = MCP_AGENTS;/);
   // 行里每个 Agent 一枚开关；分组标题同一列是这一组的批量开关。
   assert.match(extra, /agentColumns\.map\(\(agent\) => \{[\s\S]*?return <AgentToggle /);
   assert.match(extra, /agentColumns\.map\(\(agent\) => <GroupAgentSelect /);
@@ -778,15 +768,13 @@ test("外部启动、没挂载增强脚本的 Codex：健康检查提示并给�
   assert.match(readSource("./cursor-ui.css"), /\.cx-side-run\[data-unattached="true"\]:not\(:disabled\) \{\n  color: hsl\(var\(--status-warning\)\);/);
 });
 
-test("万物皆拓展按 Agent 拆开：Codex、Claude Desktop 各在自己的页签里，不是侧栏一级入口；Grok 不在侧栏 Agent 列表", () => {
+test("万物皆拓展在 Codex 的页签里，不是侧栏一级入口；侧栏只有 Codex", () => {
   const sections = text.slice(text.indexOf("const navigationSections"), text.indexOf("const routeTool"));
-  assert.match(sections, /"claudePatch", "claudeExtensions", "enhance", "pluginMarket", "userScripts"/, "两个 Agent 的增强页签里各一页");
-  assert.doesNotMatch(text.match(/const globalNavigationRoutes: Route\[\] = \[[^\]]*\]/)![0], /"userScripts"|"claudeExtensions"/);
-  assert.match(text, /\{ id: "claudeExtensions", get label\(\) \{ return t\("万物皆拓展"\); \}, icon: FileCode2, tool: "claude-desktop" \}/);
+  assert.match(sections, /"enhance", "pluginMarket", "userScripts"/);
+  assert.doesNotMatch(text.match(/const globalNavigationRoutes: Route\[\] = \[[^\]]*\]/)![0], /"userScripts"/);
   assert.match(text, /\{ id: "userScripts", get label\(\) \{ return t\("万物皆拓展"\); \}, icon: FileCode2, tool: "codex" \}/);
-  assert.match(text, /const hiddenSidebarTools = new Set<string>\(\["grok"\]\);/);
-  assert.match(text, /setToolEntries\(expandSidebarTools\(\(result\.tools \?\? \[\]\)\.filter\(\(tool\) => !hiddenSidebarTools\.has\(tool\.id\)\)\)\);/);
-  // 上次停在被隐藏的工具上时回到 Codex。
+  assert.match(text, /setToolEntries\(result\.tools \?\? \[\]\);/);
+  // 设置里还存着旧版的 Claude / Grok 时回到 Codex。
   assert.match(text, /setActiveTool\(visibleActiveTool\(result\.activeTool\)\);/);
   assert.match(text, /setActiveTool\(visibleActiveTool\(normalized\.activeTool\)\);/);
 });
@@ -802,38 +790,13 @@ test("供应商详情页不再 absolute 盖住吸顶标题：打开时 .screen �
   assert.match(rule, /flex: 1 1 auto;/);
 });
 
-test("侧栏 Claude 播放键读 claude_local_status / claude_local_action，不做轮询", () => {
-  const entry = functionSource("App");
-  // App 传进侧栏的是一份轻量状态：running / busy / unavailableReason + 启停回调。
-  assert.match(entry, /claudeRun=\{claudeRun\}/);
-  // 代理活着、或 Claude 还挂在我们的代理端口上（代理已退）都算在跑，按钮才会给「停止」。
-  assert.match(entry, /const claudeAttached = Boolean\(claudeRunStatus\?\.running \|\| claudeRunStatus\?\.localProcess\);/);
-  assert.match(entry, /const claudeRun = \{\n\s*running: claudeAttached,/);
-  assert.match(entry, /unavailableReason: !claudeRunStatus\n\s*\? null/);
-  assert.match(entry, /onStart: \(\) => void claudeLocalRunAction\("launch"\),\n\s*onStop: \(\) => void claudeLocalRunAction\("stop"\),/);
-  // 探测一次就够：读状态要查进程和钥匙串，App 层不轮询。
-  assert.match(entry, /invoke<CommandResult<ClaudeLocalStatus>>\("claude_local_status"\)/);
-  assert.match(entry, /invoke<CommandResult<ClaudeLocalStatus>>\("claude_local_action", \{ action \}\)/);
-  assert.doesNotMatch(
-    entry.slice(entry.indexOf("const refreshClaudeLocalRun"), entry.indexOf("const claudeRunStatus")),
-    /setTimeout|setInterval/,
-  );
-  // Claude 正开着时 launch 会被后端拒绝，前端直接置灰并给原因。
-  assert.match(entry, /Claude 正在运行，请先完全退出，再从 Codex\+\+ 启动/);
-});
-
-test("「Agent 接入」的 Codex 行复用同一份启动状态；Claude 页把新状态回传给 App 的侧栏键", () => {
+test("「Agent 接入」的 Codex 行复用同一份启动状态", () => {
   const entry = functionSource("App");
   // 只穿一层：App → GatewayPage → AgentsView，总览的接入弹窗不传就不显示按钮。
   assert.match(entry, /<GatewayPage[\s\S]*?codexRun=\{codexRun\}/);
   const gatewayPage = readSource("./GatewayPage.tsx");
   assert.match(gatewayPage, /codexRun\?: CodexRunControls/);
   assert.match(gatewayPage, /<AgentsView busy=\{busy\} codexRun=\{codexRun\}/);
-  // 页面里启动 / 停止后回调把状态交给 App，侧栏按键不用轮询。
-  assert.match(entry, /onLocalStatus=\{\(status\) => \{/);
-  assert.match(entry, /claudeLocalMemo\.status = status;/);
-  assert.match(entry, /setClaudeLocalRun\(\(current\) => \(sameClaudeRunState\(current, status\) \? current : status\)\)/);
-  assert.match(text, /function sameClaudeRunState\(/);
 });
 
 test("切换页面时正文在原地淡入、不位移，标题行和页签不动", () => {
@@ -891,46 +854,6 @@ test("标题行右侧的按钮同一种外形：30px 高、8px 圆角、12.5px �
   assert.match(readSource("./CodexLaunchButton.tsx"), /className="codex-launch-button"[\s\S]*?variant="default"/);
 });
 
-test("Claude 的「供应商」页和 Codex 的「连接与供应商」同一副骨架：标题行右侧导入 / 添加，默认模型跟在「聚合 / 直连」后面", () => {
-  const claude = readSource("./ClaudeProviders.tsx");
-  // 导入、添加在标题行右侧，添加是主按钮（Codex 页也是 cx-secondary 导入 + cx-primary 添加）。
-  assert.match(claude, /<TopbarActions>\s*<button className="cx-secondary"[^>]*onClick=\{\(\) => setAdding\("import"\)\}[\s\S]*?<button className="cx-primary"[^>]*onClick=\{\(\) => setAdding\("catalog"\)\}[\s\S]*?<\/TopbarActions>/);
-  assert.match(readSource("./RelayScreen.tsx"), /<button className="cx-secondary" onClick=\{\(\) => setThirdPartyImportOpen\(true\)\}[\s\S]*?<button className="cx-primary" onClick=\{openCatalog\}/);
-  // 默认模型和 Codex 页一样放在「供应商」标题行右侧（aside），跟在「聚合 / 直连」后面；底部不再单独一张「默认模型」卡。
-  assert.doesNotMatch(claude, /claude-providers-agents/);
-  const aside = claude.slice(claude.indexOf("<CxSection\n        aside={("), claude.indexOf('className="claude-providers"'));
-  assert.ok(aside.indexOf("<ConnectionModeSwitch") < aside.indexOf("<AgentModelPicker"), "默认模型跟在连接方式后面");
-  assert.match(aside, /\{showModelPicker \? \(\s*<AgentModelPicker agentId=\{agentId\}[^>]*hiddenProviders=\{hiddenProviders\}/);
-  // 直连视图不显示（和 Codex 一样）；Claude Desktop 始终显示。
-  assert.match(claude, /const showModelPicker = isCode \? Boolean\(claudeCode\) && mode === "aggregate" : true;/);
-  assert.match(readSource("./CodexConnectionMode.tsx"), /\{mode === "aggregate" \? \(\s*<Suspense fallback=\{null\}>\s*<AgentModelPicker agentId="codex"/);
-  // 没装 Claude Code、配置被别的工具改掉时，列表上方给一条提示。
-  assert.match(claude, /\{claudeCodeNotice \? <CxBanner/);
-  // 「供应商 N」是总数（和 Codex 页一样），分区里只有供应商行；不再跳去单独的「共享供应商」页，全部就地编辑管理。
-  const list = claude.slice(claude.indexOf('className="claude-providers"'), claude.indexOf("{credentialsUsed ?"));
-  assert.match(list, /count=\{pool\.length \|\| undefined\}/);
-  assert.doesNotMatch(claude, /管理共享供应商/);
-  assert.match(claude, /<PoolProviderEditHost/);
-  assert.doesNotMatch(list, /AgentModelPicker|t\("默认模型"\)/);
-  // Claude Code 那一行并进了顶部的卡，App 里不再单独挂一块。
-  assert.doesNotMatch(text, /ClaudeCodeConnection/);
-  // 统一供应商列表（和 Codex 页一致）：去掉旧协议分页，Claude Code 有「聚合 / 直连」模式切换 + 底部折叠仅支持聚合的条目。
-  assert.doesNotMatch(list, /<CxFilters/);
-  assert.match(claude, /<ConnectionModeSwitch[\s\S]*?label=\{t\("Claude Code 的连接方式"\)\}/);
-  assert.match(claude, /const primaryPool = mode === "direct"\s*\? enabledProvidersFirst\(pool\.filter\(directCapable\),[\s\S]*?\n\s*: pool;/);
-  assert.match(claude, /const foldedPool = mode === "direct" \? pool\.filter\(\(entry\) => !directCapable\(entry\)\) : \[\];/);
-  assert.match(list, /\{0\} 家仅支持聚合模式/);
-  // 「模型组」独立分组（对应 Codex 的模型组）：三点菜单设为当前 Agent 的默认模型。
-  assert.match(claude, /onClick=\{\(\) => void useGroup\(group\.id\)\}>\s*\{tf\("设为 \{0\} 的默认模型", \[agentDisplayName\]\)\}/);
-  assert.match(readSource("./RelayScreen.tsx"), /<CodexModelGroupsSection/);
-  assert.match(claude, /const next = \{ \.\.\.draftFromBinding\(previous\), model: groupModelId\(groupId\) \};/);
-  // 开关只改当前 Agent 自己的排除名单（Claude Code 和 Claude Desktop 互不影响），不再走 save_gateway_binding。
-  assert.match(claude, /run\(`exclude:\$\{providerId\}`, "set_gateway_pool_member", \{ agents: \[agentId\], id: providerId, used \}/);
-  assert.doesNotMatch(claude, /poolExcludeToggle/);
-  assert.match(claude, /const on = poolProviderOn\(entry, exclude\);/);
-  assert.match(readSource("../src-tauri/src/lib.rs"), /gateway_commands::set_gateway_pool_member,/);
-});
-
 test("Codex 页的登录卡叫「Codex 登录身份」：和各供应商绑定的「供应商登录账号」区分开", () => {
   const auth = readSource("./NativeAuthControls.tsx");
   assert.match(auth, /title=\{t\("Codex 登录身份"\)\}/);
@@ -982,9 +905,8 @@ test("⌘K 的「全局管理」连成一组：首页、管理页、请求日志
   assert.deepEqual([...order].sort((a, b) => a - b), order);
 });
 
-test("首页卡片的文字和落点一致：Codex 的 enhance 页叫「启动急救」，Claude Desktop 没接入时写「未接入」", () => {
+test("首页卡片的文字和落点一致：Codex 的 enhance 页叫「启动急救」", () => {
   const home = readSource("./HomeScreen.tsx");
   assert.match(home, /onOpenAgent\("codex", "enhance"\)[\s\S]{0,400}?t\("启动急救"\)/);
-  assert.doesNotMatch(home, /拓展与增强|桌面增强/);
-  assert.match(home, /const desktopStatus = claudeDesktopConnected \? t\("经本地服务"\) : t\("未接入"\);/);
+  assert.doesNotMatch(home, /拓展与增强|桌面增强|claude/i);
 });

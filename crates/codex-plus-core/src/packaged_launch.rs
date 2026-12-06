@@ -1070,8 +1070,7 @@ fn activation_script_for(
 
 /// `powershell.exe` 的参数（`-Command` 之后整段脚本作为一个参数传入，避免二次引用解析）。
 ///
-/// `-ExecutionPolicy Bypass` 只作用于本进程，避免机器策略影响 Appx 模块的自动加载；
-/// 与 `claude_localization` 里调用 PowerShell 的形状一致。
+/// `-ExecutionPolicy Bypass` 只作用于本进程，避免机器策略影响 Appx 模块的自动加载。
 #[cfg(any(windows, test))]
 fn activation_powershell_arguments(script: &str) -> Vec<String> {
     vec![

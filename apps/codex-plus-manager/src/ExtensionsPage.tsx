@@ -9,14 +9,10 @@ import { ExtensionCard, githubAvatar } from "./ExtensionCard";
 import { CuratedPackagesSection } from "./CuratedPackages";
 import { ExtensionPublishDialog } from "./ExtensionPublishDialog";
 import { MyPublishedPanel } from "./MyPublishedPanel";
-import { ClaudePageExtensions } from "./ClaudePageExtensions";
-import { useClaudeEnhance } from "./claude-enhance";
 import { ExtensionConfigForm } from "./extension-config-form";
 import { ExtensionManagerPanel } from "./ExtensionManagerPanel";
-import { AgentGlyph } from "./hub-shared";
 import { TopbarActions } from "./TopbarActions";
-import { defaultMarketSort, parseMarketTime, relativeAge, sortMarketScripts, type LocalScriptState, type ScriptMarketSort } from "./script-market-model";
-import { claudeParts, extensionEnabledForHost, extensionsForHost, extensionStateForHost, type ClaudePageStatus, type ExtensionHost } from "./extension-host-model";
+import { defaultMarketSort, localScriptState, parseMarketTime, relativeAge, sortMarketScripts, type LocalScriptState, type ScriptMarketSort } from "./script-market-model";
 import { Menu, MenuItem } from "./ManagementPages";
 import {
   builtinSettingValue,
@@ -101,7 +97,7 @@ export function EnhanceScreen({
             checked={localEnabled}
             detail={t("关掉后 Codex 不再注入任何本地拓展；各拓展的启停设置不会改变")}
             disabled={!inventory}
-            onChange={(value) => void actions.setUserScriptsEnabled(value, "codex")}
+            onChange={(value) => void actions.setUserScriptsEnabled(value)}
             title={t("启用本地拓展")}
           />
           <FeatureToggle
@@ -118,14 +114,12 @@ export function EnhanceScreen({
   );
 }
 
-export function UserScriptsScreen({ host, onHostChange, settings, market, onOpenRescue, onOpenPluginMarket, onOpenClaude, actions, managerPages = [], managerPageConflicts = {} }: {
-  /** 万物皆拓展按 Agent 拆开后宿主跟着页面走（Codex / Claude Desktop 各一页）；传了 onHostChange 才在页内显示切换。 */
-  host: ExtensionHost; onHostChange?: (host: ExtensionHost) => void; settings: SettingsResult | null; market: ScriptMarketResult | null; onOpenRescue: () => void; onOpenPluginMarket?: () => void; onOpenClaude: () => void; actions: Actions;
+export function UserScriptsScreen({ settings, market, onOpenRescue, onOpenPluginMarket, actions, managerPages = [], managerPageConflicts = {} }: {
+  settings: SettingsResult | null; market: ScriptMarketResult | null; onOpenRescue: () => void; onOpenPluginMarket?: () => void; actions: Actions;
   /** 当前可用的拓展管理器页面与顶替冲突：App 算好的那一份（侧栏入口、⌘K、顶替都用它），行菜单「打开面板」和冲突提示与之一致。 */
   managerPages?: ManagerExtensionPage[];
   managerPageConflicts?: Record<string, ManagerPageConflict[]>;
 }) {
-  const codexHost = host === "codex";
   const [reloading, setReloading] = useState(false);
   const reload = async () => {
     if (reloading) return;
@@ -137,25 +131,18 @@ export function UserScriptsScreen({ host, onHostChange, settings, market, onOpen
     }
   };
   const inventory = settings?.user_scripts;
-  const scripts = extensionsForHost(inventory?.scripts ?? [], host);
+  const scripts = inventory?.scripts ?? [];
   const marketScripts = market?.market.scripts ?? [];
   const marketPackages = market?.market.packages ?? [];
   // 参照 Cursor 的 Customize：一个搜索框管所有筛选（精选 / 社区 / 本地 / 我发布的），
   // 一排筛选胶囊切换来源，列表按「已安装」「可安装」（本地是「已启用」「未启用」）分节。
   const [search, setSearch] = useState("");
   const [communitySort, setCommunitySort] = useState<CommunitySort>("stars");
-  const [codexPane, setPane] = useState<"market" | "community" | "local" | "mine">("market");
-  // Claude 下「已安装」里两类一起列：装在页面扩展目录里的（页面扩展和拓展包，格式和扩展市场与 ClaudeMom 相同），
-  // 和 Codex++ 拓展目录里适配 Claude 的拓展包（同一个包也给 Codex 用，开关各管各的）。
-  const [claudePane, setClaudePane] = useState<"installed" | "market">("installed");
-  // Claude 页面回报的各拓展加载结果，按脚本 key。
-  const [claudeStatus, setClaudeStatus] = useState<Record<string, ClaudePageStatus>>({});
-  const claudeEnhance = useClaudeEnhance();
-  const pane = codexHost ? codexPane : claudePane === "installed" ? "local" : "page";
+  const [pane, setPane] = useState<"market" | "community" | "local" | "mine">("market");
   // 直接打开本页（命令面板、深链）时市场可能还没读过，自动读一次，不再要用户点「刷新」。
   useEffect(() => {
-    if (codexHost && !market) void actions.refreshScriptMarket();
-  }, [codexHost]);
+    if (!market) void actions.refreshScriptMarket();
+  }, []);
   const query = search.trim().toLocaleLowerCase();
   const filteredMarketScripts = useMemo(() => {
     if (!query) return marketScripts;
@@ -192,34 +179,31 @@ export function UserScriptsScreen({ host, onHostChange, settings, market, onOpen
     }
     return map;
   }, [scripts]);
-  const localEnabled = codexHost ? inventory?.enabled !== false : inventory?.claude_enabled === true;
+  const localEnabled = inventory?.enabled !== false;
   const skipNextStart = Boolean(inventory?.skip_next_start);
   const localScripts = (query
     ? scripts.filter((script) => [script.name, script.key, script.package?.id, script.package?.description].filter(Boolean).join(" ").toLocaleLowerCase().includes(query))
     : scripts);
-  const enabledScripts = localScripts.filter((script) => extensionEnabledForHost(script, host));
-  const idleScripts = localScripts.filter((script) => !extensionEnabledForHost(script, host));
+  const enabledScripts = localScripts.filter((script) => script.enabled);
+  const idleScripts = localScripts.filter((script) => !script.enabled);
   // 抢先顶替的拓展按本地列表里显示的名字说，找不到（不该发生）时退回它的页面标题。
-  const overrideConflictsFor = (key: string) => (codexHost ? managerPageConflicts[key] ?? [] : []).map((conflict) => {
+  const overrideConflictsFor = (key: string) => (managerPageConflicts[key] ?? []).map((conflict) => {
     const winner = (inventory?.scripts ?? []).find((item) => item.key === conflict.by.key);
     return { by: winner ? localizedPackageText(winner.package?.locales, "title", winner.name) : conflict.by.title, routes: conflict.routes };
   });
   const scriptRow = (script: (typeof scripts)[number]) => (
     <ScriptRow
-      key={`${host}:${script.key}`}
-      host={host}
+      key={script.key}
       script={script}
       globalEnabled={localEnabled}
-      pageStatus={codexHost ? null : claudeStatus[script.key] ?? null}
       actions={actions}
-      managerPageAvailable={codexHost && managerPages.some((page) => page.key === script.key)}
+      managerPageAvailable={managerPages.some((page) => page.key === script.key)}
       overrideConflicts={overrideConflictsFor(script.key)}
     />
   );
   const marketRow = (script: ScriptMarketItem) => (
     <MarketScriptCard actions={actions} installedKey={installedKeyByMarketId.get(script.id)} key={script.id} script={script} />
   );
-  const switchLabel = codexHost ? t("启用本地拓展") : t("启用 Claude 拓展");
   const panes = [
     { id: "market" as const, label: t("精选"), count: marketScripts.length + marketPackages.length },
     { id: "community" as const, label: t("社区") },
@@ -262,56 +246,40 @@ export function UserScriptsScreen({ host, onHostChange, settings, market, onOpen
   return (
     <div className="tp-page cx-page user-scripts-page">
       <TopbarActions>
-        {codexHost ? <button className="cx-secondary" disabled={reloading} onClick={() => void reload()} title={t("应用本地拓展及开关；旧版脚本可能需要刷新 Codex 页面")} type="button">
+        <button className="cx-secondary" disabled={reloading} onClick={() => void reload()} title={t("应用本地拓展及开关；旧版脚本可能需要刷新 Codex 页面")} type="button">
           <RefreshCw className={reloading ? "animate-spin" : ""} />
           {t("热重载拓展")}
-        </button> : <button className="cx-secondary" onClick={onOpenClaude} type="button">
-          <AppWindow />
-          {t("Desktop 增强")}
-        </button>}
+        </button>
         {/* 不常用的整体开关收进三点菜单；关着时页面顶部会有一条提示带「启用」。 */}
         <Menu label={t("更多操作")}>
           <MenuItem onClick={() => void (async () => { await actions.refreshScriptMarket(false, false, true); await actions.refreshCurrent(); })()}>{t("刷新列表")}</MenuItem>
-          <MenuItem checked={localEnabled} disabled={!inventory} onClick={() => void actions.setUserScriptsEnabled(!localEnabled, host)}>{switchLabel}</MenuItem>
-          {codexHost ? <MenuItem checked={skipNextStart} disabled={!inventory} onClick={() => void actions.setUserScriptsSkipNextStart(!skipNextStart)}>{t("下次启动跳过拓展")}</MenuItem> : null}
+          <MenuItem checked={localEnabled} disabled={!inventory} onClick={() => void actions.setUserScriptsEnabled(!localEnabled)}>{t("启用本地拓展")}</MenuItem>
+          <MenuItem checked={skipNextStart} disabled={!inventory} onClick={() => void actions.setUserScriptsSkipNextStart(!skipNextStart)}>{t("下次启动跳过拓展")}</MenuItem>
           {/* 这两个整体开关在「启动急救」页里也有一份（Codex 打不开时从那里一起处理）。 */}
-          {codexHost ? <MenuItem onClick={onOpenRescue}>{t("打开启动急救")}</MenuItem> : null}
+          <MenuItem onClick={onOpenRescue}>{t("打开启动急救")}</MenuItem>
         </Menu>
       </TopbarActions>
-      <ExtensionsHero host={host} onHostChange={onHostChange} onOpenPluginMarket={codexHost ? onOpenPluginMarket : undefined} />
-      <CxToolbar onQuery={setSearch} placeholder={codexHost ? t("搜索拓展：名称、作者、描述或标签") : t("搜索适配 Claude 的拓展")} query={search}>
-        {codexHost ? <ExtensionCreatorCard /> : null}
+      <ExtensionsHero onOpenPluginMarket={onOpenPluginMarket} />
+      <CxToolbar onQuery={setSearch} placeholder={t("搜索拓展：名称、作者、描述或标签")} query={search}>
+        <ExtensionCreatorCard />
       </CxToolbar>
       {/* 顶部最多一条状态提示：整体关闭优先，其次是「下次启动跳过」。 */}
-      {pane === "page" || (!codexHost && !scripts.length) ? null : inventory && !localEnabled ? (
+      {inventory && !localEnabled ? (
         <CxBanner
-          detail={codexHost ? t("拓展开着，但「启用本地拓展」整体开关关着，暂不注入") : t("打开后，Codex++ 拓展目录里适配 Claude 的拓展包才会进 Claude")}
+          detail={t("拓展开着，但「启用本地拓展」整体开关关着，暂不注入")}
           icon={<PowerOff />}
-          title={codexHost ? t("本地拓展已整体关闭") : t("Claude 拓展已关闭")}
+          title={t("本地拓展已整体关闭")}
           tone="warn"
         >
-          <button className="cx-secondary" onClick={() => void actions.setUserScriptsEnabled(true, host)} type="button">{t("启用")}</button>
+          <button className="cx-secondary" onClick={() => void actions.setUserScriptsEnabled(true)} type="button">{t("启用")}</button>
         </CxBanner>
-      ) : codexHost && skipNextStart ? (
+      ) : skipNextStart ? (
         <CxBanner detail={t("拓展导致黑屏或卡死时，下一次启动先跳过拓展；各拓展的启停设置不会改变")} icon={<PowerOff />} title={t("下次启动会跳过拓展")} tone="warn">
           <button className="cx-secondary" onClick={() => void actions.setUserScriptsSkipNextStart(false)} type="button">{t("取消跳过")}</button>
         </CxBanner>
       ) : null}
-      {codexHost ? <CxFilters items={panes} label={t("拓展")} onChange={setPane} trailing={sortControl} value={codexPane} /> : (
-        // 和 Codex 一样一排胶囊：已安装 / 扩展市场；页面扩展组件自己管这排胶囊和它那部分列表，
-        // 「已安装」下面接着是 Codex++ 拓展目录里适配 Claude 的拓展包（见下面的 local 分支）。
-        <ClaudePageExtensions
-          delivery={claudeEnhance?.delivery ?? null}
-          onPageStatus={setClaudeStatus}
-          packageCount={scripts.length}
-          notify={(title, message, status) => void actions.showMessage(title, message, status === "ok" ? "ok" : "failed")}
-          onOpenUrl={(url) => void actions.openExternalUrl(url)}
-          onPaneChange={setClaudePane}
-          pane={claudePane}
-          search={search}
-        />
-      )}
-      {pane === "page" ? null : pane === "market" ? (
+      <CxFilters items={panes} label={t("拓展")} onChange={setPane} trailing={sortControl} value={pane} />
+      {pane === "market" ? (
         <CuratedPackagesSection
           blockedInstalled={market?.market.blockedInstalled ?? []}
           emptyText={market?.status === "failed" ? market.message : t("正在读取拓展市场…")}
@@ -331,17 +299,16 @@ export function UserScriptsScreen({ host, onHostChange, settings, market, onOpen
       ) : (
         <>
           {enabledScripts.length ? (
-            <CxSection count={enabledScripts.length} title={codexHost ? t("已启用") : t("Codex++ 拓展包")}>
+            <CxSection count={enabledScripts.length} title={t("已启用")}>
               <CxCard>{enabledScripts.map(scriptRow)}</CxCard>
             </CxSection>
           ) : null}
           {idleScripts.length ? (
-            <CxSection count={idleScripts.length} title={codexHost ? t("未启用") : t("Codex++ 拓展包 · 未启用")}>
+            <CxSection count={idleScripts.length} title={t("未启用")}>
               <CxCard>{idleScripts.map(scriptRow)}</CxCard>
             </CxSection>
           ) : null}
-          {/* Claude 下空列表由页面扩展那部分说（两类都没有时它给出「浏览扩展市场」）。 */}
-          {codexHost && !localScripts.length ? (
+          {!localScripts.length ? (
             <CxCard>
               <CxEmpty title={query ? t("没有匹配的拓展。") : t("还没有本地拓展。")}>
                 {query ? <button className="cx-secondary" onClick={() => setSearch("")} type="button">{t("清除搜索")}</button>
@@ -349,7 +316,7 @@ export function UserScriptsScreen({ host, onHostChange, settings, market, onOpen
               </CxEmpty>
             </CxCard>
           ) : null}
-          {codexHost && inventory?.builtins?.length ? <BuiltinExtensionsSummary builtins={inventory.builtins} /> : null}
+          {inventory?.builtins?.length ? <BuiltinExtensionsSummary builtins={inventory.builtins} /> : null}
         </>
       )}
     </div>
@@ -483,22 +450,8 @@ function FeatureToggle({
 const EXPERIMENTAL_TITLE = /\s*(?:（实验性?）|\(experimental\))$/i;
 const RESTART_HINT = /重启 ?Codex|重新启动 ?Codex|下次启动 ?Codex|restart(?:ing)? Codex|relaunch/i;
 
-/// 本地脚本合并状态的文案与悬停说明。`claude` 是这个包在 Claude 里有哪两部分（见 claudeParts）。
-function localScriptStateLabel(state: LocalScriptState, host: ExtensionHost = "codex", claude = { page: false, mods: true }): { label: string; hint: string } {
-  if (host === "claude") {
-    if (state === "off") return { label: t("已关闭"), hint: t("该拓展已在 Claude 中关闭") };
-    if (state === "globalOff") return { label: t("整体已关闭"), hint: t("Claude 拓展整体开关已关闭") };
-    if (state === "loaded") return { label: t("已加载"), hint: t("已在 Claude 页面里运行") };
-    if (state === "failed") return { label: t("加载失败"), hint: t("拓展在 Claude 页面里运行出错") };
-    // 页面里的脚本刷新页面就生效；Code 会话里的按钮、工具、事件走 Claude Code Mods，要重启 Claude。
-    if (!claude.page) return { label: t("重启后应用"), hint: t("Code 会话里的按钮、工具和事件重新启动 Claude 后加载") };
-    return {
-      label: t("刷新后生效"),
-      hint: claude.mods
-        ? t("页面里的脚本刷新 Claude 页面后生效；Code 会话里的按钮、工具和事件重新启动 Claude 后加载")
-        : t("刷新 Claude 页面（⌘R / Ctrl+R）后生效"),
-    };
-  }
+/// 本地脚本合并状态的文案与悬停说明。
+function localScriptStateLabel(state: LocalScriptState): { label: string; hint: string } {
   switch (state) {
     case "off":
       return { label: t("已关闭"), hint: t("该拓展已关闭，不会注入 Codex") };
@@ -530,15 +483,12 @@ const extensionCapabilities = [
   "界面与页面", "斜杠命令", "消息与面板", "模型工具", "Codex 钩子", "网关中间件", "常驻后台", "会话历史", "拓展间服务", "多语言",
 ] as const;
 
-function ExtensionsHero({ host, onHostChange, onOpenPluginMarket }: { host: ExtensionHost; onHostChange?: (host: ExtensionHost) => void; onOpenPluginMarket?: () => void }) {
-  // 页面标题就是「万物皆拓展」：这里只留一句理念（能改到的地方放在悬停里）；传了 onHostChange 时右侧放宿主切换。
-  const hosts = ["codex", "claude"] as const;
+function ExtensionsHero({ onOpenPluginMarket }: { onOpenPluginMarket?: () => void }) {
+  // 页面标题就是「万物皆拓展」：这里只留一句理念（能改到的地方放在悬停里）。
   return (
     <section className="ext-hero" aria-label={t("万物皆拓展")}>
-      <p className="ext-hero-lead" title={host === "codex" ? `${t("Codex++ 构建于万物皆拓展的架构之上：界面、命令、模型能用的工具、agent 循环的钩子、发往模型的请求与回复，都能由拓展接管。在 Codex 对话里说一句，就能造一个属于自己的拓展。")}\n${extensionCapabilities.map((label) => t(label)).join(" · ")}` : undefined}>
-        {host === "codex"
-          ? t("界面、命令、工具、钩子、模型请求都能由拓展接管；在 Codex 对话里说一句就能造一个。")
-          : t("往 Claude 页面里加 js / css 的页面扩展，格式和扩展市场与 ClaudeMom 相同；也能给 Claude Code 装适配它的 Codex++ 拓展。")}
+      <p className="ext-hero-lead" title={`${t("Codex++ 构建于万物皆拓展的架构之上：界面、命令、模型能用的工具、agent 循环的钩子、发往模型的请求与回复，都能由拓展接管。在 Codex 对话里说一句，就能造一个属于自己的拓展。")}\n${extensionCapabilities.map((label) => t(label)).join(" · ")}`}>
+        {t("界面、命令、工具、钩子、模型请求都能由拓展接管；在 Codex 对话里说一句就能造一个。")}
         {/* 和 Codex 官方插件分开：一句话里带个链接，不再单独占一行。 */}
         {onOpenPluginMarket ? (
           <>
@@ -547,16 +497,6 @@ function ExtensionsHero({ host, onHostChange, onOpenPluginMarket }: { host: Exte
           </>
         ) : null}
       </p>
-      {onHostChange ? (
-        <div className="tp-tabs cx-pills ext-host-switch" role="group" aria-label={t("拓展宿主")}>
-          {hosts.map((target) => (
-            <button key={target} type="button" aria-pressed={host === target} data-active={host === target} onClick={() => onHostChange(target)}>
-              <AgentGlyph agent={target} />
-              {target === "codex" ? "Codex" : "Claude"}
-            </button>
-          ))}
-        </div>
-      ) : null}
     </section>
   );
 }
@@ -650,16 +590,14 @@ function managerRouteLabel(id: string): string {
 /// 本地脚本一行：名称 / 来源 / 开关 + 状态 / 操作。
 /// 以前「启用 / 关闭」和 loaded / disabled 各占一列、还另有启用按钮，三处说同一件事（#2781）；
 /// 现在开关直接放进状态列，状态只补充开关之外的信息（是否真正加载、失败原因）。
-function ScriptRow({ host, script, globalEnabled, pageStatus, actions, managerPageAvailable = false, overrideConflicts = [] }: {
-  host: ExtensionHost; script: NonNullable<UserScriptInventory["scripts"]>[number]; globalEnabled: boolean; pageStatus?: ClaudePageStatus | null; actions: Actions;
+function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = false, overrideConflicts = [] }: {
+  script: NonNullable<UserScriptInventory["scripts"]>[number]; globalEnabled: boolean; actions: Actions;
   /** 这个拓展的管理器页面当前可用（启用中、清单无误、总开关开着；和侧栏入口同一个判断）。 */
   managerPageAvailable?: boolean;
   /** 声明了顶替、但被先声明的拓展抢先的管理器页面：`by` 是抢先那个拓展的名字。 */
   overrideConflicts?: Array<{ by: string; routes: string[] }>;
 }) {
-  const codexHost = host === "codex";
-  const claude = claudeParts(script);
-  const enabled = extensionEnabledForHost(script, host);
+  const enabled = script.enabled;
   const isPackage = script.kind === "package";
   const source = script.market_id
     ? tf("市场 · {0}", [script.version || t("未知版本")])
@@ -667,23 +605,21 @@ function ScriptRow({ host, script, globalEnabled, pageStatus, actions, managerPa
       ? tf("拓展包 · {0}", [script.package?.version || t("未知版本")])
       : script.source === "builtin" ? t("内置") : t("用户");
   // 拓展包是文件夹：后端整个移进废纸篓（可找回，#2919），单文件脚本直接删除。
-  const canDelete = codexHost && script.source === "user";
-  const state = extensionStateForHost(script, host, globalEnabled, pageStatus);
-  const { label, hint } = localScriptStateLabel(state, host, claude);
-  const failure = codexHost ? script.error : pageStatus?.error;
-  const stateHint = state === "failed" && failure ? `${hint}\n${failure}` : hint;
-  // 配置是一份，Codex 和 Claude 共用：Claude 页签里也能改。
+  const canDelete = script.source === "user";
+  const state = localScriptState(script, globalEnabled);
+  const { label, hint } = localScriptStateLabel(state);
+  const stateHint = state === "failed" && script.error ? `${hint}\n${script.error}` : hint;
   const configSchema = script.package?.configSchema ?? [];
   // 拓展自己的设置页（settings.page）优先，没有时用按清单 config 生成的通用表单。
-  const settingsPage = codexHost && !!script.package?.settingsPage;
+  const settingsPage = !!script.package?.settingsPage;
   const hasSettings = settingsPage || configSchema.length > 0;
   const [configOpen, setConfigOpen] = useState(false);
   // 拓展自己的管理器面板（manager.page）：和侧栏入口、顶替同一个条件才能打开（启用中、清单无误）。
   // 拓展在 Codex 页面里运行出错（script.error）不影响它的面板，两处不会一个有一个没有。
-  const managerPage = codexHost && enabled && managerPageAvailable ? script.package?.managerPage ?? null : null;
+  const managerPage = enabled && managerPageAvailable ? script.package?.managerPage ?? null : null;
   const [panelOpen, setPanelOpen] = useState(false);
   // 用户自己的拓展包可以一键发布到 GitHub（单文件脚本、内置拓展没有这个入口）。
-  const canPublish = codexHost && isPackage && script.source === "user" && !!script.package?.id;
+  const canPublish = isPackage && script.source === "user" && !!script.package?.id;
   const [publishOpen, setPublishOpen] = useState(false);
   const displayName = localizedPackageText(script.package?.locales, "title", script.name);
   const displayDescription = localizedPackageText(script.package?.locales, "description", script.package?.description ?? "");
@@ -692,8 +628,7 @@ function ScriptRow({ host, script, globalEnabled, pageStatus, actions, managerPa
   const joined = (parts: unknown[]) => parts.filter((part): part is string => typeof part === "string" && part !== "").join("、");
   // badge：警示类标签在标题旁显示的文字（没给时就是 text）。
   type CapabilityTag = { text: string; tone?: "warn"; title?: string; badge?: string };
-  const capabilityCandidates: Array<CapabilityTag | null> = codexHost ? [
-    pkg?.claudeDesktop ? { text: "Claude Code" } : null,
+  const capabilityCandidates: Array<CapabilityTag | null> = [
     pkg?.hookEvents?.length ? { text: tf("Codex 钩子：{0}", [pkg.hookEvents.join("、")]) } : null,
     pkg?.tools?.length ? { text: tf("模型工具：{0}", [pkg.tools.join("、")]) } : null,
     pkg?.backend ? { text: t("常驻后台") } : null,
@@ -730,12 +665,6 @@ function ScriptRow({ host, script, globalEnabled, pageStatus, actions, managerPa
       text: tf("顶替「{0}」未生效：已被「{1}」顶替", [conflict.routes.map(managerRouteLabel).join("、"), conflict.by]),
       tone: "warn" as const,
     })),
-  ] : [
-    claude.page ? { text: t("页面脚本") } : null,
-    claude.mods ? { text: t("Code 会话的按钮与工具") } : null,
-    pkg?.backend ? { text: t("常驻后台") } : null,
-    // 页面用了 Claude 里还没有的接口：照常运行，只是那几处不出现。
-    pageStatus?.unsupported?.length ? { text: tf("Claude 里还不可用：{0}", [pageStatus.unsupported.join("、")]) } : null,
   ];
   const capabilityTags = capabilityCandidates.filter((tag): tag is CapabilityTag => tag !== null);
   // 一行只放一句说明：有描述用描述，没有就列能力；完整的能力清单放进悬停。警示类能力单独打橙色标签。
@@ -780,7 +709,7 @@ function ScriptRow({ host, script, globalEnabled, pageStatus, actions, managerPa
         <input
           aria-label={tf("启用 {0}", [script.name])}
           checked={enabled}
-          onChange={() => void actions.setUserScriptEnabled(script.key, !enabled, host)}
+          onChange={() => void actions.setUserScriptEnabled(script.key, !enabled)}
           type="checkbox"
         />
         <ToggleVisual />

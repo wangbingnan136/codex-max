@@ -211,8 +211,6 @@ struct ConfigUpdateGuard<'a> {
 pub struct UserScriptConfig {
     pub enabled: bool,
     pub scripts: BTreeMap<String, bool>,
-    /// Claude 的单项开关独立保存；空表也要写入，区分尚未迁移的旧配置。
-    pub claude_scripts: BTreeMap<String, bool>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub skip_next_start: bool,
     /// 这一场 Codex 会话是带着「跳过拓展」启动的：页面里没有加载任何拓展。
@@ -239,7 +237,6 @@ impl Default for UserScriptConfig {
         Self {
             enabled: true,
             scripts: BTreeMap::new(),
-            claude_scripts: BTreeMap::new(),
             skip_next_start: false,
             skipped_session: false,
             market: BTreeMap::new(),
@@ -325,10 +322,6 @@ impl UserScriptManager {
         self
     }
 
-    pub(crate) fn settings_path(&self) -> Option<&std::path::Path> {
-        self.settings_path.as_deref()
-    }
-
     /// 当前设置的 JSON 形态（读不到时用默认设置）。
     fn settings_value(&self) -> Value {
         let settings = match &self.settings_path {
@@ -350,7 +343,7 @@ impl UserScriptManager {
         let Ok(Value::Object(raw)) = serde_json::from_str::<Value>(&text) else {
             return UserScriptConfig::default();
         };
-        self.config_from_raw(&raw)
+        config_from_object(&raw)
     }
 
     /// 所有写入都持有同一把文件锁，避免独立管理器改写同一个临时文件。
@@ -394,7 +387,7 @@ impl UserScriptManager {
             }
         };
         if let Ok(Value::Object(raw)) = serde_json::from_str::<Value>(&text) {
-            return Ok(self.config_from_raw(&raw));
+            return Ok(config_from_object(&raw));
         }
         if !text.trim().is_empty() {
             let stamp = std::time::SystemTime::now()
@@ -415,23 +408,6 @@ impl UserScriptManager {
         Ok(UserScriptConfig::default())
     }
 
-    fn config_from_raw(&self, raw: &Map<String, Value>) -> UserScriptConfig {
-        let mut config = config_from_object(raw);
-        if !raw.contains_key("claude_scripts") {
-            config.claude_scripts = config.scripts.clone();
-            // 旧版的整体开关也约束 Claude；迁移后保留当时各项的关闭状态。
-            if !config.enabled {
-                if let Ok(scripts) = self.scan_script_files(&config) {
-                    for script in scripts {
-                        if script.package.as_ref().is_some_and(|package| package.claude_desktop.is_some()) {
-                            config.claude_scripts.insert(script.key, false);
-                        }
-                    }
-                }
-            }
-        }
-        config
-    }
 
     pub fn save_config(&self, config: &UserScriptConfig) -> anyhow::Result<()> {
         let _guard = self.lock_for_update()?;
@@ -536,27 +512,6 @@ impl UserScriptManager {
         Ok(config)
     }
 
-    /// Claude 只接受显式适配的拓展包；不改 Codex 的单项开关或设置字段。
-    pub fn set_claude_script_enabled(&self, key: &str, enabled: bool) -> anyhow::Result<UserScriptConfig> {
-        let _guard = self.lock_for_update()?;
-        let mut config = self.load_config_for_update()?;
-        let script = self.scan_script_files(&config)?
-            .into_iter()
-            .find(|script| script.key == key)
-            .with_context(|| format!("没有找到拓展 {key}"))?;
-        let package = script.package.context("Claude Desktop 只支持显式适配的拓展包")?;
-        if package.claude_desktop.is_none() {
-            anyhow::bail!("拓展没有声明 claudeDesktop");
-        }
-        if enabled {
-            if let Some(error) = package.error {
-                anyhow::bail!("拓展包清单有误：{error}");
-            }
-        }
-        config.claude_scripts.insert(key.to_string(), enabled);
-        self.save_config_unlocked(&config)?;
-        Ok(config)
-    }
 
     pub fn delete_user_script(&self, key: &str) -> anyhow::Result<UserScriptConfig> {
         self.delete_user_script_with_trash(key, &default_extension_trash_dir())
@@ -611,7 +566,6 @@ impl UserScriptManager {
         let _guard = self.lock_for_update()?;
         let mut config = self.load_config_for_update()?;
         config.scripts.remove(key);
-        config.claude_scripts.remove(key);
         config.market.remove(key);
         self.save_config_unlocked(&config)?;
         Ok(config)
@@ -852,110 +806,10 @@ impl UserScriptManager {
         Ok((package.id, backend, package.config))
     }
 
-    /// Claude 宿主总开关独立于 Codex，旧配置默认不接入。
-    pub fn claude_extensions_enabled(&self) -> bool {
-        self.settings_value().get("claudeAppExtensions").and_then(Value::as_bool).unwrap_or(false)
-    }
 
-    pub fn set_claude_extensions_enabled(&self, enabled: bool) -> anyhow::Result<()> {
-        let path = self.settings_path.clone().context("没有设置文件，不能切换 Claude Desktop 拓展")?;
-        crate::settings::SettingsStore::new(path).update(json!({ "claudeAppExtensions": enabled }))?;
-        Ok(())
-    }
 
-    /// 只下发 Claude Mods 的声明；不包含配置值、后台脚本或其它本机路径。
-    pub fn enabled_claude_extensions(&self) -> anyhow::Result<Vec<crate::extension_claude::EnabledClaudeExtension>> {
-        let config = self.load_config();
-        if !self.claude_extensions_enabled() {
-            return Ok(Vec::new());
-        }
-        Ok(self.scan_script_files(&config)?
-            .into_iter()
-            .filter(|script| config.claude_scripts.get(&script.key).copied().unwrap_or(true))
-            .filter_map(|script| {
-                let package = script.package.filter(|package| package.error.is_none())?;
-                // 只有页面部分的包不进 Mods 插件；页面部分由注入计划下发（见 enabled_claude_page_packages）。
-                let declaration = package.claude_desktop.filter(|declaration| declaration.has_mods())?;
-                Some(crate::extension_claude::EnabledClaudeExtension {
-                    key: script.key,
-                    name: package.name.unwrap_or_else(|| package.id.clone()),
-                    id: package.id,
-                    declaration: declaration.mods_only(),
-                })
-            })
-            .collect())
-    }
 
-    /// 每次 Claude 调用都重新确认宿主开关、拓展身份与清单方法白名单，不沿用 Codex 的扫描缓存。
-    /// 启用中的 Claude 页面拓展包：声明了 `claudeDesktop.renderer` / `styles` 的包，交给 claude-local 并进注入计划。
-    /// 和 Mods 那边同一套开关：Claude 总开关、每个拓展的 Claude 开关、清单无误。
-    pub fn enabled_claude_page_packages(&self) -> Vec<claude_local::extensions::HostPagePackage> {
-        if !self.claude_extensions_enabled() {
-            return Vec::new();
-        }
-        let config = self.load_config();
-        let Ok(scripts) = self.scan_script_files(&config) else {
-            return Vec::new();
-        };
-        scripts
-            .into_iter()
-            .filter(|script| config.claude_scripts.get(&script.key).copied().unwrap_or(true))
-            .filter_map(|script| {
-                let package = script.package.filter(|package| package.error.is_none())?;
-                let page = package.claude_desktop.as_ref()?.page.clone()?;
-                Some(claude_local::extensions::HostPagePackage {
-                    data_dir: crate::extension_backend::claude_data_dir(self, &package.id),
-                    key: script.key,
-                    name: package.name.clone().unwrap_or_else(|| package.id.clone()),
-                    version: package.version.clone(),
-                    description: package.description.clone(),
-                    root: package.root.clone()?,
-                    scripts: page.scripts,
-                    styles: page.styles,
-                    methods: page.methods,
-                    routes: package.routes.clone(),
-                    backend: package.backend.clone(),
-                    config: package.config.clone(),
-                    config_schema: package.config_schema.clone(),
-                    id: package.id,
-                })
-            })
-            .collect()
-    }
 
-    /// `page` 为真是 Claude 页面里的拓展脚本在调（只能调 `claudeDesktop.methods` 里的），否则是 Code 会话里的
-    /// 按钮、工具、事件在调（只能调它们各自声明的方法）。
-    pub(crate) fn enabled_claude_extension_backend(
-        &self,
-        key: &str,
-        method: &str,
-        page: bool,
-    ) -> anyhow::Result<(String, PathBuf, Value)> {
-        if !self.claude_extensions_enabled() {
-            anyhow::bail!("Claude Desktop 拓展已关闭");
-        }
-        let config = self.load_config();
-        let script = self.scan_script_files(&config)?
-            .into_iter()
-            .find(|script| script.key == key)
-            .with_context(|| format!("没有找到拓展 {key}"))?;
-        if !config.claude_scripts.get(key).copied().unwrap_or(true) {
-            anyhow::bail!("拓展 {key} 已停用");
-        }
-        let package = script.package.with_context(|| format!("{key} 不是拓展包"))?;
-        if let Some(error) = package.error {
-            anyhow::bail!("拓展包清单有误：{error}");
-        }
-        let declaration = package.claude_desktop.context("拓展没有声明 claudeDesktop")?;
-        if !(if page { declaration.permits_page(method) } else { declaration.permits(method) }) {
-            anyhow::bail!("Claude Desktop 无权调用拓展 {key} 的方法 {method}");
-        }
-        Ok((
-            package.id,
-            package.backend.context("Claude Desktop 拓展没有声明 backend")?,
-            package.config,
-        ))
-    }
 
     /// 启用中、清单无误的拓展包声明的模型工具，附带拓展 id。
     pub fn enabled_extension_tools(&self) -> anyhow::Result<Vec<(String, ExtensionTool)>> {
@@ -1354,7 +1208,7 @@ impl UserScriptManager {
             manifest["providers"] = providers.clone();
         }
         for (key, item) in &write.extra {
-            if matches!(key.as_str(), "skills" | "agents" | "mcpServers" | "instructions" | "schedules" | "prompts" | "resources" | "manager" | "preload" | "launch" | "replaces" | "instances" | "claudeDesktop") {
+            if matches!(key.as_str(), "skills" | "agents" | "mcpServers" | "instructions" | "schedules" | "prompts" | "resources" | "manager" | "preload" | "launch" | "replaces" | "instances") {
                 manifest[key.as_str()] = item.clone();
             }
         }
@@ -1417,7 +1271,6 @@ impl UserScriptManager {
         Ok(json!({
             "builtins": self.builtin_extensions()?,
             "enabled": config.enabled,
-            "claude_enabled": self.claude_extensions_enabled(),
             "skip_next_start": config.skip_next_start,
             "builtin_dir": self.builtin_dir.to_string_lossy(),
             "user_dir": self.user_dir.to_string_lossy(),
@@ -1714,9 +1567,6 @@ impl UserScriptManager {
                     "kind": if script.package.is_some() { "package" } else { "script" },
                     "package": script.package.as_ref().map(|package| package.summary()),
                     "enabled": script.enabled,
-                    "claude_enabled": script.package.as_ref()
-                        .filter(|package| package.claude_desktop.is_some())
-                        .map(|_| config.claude_scripts.get(&script.key).copied().unwrap_or(true)),
                     "replacedBy": script.replaced_by,
                     "status": status,
                     "error": error,
@@ -1858,8 +1708,6 @@ struct ExtensionPackage {
     engine: u64,
     routes: Vec<String>,
     renderer: Vec<PathBuf>,
-    /// Claude Desktop Mods 的显式接入声明，不作为 Codex renderer 或后台服务登记。
-    claude_desktop: Option<crate::extension_claude::ClaudeDesktopExtension>,
     hooks: Vec<ExtensionHook>,
     gateway_request: Vec<ExtensionGatewayMiddleware>,
     /// 关掉的内置网关环节（codexpp.json 的 `gateway.replaces`）。
@@ -1909,8 +1757,8 @@ struct ExtensionPackage {
     error: Option<String>,
 }
 
-// 拓展配置项的声明、校验、默认值合并和密钥打码在 claude-local 里（ClaudeMom 与 Codex++ 共用一份规则）。
-pub use claude_local::extensions::config::{
+// 拓展配置项的声明、校验、默认值合并和密钥打码见 `extension_config`。
+pub use crate::extension_config::{
     ExtensionConfigField, SECRET_MASK, mask_secret_config, parse_extension_config_schema, resolve_extension_config,
 };
 
@@ -2243,7 +2091,6 @@ impl ExtensionPackage {
             "engine": self.engine,
             "routes": self.routes,
             "renderer": self.renderer.len(),
-            "claudeDesktop": self.claude_desktop,
             "hookEvents": self.hooks.iter().map(|hook| hook.event.as_str()).collect::<std::collections::BTreeSet<_>>(),
             "gatewayRequest": self.gateway_request.len(),
             "gatewayReplaces": self.gateway_replaces,
@@ -2529,7 +2376,6 @@ fn load_extension_package(directory: &std::path::Path) -> ExtensionPackage {
         engine: EXTENSION_API_VERSION,
         routes: Vec::new(),
         renderer: Vec::new(),
-        claude_desktop: None,
         hooks: Vec::new(),
         gateway_request: Vec::new(),
         gateway_replaces: Vec::new(),
@@ -2571,12 +2417,12 @@ const EXTENSION_MANAGER_PAGE_MAX_BYTES: u64 = 1024 * 1024;
 /// [`MANAGER_RETIRED_PAGES`] 里的旧 id 仍留在这里，只为老清单不报错。
 pub const MANAGER_REPLACEABLE_PAGES: &[&str] = &[
     "hub", "gatewayProviders", "gateway", "gatewayRouting", "gatewayUsage", "gatewaySettings", "requestLog",
-    "overview", "relay", "multiLaunch", "relayEnvironment", "claude", "sessions", "context", "skills", "weixin",
+    "overview", "relay", "multiLaunch", "relayEnvironment", "sessions", "context", "skills", "weixin",
     "pluginMarket", "recommendations", "agentCache", "agentCollaboration", "computerUse",
 ];
-/// 已经并进别的页面的旧 id（代理设置并进「连接与供应商」、推荐内容并进首页、皮肤急救并进「启动急救」）。
+/// 已经并进别的页面或已删除的旧 id（代理设置并进「连接与供应商」、推荐内容并进首页、皮肤急救并进「启动急救」、Claude 增强页已删除）。
 /// 清单里写了不报错，但也不再顶替任何页面：不记进 `replaces`，界面上就不会声称它顶替了什么。
-pub const MANAGER_RETIRED_PAGES: &[&str] = &["relayEnvironment", "recommendations", "dreamSkin"];
+pub const MANAGER_RETIRED_PAGES: &[&str] = &["relayEnvironment", "recommendations", "dreamSkin", "claude"];
 /// 拓展的设置页 / 管理器面板经 `codexPlusManager.call(route, payload)` 能调的数据路由（还要清单声明）。
 pub const EXTENSION_PAGE_ROUTES: &[&str] = &[];
 /// 拓展页面经 `codexPlusManager.data(name, params)` 能读的管理器数据（都是只读、不含凭据）。
@@ -2762,15 +2608,13 @@ fn parse_extension_manifest(
     let launch_declared = raw.get("launch").is_some();
     let pipeline_declared = raw.get("toolPipeline").is_some();
     let providers_declared = raw.get("providers").is_some_and(|value| value.as_array().is_some_and(|list| !list.is_empty()));
-    // 只给 Claude Desktop 用的包（claudeDesktop 里的页面脚本、样式）在 Codex 这边没有别的入口，也是一个合法的包。
-    let claude_declared = raw.get("claudeDesktop").is_some();
     let root = directory
         .canonicalize()
         .with_context(|| format!("无法解析拓展目录 {}", directory.display()))?;
     package.root = Some(root.clone());
     package.codex = crate::extension_codex::parse(&root, &raw)?;
-    if entries.is_empty() && !hooks_declared && !gateway_declared && !tools_declared && !backend_declared && !pipeline_declared && !providers_declared && !manager_declared && !preload_declared && !launch_declared && !claude_declared && package.codex.is_empty() {
-        anyhow::bail!("清单没有声明 renderer 入口，也没有声明 hooks、gateway、tools、toolPipeline、providers、backend、manager、preload、launch、skills、agents、mcpServers、instructions 或 claudeDesktop");
+    if entries.is_empty() && !hooks_declared && !gateway_declared && !tools_declared && !backend_declared && !pipeline_declared && !providers_declared && !manager_declared && !preload_declared && !launch_declared && package.codex.is_empty() {
+        anyhow::bail!("清单没有声明 renderer 入口，也没有声明 hooks、gateway、tools、toolPipeline、providers、backend、manager、preload、launch、skills、agents、mcpServers或 instructions");
     }
     package.preload = crate::extension_launch::parse_preload(&root, raw.get("preload"))?;
     package.launch = crate::extension_launch::parse_launch(&root, raw.get("launch"))?;
@@ -2822,13 +2666,6 @@ fn parse_extension_manifest(
         }
         Some(_) => anyhow::bail!("backend 必须是对象：{{ \"script\": \"backend/main.mjs\" }}"),
     };
-    package.claude_desktop = raw.get("claudeDesktop")
-        .map(crate::extension_claude::ClaudeDesktopExtension::parse)
-        .transpose()?;
-    // 只有页面脚本和样式的包不需要后台；声明了按钮、事件、工具或页面可调的方法才需要。
-    if package.claude_desktop.as_ref().is_some_and(|declaration| declaration.needs_backend()) && package.backend.is_none() {
-        anyhow::bail!("claudeDesktop 调用后台方法，需要同时声明 backend.script");
-    }
     package.replaces = parse_extension_replaces(raw.get("replaces"))?;
     package.schedules = parse_extension_schedules(raw.get("schedules"))?;
     if !package.schedules.is_empty() && package.backend.is_none() {
@@ -3371,15 +3208,6 @@ fn config_from_object(raw: &Map<String, Value>) -> UserScriptConfig {
     UserScriptConfig {
         enabled,
         scripts,
-        claude_scripts: raw
-            .get("claude_scripts")
-            .and_then(Value::as_object)
-            .map(|items| {
-                items.iter()
-                    .filter_map(|(key, value)| Some((key.clone(), value.as_bool()?)))
-                    .collect()
-            })
-            .unwrap_or_default(),
         skip_next_start,
         skipped_session: raw.get("skipped_session").and_then(Value::as_bool).unwrap_or(false),
         market,

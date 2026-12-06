@@ -452,8 +452,6 @@ export function RelayScreen({
   onDisconnectGateway,
   onSwitchDirectFromGateway,
   onSwitchChatgptDirect,
-  initialEditRelayId = null,
-  onConsumedEditRelay,
 }: {
   addDirectProviderRequested: boolean;
   onRequestedProviderOpened: () => void;
@@ -482,9 +480,6 @@ export function RelayScreen({
   onSwitchDirectFromGateway?: (profileId: string) => void;
   /** 直连模式下点击某个 ChatGPT 账号的「使用」：把该账号写入 Codex 登录态并切到官方直连。 */
   onSwitchChatgptDirect?: (accountRef: string, accountName: string) => void;
-  /** 从 Claude 等页点「在 Codex 里编辑」跳过来时直接打开对应供应商的编辑页。 */
-  initialEditRelayId?: string | null;
-  onConsumedEditRelay?: () => void;
 }) {
   // normalizeSettings 要解析共享 TOML、规整每个供应商，不随每次渲染重算。
   const normalized = useMemo(() => normalizeSettings(form), [form]);
@@ -510,13 +505,6 @@ export function RelayScreen({
     setPoolAdding(true);
     onRequestedProviderOpened();
   }, [addDirectProviderRequested, onRequestedProviderOpened]);
-  useEffect(() => {
-    if (!initialEditRelayId) return;
-    setPoolAdding(false);
-    setNewProfileDraft(null);
-    setDetailProfileId(initialEditRelayId);
-    onConsumedEditRelay?.();
-  }, [initialEditRelayId, onConsumedEditRelay]);
   // 聚合列表的开关、默认模型下拉走网关命令：和 Claude 页同一个 run（按 key 标忙）。
   const [poolBusy, setPoolBusy] = useState<string | null>(null);
   const runGateway: Run = makeRun(setPoolBusy, publishGatewayPayload, actions.showMessage);

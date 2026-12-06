@@ -42,21 +42,6 @@ test("复选框默认勾上，按页分开记", () => {
   assert.equal(readShowOtherAgents("codex", { getItem: () => { throw new Error("blocked"); } }), true, "存储不可用时按默认勾上");
 });
 
-test("Claude 页：按归属筛、数目跟着列出的、行上带来源标记，新加的记成 Claude 的", () => {
-  const source = readFileSync(path.join(import.meta.dirname, "ClaudeProviders.tsx"), "utf8");
-  assert.match(source, /const \[showOtherAgents, setShowOtherAgents\] = useShowOtherAgents\("claude"\);/);
-  assert.match(source, /const pool = entriesForPage\(allPool, "claude", showOtherAgents\);/);
-  // 列表主区与底部折叠区、「供应商 N」都从筛过的 pool 算。
-  assert.match(source, /const primaryPool = mode === "direct"\s*\? enabledProvidersFirst\(pool\.filter\(directCapable\),[\s\S]*?\n\s*: pool;/);
-  assert.match(source, /count=\{pool\.length \|\| undefined\}/);
-  assert.match(source, /<MenuItem checked=\{showOtherAgents\} onClick=\{\(\) => setShowOtherAgents\(!showOtherAgents\)\}/);
-  assert.match(source, /<OwnerBadge entry=\{entry\} page="claude" \/>/);
-  assert.match(source, /owner="claude"/);
-  const adder = readFileSync(path.join(import.meta.dirname, "GatewayProviders.tsx"), "utf8");
-  assert.match(adder, /"create_gateway_provider", \{ input, source: [\s\S]*?, skipAgents, \.\.\.\(owner \? \{ owner \} : \{\}\) \}/);
-  assert.match(adder, /"import_gateway_providers", \{ items, skipAgents, \.\.\.\(owner \? \{ owner \} : \{\}\) \}/);
-});
-
 test("共享供应商卡片：引用 Codex 直连供应商的不给改连接资料、不给删", () => {
   const source = readFileSync(path.join(import.meta.dirname, "GatewayProviders.tsx"), "utf8");
   assert.match(source, /const linked = Boolean\(entry\.linkedCodexRelay\);/);

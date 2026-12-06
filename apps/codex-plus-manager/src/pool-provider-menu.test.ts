@@ -34,8 +34,8 @@ test("统一配置弹窗标签页按供应商类型和范围精简排列", () =>
   assert.equal(defaultPoolDialogKind({ linkedCodexRelay: "relay-1", models: ["gpt-5"] }), "price");
 });
 
-test("Codex 与 Claude 聚合模式列表：停用供应商的开关可直接点开，三点菜单收拢为分组短菜单", () => {
-  for (const file of ["./CodexConnectionMode.tsx", "./ClaudeProviders.tsx"]) {
+test("Codex 聚合模式列表：停用供应商的开关可直接点开，三点菜单收拢为分组短菜单", () => {
+  for (const file of ["./CodexConnectionMode.tsx"]) {
     const source = read(file);
     // 开关不再因为全局停用而 disabled，点开时先全局启用并按需移出排除列表。
     assert.doesNotMatch(source, /<Switch\b(?:(?!\/>)[\s\S])*?disabled=\{!enabled\}/, `${file} 的开关不能在停用时灰死`);

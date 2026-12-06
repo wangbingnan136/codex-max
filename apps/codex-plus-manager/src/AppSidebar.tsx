@@ -48,7 +48,6 @@ import { agentTabGroups, pageVisibleForTool } from "./page-groups";
 import { getLanguage, t, tf, toggleLanguage } from "@/i18n";
 import type { Theme, ToolEntry } from "./app-types";
 import { APP_LOGO_URL } from "./app-shared";
-import { useClaudeEnhance } from "./claude-enhance";
 import { useSideIndicator } from "./side-indicator";
 import { enhancementPlatformFromUserAgent } from "./enhancement-catalog";
 import {
@@ -144,7 +143,6 @@ export function AppSidebar({
   pendingUpdateProgress = null,
   onOpenUpdate,
   codexRun,
-  claudeRun,
   extensionPages = [],
   activeExtensionKey = null,
   onOpenExtensionPage,
@@ -162,9 +160,6 @@ export function AppSidebar({
   /** Codex 行的播放 / 停止：只有桌面应用的 Codex 有，命令行 Agent 没有常驻进程可启停。
       unavailableReason 非空（如没找到 Codex 应用）时播放键置灰，悬停显示原因。 */
   codexRun: { running: boolean; unattached: boolean; busy: boolean; unavailableReason: string | null; onStart: () => void; onStop: () => void; onRestart: () => void };
-  /** Claude 行同样有播放 / 停止：Claude Desktop 本地模式可以在这里启动、停止本地服务。
-      unavailableReason 非空（没装 Claude、Claude 正开着、缺 Node.js）时置灰，悬停显示原因。 */
-  claudeRun: { running: boolean; busy: boolean; unavailableReason: string | null; onStart: () => void; onStop: () => void };
   tools: ToolEntry[];
   activeTool: ToolId;
   route: Route;
@@ -190,8 +185,6 @@ export function AppSidebar({
   onExitSettings?: () => void;
 }) {
   const gateway = useGatewayPayload(10_000);
-  // 增强生效方式决定 Claude 下显示哪个入口、播放键启动哪个：补丁副本时「补丁 Desktop」才出现在侧栏。
-  const claudeDelivery = useClaudeEnhance()?.delivery ?? null;
   const [settingsQuery, setSettingsQuery] = useState("");
   // 收起了页面列表的 Agent：再点一次当前 Agent 收起 / 展开它下面的页面（#2913）。切到别的 Agent 时清掉。
   const [collapsedAgent, setCollapsedAgent] = useState<string | null>(null);
@@ -360,8 +353,7 @@ export function AppSidebar({
           {tools.map((tool) => {
             const current = tool.id === activeTool && !onGlobalPage;
             const expanded = current && collapsedAgent !== tool.id;
-            // Claude Code（命令行）与 Claude Desktop 各自独立为一行 Agent。
-            const displayName = tool.id === "claude" ? "Claude Code" : tool.id === "claude-desktop" ? "Claude Desktop" : tool.name;
+            const displayName = tool.name;
             const title = tool.switchable
               ? tf("{0}｜{1}｜{2} 个供应商", [displayName, tool.homeDir || t("未配置目录"), tool.relayCount])
               : tf("{0}｜{1}｜供应商配置尚未接入", [displayName, tool.homeDir || t("未配置目录")]);
@@ -373,7 +365,7 @@ export function AppSidebar({
                 : { tone: "off", label: t("未接入本地服务") };
             return (
               <Fragment key={tool.id}>
-              <div className={`cx-side-agent ${(tool.id === "codex" && tool.switchable) || tool.id === "claude-desktop" ? "has-run" : ""}`.trim()}>
+              <div className={`cx-side-agent ${tool.id === "codex" && tool.switchable ? "has-run" : ""}`.trim()}>
                 <button
                   aria-current={current ? "true" : undefined}
                   aria-expanded={current ? expanded : undefined}
@@ -416,43 +408,11 @@ export function AppSidebar({
                     </button>
                   );
                 })() : null}
-                {tool.id === "claude-desktop" && claudeDelivery === "copy" && !claudeRun.running ? (
-                  // 启动模式是补丁副本：播放键去 Desktop 增强页启动补丁版（要先检测、可能要制作副本），不再启动原版。
-                  <button
-                    aria-label={t("启动补丁版")}
-                    className="cx-side-run"
-                    onClick={() => onOpenAgent("claude-desktop", "claude")}
-                    title={t("到 Desktop 增强页启动补丁版")}
-                    type="button"
-                  >
-                    <Play aria-hidden="true" />
-                  </button>
-                ) : tool.id === "claude-desktop" ? (() => {
-                  // Claude Desktop 本地模式：和 Codex 行同一套播放键，启动 / 停止本地服务。
-                  const label = claudeRun.running ? t("停止本地服务") : t("启动 Claude Desktop");
-                  return (
-                    <button
-                      aria-label={label}
-                      className="cx-side-run"
-                      data-running={claudeRun.running}
-                      data-unavailable={!claudeRun.running && Boolean(claudeRun.unavailableReason)}
-                      disabled={claudeRun.busy || (!claudeRun.running && Boolean(claudeRun.unavailableReason))}
-                      onClick={claudeRun.running ? claudeRun.onStop : claudeRun.onStart}
-                      title={claudeRun.busy ? t("处理中…") : claudeRun.running ? t("停止本地服务") : claudeRun.unavailableReason ?? t("启动 Claude Desktop")}
-                      type="button"
-                    >
-                      {claudeRun.busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : claudeRun.running ? <Square aria-hidden="true" /> : <Play aria-hidden="true" />}
-                    </button>
-                  );
-                })() : null}
               </div>
               {/* 当前 Agent 的页面：缩进列在它那一行下面（参照 Cursor 侧栏里仓库下面的会话列表），不再占内容区顶部一排胶囊。
                   每个 Agent 的列表都一直挂着，收起的那些高度为 0：切 Agent、收起 / 展开时才有高度过渡，不是瞬间出现 / 消失。 */}
 {(() => {
-            const pages = agentTabGroups(navigationSections, routeTool, tool.id)
-              .flatMap((entry) => entry.routes)
-              // 「补丁 Desktop」的内容在启动模式选补丁副本时直接显示在 Desktop 增强页，侧栏不再单列（⌘K 仍能进；停在那页时照常显示）。
-              .filter((routeId) => routeId !== "claudePatch" || route === "claudePatch");
+            const pages = agentTabGroups(navigationSections, routeTool, tool.id).flatMap((entry) => entry.routes);
             if (pages.length < 2) return null;
             return (
               <div className="cx-side-subnav-wrap" data-open={expanded} inert={!expanded}>

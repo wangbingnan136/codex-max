@@ -4,7 +4,6 @@ import type { CodexContextEntries, ContextKind } from "./context-config-text";
 import type { BlockedInstall, CuratedPackage } from "./CuratedPackages";
 import type { ExtensionConfigField } from "./extension-config-form";
 import type { UsageCost } from "./gateway-model";
-import type { ExtensionHost } from "./extension-host-model";
 import type { LocalSessionFilter, SessionProjectCount } from "./management-model";
 import type { RelayModelRoute } from "./model-routes";
 import type { RelayApiKey } from "./provider-api-keys";
@@ -68,18 +67,12 @@ export type BackendSettings = {
   /** 自动接管官方 App（与 Rust `codex_app_auto_takeover` 对应）。 */
   codexAppAutoTakeover: boolean;
   codexAppAutoTakeoverWhenActive: string;
-  /** Claude Desktop 自动接管（与 Rust `claude_app_auto_takeover` 对应，只在完整功能模式下动作）。 */
-  claudeAppAutoTakeover: boolean;
-  claudeAppExtensions?: boolean;
-  claudeDesktopLocal?: ClaudeLocalConfig;
   codexExtraArgs: string[];
   providerSyncEnabled: boolean;
   /** 「启动前修复会话索引」与 providerSyncEnabled 分开（#2846）：只补投影、不改会话归属。 */
   sessionIndexRepairEnabled?: boolean;
   /** 「启动引导出现过」的记号（#2902）：非空即出现过，本地存储丢了时靠它不再重复弹。原来记的是已取消的使用模式。 */
   managerAgentFocus?: string;
-  /** 侧栏与首页中隐藏的 Agent（#3356）：仅影响界面显示，不删除配置或停用本地服务。 */
-  hiddenSidebarAgents?: string[];
   threadModelFollowSwitchEnabled?: boolean;
   /** 非官方登录时保留本地项目（#2947 / #3018）：启动前挪走 Codex 的账号隔离容器，切回官方登录时放回。 */
   /** 纯 API Key 解锁 ChatGPT 登录专属入口：本地 ChatGPT 兼容服务 + 改写 ~/.codex，关闭时还原。 */
@@ -336,7 +329,6 @@ export type BuiltinExtension = {
 
 export type UserScriptInventory = {
   enabled?: boolean;
-  claude_enabled?: boolean;
   skip_next_start?: boolean;
   builtins?: BuiltinExtension[];
   scripts?: Array<{
@@ -353,7 +345,6 @@ export type UserScriptInventory = {
       locales?: Record<string, { title?: string | null; description?: string | null }>;
       http?: boolean; schedules?: Array<{ method: string; everyMinutes?: number | null; at?: string | null }>;
       codex?: { skills?: string[]; agents?: string[]; mcpServers?: string[]; instructions?: boolean; prompts?: string[]; resources?: string[] };
-      claudeDesktop?: Record<string, unknown> | null;
       /** 管理器面板（codexpp.json 的 manager）：可以进侧栏（nav）、顶替内置页面（replaces）、读只读数据（data）。 */
       managerPage?: ManagerPageSummary | null;
       /** 拓展自己的设置页（codexpp.json 的 settings.page），「设置」打开它而不是通用表单。 */
@@ -363,7 +354,6 @@ export type UserScriptInventory = {
       launch?: { args?: string[]; before?: boolean; after?: boolean };
     } | null;
     enabled: boolean;
-    claude_enabled?: boolean | null;
     status: string;
     /** 清单本身的错误，或拓展在 Codex 页面里运行时报的错（带运行状态的清单才有后者）。 */
     error: string;
@@ -854,9 +844,9 @@ export type Actions = {
   refreshUserScriptInventory: () => Promise<SettingsResult | null>;
   reloadUserScripts: () => Promise<void>;
   installMarketScript: (id: string) => Promise<void>;
-  setUserScriptsEnabled: (enabled: boolean, host?: ExtensionHost) => Promise<void>;
+  setUserScriptsEnabled: (enabled: boolean) => Promise<void>;
   setUserScriptsSkipNextStart: (skip: boolean) => Promise<void>;
-  setUserScriptEnabled: (key: string, enabled: boolean, host?: ExtensionHost) => Promise<void>;
+  setUserScriptEnabled: (key: string, enabled: boolean) => Promise<void>;
   setExtensionConfig: (key: string, values: Record<string, unknown>, options?: { silent?: boolean; merge?: boolean }) => Promise<boolean>;
   /** 拓展面板里的 codexPlusManager.navigate(target)：跳得过去返回 true。 */
   navigateFromExtension: (target: string) => boolean;
@@ -911,93 +901,3 @@ export type Actions = {
 export type NoticeAction = { label: string; run: () => void };
 export type NoticeState = { title: string; message: string; status?: Status; action?: NoticeAction };
 
-export type ClaudeBashTimeoutSettings = {
-  enabled: boolean;
-  defaultEnabled: boolean;
-  defaultSeconds: number;
-  maxEnabled: boolean;
-  maxSeconds: number;
-};
-
-export type ClaudeLocalConfig = {
-  enabled: boolean;
-  model: string;
-  localization: boolean;
-  voiceInput: boolean;
-  computerUse: boolean;
-  backgroundMode: boolean;
-  /** 无视 Claude 对后台模式的 macOS 版本上限（默认关）。 */
-  forceBackgroundMode?: boolean;
-  displayName?: string;
-  email?: string;
-  plan?: string;
-  sessionSync?: boolean;
-  listAllModels?: boolean;
-  hideUnroutedModels?: boolean;
-  /** Code 页签是否和命令行共用 ~/.claude；不写按默认（共用）。 */
-  codeShareHome?: boolean;
-  /** 启动前把命令行建的会话加进 Desktop 的会话列表；不写按默认（开）。 */
-  importCliSessions?: boolean;
-  /** Cowork 总开关；不写按默认（开）。 */
-  cowork?: boolean;
-  /** 合并式主页（Claude 的实验布局）；不写按默认（关）。 */
-  hubHome?: boolean;
-  /** 界面用哪个录制版本（build id）；空串按最新的。 */
-  template?: string;
-};
-
-/** 内嵌的一个录制版本；builtAt 是该版本前端的构建时间（秒）。 */
-export type ClaudeTemplateVersion = { build: string; builtAt?: number | null };
-
-export type ClaudeLocalStatus = {
-  supported: boolean;
-  sourceApp: string;
-  version: string;
-  claudeRunning: boolean;
-  running: boolean;
-  /** Claude 仍挂在本机代理上（代理进程可能已经退了）：这种半开状态也要能按「停止」收尾。 */
-  localProcess?: boolean;
-  connected: boolean;
-  port?: number | null;
-  caReady: boolean;
-  caTrusted: boolean;
-  /** 系统级根证书（Cowork 虚拟机用）：只有 Windows 支持。 */
-  caMachineSupported?: boolean;
-  caMachineTrusted?: boolean;
-  /** 内嵌的录制版本，新的在前。 */
-  templates?: ClaudeTemplateVersion[];
-  nodeAvailable: boolean;
-  dictationReady: boolean;
-  config: ClaudeLocalConfig;
-  models: string[];
-  /** 当前默认模型实际下发的上下文窗口（供应商声明值）；null / 缺省表示未声明，Claude 按 200k 处理。 */
-  contextWindow?: number | null;
-  /** 因为窗口比默认模型小、没有列给 Claude 的模型。 */
-  hiddenModels?: string[];
-  warning?: string | null;
-  needsRestart: boolean;
-};
-
-export type ClaudeLocalizationStatus = {
-  supported: boolean;
-  sourceApp: string;
-  copyApp: string;
-  sourceVersion: string;
-  copyVersion: string;
-  prepared: boolean;
-  needsRebuild: boolean;
-  running: boolean;
-  nodeAvailable: boolean;
-  pythonAvailable: boolean;
-  shellLocale: string | null;
-  catalogEntries: number;
-  voiceInput: boolean;
-  localization: boolean;
-  extensions: boolean;
-  computerUse: boolean;
-  /** 当前平台能否真正应用 Computer Use；Windows 为 false（#2673）。 */
-  computerUseSupported: boolean;
-  bashTimeout: ClaudeBashTimeoutSettings;
-  bashTimeoutWarning?: string | null;
-  bashTimeoutPending?: boolean;
-};

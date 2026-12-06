@@ -18,14 +18,3 @@ test("provider page has a connection mode instead of provider view tabs", () => 
   assert.match(source, /!gatewayManaged && relayProviderView\(profile\) !== "direct" \? \(/);
 });
 
-test("claude page gives Claude Code the same aggregate / direct switch over the shared pool", () => {
-  const claude = readFileSync(new URL("./ClaudeProviders.tsx", import.meta.url), "utf8");
-  // 和 Codex 页同一个切换；Claude Desktop 始终经本地服务，只有 Claude Code 有两种。
-  assert.match(claude, /<ConnectionModeSwitch[\s\S]*?label=\{t\("Claude Code 的连接方式"\)\}/);
-  assert.match(claude, /const codeMode: CodexConnectionMode = claudeCode\?\.enabled \? "aggregate" : "direct";/);
-  // 直连某一家走专门的命令，接入着时先看断开预览（带 previewToken）。
-  assert.match(claude, /"use_claude_code_pool_provider", \{ id: entry\.id \}/);
-  assert.match(claude, /"use_claude_code_pool_provider", \{ id: directTarget\.id, previewToken \}/);
-  // 只有 Anthropic 协议、不是订阅账号的能直连，和后端 claude_direct::rejection 一致。
-  assert.match(claude, /entry\.protocol === "anthropicMessages" && !entry\.account/);
-});

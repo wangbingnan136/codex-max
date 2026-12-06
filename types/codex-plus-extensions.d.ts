@@ -175,14 +175,12 @@ interface CodexPlusExtensionApi {
   /** 接口契约版本。后端契约变化时增加，脚本可据此提示用户升级。 */
   readonly apiVersion: number;
   /**
-   * 当前宿主：Codex 里是 `"codex"`，Claude Desktop 里（清单的 `claudeDesktop.renderer`）是 `"claudeDesktop"`。
-   * 老版本没有这个成员，判断时写 `codexPlus.host ?? "codex"`。
+   * 当前宿主，固定是 `"codex"`。老版本没有这个成员，判断时写 `codexPlus.host ?? "codex"`。
    */
-  readonly host: "codex" | "claudeDesktop";
+  readonly host: "codex";
   /**
    * 某个接口 / 挂载点在当前宿主可不可用，例如 `supports("registerComposerAction")`、
-   * `supports("registerSlot:composer.above")`。Claude Desktop 里有些挂载点没有对应位置：注册它们不会报错，
-   * 只是不出现；要按有没有来走不同的路时先问这里。
+   * `supports("registerSlot:composer.above")`；要按有没有来走不同的路时先问这里。
    */
   supports(name: string): boolean;
   /** 当前脚本的标识，形如 `user:my-script.js`；拓展包附带清单，单文件脚本为 null。 */
@@ -254,8 +252,6 @@ interface CodexPlusExtensionApi {
   registerShortcut(definition: CodexPlusShortcutDefinition, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   registerTheme(definition: CodexPlusThemeDefinition, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   ask(question: CodexPlusAskQuestion): Promise<{ value: unknown; text: string | null } | null>;
-  /** 悬浮球页签已下线；保留兼容签名，调用不会产生界面。 */
-  registerFloatingTab(definition: { title: string; icon?: string; order?: number; render(context: { container: HTMLElement; close(): void }): void | (() => void) }, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   registerToolView(definition: CodexPlusToolViewDefinition, options?: CodexPlusRegisterOptions): CodexPlusSlotHandle;
   registerSettingsSection(definition: CodexPlusSettingsSectionDefinition, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   /** 「拓展」详情页的设置面板，每个拓展一个。 */
@@ -741,8 +737,6 @@ interface CodexPlusExtensionContext {
   /** 弹对话框问用户；取消或超时为 null。 */
   ask(question: CodexPlusAskQuestion): Promise<{ value: unknown; text: string | null } | null>;
   registerToolView(definition: CodexPlusToolViewDefinition, options?: CodexPlusRegisterOptions): CodexPlusSlotHandle;
-  /** 悬浮球页签已下线；保留兼容签名与空实现。 */
-  registerFloatingTab(definition: { title: string; icon?: string; order?: number; render(context: { container: HTMLElement; close(): void }): void | (() => void) }, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   registerSettingsSection(definition: CodexPlusSettingsSectionDefinition, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   registerSettingsPanel(definition: CodexPlusSettingsPanelDefinition, options?: CodexPlusRegisterOptions): CodexPlusDispose;
   /** 当前打开的 Codex 会话 id；首页、新对话还没有 id 时为空串。 */

@@ -3,7 +3,6 @@
 import { t } from "./i18n";
 import type { SessionAgent } from "./gateway-model";
 import { AgentGlyph } from "./hub-shared";
-import { filterVisibleSessionAgents } from "./sidebar-agents";
 
 export type SessionTab = SessionAgent | "all";
 
@@ -16,14 +15,11 @@ const ALL_SESSION_TABS: Array<{ id: SessionAgent; label: string }> = [
 export function SessionAgentTabs({
   value,
   onChange,
-  hiddenAgents,
 }: {
   value: SessionTab;
   onChange: (next: SessionTab) => void;
-  hiddenAgents?: readonly string[];
 }) {
-  const visibleIds = new Set(filterVisibleSessionAgents(ALL_SESSION_TABS.map((item) => item.id), hiddenAgents));
-  const agentTabs = ALL_SESSION_TABS.filter((item) => visibleIds.has(item.id));
+  const agentTabs = ALL_SESSION_TABS;
   const tabs: Array<{ id: SessionTab; label: string }> = agentTabs.length > 1
     ? [...agentTabs, { id: "all", label: t("全部") }]
     : agentTabs;

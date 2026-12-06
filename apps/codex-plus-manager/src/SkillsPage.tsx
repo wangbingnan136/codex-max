@@ -13,7 +13,6 @@ import { AgentToggle, Menu, MenuItem, PageButton as Button, PageHeader } from ".
 import { CxBadge, CxBanner, CxCard, CxEmpty, CxFilters, CxLoading, CxRow, CxStatusIcon, CxToolbar } from "./cx-layout";
 import { AgentGlyph } from "./hub-shared";
 import { MCP_AGENTS, type McpAgentId } from "./agent-mcp-model";
-import { filterVisibleMcpAgents } from "./sidebar-agents";
 import "./ManagementPages.css";
 import { aggregateSkillGroupItems, applySkillBundleGroups, customSkillGroupKey, groupSkills, legacySkillCustomGroupName, migrateSkillGroupAssignments, migrateSkillInstanceAssignments, moveSkillGroup, nextSkillGroupSortDirection, readSkillGroupStorage, skillBundleExportGroups, skillBundleSelections, skillGroupAssignment, skillGroupIdentityKey, skillIdentityKey, sortSkillGroupKeys, sortSkillGroupsByName, type SkillGroup, type SkillGroupSortDirection } from "./skill-groups";
 import { mergeSkillAgentResult, skillAgents, skillBatchHasPending, skillBatchState, skillBatchTargets, skillCodexStatusError, SkillBatchRegistry, type PendingSkillBatchOperation } from "./skill-agent-batch";
@@ -321,7 +320,7 @@ function useSkillsData(notify: Notify) {
   return { data, setDataState, batchOwner, mounted, dataRequest, loading, refreshingCatalog, loadError, load, reloadLocal, applyCurrentPayload };
 }
 
-export function SkillsPage({ notify, hiddenAgents }: { notify: Notify; hiddenAgents?: readonly string[] }) {
+export function SkillsPage({ notify }: { notify: Notify }) {
   const { data, setDataState, batchOwner, mounted, dataRequest, loading, refreshingCatalog, loadError, load, reloadLocal, applyCurrentPayload } = useSkillsData(notify);
   const [tab, setTab] = useState<"discover" | "installed">("installed");
   const [query, setQuery] = useState("");
@@ -341,11 +340,8 @@ export function SkillsPage({ notify, hiddenAgents }: { notify: Notify; hiddenAge
   const [bundleExportOpen, setBundleExportOpen] = useState(false);
   const [updateTarget, setUpdateTarget] = useState<{ id: string; repoKey: string; localPath?: string } | null>(null);
   const [repoSelection, setRepoSelection] = useState<string | null>(null);
-  // 每个 Agent 一列。数组是每个 SkillRow 的属性，用 useMemo 保持引用稳定，避免行的 memo 失效。
-  const agentColumns = useMemo<McpAgentId[]>(
-    () => filterVisibleMcpAgents(MCP_AGENTS, hiddenAgents),
-    [hiddenAgents],
-  );
+  // 每个 Agent 一列；常量数组引用稳定，行的 memo 不会失效。
+  const agentColumns: McpAgentId[] = MCP_AGENTS;
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   // 每组展开了多少行（默认 SKILL_GROUP_PAGE）。
   const [rowLimits, setRowLimits] = useState<Record<string, number>>({});

@@ -12,12 +12,8 @@ test("统一供应商列表能拖动排序：聚合改共享供应商顺序（�
   assert.match(codex, /"reorder_gateway_providers", \{ ids: next \}/);
   // 聚合按共享供应商的顺序列出来，拖完看到的就是调度顺序。
   assert.match(codex, /poolOrder\.get\(item\.poolEntry\?\.id/);
-  const claude = read("ClaudeProviders.tsx");
-  assert.match(claude, /<SortableRows[\s\S]*?onReorder=\{reorderPool\}/);
-  assert.match(claude, /"reorder_gateway_providers", \{ ids: next \}/);
   // 能拖的列表不再按启用状态重排，否则拖完的位置会被挪走、拖动结果也会把「启用优先」写进调度顺序。
   assert.doesNotMatch(codex, /codexProviderListSections|enabledProvidersFirst/);
-  assert.match(claude, /\n\s*: pool;/);
   const row = read("cx-layout.tsx");
   assert.match(row, /\{handle\}/);
 });

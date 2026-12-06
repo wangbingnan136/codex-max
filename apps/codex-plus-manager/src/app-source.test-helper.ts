@@ -14,7 +14,6 @@ export const APP_SOURCE_FILES = [
   "RelayEditor.tsx",
   "RequestLogScreen.tsx",
   "MultiLaunchScreen.tsx",
-  "ClaudeDesktopPage.tsx",
   "WeixinPage.tsx",
   "ExtensionsPage.tsx",
   "SessionRepairPanel.tsx",

@@ -8,7 +8,7 @@ window.codexPlus
 
 本文档描述**当前已经可用**的接口。接口版本：`apiVersion = 1`（适配层 `1.2.0`）。
 
-- 同一个拓展包也能进 Claude Desktop：清单的 `claudeDesktop` 块里声明注入 Claude 页面的脚本和样式（脚本里用的是同名的 `window.codexPlus`，目前是本文接口的一个子集），以及 Code 本地会话里的按钮、后台工具和会话事件。见 [Claude 适配指南](docs/claude-desktop-extensions.md)。用 `codexPlus.host`（Codex 里是 `"codex"`）和 `codexPlus.supports("registerComposerAction")` 判断当前宿主、某个挂载点有没有。
+- 用 `codexPlus.supports("registerComposerAction")` 判断某个挂载点有没有。
 - 想了解设计取舍与已知限制的来龙去脉，见 [docs/specs/2026-09-30-ui-extension-api-design.md](docs/specs/2026-09-30-ui-extension-api-design.md)
 - 类型声明：起 `types/codex-plus-extensions.d.ts`，在脚本开头加 `/// <reference types="./codex-plus-extensions" />` 即可获得编辑器补全
 
@@ -1116,10 +1116,10 @@ codexPlus.extension((ctx) => {
   `icon` 可选 `app-window`、`bar-chart`、`list`、`server`、`store`、`palette`、`network`、`book`、`waypoints`、`plug`、`split`、
   `messages`、`paw`、`git-branch`、`wrench`、`settings`、`code`、`layers`，其余用默认图标。
 - `replaces`：顶替的管理器页面（路由 id：`hub`、`gatewayProviders`、`gateway`、`gatewayRouting`、`gatewayUsage`、`gatewaySettings`、
-  `requestLog`、`overview`、`relay`、`multiLaunch`、`claude`、`sessions`、`context`、`skills`、`weixin`、
+  `requestLog`、`overview`、`relay`、`multiLaunch`、`sessions`、`context`、`skills`、`weixin`、
   `pluginMarket`、`agentCache`、`agentCollaboration`、`computerUse`）。打开这些页面时显示拓展页面，
-  上方有「查看内置页面」随时切回。「万物皆拓展」「启动急救」「设置」三页是停用拓展的入口，不能顶替；首页、Claude 的供应商与补丁页、
-  远程控制、Codex 设置也不开放。旧 id `relayEnvironment`、`recommendations`、`dreamSkin` 对应的页面已经并进别处，
+  上方有「查看内置页面」随时切回。「万物皆拓展」「启动急救」「设置」三页是停用拓展的入口，不能顶替；首页、
+  远程控制、Codex 设置也不开放。旧 id `relayEnvironment`、`recommendations`、`dreamSkin`、`claude` 对应的页面已经并进别处或删除，
   写在清单里不报错，但不再顶替任何页面。
 - `data`：页面经 `codexPlusManager.data(name, params)` 能读的只读数据，要先在这里声明：`requestFlow`（最近的请求，`{ limit }`）、
   `requestLogs`（请求日志，`{ limit, sinceMs, agent, relayId, model }`）、`gatewayUsage`（用量统计，`{ range }`）、
@@ -1206,7 +1206,6 @@ user_scripts/
 | `gateway` | 网关请求中间件声明，见上文「网关请求中间件」 |
 | `tools` | 给模型的工具声明，见上文「给模型加工具」 |
 | `config` | 配置项声明，见上文「拓展配置」 |
-| `claudeDesktop` | 这个包在 Claude Desktop 里的部分：`renderer` / `styles` / `methods`（注入 Claude 页面）和 `buttons` / `events` / `tools`（Code 本地会话），见 [Claude 适配指南](docs/claude-desktop-extensions.md)。只写这一项的包也是合法的包 |
 | `permissions.routes` | `ctx.call` 能调的路由，需在[路由白名单](#后端调用与路由白名单)内。这是声明约束而不是安全边界 |
 
 包根目录放一个 `README.md`（也认 `README.zh-CN.md` / `README.zh.md`，中文版优先，不分大小写），Codex「拓展」页面的详情

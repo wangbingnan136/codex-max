@@ -6,10 +6,8 @@ import {
   LifeBuoy,
   Layers3,
   LayoutDashboard,
-  Languages,
   House,
   List,
-  PackageOpen,
   FileCode2,
   MousePointerClick,
   Smartphone,
@@ -31,13 +29,12 @@ import {
 import type { GatewayTab } from "./GatewayPage";
 import { agentTabGroups, agentTarget } from "./page-groups";
 import type { RouteAlias } from "./route-aliases";
-import { normalizeHiddenSidebarAgents, resolveVisibleActiveTool } from "./sidebar-agents";
 import { t } from "@/i18n";
 
 /** 左侧 Agent 切换栏的工具标识。后端 `list_tools` 返回同名字符串。 */
 export type ToolId = string;
 
-export type Route = "home" | "relay" | "claudeProviders" | "claudeDesktopProviders" | "multiLaunch" | "claude" | "claudePatch" | "requestLog" | "sessions" | "context" | "skills" | "weixin" | "enhance" | "userScripts" | "claudeExtensions" | "pluginMarket" | "agentCache" | "agentCollaboration" | "computerUse" | "remoteControl" | "hub" | "gateway" | "gatewayProviders" | "gatewayRouting" | "gatewayUsage" | "gatewaySettings" | "settings" | "agentSettings" | "extension";
+export type Route = "home" | "relay" | "multiLaunch" | "requestLog" | "sessions" | "context" | "skills" | "weixin" | "enhance" | "userScripts" | "pluginMarket" | "agentCache" | "agentCollaboration" | "computerUse" | "remoteControl" | "hub" | "gateway" | "gatewayProviders" | "gatewayRouting" | "gatewayUsage" | "gatewaySettings" | "settings" | "agentSettings" | "extension";
 /** 进来的路由可以是旧 id（见 route-aliases.ts），由 `navigate` 换成现在的页面。 */
 export type RouteTarget = Route | RouteAlias;
 export const isKnownRoute = (target: string): target is Route => routes.some((item) => item.id === target);
@@ -45,29 +42,19 @@ export const isKnownRoute = (target: string): target is Route => routes.some((it
 /**
  * 导航项归属。
  *
- * - `"codex"` / `"grok"`：这一页只属于某个工具，切到别的工具时隐藏。
- *   绝大部分功能（会话、MCP、皮肤、脚本市场、安装维护…）都是 Codex 专属的。
+ * - `"codex"`：这一页只属于 Codex。
  * - `tools`：共享页面的可见 Agent；保留 `tool` 供原有顶栏行为使用。
  * - 不写 `tool` / `tools`：与工具无关的应用级页面（设置、关于），任何工具下都显示。
  *
- * 新增页面时**必须**想清楚归属：默认可见会让 Codex 专属功能在 Grok 下露出来。
  */
 export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: string; tools?: readonly string[] }> = [
   // 首页：整个程序的落脚页，放 Codex 的运行状态与快捷入口。
   { id: "home", get label() { return t("首页"); }, icon: House },
   // 「Codex 连接」：连接方式（经网关 / 直连）+ 直连供应商 + 高级；原「旧版供应商配置」「旧版代理设置」合成这一页。
   { id: "relay", get label() { return t("连接与供应商"); }, icon: Cable, tool: "codex" },
-  // Claude Code（命令行）与 Claude Desktop 拆成两个独立 Agent：各自管自己的供应商开关、默认模型与连接方式。
-  { id: "claudeProviders", get label() { return t("供应商"); }, icon: Cable, tool: "claude" },
-  { id: "claudeDesktopProviders", get label() { return t("供应商"); }, icon: Cable, tool: "claude-desktop" },
   { id: "multiLaunch", get label() { return t("多开"); }, icon: Layers3, tool: "codex" },
-  // 增强针对的是 Claude Desktop（汉化、Cowork 时限等），归属 Claude Desktop。
-  { id: "claude", get label() { return t("Desktop 增强"); }, icon: Languages, tool: "claude-desktop" },
   // 补丁 Desktop：专门给「改过代码的 Desktop 副本」用（制作/更新/检查/启动增强版副本），
   // 完整功能模式留在「Desktop 增强」页，两页同一个组件按 mode 分渲染。
-  { id: "claudePatch", get label() { return t("补丁 Desktop"); }, icon: PackageOpen, tool: "claude-desktop" },
-  // Claude Desktop 的「万物皆拓展」：往 Claude 页面加的页面扩展和 Code 会话里的按钮、工具（拓展包里的 claudeDesktop 部分）。
-  { id: "claudeExtensions", get label() { return t("万物皆拓展"); }, icon: FileCode2, tool: "claude-desktop" },
   // 请求日志、会话、MCP、Skills 管理所有 Agent，不属于某一个 Agent。
   { id: "sessions", get label() { return t("会话"); }, icon: MessagesSquare },
   { id: "context", label: "MCP", icon: Network },
@@ -75,7 +62,7 @@ export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: 
   { id: "weixin", get label() { return t("微信连接"); }, icon: ScanLine, tool: "codex" },
   // 启动急救：增强总开关、独立模式补丁、本地拓展总开关、下次启动跳过拓展、恢复默认皮肤都在这一页。
   { id: "enhance", get label() { return t("启动急救"); }, icon: LifeBuoy, tool: "codex" },
-  // Codex 的「万物皆拓展」：Codex++ 拓展。不再是侧栏里单独一项，按 Agent 拆开放进各自的页签（Claude Desktop 的是 claudeExtensions）。
+  // Codex 的「万物皆拓展」：Codex++ 拓展，在 Codex 的页签里。
   { id: "userScripts", get label() { return t("万物皆拓展"); }, icon: FileCode2, tool: "codex" },
   // Codex 官方插件目录（和 Codex++ 自己的「万物皆拓展」是两回事）。
   { id: "pluginMarket", get label() { return t("Codex 插件"); }, icon: Store, tool: "codex" },
@@ -97,7 +84,6 @@ export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: 
   // 和侧栏底部齿轮同名；页面标题按选中的分类显示（通用、配置文件…）。
   { id: "settings", get label() { return t("设置"); }, icon: Settings },
   // Agent 专属设置：目前只有 Codex 有专属选项（启动参数等）。
-  // Claude / Grok 没有独立设置项，原来那页只有一个跳回各自主页的按钮，所以不再给它们显示。
   { id: "agentSettings", get label() { return t("Codex 设置"); }, icon: Settings, tool: "codex" },
   { id: "requestLog", get label() { return t("请求日志"); }, icon: List },
   // 拓展贡献的管理器页面（codexpp.json 的 manager.nav）：侧栏入口按拓展列出，这里只是它们共用的路由。
@@ -111,8 +97,8 @@ export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: 
 export const navigationSections: Array<{ id: string; routes: Route[] }> = [
   // Agent 不再有概览页：「连接与供应商」排第一，直连模式的老用户每天在这里切供应商，想改用网关也从这里开始。
   // Codex 的启动 / 重启并挂载在侧栏 Codex 行的播放键上，用量在「用量」页，调试连接状态在设置里。
-  { id: "providers", routes: ["relay", "claudeProviders", "claudeDesktopProviders"] },
-  { id: "enhance", routes: ["claude", "claudePatch", "claudeExtensions", "enhance", "pluginMarket", "userScripts", "weixin", "remoteControl", "multiLaunch"] },
+  { id: "providers", routes: ["relay"] },
+  { id: "enhance", routes: ["enhance", "pluginMarket", "userScripts", "weixin", "remoteControl", "multiLaunch"] },
   // Codex 设置（含安装维护）在齿轮的设置模式里，不再占 Agent 的页签。
 ];
 export const routeTool = (routeId: Route) => routes.find((candidate) => candidate.id === routeId)?.tool;
@@ -123,7 +109,7 @@ export const lastAgentRoute = new Map<string, Route>();
 
 /**
  * 与具体 Agent 无关的应用级页面：网关、工具、关于、整体设置。打开它们时侧栏里没有 Agent 处于选中态。
- * Computer Use 同时接入 Claude Code / Claude Desktop / DSH 等多个客户端，不属于任何一个 Agent，
+ * Computer Use 同时接入多个客户端，不属于任何一个 Agent，
  * 所以和「MCP 与 Skills」一样是侧栏第一组里的一项，而不是重复出现在每个 Agent 的页面里。
  */
 export const globalNavigationRoutes: Route[] = ["home", "extension", "hub", "gatewayProviders", "gateway", "gatewayRouting", "gatewayUsage", "gatewaySettings", "requestLog", "sessions", "context", "skills", "computerUse", "agentCollaboration", "agentCache", "settings"];
@@ -143,52 +129,12 @@ export const gatewayTabByRoute: Partial<Record<Route, GatewayTab>> = {
   gatewaySettings: "gateway",
 };
 export const gatewayRouteByTab = Object.fromEntries(Object.entries(gatewayTabByRoute).map(([route, tab]) => [tab, route])) as Record<GatewayTab, Route>;
-/**
- * 每个 Agent 在侧栏里的落脚页：点 Agent 名字先到这里。
- * Claude Code / Grok 的供应商不再在 Codex++ 里单独配置：要么经网关接入共享供应商（「Agent 接入」），
- * 要么不接入、照它自己的配置文件直连。
- */
+/** 每个 Agent 在侧栏里的落脚页：点 Agent 名字先到这里。 */
 export const agentHomeRoute: Record<string, Route> = {
   codex: "relay",
-  claude: "claudeProviders",
-  "claude-desktop": "claudeDesktopProviders",
-  grok: "gateway",
 };
-/**
- * 侧栏 Agent 列表展开：后端 `list_tools` 把 Claude Code 与 Claude Desktop 合在 `claude` 一项下，
- * 侧栏与导航把它们拆成 `claude`（Claude Code）与 `claude-desktop`（Claude Desktop）两个独立 Agent，
- * 对应 `gateway.json` 里本来就分开的两份绑定。
- */
-export function expandSidebarTools<T extends { id: string; name: string }>(tools: readonly T[]): T[] {
-  const hasDesktop = tools.some((tool) => tool.id === "claude-desktop");
-  const result: T[] = [];
-  for (const tool of tools) {
-    if (tool.id === "claude") {
-      result.push({ ...tool, name: "Claude Code" });
-      if (!hasDesktop) {
-        result.push({ ...tool, id: "claude-desktop", name: "Claude Desktop" });
-      }
-    } else {
-      result.push(tool);
-    }
-  }
-  return result;
-}
-/**
- * 侧栏 Agent 列表里不显示的工具。Grok 在 Codex++ 里没有专属的增强页面，只经网关接入，
- * 在「Agent 接入」里管理；请求日志、MCP 等跨 Agent 的页面照常支持它。
- */
-export const hiddenSidebarTools = new Set<string>(["grok"]);
-/** 上次停在被隐藏的工具上时回到第一个可见的 Agent（默认 Codex），免得侧栏没有任何 Agent 处于选中态。 */
-export const visibleActiveTool = (toolId: string | null | undefined, hiddenAgents?: readonly string[] | null) =>
-  resolveVisibleActiveTool(toolId, hiddenSidebarTools, hiddenAgents);
-/** 退出设置模式时检查目标路由是否属于已被用户隐藏的 Agent；是则回退到首页。 */
-export function safeReturnRoute(target: Route, hiddenAgents: readonly string[] | null | undefined): Route {
-  const owner = routeTool(target);
-  if (!owner) return target;
-  const userHidden = new Set<string>(normalizeHiddenSidebarAgents(hiddenAgents));
-  return userHidden.has(owner) ? "home" : target;
-}
+/** 管理器里只剩 Codex：设置里还存着旧版的 Claude Code / Claude Desktop / Grok 时回到 Codex。 */
+export const visibleActiveTool = (_toolId: string | null | undefined) => "codex";
 export const agentEntryRoute = (toolId: ToolId) => agentTarget(agentRoutes(toolId), lastAgentRoute.get(toolId), agentHomeRoute[toolId] ?? "relay");
 
 /** 进入设置模式的路由：侧栏切成设置目录。 */
@@ -208,11 +154,7 @@ export function routeSubtitle(route: Route) {
   const subtitles: Record<Route, string> = {
     home: t("Codex 的运行状态与快捷入口"),
     relay: t("管理 API 供应商、协议、Key 与配置文件"),
-    claudeProviders: t("Claude Code 的连接方式（聚合 / 直连）、供应商开关与默认模型"),
-    claudeDesktopProviders: t("Claude Desktop 经本地服务使用的供应商、模型组与默认模型"),
     multiLaunch: t("为不同供应商启动相互隔离的 Codex 实例"),
-    claude: t("启动原版 Claude Desktop，选择 3p 或完整功能模式"),
-    claudePatch: t("制作、更新与启动改过代码的 Desktop 副本；原件与 app.asar 不动"),
     requestLog: t("所有 Agent 经 Codex++ 的请求：状态、模型、重试、token 用量与缓存命中"),
     sessions: t("Codex、Claude Code、Grok 的本地会话放在一起：在终端继续，Codex 会话还能删除、归档与修复"),
     context: t("同时管理 Codex、Claude Code、Grok 的 MCP 服务器：每列一个 Agent，打开即写入它的配置"),
@@ -220,7 +162,6 @@ export function routeSubtitle(route: Route) {
     weixin: t("通过个人微信连接本机 Codex 会话"),
     enhance: t("Codex 打不开或显示异常时用：增强总开关、独立模式补丁与本地拓展"),
     userScripts: t("Codex++ 拓展：内置、精选、社区和自己做的拓展"),
-    claudeExtensions: t("Claude Desktop 的拓展：往 Claude 页面加的页面扩展，以及 Code 会话里的按钮和工具"),
     pluginMarket: t("Codex 官方插件目录：检索插件，按需下载并安装到 Codex"),
     agentCache: t("扫描 Codex、Claude 与 Codex++ 的已知缓存目录，由你选择清理项目。"),
     agentCollaboration: t("连接 Codex、DeepSeek Harness、Claude Code 与 Google Antigravity，派发任务并查看结果。"),

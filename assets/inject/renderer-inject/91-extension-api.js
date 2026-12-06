@@ -374,14 +374,10 @@
     return {
       version: codexPlusExtensionAdapterVersion,
       apiVersion: codexPlusExtensionApiVersion,
-      /**
-       * 当前宿主。同一份拓展脚本也能跑在 Claude Desktop 里（清单的 claudeDesktop.renderer），那边是 "claudeDesktop"。
-       * 老版本没有这个成员，判断时写 `codexPlus.host ?? "codex"`。
-       */
+      /** 当前宿主，固定是 "codex"。老版本没有这个成员，判断时写 `codexPlus.host ?? "codex"`。 */
       host: "codex",
       /**
        * 某个接口 / 挂载点在当前宿主可不可用，例如 supports("registerComposerAction")、supports("registerSlot:composer.above")。
-       * Codex 里公开接口都有；Claude Desktop 里有些挂载点没有对应位置，先问一下再注册。
        */
       supports(name) {
         const [member, detail] = String(name || "").split(":");
@@ -498,10 +494,6 @@
       },
       registerSlot(definition, options = {}) {
         return codexPlusRegisterExtensionSlot(definition, options);
-      },
-      /** 悬浮球页签已下线；保留空实现以兼容 Claude 页面的公开契约，调用方不会看到界面。 */
-      registerFloatingTab() {
-        return () => {};
       },
       /** 对话里的工具调用 / 命令条目末尾挂内容：tools / kinds 过滤，render({ container, call })。 */
       registerToolView(definition, options = {}) {

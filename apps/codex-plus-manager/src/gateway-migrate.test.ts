@@ -52,12 +52,10 @@ test("Magpie 的供应商也是可导入的来源：排在 ClaudeMom 后面，�
   assert.deepEqual(pendingImports(both).filter((item) => item.source === "magpie"), []);
   // 旧版后端没有「当作上游」那一条：待导入的就是可复制的各家。
   assert.deepEqual(pendingImports({ ...payload(), magpieProviders: [{ id: "relay", name: "Relay" }] }).filter((item) => item.source === "magpie").map((item) => item.id), ["relay"]);
-  // 导入弹窗里有它这一组；Claude 的「供应商」页把它算进「导入 · N」的待导入数。
+  // 导入弹窗里有它这一组。
   assert.match(read("GatewayProviders.tsx"), /\{ key: "magpie", title: t\("Magpie 的供应商"\) \}/);
-  assert.match(read("ClaudeProviders.tsx"), /new Set\(\["claude", "ccswitch", "claudemom", "magpie"\]\)/);
   // `@gateway` 这一条不是复制，而是把 Magpie 本身当作一个上游：说明单独一句。
   assert.match(read("GatewayProviders.tsx"), /return item\.id === MAGPIE_UPSTREAM_ID\n\s*\? t\("把 Magpie 当作一个上游：请求经 Magpie 转发，用它里面的账号和路由，Magpie 要开着；和下面的复制二选一"\)\n\s*: t\("Magpie 的供应商，复制一份进本地服务，模型导入后自动获取；和上面的当作上游二选一"\)/);
-  assert.match(read("ClaudeProviders.tsx"), /pendingImports\(payload\)\.filter\(\(item\) => CLAUDE_IMPORT_SOURCES\.has\(item\.source\)\)\.length/);
   // 和复制二选一：勾了一种取消另一种，「全选未导入的」不含它。
   assert.match(read("GatewayProviders.tsx"), /const toggle = \(item: ImportCandidate\) => setPicked\(togglePoolPick\(picked, item, candidates\)\);/);
   assert.match(read("GatewayProviders.tsx"), /setPicked\(allPicked \? new Set\(\) : pendingKeys\(\)\)/);

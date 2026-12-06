@@ -28,7 +28,6 @@ use anyhow::{Context, bail};
 use serde_json::Value;
 
 use crate::ccs_import::CcsImportOrigin;
-use crate::claude_provider_sources::SourceEntry;
 use crate::settings::{BackendSettings, RelayProfile, RelayProtocol};
 
 /// 导入来源记录（`ccs_import_sources`）里 Magpie 的 `kind`。
@@ -302,6 +301,12 @@ pub fn ensure_one_way<'a>(ids: impl IntoIterator<Item = &'a str>) -> anyhow::Res
 
 /// 共享供应商「导入」里列出来的 Magpie 条目：「把 Magpie 当作一个上游」那一条在最前，后面是可以复制的各家。
 /// 没装 Magpie 或读不了时为空。没有 Key 的进不了池，不列。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceEntry {
+    pub id: String,
+    pub name: String,
+}
+
 pub fn entries() -> Vec<SourceEntry> {
     entries_at(&default_providers_path())
 }

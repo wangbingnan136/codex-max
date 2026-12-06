@@ -43,9 +43,6 @@ fn is_zero_u64(value: &u64) -> bool {
     *value == 0
 }
 
-/// Claude Desktop 完整功能模式的设置：类型定义在 claude-local（与 ClaudeMom 共用），这里只是重新导出。
-pub use claude_local::ClaudeLocalSettings;
-
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RelayProfile {
@@ -744,63 +741,6 @@ pub enum RelayMode {
     Aggregate,
 }
 
-/// Claude Code 与本地 Cowork Bash 的两级执行时限；默认不改变原生行为。
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct ClaudeBashTimeoutSettings {
-    /// 总开关；关闭时不覆盖 Claude 的任何默认值。
-    pub enabled: bool,
-    /// 是否覆盖未显式传 timeout 时使用的默认执行时限。
-    pub default_enabled: bool,
-    pub default_seconds: u64,
-    /// 是否覆盖显式传 timeout 时允许的最大执行时限。
-    pub max_enabled: bool,
-    pub max_seconds: u64,
-}
-
-impl Default for ClaudeBashTimeoutSettings {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            default_enabled: true,
-            default_seconds: 120,
-            max_enabled: true,
-            max_seconds: 1800,
-        }
-    }
-}
-
-impl ClaudeBashTimeoutSettings {
-    /// 毫秒值与 Cowork 外层 watchdog 的 60 秒余量需共同留在 i32 范围内。
-    const MAX_SECONDS: u64 = 2_147_423;
-
-    pub fn normalize(&mut self) {
-        self.default_seconds = self.default_seconds.clamp(1, Self::MAX_SECONDS);
-        self.max_seconds = self.max_seconds.clamp(1, Self::MAX_SECONDS);
-    }
-
-    /// 返回需要注入 Claude 进程的环境变量；关闭的子项不会写入。
-    pub fn environment(&self) -> Vec<(&'static str, String)> {
-        if !self.enabled {
-            return Vec::new();
-        }
-        let mut values = Vec::with_capacity(2);
-        if self.default_enabled {
-            values.push((
-                "BASH_DEFAULT_TIMEOUT_MS",
-                self.default_seconds.saturating_mul(1000).to_string(),
-            ));
-        }
-        if self.max_enabled {
-            values.push((
-                "BASH_MAX_TIMEOUT_MS",
-                self.max_seconds.saturating_mul(1000).to_string(),
-            ));
-        }
-        values
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "mode", rename_all = "camelCase")]
 pub enum NativeAuthSelection {
@@ -912,34 +852,6 @@ pub struct BackendSettings {
     // 默认开启：输入框上方的请求状态条（#2824），纯展示层；关掉后注入层停止轮询 /proxy-status。
     #[serde(rename = "codexAppProxyRequestStatus", default = "default_true")]
     pub codex_app_proxy_request_status: bool,
-    /// 原版 Claude 的本地兼容服务，与增强副本的开关独立，默认不接管启动。
-    #[serde(rename = "claudeDesktopLocal", default)]
-    pub claude_desktop_local: ClaudeLocalSettings,
-    /// Claude Desktop 自动接管（默认关闭）：启动模式是完整功能模式时，用户自己打开的官方 Claude
-    /// 会被退出、再经本地服务重开。3p 模式和补丁副本不接管，见 `claude_auto_takeover`。
-    #[serde(rename = "claudeAppAutoTakeover", default)]
-    pub claude_app_auto_takeover: bool,
-    // 默认开启：只在受管副本的页面里加一个语音入口，识别走 Codex++ 自己的听写服务，
-    // 不改官方应用、不动输入框已有内容；关掉只是没有入口，已运行的副本需重启才生效。
-    #[serde(rename = "claudeAppVoiceInput", default = "default_true")]
-    pub claude_app_voice_input: bool,
-    // 默认开启：受管副本注入中文词表并把外壳语言切到 zh-Hans。关掉后副本按原语言启动，
-    // 与「准备副本」这件事互不影响——副本只是所有增强共同的前置条件。
-    #[serde(rename = "claudeAppLocalization", default = "default_true")]
-    pub claude_app_localization: bool,
-    /// 默认关闭：只在受管 Claude 副本启动时加载声明适配 Claude Code 的拓展。
-    #[serde(rename = "claudeAppExtensions", default)]
-    pub claude_app_extensions: bool,
-    // 默认关闭：Computer Use 需要改写副本的 app.asar 并关掉 Electron 的 asar 完整性校验，
-    // 功能本身还受订阅与组织策略约束；误开没有收益，显式勾选才做。
-    #[serde(rename = "claudeAppComputerUse", default)]
-    pub claude_app_computer_use: bool,
-    #[serde(rename = "claudeAppBashTimeout", default)]
-    pub claude_app_bash_timeout: ClaudeBashTimeoutSettings,
-    /// Claude 增强的生效方式：`full`（完整功能模式，本地服务注入）或 `copy`（补丁副本，启动时注入）。
-    /// 没写过时按现状推断，见 `claude_localization::enhance_delivery`。
-    #[serde(rename = "claudeEnhanceDelivery", default, skip_serializing_if = "Option::is_none")]
-    pub claude_enhance_delivery: Option<String>,
     /// Codex++ Computer Use 的审批策略。
     ///
     /// - `auto`（默认）：代理就地放行，只留痕。适合信任调用方、只想少弹窗的场景。
@@ -1004,14 +916,6 @@ pub struct BackendSettings {
     /// 字段原来记的是使用模式（"codex" / "enhance" / "all"，已取消），旧值照样算出现过；现在只写 "all"。
     #[serde(rename = "managerAgentFocus", default)]
     pub manager_agent_focus: String,
-    /// 侧栏与首页中隐藏的 Agent（如 `"claude"`、`"claude-desktop"`、`"codex"`，对应 #3356）。
-    /// 仅影响界面显示，不删除配置或停用本地服务；至少保留一个可见 Agent。
-    #[serde(
-        rename = "hiddenSidebarAgents",
-        default,
-        skip_serializing_if = "Vec::is_empty"
-    )]
-    pub hidden_sidebar_agents: Vec<String>,
     #[serde(rename = "codexAppCapacityAutoRetry", default)]
     pub codex_app_capacity_auto_retry: bool,
     #[serde(rename = "codexAppTurnRewind", default)]
@@ -1200,14 +1104,6 @@ impl Default for BackendSettings {
             codex_app_usage_status_line: true,
             usage_history_enabled: false,
             codex_app_proxy_request_status: true,
-            claude_desktop_local: ClaudeLocalSettings::default(),
-            claude_app_auto_takeover: false,
-            claude_app_voice_input: true,
-            claude_app_localization: true,
-            claude_app_extensions: false,
-            claude_app_computer_use: false,
-            claude_app_bash_timeout: ClaudeBashTimeoutSettings::default(),
-            claude_enhance_delivery: None,
             computer_use_approval: default_computer_use_approval(),
             computer_use_mode: default_computer_use_mode(),
             computer_use_pip: true,
@@ -1222,7 +1118,6 @@ impl Default for BackendSettings {
             codex_app_third_party_reasoning_collapse: false,
             codex_app_reported_usage_compaction: false,
             manager_agent_focus: String::new(),
-            hidden_sidebar_agents: Vec::new(),
             codex_app_capacity_auto_retry: false,
             codex_app_turn_rewind: false,
             weixin_connect_enabled: false,
@@ -2277,8 +2172,6 @@ fn update_weixin_outbound_revision(next: &mut Map<String, Value>, previous: &Map
 }
 
 fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<String, Value>) {
-    merge_bool_setting(target, source, "claudeAppExtensions");
-    merge_bool_setting(target, source, "claudeAppAutoTakeover");
     merge_bool_setting(target, source, "relayPreserveNonproviderSettings");
     target.remove("codexAppPluginAutoExpand");
     target.remove("computerUseGuardEnabled");
@@ -2462,24 +2355,6 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
         source.get("managerAgentFocus").and_then(Value::as_str)
     {
         target.insert("managerAgentFocus".to_string(), Value::String(value.to_string()));
-    }
-    if let Some(items) = source.get("hiddenSidebarAgents").and_then(Value::as_array) {
-        let mut normalized: Vec<String> = Vec::new();
-        for item in items {
-            if let Some(agent @ ("codex" | "claude" | "claude-desktop")) = item.as_str() {
-                if !normalized.iter().any(|existing| existing == agent) {
-                    normalized.push(agent.to_string());
-                }
-            }
-        }
-        // 至少保留一个可见 Agent，避免侧栏 Agent 列表完全为空。
-        if normalized.len() >= 3 {
-            normalized.retain(|agent| agent != "codex");
-        }
-        target.insert(
-            "hiddenSidebarAgents".to_string(),
-            Value::Array(normalized.into_iter().map(Value::String).collect()),
-        );
     }
     merge_bool_setting(target, source, "codexAppCapacityAutoRetry");
     merge_bool_setting(target, source, "codexAppTurnRewind");
@@ -2961,7 +2836,6 @@ fn preserve_unknown_settings_fields(
     Ok(())
 }
 fn normalize_settings_config_sections(mut settings: BackendSettings) -> BackendSettings {
-    settings.claude_app_bash_timeout.normalize();
     settings.ccs_db_path = settings.ccs_db_path.trim().to_string();
     settings.ccs_import_sources.retain(|id, _| settings.relay_profiles.iter().any(|profile| &profile.id == id));
     let (common, extracted_context) =
@@ -3324,103 +3198,10 @@ mod tests {
             .keep()
     }
 
-    #[test]
-    fn claude_enhancement_switches_default_on_and_respect_explicit_off() {
-        // 老用户的 settings.json 里没有这两个键：必须按默认开启读出来，否则升级后
-        // 语音入口与中文界面会静默消失，用户会以为是坏了，而不是自己关掉的。
-        let mut legacy = serde_json::to_value(BackendSettings::default()).unwrap();
-        let legacy = legacy.as_object_mut().unwrap();
-        legacy.remove("claudeAppVoiceInput");
-        legacy.remove("claudeAppLocalization");
-        let parsed: BackendSettings = serde_json::from_value(serde_json::Value::Object(legacy.clone())).unwrap();
-        assert!(parsed.claude_app_voice_input, "缺少键时语音输入应按默认开启");
-        assert!(parsed.claude_app_localization, "缺少键时界面汉化应按默认开启");
 
-        let mut off = serde_json::to_value(BackendSettings::default()).unwrap();
-        off["claudeAppVoiceInput"] = json!(false);
-        off["claudeAppLocalization"] = json!(false);
-        let parsed: BackendSettings = serde_json::from_value(off).unwrap();
-        assert!(!parsed.claude_app_voice_input, "显式关闭必须被尊重");
-        assert!(!parsed.claude_app_localization, "显式关闭必须被尊重");
-    }
 
-    #[test]
-    fn claude_extensions_default_off_and_respect_explicit_choice() {
-        assert!(!BackendSettings::default().claude_app_extensions);
-        let mut value = serde_json::to_value(BackendSettings::default()).unwrap();
-        value.as_object_mut().unwrap().remove("claudeAppExtensions");
-        let legacy: BackendSettings = serde_json::from_value(value.clone()).unwrap();
-        assert!(!legacy.claude_app_extensions, "旧配置不能自动加载 Claude 拓展");
 
-        for enabled in [true, false] {
-            value["claudeAppExtensions"] = json!(enabled);
-            let parsed: BackendSettings = serde_json::from_value(value.clone()).unwrap();
-            assert_eq!(parsed.claude_app_extensions, enabled);
-            assert_eq!(serde_json::to_value(parsed).unwrap()["claudeAppExtensions"], enabled);
-        }
-    }
 
-    #[test]
-    fn claude_extensions_partial_updates_persist_explicit_choice() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("settings.json");
-        let store = SettingsStore::new(path.clone());
-        assert!(!store.load().unwrap().claude_app_extensions);
-
-        for enabled in [true, false] {
-            let updated = store.update(json!({"claudeAppExtensions": enabled})).unwrap();
-            assert_eq!(updated.claude_app_extensions, enabled);
-            assert_eq!(store.load().unwrap().claude_app_extensions, enabled);
-            let raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-            assert_eq!(raw["claudeAppExtensions"], json!(enabled));
-        }
-    }
-
-    #[test]
-    fn claude_bash_timeout_defaults_off_and_normalizes_seconds() {
-        let settings = BackendSettings::default();
-        assert!(!settings.claude_app_bash_timeout.enabled);
-        assert!(settings.claude_app_bash_timeout.default_enabled);
-        assert_eq!(settings.claude_app_bash_timeout.default_seconds, 120);
-        assert!(settings.claude_app_bash_timeout.max_enabled);
-        assert_eq!(settings.claude_app_bash_timeout.max_seconds, 1800);
-
-        let mut value = serde_json::to_value(settings).unwrap();
-        value["claudeAppBashTimeout"] = json!({
-            "enabled": true,
-            "defaultEnabled": false,
-            "defaultSeconds": 0,
-            "maxEnabled": true,
-            "maxSeconds": 99_999_999
-        });
-        let parsed = normalize_settings_config_sections(
-            serde_json::from_value::<BackendSettings>(value).unwrap(),
-        );
-        assert!(parsed.claude_app_bash_timeout.enabled);
-        assert!(!parsed.claude_app_bash_timeout.default_enabled);
-        assert_eq!(parsed.claude_app_bash_timeout.default_seconds, 1);
-        assert_eq!(
-            parsed.claude_app_bash_timeout.max_seconds,
-            ClaudeBashTimeoutSettings::MAX_SECONDS
-        );
-    }
-
-    #[test]
-    fn claude_bash_timeout_environment_only_contains_enabled_overrides() {
-        let mut settings = ClaudeBashTimeoutSettings {
-            enabled: true,
-            default_enabled: false,
-            default_seconds: 90,
-            max_enabled: true,
-            max_seconds: 1800,
-        };
-        assert_eq!(
-            settings.environment(),
-            vec![("BASH_MAX_TIMEOUT_MS", "1800000".to_string())]
-        );
-        settings.enabled = false;
-        assert!(settings.environment().is_empty());
-    }
 
     #[test]
     fn atomic_write_replaces_existing_file_and_removes_temp_file() {
@@ -4367,39 +4148,6 @@ experimental_bearer_token = "sk-existing""#
         assert_eq!(ignored.manager_agent_focus, "enhance", "未知值不覆盖");
     }
 
-    #[test]
-    fn settings_store_update_persists_hidden_sidebar_agents() {
-        // #3356：隐藏的侧栏 Agent 存进 settings.json，过滤未知值并去重，且不能把所有 Agent 全隐藏。
-        let dir = temp_dir();
-        let store = SettingsStore::new(dir.join("settings.json"));
-        store.save(&BackendSettings::default()).unwrap();
-        assert!(store.load().unwrap().hidden_sidebar_agents.is_empty());
-
-        let updated = store
-            .update(json!({
-                "hiddenSidebarAgents": ["claude", "claude-desktop", "claude", "unknown"]
-            }))
-            .unwrap();
-        assert_eq!(
-            updated.hidden_sidebar_agents,
-            vec!["claude".to_string(), "claude-desktop".to_string()]
-        );
-        assert_eq!(
-            store.load().unwrap().hidden_sidebar_agents,
-            vec!["claude".to_string(), "claude-desktop".to_string()]
-        );
-
-        // 传入全部三个时至少保留 codex 可见。
-        let guarded = store
-            .update(json!({
-                "hiddenSidebarAgents": ["codex", "claude", "claude-desktop"]
-            }))
-            .unwrap();
-        assert_eq!(
-            guarded.hidden_sidebar_agents,
-            vec!["claude".to_string(), "claude-desktop".to_string()]
-        );
-    }
 
     #[test]
     fn settings_store_update_only_mutates_present_known_fields() {
@@ -5187,24 +4935,6 @@ experimental_bearer_token = "sk-existing""#
         assert_eq!(reloaded.codex_app_auto_takeover_when_active, "immediate");
     }
 
-    // Claude 的自动接管开关：默认关闭，老配置缺键按关闭，经 update 能写进同一份 settings.json。
-    #[test]
-    fn claude_auto_takeover_setting_is_off_by_default_and_round_trips() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = SettingsStore::new(temp.path().join("settings.json"));
-        assert!(!BackendSettings::default().claude_app_auto_takeover);
-        store.save(&BackendSettings::default()).unwrap();
-        let mut raw: Value = serde_json::from_slice(&std::fs::read(temp.path().join("settings.json")).unwrap()).unwrap();
-        raw.as_object_mut().unwrap().remove("claudeAppAutoTakeover");
-        let legacy: BackendSettings = serde_json::from_value(raw).unwrap();
-        assert!(!legacy.claude_app_auto_takeover, "缺键时必须按关闭处理");
-
-        let updated = store.update(json!({ "claudeAppAutoTakeover": true })).unwrap();
-        assert!(updated.claude_app_auto_takeover);
-        assert!(store.load().unwrap().claude_app_auto_takeover);
-        // 不影响 Codex 的开关。
-        assert!(!store.load().unwrap().codex_app_auto_takeover);
-    }
 
     #[test]
     fn turn_rewind_is_opt_in_and_round_trips_through_settings_file() {

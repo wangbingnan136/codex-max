@@ -1398,10 +1398,6 @@
       registerSettingsPanel(definition, itemOptions) {
         return track(codexPlusRegisterSettingsPanel(definition, registerOptions(itemOptions)));
       },
-      /** 悬浮球页签已下线；保留兼容空实现。 */
-      registerFloatingTab() {
-        return () => {};
-      },
       registerToolView(definition, itemOptions) {
         const view = codexPlusRegisterToolView(definition, registerOptions(itemOptions));
         const handle = track(view);

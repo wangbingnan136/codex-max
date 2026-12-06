@@ -1578,10 +1578,6 @@ function ImportDialog({
       }
       case "claude":
         return t("Anthropic 协议，原样转发");
-      case "ccswitch":
-        return t("CC Switch 里的 Claude 供应商，复制一份进本地服务");
-      case "claudemom":
-        return t("ClaudeMom 的上游，Anthropic 协议");
       case "magpie":
         // `@gateway` 不是复制某一家，而是把 Magpie 本身当作一个上游（指向它的本地网关）。
         return item.id === MAGPIE_UPSTREAM_ID
@@ -1597,8 +1593,6 @@ function ImportDialog({
     { key: "codex", title: t("Codex 的供应商") },
     { key: "aggregate", title: t("模型组（来自 Codex 的聚合供应商）") },
     { key: "claude", title: t("Claude Code 的供应商") },
-    { key: "ccswitch", title: t("CC Switch 里的 Claude 供应商") },
-    { key: "claudemom", title: t("ClaudeMom 的上游") },
     { key: "magpie", title: t("Magpie 的供应商") },
     { key: "grok", title: t("Grok 的供应商") },
     { key: "opencode", title: t("OpenCode 里保存的 Key") },

@@ -6,7 +6,7 @@
 .route-observatory .hub-routing-filters .hub-routing-more { margin-inline-start: auto; }
 .route-observatory .hub-routing-more:hover { color: hsl(var(--foreground)); }
 .route-observatory .hub-routing-more svg { width: 13px; height: 13px; }
-.route-observatory-jumps { display: flex; flex-wrap: wrap; gap: 4px; }
+
 .route-context-target { min-width: 0; scroll-margin-top: 8px; }
 .route-observatory-sidebar { min-width: 0; }
 .route-observatory-list { max-height: 500px; overflow: auto; display: grid; border: 1px solid hsl(var(--border)); border-radius: 8px; }

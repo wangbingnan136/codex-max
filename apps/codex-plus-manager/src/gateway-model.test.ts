@@ -593,7 +593,7 @@ test("网关页接入导航，命令已注册", () => {
   // 网关各页签由侧栏直接选中：路由 → 页签一一对应，页内不再显示标签条。
   assert.match(app, /gatewayTabByRoute\[route\] \? \(\s*<GatewayPage[\s\S]*?tab=\{gatewayTabByRoute\[route\]\}/);
   // 网关的「会话」已并进全局管理的「会话」页（sessions 路由），这里不再有单独的 gatewaySessions。
-  for (const [route, tab] of [["gateway", "agents"], ["gatewayProviders", "providers"], ["gatewayRouting", "routing"], ["gatewayUsage", "usage"], ["gatewaySettings", "gateway"]]) {
+  for (const [route, tab] of [["gateway", "agents"], ["gatewayProviders", "providers"], ["gatewayRouting", "routing"], ["gatewaySettings", "gateway"]]) {
     assert.match(app, new RegExp(`${route}: "${tab}"`));
   }
   for (const command of [
@@ -740,25 +740,6 @@ test("主动限速：留空不限，只认正整数", () => {
   for (const bad of ["0", "-1", "1.5", "abc", "10k"]) assert.ok(Number.isNaN(parseKeyLimit(bad)), bad);
 });
 
-test("请求日志认出网关记的限速排队", () => {
-  assert.equal(queueWaitMs(undefined), null);
-  assert.equal(queueWaitMs(["upstream_stream_failed:server_is_overloaded"]), null);
-  assert.equal(queueWaitMs(["upstream_stream_failed:x", "local_rate_limit_wait_ms:3200"]), 3200);
-  assert.equal(formatQueueWait(3200), "3.2s");
-  assert.equal(formatQueueWait(400), "0.4s");
-  assert.equal(formatQueueWait(45_400), "45s");
-  assert.match(app, /tf\("限速排队 \{0\}", \[formatQueueWait\(queued\)\]\)/);
-});
-
-test("请求日志认出去掉别家签发的压缩上下文，并显示成说明文字", () => {
-  assert.equal(FOREIGN_COMPACTION_DROPPED_REASON, "foreign_compaction_dropped");
-  assert.equal(foreignCompactionDropped(undefined), false);
-  assert.equal(foreignCompactionDropped(["invalid_encrypted_content"]), false);
-  assert.equal(foreignCompactionDropped(["invalid_encrypted_content", "foreign_compaction_dropped"]), true);
-  assert.match(app, /t\("已去掉别家签发的压缩上下文，较早的对话内容不可用"\)/);
-  assert.match(app, /t\("已去掉别家压缩上下文"\)/);
-});
-
 test("共享供应商详情能编辑每个 Key 的限速", () => {
   const providers = readFileSync(new URL("./GatewayProviders.tsx", import.meta.url), "utf8");
   assert.match(providers, /"save_gateway_provider_limits", \{ id: entry\.id, rpm, concurrency \}/);
@@ -839,17 +820,12 @@ test("Agent 自带的模型：单独一组、标出直连对象，按名字或�
   assert.equal(ownPickerSection(null, "", (name) => name), null);
 });
 
-test("模型下拉：接入着选自带模型先预览还原，主窗口和托盘确认后才带token切换", () => {
+test("模型下拉：接入着选自带模型先预览还原，确认后才带token切换", () => {
   const agents = readFileSync(new URL("./GatewayAgents.tsx", import.meta.url), "utf8");
   assert.match(agents, /"use_gateway_own_model"/);
   assert.match(agents, /if \(connected \|\| agent\.requiresDisconnectPreview\) \{\s*setDisconnectTarget\(item\)/);
   assert.match(agents, /<AgentDisconnectDialog/);
   assert.match(agents, /model: disconnectTarget\.model, previewToken/);
-  const tray = readFileSync(new URL("./TrayPanel.tsx", import.meta.url), "utf8");
-  assert.match(tray, /onPickOwn=\{/);
-  assert.match(tray, /"use_gateway_own_model"/);
-  assert.match(tray, /if \(agent\.enabled \|\| agent\.requiresDisconnectPreview\) setDisconnectTarget\(item\)/);
-  assert.match(tray, /model: disconnectTarget\.model, previewToken/);
 });
 
 test("自带模型开关：关掉后只留 Agent 现在用着的那一个，没用着就整组不列", () => {

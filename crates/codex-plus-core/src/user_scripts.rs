@@ -553,7 +553,7 @@ impl UserScriptManager {
             if canonical_path.is_dir() {
                 // 拓展包是文件夹（#2919）：不做递归删除，整个移进废纸篓，可以找回。
                 // 符号链接指向目录时 canonicalize 已解开，上面的目录归属检查同样适用。
-                crate::gateway::sessions::move_to_trash(&canonical_path, trash_dir).with_context(|| {
+                move_to_trash(&canonical_path, trash_dir).with_context(|| {
                     format!("拓展包移进废纸篓失败：{}", canonical_path.display())
                 })?;
             } else {
@@ -2416,20 +2416,24 @@ const EXTENSION_MANAGER_PAGE_MAX_BYTES: u64 = 1024 * 1024;
 /// 它们是停用、改回拓展的入口，顶替后可能回不去。被顶替的页面上方仍有「查看内置页面」。
 /// [`MANAGER_RETIRED_PAGES`] 里的旧 id 仍留在这里，只为老清单不报错。
 pub const MANAGER_REPLACEABLE_PAGES: &[&str] = &[
-    "hub", "gatewayProviders", "gateway", "gatewayRouting", "gatewayUsage", "gatewaySettings", "requestLog",
-    "overview", "relay", "multiLaunch", "relayEnvironment", "sessions", "context", "skills", "weixin",
-    "pluginMarket", "recommendations", "agentCache", "agentCollaboration", "computerUse",
+    "gatewayProviders", "gateway", "gatewayRouting", "gatewaySettings",
+    "overview", "relay", "multiLaunch", "relayEnvironment", "weixin",
+    "pluginMarket", "recommendations", "agentCache", "agentCollaboration",
 ];
-/// 已经并进别的页面或已删除的旧 id（代理设置并进「连接与供应商」、推荐内容并进首页、皮肤急救并进「启动急救」、Claude 增强页已删除）。
+/// 已经并进别的页面或已删除的旧 id（代理设置并进「连接与供应商」、推荐内容并进首页、皮肤急救并进「启动急救」、
+/// Claude 增强页、总览、用量 / 请求日志、会话、MCP、Skills、Computer Use 已删除）。
 /// 清单里写了不报错，但也不再顶替任何页面：不记进 `replaces`，界面上就不会声称它顶替了什么。
-pub const MANAGER_RETIRED_PAGES: &[&str] = &["relayEnvironment", "recommendations", "dreamSkin", "claude"];
+pub const MANAGER_RETIRED_PAGES: &[&str] = &[
+    "relayEnvironment", "recommendations", "dreamSkin", "claude",
+    "hub", "gatewayUsage", "requestLog", "sessions", "context", "skills", "computerUse",
+];
 /// 拓展的设置页 / 管理器面板经 `codexPlusManager.call(route, payload)` 能调的数据路由（还要清单声明）。
 pub const EXTENSION_PAGE_ROUTES: &[&str] = &[];
 /// 拓展页面经 `codexPlusManager.data(name, params)` 能读的管理器数据（都是只读、不含凭据）。
 pub const MANAGER_DATA_SOURCES: &[&str] = &[
     "requestFlow", "requestLogs", "gatewayUsage", "localSessions",
     "gatewayProviders", "gatewayRouting", "gatewayHealth", "gatewayQuota",
-    "installedSkills", "installedPlugins", "agentCollaboration",
+    "installedPlugins", "agentCollaboration",
 ];
 /// 拓展页面的侧栏分组。
 pub const MANAGER_NAV_GROUPS: &[&str] = &["gateway", "management", "tools"];
@@ -3266,6 +3270,22 @@ fn current_unix_timestamp_string() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|value| value.as_secs().to_string())
         .unwrap_or_else(|_| "0".to_string())
+}
+
+/// 移进废纸篓：同名时在文件名后加时间戳，不覆盖废纸篓里已有的东西。只做重命名，不删除任何内容。
+fn move_to_trash(path: &std::path::Path, trash_dir: &std::path::Path) -> anyhow::Result<PathBuf> {
+    std::fs::create_dir_all(trash_dir).with_context(|| format!("创建 {}", trash_dir.display()))?;
+    let name = path.file_name().context("路径没有文件名")?;
+    let mut target = trash_dir.join(name);
+    if target.exists() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_millis())
+            .unwrap_or_default();
+        target = trash_dir.join(format!("{} {stamp}", name.to_string_lossy()));
+    }
+    std::fs::rename(path, &target).with_context(|| format!("移动 {} 到废纸篓", path.display()))?;
+    Ok(target)
 }
 
 #[cfg(test)]

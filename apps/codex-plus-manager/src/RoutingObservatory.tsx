@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowUpRight, ChevronLeft, ChevronRight, MessageSquare, Pin, Radio, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquare, Pin, Radio, Search } from "lucide-react";
 import { AppSelect } from "./AppSelect";
 import { CxEmpty, CxSection } from "./cx-layout";
 import { agentName, formatTokens, maskAccountName, type GatewayPayload } from "./gateway-model";
@@ -10,7 +10,6 @@ import { RequestRouteDetails } from "./RequestRouteDetails";
 import { contextPercent, RoutingContext } from "./RoutingContext";
 import { RequestRowMetrics, RoutingExchange, RoutingPath, RoutingTotals } from "./RoutingSnapshot";
 import { groupRoutingRequests, isContextCompaction, requestContext, requestTime, routingSessionKey, selectRoutingRequest } from "./routing-session-model";
-import { openRequestLog, requestLogAgent } from "./UsageTabs";
 import "./RoutingObservatory.css";
 
 const limit = 120;
@@ -75,11 +74,7 @@ export function RecentRouteFeed({ payload }: { payload: GatewayPayload | null })
   }).slice(0, 6).sort((a, b) => a.group.key.localeCompare(b.group.key)) : [];
   const filtered = needle || status !== "all" || period !== "recent" || purpose !== "all";
 
-  return <CxSection className="route-observatory" title={t("实时路由")} aside={
-    <button type="button" className="hub-routing-more" onClick={() => openRequestLog({ range: "all" })}>
-      {t("查看请求日志")} <ArrowUpRight aria-hidden="true" />
-    </button>
-  }>
+  return <CxSection className="route-observatory" title={t("实时路由")}>
     {entry && active ? <div className="route-observatory-detail" ref={detailRef} tabIndex={-1}>
       <div className="route-observatory-session">
         <div>
@@ -105,7 +100,7 @@ export function RecentRouteFeed({ payload }: { payload: GatewayPayload | null })
       } : undefined} />
       <RequestRouteDetails entry={entry} agent={agentName(flowAgent(entry))} hideUsage story
         groupLabel={payload?.groups.find(group => group.id === entry.route?.groupId)?.name}
-        exchange={<RoutingExchange entry={entry} onUsage={() => openRequestLog({ agent: requestLogAgent(flowAgent(entry)), relayId: entry.relayId || undefined, model: entry.model || undefined, range: "all" })} />} />
+        exchange={<RoutingExchange entry={entry} />} />
       <div className="route-context-target"><RoutingContext entry={entry} requests={timeline} onPick={pick} /></div>
       {live.length > 1 && <div className="route-live-sessions" role="group" aria-label={t("各会话的上下文窗口")}>
         <h4>{t("各会话的上下文窗口")}</h4>

@@ -183,7 +183,7 @@ test("拓展页面能读的数据与 Rust 侧清单一致", () => {
 });
 
 test("公共数据只走专用只读命令，身份取宿主且不转发任意参数", () => {
-  const names = ["gatewayProviders", "gatewayRouting", "gatewayHealth", "gatewayQuota", "installedSkills", "installedPlugins", "agentCollaboration"];
+  const names = ["gatewayProviders", "gatewayRouting", "gatewayHealth", "gatewayQuota", "installedPlugins", "agentCollaboration"];
   for (const name of names) {
     const request = managerDataRequest(name, { key: "user:other", name: "settings", command: "delete", path: "/private", refresh: true, limit: 9999 }, names, "user:panel");
     assert.equal(request.command, "extension_manager_data");

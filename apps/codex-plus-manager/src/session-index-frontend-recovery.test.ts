@@ -233,16 +233,7 @@ test("disabled, unloaded or non-boolean opt-in cannot inspect the page or consum
   }
 });
 
-test("only existing successful repair calls notify frontend; report refresh stays read-only", () => {
-  const manager = readFileSync(path.join(root, "apps/codex-plus-manager/src-tauri/src/commands.rs"), "utf8");
-  const command = manager.slice(manager.indexOf("pub async fn repair_session_index()"), manager.indexOf("pub async fn load_session_index_repair_report()"));
-  assert.match(command, /Ok\(report\) => \{[\s\S]*after_index_repair\([\s\S]*report\.aborted_reason\.is_some\(\)/);
-  assert.doesNotMatch(command, /after_index_repair\([^;]+\.await/s);
-  const reportRead = manager.slice(manager.indexOf("pub async fn load_session_index_repair_report()"), manager.indexOf("pub async fn preview_session_index_cleanup()"));
-  assert.doesNotMatch(reportRead, /after_index_repair/);
-  assert.match(reportRead, /history_turn_recovery::load_report\([\s\S]*report\.checked_at_ms/);
-  assert.match(command, /after_index_repair\([\s\S]*report\.checked_at_ms/);
-  assert.match(command, /payload\["frontendRecovery"\]/);
+test("only existing successful repair calls notify frontend", () => {
   const launcher = readFileSync(path.join(root, "apps/codex-plus-launcher/src/main.rs"), "utf8");
   assert.match(launcher, /Ok\(Some\(report\)\) => \{[\s\S]*after_index_repair\(/);
   assert.doesNotMatch(launcher, /after_index_repair\([^;]+\.await/s);

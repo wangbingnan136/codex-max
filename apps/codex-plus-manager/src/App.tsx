@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { emit, listen } from "@tauri-apps/api/event";
+import { listen } from "@tauri-apps/api/event";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { Languages, Moon, Rocket, Sun, AppWindow } from "lucide-react";
 import { keepUserScriptRuntime, managerExtensionPages, managerPageOverrideConflicts, managerPageOverrides, type ManagerExtensionPage } from "./extension-manager-pages";
@@ -8,41 +8,24 @@ import { Badge as UiBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { mergeRotatedAuthContents, rebaseSettingsEdits } from "./settings-rebase";
 import { contextEntriesByKind, dedupeContextEntryList, type CodexContextEntries, type CodexContextEntry, type ContextKind } from "./context-config-text";
-import { MAIN_WINDOW_READY_EVENT, parseTrayRequest, TRAY_REQUEST_EVENT, TRAY_RESULT_EVENT, type TrayRequest, type TrayResult } from "./tray-panel-model";
 import { AppDialogHost, appConfirm } from "./app-dialog";
 import { GatewayNavContext, publishGatewayPayload } from "./gateway-store";
 import { CommandPalette, type PaletteCommand } from "./CommandPalette";
-import { SessionsView, sessionDeleteSucceeded } from "./AgentSessions";
 import { draftFromBinding, bindingFromDraft, maskAccountName, validateDraft, type GatewayPayload, type GatewayResult } from "./gateway-model";
 import type { NativeAuthResult } from "./native-auth-model";
-import { SessionAgentTabs, type SessionTab } from "./SessionAgentTabs";
-import { UsageTabs, onOpenRequestLog, type RequestLogFocus } from "./UsageTabs";
 import { LocalServiceTabs } from "./LocalServiceTabs";
 import { agentTabGroups, pageVisibleForTool } from "./page-groups";
 import { keepIfSame, usePolling } from "./use-polling";
 import { useStableCallbacks } from "./use-stable-callbacks";
 import { isRouteAlias, resolveRouteAlias } from "./route-aliases";
 import { CodexLaunchButton, type CodexLaunchState } from "./CodexLaunchButton";
-import { OnboardingSetup } from "./OnboardingSetup";
-import { hasCodexEnhancements } from "./onboarding-setup-model";
-import { markSetupSeen, resolveSetupAutoOpen, saveSetupState, setupAutoOpenPossible, setupCardNeeded } from "./onboarding-setup-store";
 import { AgentConfigDialog, OpenAgentConfig, type ConfigTarget } from "./AgentConfigEditor";
 import { AgentDisconnectDialog } from "./AgentDisconnectDialog";
-import { TOUR_STORAGE_KEY, TOUR_VERSION } from "./onboarding-model";
 import "./ToolPages.css";
-import { BACKEND_SETTINGS_CHANGED_EVENT } from "./settings-events";
 import { UPDATE_CHECK_INTERVAL_MS, UpdateNotifications, updatePreferencesFrom } from "./update-notification";
-import { McpPage } from "./ManagementPages";
-import { ProjectSessionPage } from "./ProjectSessionPage";
 import type { LocalSessionFilter } from "./management-model";
 import { managerNavigationDestination, type ManagerNavigationIntent } from "./enhancement-navigation";
 import { shouldBackfillRelayProfileBeforeSwitch } from "./relay-live-files";
-import {
-  providerSyncStreamPercent,
-  resolveProviderSyncCompletion,
-  type ProviderSyncStreamProgress,
-} from "./provider-sync-flow";
-import { preferredProviderSyncTarget } from "./provider-sync-target";
 import { resolveLaunchStatus, launchCompletionNotice } from "./launch-status";
 import { subscribeLanguage, getLanguage, t, tf, toggleLanguage } from "@/i18n";
 import { relayProfileSwitchValidation, isAggregateRelayProfile, activeRelayProfile, configureRelayProfileEditing, createRelayProfile, syncLegacyRelayFields } from "./relay-profile-editing";
@@ -77,25 +60,18 @@ import type {
   ExtractRelayCommonConfigResult,
   LiveConflictResolution,
   LiveContextEntriesResult,
-  LocalSession,
   LocalSessionsResult,
   LogsResult,
-  McpImportPreviewResult,
   MultiLaunchInstancesResult,
   NoticeAction,
   NoticeState,
   OverviewResult,
   ProviderDoctorResult,
   ProviderImportRequest,
-  ProviderSyncPayload,
-  ProviderSyncProgress,
-  ProviderSyncTargetsResult,
   RelayEnvironmentResult,
   RelayFilesResult,
   RelayProfile,
   ScriptMarketResult,
-  SessionIndexCleanupCandidate,
-  SessionIndexRepairReport,
   SettingsPayload,
   SettingsResult,
   Status,
@@ -125,15 +101,12 @@ import {
   agentEntryRoute,
   agentHomeRoute,
   agentRoutes,
-  customizeRoutes,
   gatewayNavigationRoutes,
   gatewayRouteByTab,
   gatewayTabByRoute,
   globalNavigationRoutes,
   isKnownRoute,
   lastAgentRoute,
-  managementNavigationRoutes,
-  navAliasRoute,
   navigationSections,
   type Route,
   routes,
@@ -147,26 +120,21 @@ import {
   visibleActiveTool,
 } from "./routes";
 import { CodexMultiLaunchScreen } from "./MultiLaunchScreen";
-import { SessionRepairPanel } from "./SessionRepairPanel";
 import { HomeScreen } from "./HomeScreen";
 import {
   LiveConflictDialog,
   NoticeDialog,
   PendingProviderImportDialog,
-  SessionIndexCleanupDialog,
   UpdateDialog,
 } from "./AppDialogs";
 import { LegacyRelayGatewayHint, ProxySettingsScreen, RelayScreen } from "./RelayScreen";
 import { RelayCommonConfigScreen } from "./RelayEditor";
-import { activeSettingsEntry, AppSidebar, CustomizeTabs, settingsNavEntries } from "./AppSidebar";
+import { activeSettingsEntry, AppSidebar, settingsNavEntries } from "./AppSidebar";
 import { lazyNamed, PageFallback, preloadLazyPages } from "./lazy-page";
 import { PageErrorBoundary } from "./page-error-boundary";
 
 // 不常用的页面按需加载（首页、侧栏、Codex 连接 / 多开 / 会话 / MCP 等常用页仍随主界面一起加载）。
 const GatewayPage = lazyNamed(() => import("./GatewayPage"), "GatewayPage");
-const HubOverview = lazyNamed(() => import("./HubOverview"), "HubOverview");
-const SkillsPage = lazyNamed(() => import("./SkillsPage"), "SkillsPage");
-const ComputerUsePage = lazyNamed(() => import("./ComputerUsePage"), "ComputerUsePage");
 const AgentCollaborationPage = lazyNamed(() => import("./AgentCollaborationPage"), "AgentCollaborationPage");
 const PluginMarketScreen = lazyNamed(() => import("./PluginMarketScreen"), "PluginMarketScreen");
 const RemoteControlPage = lazyNamed(() => import("./RemoteControlPage"), "RemoteControlPage");
@@ -182,8 +150,6 @@ const AgentSettingsScreen = lazyNamed(() => import("./SettingsScreens"), "AgentS
 const SharedServiceSettings = lazyNamed(() => import("./SettingsScreens"), "SharedServiceSettings");
 const RequestRetrySettings = lazyNamed(() => import("./SettingsScreens"), "RequestRetrySettings");
 const AgentCachePanel = lazyNamed(() => import("./agent-cache"), "AgentCachePanel");
-const OnboardingTour = lazyNamed(() => import("./OnboardingTour"), "OnboardingTour");
-const RequestLogScreen = lazyNamed(() => import("./RequestLogScreen"), "RequestLogScreen");
 
 /// 多开启动后轮询「就绪/失败」结论的节奏：worker 最长等 90 秒就绪，这里给到 2 分钟。
 const MULTI_LAUNCH_POLL_INTERVAL_MS = 3000;
@@ -240,25 +206,6 @@ type RelayResult = CommandResult<{
 
 type RelayPayload = Omit<RelayResult, "status" | "message">;
 
-type DeleteLocalSessionsResult = CommandResult<{
-  results: Array<{ sessionId: string; title: string; deleted: boolean; message: string }>;
-  succeeded: number;
-  failed: number;
-  undoToken: string | null;
-}>;
-
-type DeleteLocalSessionResult = CommandResult<{
-  status: string;
-  session_id: string;
-  message: string;
-  undo_token: string | null;
-  backup_path: string | null;
-}>;
-
-type ContextEntriesResult = CommandResult<{
-  settings: BackendSettings;
-  entries: CodexContextEntries;
-}>;
 
 type RelaySwitchResult = CommandResult<{
   settings: BackendSettings;
@@ -309,16 +256,6 @@ type RemoveEnvConflictsResult = CommandResult<{
   remaining: EnvConflict[];
 }>;
 
-type SessionIndexCleanupPreviewPayload = {
-  snapshotSha256: string;
-  candidates: SessionIndexCleanupCandidate[];
-};
-
-type SessionIndexCleanupApplyPayload = {
-  prunedEntries?: number;
-  backupDir?: string | null;
-};
-
 type UpdateStage = "downloading" | "writing" | "launching";
 
 type UpdateProgressEvent = {
@@ -334,30 +271,6 @@ type InstallResult = CommandResult<{
   management_shortcut: { installed: boolean; path: string | null };
 }>;
 
-function providerSyncProgressMessage(result: CommandResult<ProviderSyncPayload>): string {
-  const changed = result.changedSessionFiles ?? 0;
-  const rows = result.sqliteRowsUpdated ?? 0;
-  const insertedCatalogRows = result.sqliteCatalogRowsInserted ?? 0;
-  const removedCatalogRows = result.sqliteCatalogRowsRemoved ?? 0;
-  const pruned = result.prunedSessionIndexEntries ?? 0;
-  const target = result.targetProvider || t("当前 provider");
-  const skipped = result.skippedLockedRolloutFiles?.length ?? 0;
-  const prunedText = pruned ? tf("，清理 {0} 条失效任务索引", [pruned]) : "";
-  const skippedText = skipped ? tf("，跳过 {0} 个占用文件", [skipped]) : "";
-  const catalogText = insertedCatalogRows ? tf("，补齐 {0} 条侧边栏索引", [insertedCatalogRows]) : "";
-  const catalogCleanupText = removedCatalogRows
-    ? tf("，清理 {0} 条误列的子任务侧边栏索引", [removedCatalogRows])
-    : "";
-  return tf("已同步到 {0}：修复 {1} 个会话文件，更新 {2} 行数据库索引{3}{4}{5}{6}。", [
-    target,
-    changed,
-    rows,
-    catalogText,
-    catalogCleanupText,
-    prunedText,
-    skippedText,
-  ]);
-}
 
 function syncMarketInstalledState(current: ScriptMarketResult | null, userScripts: UserScriptInventory): ScriptMarketResult | null {
   if (!current) return current;
@@ -437,10 +350,6 @@ export function App() {
     profileName: string;
     resolve: (choice: LiveConflictResolution | null) => void;
   } | null>(null);
-  const [sessionIndexCleanupDialog, setSessionIndexCleanupDialog] = useState<{
-    candidates: SessionIndexCleanupCandidate[];
-    resolve: (selectedIds: string[] | null) => void;
-  } | null>(null);
   const [overview, setOverview] = useState<OverviewResult | null>(null);
   const [settings, setSettingsWithRuntime] = useState<SettingsResult | null>(null);
   // 只有 refresh_user_script_inventory / reload_user_scripts 的返回值问过 Codex 页面、带各拓展的运行状态，
@@ -470,8 +379,6 @@ export function App() {
   const [ccsProviders, setCcsProviders] = useState<CcsProvidersResult | null>(null);
   const [pendingProviderImport, setPendingProviderImport] = useState<PendingProviderImport | null>(null);
   const [localSessions, setLocalSessions] = useState<LocalSessionsResult | null>(null);
-  const localSessionsRef = useRef(localSessions);
-  localSessionsRef.current = localSessions;
   const [liveContextEntries, setLiveContextEntries] = useState<CodexContextEntries | null>(null);
   const [logs, setLogs] = useState<LogsResult | null>(null);
   const [diagnostics, setDiagnostics] = useState<DiagnosticsResult | null>(null);
@@ -483,49 +390,16 @@ export function App() {
   const [extensionPageKey, setExtensionPageKey] = useState<string | null>(null);
   /** 被拓展顶替、但用户点了「查看内置页面」的路由。 */
   const [builtinPagesShown, setBuiltinPagesShown] = useState<Set<string>>(() => new Set());
-  const [tourOpen, setTourOpen] = useState(false);
-  // 启动引导：setupOpen 表示还没做完也没关掉（侧栏有进度卡），wizardOpen 表示两步向导正开着。
-  const [setupOpen, setSetupOpen] = useState(setupCardNeeded);
-  const [wizardOpen, setWizardOpen] = useState(false);
-  // 从设置里「重新打开引导」时换一个 key，让向导从第一步重新开始。
-  const [setupRun, setSetupRun] = useState(0);
-  // 侧栏底部给进度卡留的位置（设置模式的侧栏没有）。
-  const [setupSlot, setSetupSlot] = useState<HTMLDivElement | null>(null);
-  // 向导只在它从没出现过时自动打开，而且等设置文件读回来再决定（#2902 / #2936）：页面本地存储会丢，
-  // 设置文件里可能记着它出现过。判定期间进度卡也先不出，免得它先闪一下再被向导盖住。
-  // 由启动流程在设置读回来后判定一次（见下方启动 effect）。
-  const [setupChecking, setSetupChecking] = useState(setupAutoOpenPossible);
-  const closeSetup = (completed: boolean) => {
-    saveSetupState(completed ? "completed" : "dismissed");
-    setSetupOpen(false);
-    setWizardOpen(false);
-  };
-  const closeTour = useCallback(() => {
-    // 看完或跳过都记下来，下次不再自动弹出；设置页里可以重新打开。
-    try { window.localStorage.setItem(TOUR_STORAGE_KEY, String(TOUR_VERSION)); } catch { /* 存不了就只影响本次 */ }
-    setTourOpen(false);
-  }, []);
-  // 「会话」页默认看所有 Agent；切到 Codex 页签才是带删除 / 归档 / 修复的完整会话管理。
-  // 会话页默认看 Codex 的完整会话管理（删除、归档、移动、撤销都在这里）。
-  const [sessionTab, setSessionTab] = useState<SessionTab>("codex");
-  const [recoveryRefreshRequest, setRecoveryRefreshRequest] = useState(0);
-  /** 请求日志打开时的 Agent 过滤（从别的页面带着 Agent 跳过去时设置，用一次就清掉）。 */
-  const [requestLogAgentFilter, setRequestLogAgentFilter] = useState<"all" | "codex" | "claude" | "grok">("all");
-  const [requestLogFocus, setRequestLogFocus] = useState<RequestLogFocus>({});
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        if (wizardOpen || tourOpen) return;
         setPaletteOpen((open) => !open);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [wizardOpen, tourOpen]);
-  useEffect(() => {
-    if (wizardOpen || tourOpen) setPaletteOpen(false);
-  }, [wizardOpen, tourOpen]);
+  }, []);
   const [updatePrompt, setUpdatePrompt] = useState<UpdateResult | null>(null);
   const updateNotifications = useRef(new UpdateNotifications());
   const updateCheckPending = useRef<{ manual: boolean } | null>(null);
@@ -566,19 +440,6 @@ export function App() {
   useEffect(() => {
     if (!globalNavigationRoutes.includes(route)) lastAgentRoute.set(activeTool, route);
   }, [route, activeTool]);
-  const [providerSyncProgress, setProviderSyncProgress] = useState<ProviderSyncProgress>({
-    active: false,
-    percent: 0,
-    message: t("尚未运行历史会话修复。"),
-    result: null,
-  });
-  const [providerSyncTargets, setProviderSyncTargets] = useState<ProviderSyncTargetsResult | null>(null);
-  const [sessionIndexRepairActive, setSessionIndexRepairActive] = useState(false);
-  const sessionIndexRepairRunning = useRef(false);
-  const sessionIndexReportLoading = useRef(false);
-  const [sessionIndexRepairReport, setSessionIndexRepairReport] = useState<SessionIndexRepairReport | null>(null);
-  const [sessionIndexRepairReportError, setSessionIndexRepairReportError] = useState<string | null>(null);
-  const [selectedProviderSyncTarget, setSelectedProviderSyncTarget] = useState("");
   const [autoTakeover, setAutoTakeoverState] = useState<AutoTakeoverResult | null>(null);
   const [relaySwitching, setRelaySwitching] = useState(false);
   const settingsDirty = useMemo(
@@ -717,32 +578,6 @@ export function App() {
       if (!silent) showResultNotice(t("概览已检查"), result, { silentSuccess: true });
     }
   };
-
-  // Computer Use 的开关、「启动引导出现过」的记号由后端单独写进 settings.json：只合并这些键和版本号，
-  // 别处没保存的草稿保持不动；否则表单里的旧版本号会让之后的保存全部报冲突（#2937）。
-  useEffect(() => {
-    const sync = async () => {
-      const result = await run(() => call<SettingsResult>("load_settings"));
-      if (!result) return;
-      const fresh = normalizeSettings(result.settings) as BackendSettings & Record<string, unknown>;
-      setSettings(result);
-      setSettingsForm((current) => {
-        const merged: Record<string, unknown> = { ...current, revision: fresh.revision };
-        for (const key of [
-          "computerUseMode", "computerUseApproval", "computerUsePip",
-          // 「启动引导出现过」的记号也要带上：表单留着旧值，下一次整份保存会把刚记下的写回去。
-          "managerAgentFocus",
-          "nativeAuthSelection",
-        ]) merged[key] = fresh[key];
-        return merged as BackendSettings;
-      });
-    };
-    const handler = () => void sync();
-    window.addEventListener(BACKEND_SETTINGS_CHANGED_EVENT, handler);
-    return () => window.removeEventListener(BACKEND_SETTINGS_CHANGED_EVENT, handler);
-    // 只在挂载时注册；run / call 只依赖稳定的 setter。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const refreshSettings = async (silent = false) => {
     const result = await run(() => call<SettingsResult>("load_settings"));
@@ -1008,100 +843,6 @@ export function App() {
     return result;
   };
 
-  const listProjectSessions = async (cwd: string): Promise<LocalSession[]> => {
-    const result = await run(() => call<LocalSessionsResult>("list_project_sessions", { request: { cwd } }));
-    if (!result || !isSuccessStatus(result.status)) {
-      if (result) showResultNotice(t("会话管理"), result);
-      return [];
-    }
-    showNotice(t("会话管理"), result.message, "ok");
-    return result.sessions;
-  };
-
-
-  const requestDeleteLocalSession = (session: LocalSession) =>
-    call<DeleteLocalSessionResult>("delete_local_session", {
-      request: { sessionId: session.id, title: session.title, dbPath: session.dbPath },
-    });
-
-  /** 删除后提示里的「撤销」：按删除结果里的 token 从备份恢复。 */
-  const undoDeleteLocalSessions = async (token: string) => {
-    const result = await run(() => call<DeleteLocalSessionResult>("undo_delete_local_sessions", { token }));
-    if (!result) return;
-    showNotice(t("撤销删除"), result.message, result.status === "undone" ? "ok" : "failed");
-    await refreshLocalSessions(true, localSessions?.offset ?? 0);
-  };
-  const undoDeleteAction = (token: string | null | undefined): NoticeAction | undefined =>
-    token ? { label: t("撤销"), run: () => void undoDeleteLocalSessions(token) } : undefined;
-
-  const selectSessionIndexCleanupCandidates = (candidates: SessionIndexCleanupCandidate[]) =>
-    new Promise<string[] | null>((resolve) => {
-      setSessionIndexCleanupDialog({
-        candidates,
-        resolve,
-      });
-    });
-
-  const deleteLocalSession = async (session: LocalSession) => {
-    const title = session.title || session.id;
-    const confirmed = await appConfirm(tf("删除会话“{0}”？此操作会删除本地数据库记录和 rollout 文件，并创建备份。", [title]), {
-      title: t("删除会话"),
-      confirmText: t("删除"),
-      danger: true,
-    });
-    if (!confirmed) return false;
-    const result = await run(() => requestDeleteLocalSession(session));
-    const deleted = !!result && sessionDeleteSucceeded(result.status);
-    if (result) {
-      showNotice(t("会话删除"), result.message, deleted ? "ok" : "failed", deleted ? undoDeleteAction(result.undo_token) : undefined);
-      await refreshLocalSessions(true, localSessions?.offset ?? 0);
-    }
-    return deleted;
-  };
-
-  const deleteLocalSessions = async (sessions: LocalSession[]) => {
-    const uniqueSessions = Array.from(new Map(sessions.map((session) => [session.id, session])).values());
-    if (!uniqueSessions.length) {
-      showNotice(t("批量删除会话"), t("请先选择要删除的会话。"), "failed");
-      return false;
-    }
-    const preview = uniqueSessions
-      .slice(0, 6)
-      .map((session) => `- ${truncateSessionDeletePreview(session.title || session.id)}`)
-      .join("\n");
-    const extraCount = uniqueSessions.length > 6 ? tf("\n...以及另外 {0} 个会话", [uniqueSessions.length - 6]) : "";
-    const confirmed = await appConfirm(
-      tf("删除选中的 {0} 个会话？此操作会删除本地数据库记录和 rollout 文件，并为每个会话创建备份。\n\n{1}{2}", [uniqueSessions.length, preview, extraCount]),
-      { title: t("批量删除会话"), confirmText: t("删除"), danger: true },
-    );
-    if (!confirmed) return false;
-    // 一次调用在后台逐个删除，不会每删一个就往返一次、卡住窗口；所有备份合成一个撤销 token。
-    const result = await run(() => call<DeleteLocalSessionsResult>("delete_local_sessions", {
-      request: { sessions: uniqueSessions.map((session) => ({ sessionId: session.id, title: session.title, dbPath: session.dbPath })) },
-    }));
-    if (result) showNotice(t("批量删除会话"), result.message, result.status, result.succeeded ? undoDeleteAction(result.undoToken) : undefined);
-    await refreshLocalSessions(true, localSessions?.offset ?? 0);
-    return true;
-  };
-
-  const archiveLocalSessions = async (sessions: LocalSession[], archived = true) => {
-    const uniqueSessions = Array.from(new Map(sessions.map((session) => [session.id, session])).values());
-    if (!uniqueSessions.length) return false;
-    const confirmed = await appConfirm(
-      archived
-        ? tf("归档选中的 {0} 个会话？只改本地归档状态，不删除对话文件，之后可以取消归档。", [uniqueSessions.length])
-        : tf("取消归档选中的 {0} 个会话？它们会回到未归档列表。", [uniqueSessions.length]),
-      { title: archived ? t("归档会话") : t("取消归档会话"), confirmText: archived ? t("归档") : t("取消归档") },
-    );
-    if (!confirmed) return false;
-    const result = await run(() => call<CommandResult<{ succeeded: number; failed: number }>>("archive_local_sessions", {
-      request: { sessions: uniqueSessions, archived },
-    }));
-    if (result) showNotice(archived ? t("归档会话") : t("取消归档会话"), result.message, result.status);
-    await refreshLocalSessions(true, localSessions?.offset ?? 0);
-    return true;
-  };
-
   const refreshLiveContextEntries = async (silent = false) => {
     const result = await run(() => call<LiveContextEntriesResult>("read_live_context_entries"));
     if (result) {
@@ -1235,10 +976,8 @@ export function App() {
   /** 进页面时读它要的数据：互不依赖的一起发出，页面用不到的不读。 */
   const loadRouteData = async (next: Route) => {
     const loads: Promise<unknown>[] = [];
-    const needsSettings: Route[] = ["relay", "multiLaunch", "sessions", "context", "weixin", "settings", "agentSettings", "enhance", "userScripts", "pluginMarket", "gateway", "gatewaySettings"];
+    const needsSettings: Route[] = ["relay", "multiLaunch", "weixin", "settings", "agentSettings", "enhance", "userScripts", "pluginMarket", "gateway", "gatewaySettings"];
     if (needsSettings.includes(next)) loads.push(refreshSettings(true));
-    // 回到会话页时停在原来那一页。
-    const sessionsOffset = localSessionsRef.current?.offset ?? 0;
     switch (next) {
       case "gateway":
       case "gatewaySettings":
@@ -1251,12 +990,6 @@ export function App() {
         break;
       case "multiLaunch":
         loads.push(refreshRelayFiles(true), refreshMultiLaunchInstances(true));
-        break;
-      case "sessions":
-        loads.push(refreshLocalSessions(true, sessionsOffset), refreshProviderSyncTargets(true), refreshSessionIndexRepairReport());
-        break;
-      case "context":
-        loads.push(refreshRelayFiles(true), refreshLiveContextEntries(true));
         break;
       case "pluginMarket":
         // 「本机配置」页签列 config.toml 里的插件条目。
@@ -1286,28 +1019,14 @@ export function App() {
     }
     await Promise.all(loads);
   };
-  // 用量统计里点一行：切到「请求」页签并按它（Agent / 供应商 / 模型）筛选。
-  const navigateRef = useRef(navigate);
-  navigateRef.current = navigate;
-  useEffect(() => onOpenRequestLog((focus) => {
-    setRequestLogAgentFilter(focus.agent ?? "all");
-    setRequestLogFocus(focus);
-    void navigateRef.current("requestLog");
-  }), []);
-
   const consumePendingManagerNavigation = async (): Promise<boolean> => {
     try {
       const navigation = await invoke<ManagerNavigationIntent | null>("consume_pending_manager_navigation");
       if (!navigation) return false;
       const destination = managerNavigationDestination(navigation);
-      if (destination.route === "enhance" || destination.route === "pluginMarket" || destination.route === "weixin" || destination.route === "sessions") {
+      if (destination.route === "enhance" || destination.route === "pluginMarket" || destination.route === "weixin") {
         setActiveTool("codex");
       }
-      if (destination.route === "sessions") {
-        setSessionTab("codex");
-        setRecoveryRefreshRequest(current => current + 1);
-      }
-      // 和侧栏点进去走同一条路：会话页的列表等数据也会读。
       await navigate(destination.route);
       return true;
     } catch (error) {
@@ -1978,223 +1697,6 @@ export function App() {
     }
   };
 
-  const refreshProviderSyncTargets = async (silent = false) => {
-    const result = await run(() => call<ProviderSyncTargetsResult>("load_provider_sync_targets"));
-    if (result) {
-      setProviderSyncTargets(result);
-      const targets = result.targets ?? [];
-      const saved = settingsForm.providerSyncLastSelectedProvider;
-      const preferred = preferredProviderSyncTarget(targets, result.currentProvider, saved);
-      setSelectedProviderSyncTarget(preferred);
-      if (!silent && !isSuccessStatus(result.status)) showNotice(t("Provider 同步目标"), result.message, result.status);
-    }
-    return result;
-  };
-
-  const refreshSessionIndexRepairReport = async (isCurrent = () => true) => {
-    if (sessionIndexReportLoading.current || sessionIndexRepairRunning.current) return;
-    sessionIndexReportLoading.current = true;
-    try {
-      // 持久报告读取失败时保留现有结果，后台刷新不触发全局通知或忙碌状态。
-      const result = await call<CommandResult<{ report: SessionIndexRepairReport | null }>>(
-        "load_session_index_repair_report",
-      );
-      if (isCurrent() && !sessionIndexRepairRunning.current && isSuccessStatus(result.status)) {
-        setSessionIndexRepairReportError(null);
-        setSessionIndexRepairReport((previous) => {
-          if ((previous?.checkedAtMs ?? 0) > (result.report?.checkedAtMs ?? 0)) return previous;
-          return keepIfSame(previous, result.report);
-        });
-      } else if (isCurrent() && !isSuccessStatus(result.status)) {
-        setSessionIndexRepairReportError(result.message || t("读取会话索引修复报告失败"));
-      }
-    } catch (error) {
-      if (isCurrent()) {
-        setSessionIndexRepairReportError(
-          tf("读取会话索引修复报告失败：{0}", [stringifyError(error)]),
-        );
-      }
-    } finally {
-      sessionIndexReportLoading.current = false;
-    }
-  };
-
-  const repairSessionIndex = async () => {
-    if (sessionIndexRepairRunning.current || providerSyncProgress.active) return;
-    sessionIndexRepairRunning.current = true;
-    setSessionIndexRepairActive(true);
-    try {
-      const result = await run(() => call<CommandResult<SessionIndexRepairReport>>("repair_session_index"));
-      if (result) {
-        if (isSuccessStatus(result.status)) {
-          setSessionIndexRepairReport(result);
-          await refreshLocalSessions(true);
-        }
-        showNotice(t("修复会话索引"), result.message, result.status);
-      }
-    } finally {
-      sessionIndexRepairRunning.current = false;
-      setSessionIndexRepairActive(false);
-    }
-  };
-
-  const recoverProviderSync = async () => {
-    const backupDir = providerSyncProgress.result?.backupDir;
-    if (providerSyncProgress.active || !backupDir) return;
-    if (!(await appConfirm(t("恢复这次未完成的修复？期间被其他操作修改的数据会保留，并报告冲突。"), { title: t("恢复修复"), confirmText: t("恢复") }))) return;
-    setProviderSyncProgress((current) => ({ ...current, active: true, message: t("正在恢复…") }));
-    try {
-      const result = await run(() => call<CommandResult<ProviderSyncPayload>>("recover_provider_sync", { backupDir }));
-      if (result) {
-        setProviderSyncProgress({ active: false, percent: 100, message: result.message, result });
-        showNotice(t("恢复历史会话修复"), result.message, result.status);
-        await refreshLocalSessions(true);
-      }
-    } finally {
-      setProviderSyncProgress((current) => ({ ...current, active: false }));
-    }
-  };
-
-  const syncProvidersNow = async () => {
-    if (sessionIndexRepairRunning.current) return;
-    if (providerSyncProgress.active) return;
-    setProviderSyncProgress({
-      active: true,
-      percent: 0,
-      message: t("正在扫描历史会话与索引…"),
-      result: null,
-    });
-    let unlisten: (() => void) | undefined;
-    try {
-      unlisten = await listen<ProviderSyncStreamProgress>("provider-sync-progress", (event) => {
-        const progress = event.payload;
-        const message = (() => {
-          switch (progress.phase) {
-            case "scanning":
-              return t("正在扫描历史会话与索引…");
-            case "planning":
-              return t("正在检查会话 provider 标记…");
-            case "backing_up":
-              return t("正在创建修复备份…");
-            case "rewriting":
-              return t("正在写入会话修复…");
-            case "updating_indexes":
-              return t("正在更新会话索引…");
-            case "rolling_back":
-              return t("正在回滚已写入的会话…");
-            case "complete":
-              return t("正在完成历史会话修复…");
-          }
-        })();
-        setProviderSyncProgress((current) => {
-          if (!current.active) return current;
-          return {
-            ...current,
-            percent: Math.max(current.percent, providerSyncStreamPercent(progress)),
-            message,
-          };
-        });
-      });
-      const targetProvider = selectedProviderSyncTarget || undefined;
-      const result = await run(() =>
-        call<CommandResult<ProviderSyncPayload>>("sync_providers_now", { targetProvider }),
-      );
-      if (result) {
-        const syncSucceeded = isSuccessStatus(result.status) && result.syncStatus === "synced";
-        let finalResult =
-          isSuccessStatus(result.status) && !syncSucceeded
-            ? {
-                ...result,
-                status: "failed",
-                message: result.syncMessage || t("历史会话修复失败，请查看错误提示后重试。"),
-              }
-            : result;
-        let cleanupFailure: { status: Status; message: string } | null = null;
-        if (syncSucceeded) {
-          const preview = await run(() =>
-            call<CommandResult<SessionIndexCleanupPreviewPayload>>("preview_session_index_cleanup"),
-          );
-          if (!preview) {
-            cleanupFailure = {
-              status: "failed",
-              message: t("幽灵任务索引处理失败，请查看错误提示后重试。"),
-            };
-          } else if (isSuccessStatus(preview.status) && preview.candidates.length > 0) {
-            const selectedIds = await selectSessionIndexCleanupCandidates(preview.candidates);
-            if (selectedIds?.length) {
-              const cleanup = await run(() =>
-                call<CommandResult<SessionIndexCleanupApplyPayload>>("apply_session_index_cleanup", {
-                  snapshotSha256: preview.snapshotSha256,
-                  threadIds: selectedIds,
-                }),
-              );
-              if (cleanup && isSuccessStatus(cleanup.status)) {
-                finalResult = {
-                  ...result,
-                  prunedSessionIndexEntries: cleanup.prunedEntries ?? 0,
-                };
-              } else {
-                cleanupFailure = cleanup ?? {
-                  status: "failed",
-                  message: t("幽灵任务索引处理失败，请查看错误提示后重试。"),
-                };
-              }
-            }
-          } else if (!isSuccessStatus(preview.status)) {
-            cleanupFailure = preview;
-          }
-        }
-        const completion = resolveProviderSyncCompletion(finalResult, cleanupFailure);
-        setProviderSyncProgress({
-          active: false,
-          percent: 100,
-          message:
-            completion.progressMessage ??
-            (isSuccessStatus(completion.result.status)
-              ? providerSyncProgressMessage(completion.result)
-              : completion.result.message),
-          result: completion.result,
-        });
-        if (targetProvider && syncSucceeded) {
-          const next = {
-            ...settingsForm,
-            providerSyncLastSelectedProvider: targetProvider,
-            providerSyncSavedProviders: Array.from(
-              new Set([...(settingsForm.providerSyncSavedProviders ?? []), targetProvider]),
-            ).sort(),
-          };
-          setSettingsForm(next);
-        }
-        await refreshProviderSyncTargets(true);
-        const noticeTitle =
-          completion.noticeKind === "cleanup" ? t("清理幽灵任务索引") : t("历史会话修复");
-        showNotice(
-          noticeTitle,
-          completion.result.message,
-          completion.result.status,
-        );
-      } else {
-        setProviderSyncProgress({
-          active: false,
-          percent: 100,
-          message: t("历史会话修复失败，请查看错误提示后重试。"),
-          result: null,
-        });
-      }
-    } catch (error) {
-      const message = stringifyError(error);
-      setProviderSyncProgress({
-        active: false,
-        percent: 100,
-        message,
-        result: null,
-      });
-      showNotice(t("历史会话修复"), message, "failed");
-    } finally {
-      unlisten?.();
-    }
-  };
-
   const applyRelayInjection = async (silent = false) => {
     const settingsResult = await run(() => call<SettingsResult>("save_settings", { settings: settingsForm }));
     if (settingsResult) {
@@ -2268,28 +1770,6 @@ export function App() {
     if (result.liveEntries) setLiveContextEntries(result.liveEntries);
     if (!isSuccessStatus(result.status)) showResultNotice(t("MCP&插件"), result);
     return isSuccessStatus(result.status);
-  };
-
-  const previewMcpServersJson = async (json: string) => {
-    const result = await run(() => call<McpImportPreviewResult>("preview_mcp_servers_json", { json }));
-    if (result && !isSuccessStatus(result.status)) showResultNotice(t("MCP 导入"), result);
-    return result;
-  };
-
-  const importMcpServersJson = async (next: BackendSettings, json: string) => {
-    const result = await run(() =>
-      call<ContextEntriesResult>("import_mcp_servers_json", { request: { settings: next, json } }),
-    );
-    if (!result) return null;
-    let normalized = normalizeSettings(result.settings);
-    const saveResult = await run(() => call<SettingsResult>("save_settings", { settings: normalized }));
-    if (saveResult) {
-      setSettings(saveResult);
-      normalized = normalizeSettings(saveResult.settings);
-    }
-    setSettingsForm(normalized);
-    showResultNotice(t("MCP 导入"), result);
-    return isSuccessStatus(result.status) ? normalized : null;
   };
 
   const extractRelayCommonConfig = async (configContents: string) => {
@@ -2525,37 +2005,19 @@ export function App() {
     showNotice(title, result.message, result.status);
   };
 
-  // 正在处理的快捷面板请求数。轻量模式下主窗口可能是为请求在后台重建的，
-  // 请求没做完时不能释放窗口，否则结果回不去（#2677）。
-  const trayRequestsInFlight = useRef(0);
   // 主窗口仍隐藏时按轻量模式释放（窗口可见、开关关掉时后端不做任何事）。
-  const releaseMainWindowWhenHidden = () => {
-    if (trayRequestsInFlight.current === 0) void invoke("main_window_release_when_hidden").catch(() => {});
-  };
+  const releaseMainWindowWhenHidden = () => void invoke("main_window_release_when_hidden").catch(() => {});
 
   useEffect(() => {
     // 工具栏只依赖本地配置，不能排在广告等网络请求之后。
     // 切换语言会重载窗口，串行等待会让三个 Agent 图标长时间消失。
     void refreshTools(true);
-    // 本地加载互不依赖，一起发出；设置最先发，要不要自动打开启动引导等它读回来再决定。
+    // 本地加载互不依赖，一起发出。
     const settingsLoad = refreshSettings(true);
-    if (setupChecking) {
-      // 本地存储说向导没出现过，不等于真没出现过：设置文件里可能留着记号（#2936）。
-      void resolveSetupAutoOpen(async () => (await settingsLoad)?.managerAgentFocus).then((autoOpen) => {
-        if (autoOpen) {
-          // 第一次启动：打开向导，同时记下它出现过，之后只留侧栏的进度卡。
-          markSetupSeen();
-          setSetupOpen(true);
-          setWizardOpen(true);
-        }
-        setSetupChecking(false);
-      });
-    }
     const localLoads = Promise.all([
       settingsLoad,
       refreshOverview(true),
       refreshEnvConflicts(true),
-      refreshProviderSyncTargets(true),
       refreshPendingProviderImport(true),
     ]);
     void (async () => {
@@ -2569,7 +2031,7 @@ export function App() {
         void checkUpdate(true);
       }
       await localLoads;
-      // 登录启动或为快捷面板请求在后台重建时窗口是隐藏的：启动流程走完后按轻量模式释放（#2677）。
+      // 登录启动时窗口是隐藏的：启动流程走完后按轻量模式释放（#2677）。
       releaseMainWindowWhenHidden();
     })();
     // 只在挂载时跑一次。
@@ -2617,71 +2079,6 @@ export function App() {
     };
   }, []);
 
-  // 托盘快捷面板发来的请求：打开某页、启动 / 重启 / 停止 Codex。
-  // 复用主窗口现有流程（校验、冲突弹窗、等待启动结果），做完给面板回一个结果；
-  // 没成功时把主窗口叫出来，失败提示是在主窗口里弹的。
-  // 监听只注册一次，处理函数每次渲染更新到 ref 里，读到的总是最新状态。
-  const trayRequestHandlerRef = useRef<(request: TrayRequest) => Promise<TrayResult>>(async (request) => ({ id: request.id, ok: false }));
-  trayRequestHandlerRef.current = async (request: TrayRequest): Promise<TrayResult> => {
-    const revealMainWindow = () => void invoke("tray_panel_action", { action: "open" }).catch(() => {});
-    if (request.kind === "navigate") {
-      if (request.route === "addDirectProvider") {
-        setAddDirectProviderRequested(true);
-        await switchTool("codex", "relay");
-        return { id: request.id, ok: true };
-      }
-      if (request.route === "sessions" || request.route === "requestLog") setActiveTool("codex");
-      await navigate(request.route);
-      return { id: request.id, ok: true };
-    }
-    const done = request.kind === "launch" ? await launch() : request.kind === "restart" ? await restart() : await stopCodex();
-    if (!done) revealMainWindow();
-    return { id: request.id, ok: done };
-  };
-
-  useEffect(() => {
-    let disposed = false;
-    let stopListening: (() => void) | undefined;
-    void listen<unknown>(TRAY_REQUEST_EVENT, (event) => {
-      const request = parseTrayRequest(event.payload);
-      if (disposed || !request) return;
-      trayRequestsInFlight.current += 1;
-      void trayRequestHandlerRef.current(request)
-        .catch((error): TrayResult => ({ id: request.id, ok: false, message: stringifyError(error) }))
-        .then((result) => emit(TRAY_RESULT_EVENT, result))
-        .catch(() => {})
-        .finally(() => {
-          trayRequestsInFlight.current -= 1;
-          // 做完仍隐藏就再释放；要显示主窗口的情况（失败、打开某页）后端会取消这次释放。
-          releaseMainWindowWhenHidden();
-        });
-    }).then((unlisten) => {
-      if (disposed) {
-        unlisten();
-      } else {
-        stopListening = unlisten;
-        // 告诉后端监听已就绪：轻量模式下快捷面板会等这个信号再把请求发过来（#2677）。
-        void emit(MAIN_WINDOW_READY_EVENT).catch(() => {});
-      }
-    });
-    return () => {
-      disposed = true;
-      stopListening?.();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (route !== "sessions") return;
-    let disposed = false;
-    void call<CommandResult<ProviderSyncPayload>>("load_provider_sync_recovery").then((result) => {
-      if (disposed || !result.recoveryJournalPath) return;
-      setProviderSyncProgress((current) => current.active ? current : ({ active: false, percent: 0, message: result.message, result }));
-    }).catch(() => {});
-    return () => { disposed = true; };
-  }, [route, recoveryRefreshRequest]);
-
-  // 会话页的索引修复报告、多开页的实例列表：只在对应页面、窗口可见时轮询，数据没变不重渲染。
-  usePolling(() => refreshSessionIndexRepairReport(() => routeRef.current === "sessions"), 15_000, { enabled: route === "sessions" });
   usePolling(() => refreshMultiLaunchInstances(true), 3_000, { enabled: route === "multiLaunch" });
 
   useEffect(() => {
@@ -2909,13 +2306,6 @@ export function App() {
           showNotice(t("Codex 应用路径"), t("应用路径已保存，之后启动会自动复用。"), result.status);
         }
       },
-      syncProvidersNow,
-      recoverProviderSync,
-      repairSessionIndex,
-      refreshProviderSyncTargets,
-      setProviderSyncTarget: (provider: string) => {
-        setSelectedProviderSyncTarget(provider);
-      },
       refreshRelayFiles,
       refreshEnvConflicts,
       refreshRelayEnvironment,
@@ -2938,18 +2328,12 @@ export function App() {
       showExtensionNotice,
       deleteUserScript,
       refreshLocalSessions,
-      listProjectSessions,
-      deleteLocalSession,
-      deleteLocalSessions,
-      archiveLocalSessions,
       openExternalUrl,
       applyRelayInjection,
       applyPureApiInjection,
       clearRelayInjection,
       saveRelayFile,
       applyContextEntry,
-      previewMcpServersJson,
-      importMcpServersJson,
       extractRelayCommonConfig,
       testRelayProfile,
       diagnoseRelayProfile,
@@ -3061,7 +2445,7 @@ export function App() {
   ) : null;
   const restorableOverride = route !== "extension" && builtinPagesShown.has(route) ? pageOverrides[route] ?? null : null;
   const isGlobalPage = globalNavigationRoutes.includes(route);
-  const isManagementScreen = route === "relay" || route === "multiLaunch" || route === "sessions" || route === "context" || route === "skills";
+  const isManagementScreen = route === "relay" || route === "multiLaunch";
   const codexAppRunning = overview?.runtime_health?.codex_app?.status === "running";
   // Codex 可能在它自己的窗口里被退出，既不经过 Codex++ 也不触发窗口聚焦（#2778）。
   // 窗口可见时每 5 秒只查一次进程是否还在，和当前显示不一致再完整刷新概览。
@@ -3271,11 +2655,6 @@ export function App() {
   // Codex 专属页面提供启动入口。
   const onCodexPage = routeTool(route) === "codex";
   const activeToolName = toolEntries.find((entry) => entry.id === activeTool)?.name ?? t("当前 Agent");
-  // MCP 页的条目：设置里的条目叠上 live config.toml 的启停状态。只在两者变化时重算，免得每次渲染都给 McpPage 一个新数组。
-  const mcpPageEntries = useMemo(() => {
-    const entries = contextEntriesWithLiveEntries(settingsForm, liveContextEntries);
-    return contextEntriesByKind(entries, "mcp");
-  }, [settingsForm, liveContextEntries]);
   // 「Codex 插件」页「本机配置」：config.toml 里的 [plugins.*] 条目（原来在 MCP 页的「管理插件配置」里）。
   const pluginConfigEntries = useMemo(
     () => contextEntriesByKind(contextEntriesWithLiveEntries(settingsForm, liveContextEntries), "plugin"),
@@ -3301,9 +2680,6 @@ export function App() {
   const pushCommand = (command: PaletteCommand | null) => { if (command) paletteCommands.push(command); };
   // 分组按顺序出标题：「全局管理」几项连在一起（首页、总览打头），「本地服务」排在它后面，和侧栏顺序一致。
   pushCommand(routeCommand("home", t("全局管理"), () => void navigate("home"), "home"));
-  pushCommand(routeCommand("hub", t("全局管理"), () => void navigate("hub"), "hub overview topology 总览 拓扑 网关 本地服务"));
-  managementNavigationRoutes.forEach((routeId) => pushCommand(routeCommand(routeId, t("全局管理"), () => void navigate(routeId))));
-  pushCommand(routeCommand("requestLog", t("全局管理"), () => void navigate("requestLog"), "usage requests"));
   gatewayNavigationRoutes.forEach((routeId) => pushCommand(routeCommand(routeId, t("本地服务"), () => void navigate(routeId), "gateway 网关 本地服务")));
   for (const tool of toolEntries.filter((entry) => entry.switchable)) {
     agentRoutes(tool.id).forEach((routeId) => pushCommand(routeCommand(routeId, tool.name, () => void switchTool(tool.id, routeId), tool.id)));
@@ -3356,33 +2732,11 @@ export function App() {
     ? activeExtensionPage?.title ?? t("拓展页面")
     : settingsEntryKey
       ? settingsEntries.find((entry) => entry.key === settingsEntryKey)?.label ?? routeTitle(route)
-      : customizeRoutes.includes(route)
-        ? t("MCP 与 Skills")
-        : onAgentPage
+      : onAgentPage
           ? routeTitle(route)
           : isLocalServiceRoute(route)
             ? t("本地服务")
-            : routeTitle(navAliasRoute[route] ?? route);
-
-  // 启动引导：两步向导挂在这里（切到设置模式也不卸载），进度卡投到侧栏底部（参照 Cursor 的 Getting Started 卡片）。
-  const onboardingSetup = setupOpen && !setupChecking ? (
-          <OnboardingSetup
-            key={setupRun}
-            open={wizardOpen}
-            onOpenChange={setWizardOpen}
-            cardSlot={setupSlot}
-            relaySettings={settings ? normalizeSettings(settings.settings) : null}
-            codexInstalled={overview ? overview.codex_app.status === "found" : null}
-            codexRunning={codexAppRunning}
-            launchPending={launchPending}
-            codexEnhancementsEnabled={hasCodexEnhancements(settings)}
-            onDismiss={closeSetup}
-            onTour={() => { setWizardOpen(false); setTourOpen(true); }}
-            onNavigate={(target, agent) => { if (agent) void switchTool(agent, target); else void navigate(target); }}
-            onAddProvider={() => { setAddDirectProviderRequested(true); void switchTool("codex", "relay"); }}
-            onLaunch={() => codexAppRunning ? restart() : launch()}
-          />
-        ) : null;
+            : routeTitle(route);
 
   return (
     <GatewayNavContext.Provider value={{ openModelGroups: () => void navigate("gatewayRouting") }}>
@@ -3392,7 +2746,6 @@ export function App() {
     }}>
     <div className={`shell ${theme}`}>
       <AppSidebar
-        setupSlotRef={setSetupSlot}
         tools={toolEntries}
         activeTool={activeTool}
         route={route}
@@ -3419,7 +2772,6 @@ export function App() {
         codexRun={codexRun}
       />
       <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} open={paletteOpen} />
-      {onboardingSetup}
       {legacyDisconnectOpen ? (
         <AgentDisconnectDialog
           agent={{ agent: "codex", name: "Codex" }}
@@ -3457,7 +2809,6 @@ export function App() {
           onAddDirectProvider={() => setAddDirectProviderRequested(true)}
         />
       ) : null}
-      {tourOpen && !wizardOpen ? <Suspense fallback={null}><OnboardingTour onClose={closeTour} /></Suspense> : null}
       <main className="workspace">
         {relayCommonOpen ? (
           <RelayCommonConfigScreen
@@ -3469,7 +2820,7 @@ export function App() {
         {/* 「请求」页的铺满布局（页签下面的日志卡占满剩余高度、整页不滚动）只给内置页面：拓展页面照普通页面排。
             切回内置页面时页签下面多一条「使用拓展页面」横幅，has-override-banner 给它单独留一行。 */}
         <section
-          className={`screen ${isManagementScreen ? "management-screen" : ""} ${route === "requestLog" && !shownExtensionPage ? "request-log-screen" : ""} ${restorableOverride ? "has-override-banner" : ""}`.trim()}
+          className={`screen ${isManagementScreen ? "management-screen" : ""} ${restorableOverride ? "has-override-banner" : ""}`.trim()}
           style={relayCommonOpen ? { display: "none" } : undefined}
           data-settings-mode={settingsModeRoutes.has(route) ? "true" : undefined}
           key={route}
@@ -3479,7 +2830,7 @@ export function App() {
           {/* macOS 没有系统标题栏时，这一行就是标题栏：空白处可拖动窗口、双击缩放（按钮不受影响）。 */}
           <header className="cx-page-head" data-tauri-drag-region="deep">
             <div className="cx-page-title">
-              <h1 title={route === "extension" ? undefined : routeSubtitle(navAliasRoute[route] ?? route)}>{pageTitle}</h1>
+              <h1 title={route === "extension" ? undefined : routeSubtitle(route)}>{pageTitle}</h1>
             </div>
             <div className="topbar-actions">
               {/* data-topbar-actions：页面级操作的挂载点（TopbarActions / PageHeader）。 */}
@@ -3490,10 +2841,8 @@ export function App() {
             </div>
           </header>
           {/* Agent 的页面在侧栏里它那一行下面。 */}
-          <CustomizeTabs activeTool={activeTool} onNavigate={(next) => void navigate(next)} route={route} />
           {/* 「用量」「本地服务」的页签条和上面的胶囊一样放在页面内容之外：其中一页被拓展顶替时页签条照常显示，
               同组的其它页还能直接切过去；「此页由拓展提供 / 查看内置页面」的横幅跟着页面，在页签条下面。 */}
-          {route === "gatewayUsage" || route === "requestLog" ? <UsageTabs onChange={(next) => void navigate(next)} value={route} /> : null}
           {isLocalServiceRoute(route) ? <LocalServiceTabs onChange={(next) => void navigate(next)} value={route} /> : null}
           {restorableOverride ? (
             <div className="extension-page-banner">
@@ -3558,65 +2907,6 @@ export function App() {
               actions={actions}
             />
           ) : null}
-          {route === "requestLog" ? (
-            <RequestLogScreen
-              initialAgent={requestLogAgentFilter}
-              initialFocus={requestLogFocus}
-              onConsumeInitialAgent={() => { setRequestLogAgentFilter("all"); setRequestLogFocus({}); }}
-            />
-          ) : null}
-          {/* Codex 页签是完整的会话管理，其余页签是各 Agent 的会话列表。 */}
-          {route === "sessions" ? <SessionAgentTabs onChange={setSessionTab} value={sessionTab} /> : null}
-          {route === "sessions" && sessionTab !== "codex" ? (
-            <div className="mg-page gateway-page">
-              <div className="mg-content gw-content">
-                <SessionsView agent={sessionTab} notify={actions.showMessage} />
-              </div>
-            </div>
-          ) : null}
-          {route === "sessions" && sessionTab === "codex" ? (
-            <ProjectSessionPage
-              sessions={localSessions}
-              onRefresh={(offset, filter) => actions.refreshLocalSessions(false, offset ?? 0, filter)}
-              onDelete={actions.deleteLocalSession}
-              onDeleteMany={actions.deleteLocalSessions}
-              onArchiveMany={actions.archiveLocalSessions}
-              onListProjectSessions={actions.listProjectSessions}
-              onPickFolder={async (title) => {
-                try {
-                  const selected = await open({ directory: true, multiple: false, title });
-                  return typeof selected === "string" && selected.trim() ? selected : null;
-                } catch (error) {
-                  showNotice(t("移动会话"), stringifyError(error), "failed");
-                  return null;
-                }
-              }}
-              onRelocated={async (message, ok) => {
-                showNotice(t("移动会话"), message, ok ? "ok" : "failed");
-                await actions.refreshLocalSessions(true, localSessions?.offset ?? 0);
-              }}
-              repairPanel={<SessionRepairPanel dirty={settingsDirty} form={settingsForm} providerSyncProgress={providerSyncProgress}
-                sessionIndexRepairActive={sessionIndexRepairActive} sessionIndexRepairReport={sessionIndexRepairReport}
-                sessionIndexRepairReportError={sessionIndexRepairReportError} providerSyncTargets={providerSyncTargets}
-                selectedProviderSyncTarget={selectedProviderSyncTarget} onFormChange={setSettingsForm} actions={actions} />}
-            />
-          ) : null}
-          {route === "context" ? (
-            <McpPage
-              entries={mcpPageEntries}
-              onSave={(kind, id, body) => actions.applyContextEntry(settingsForm, kind, id, body)}
-              onDelete={(entry) => actions.applyContextEntry(settingsForm, entry.kind, entry.id, null)}
-              onRefresh={async () => { await Promise.all([actions.refreshLiveContextEntries(), actions.refreshRelayFiles()]); }}
-              onImport={async (json) => {
-                const next = await actions.importMcpServersJson(settingsForm, json);
-                if (!next) return false;
-                const synced = await actions.syncLiveContextEntries(next, true);
-                return Boolean(synced && isSuccessStatus(synced.status));
-              }}
-              notify={actions.showMessage}
-            />
-          ) : null}
-          {route === "skills" ? <SkillsPage notify={actions.showMessage} /> : null}
           {route === "weixin" ? (
             <WeixinConnectScreen
               form={settingsForm}
@@ -3670,16 +2960,7 @@ export function App() {
           ) : null}
           {route === "agentCache" ? <AgentCachePanel /> : null}
           {route === "agentCollaboration" ? <AgentCollaborationPage /> : null}
-          {route === "computerUse" ? <ComputerUsePage /> : null}
           {route === "remoteControl" ? <RemoteControlPage /> : null}
-          {route === "hub" ? (
-            <HubOverview
-              codex={{ running: codexAppRunning, providerName: toolEntries.find((entry) => entry.id === "codex")?.activeRelayName ?? null }}
-              notify={actions.showMessage}
-              onNavigate={(next) => void navigate(next)}
-              onOpenAgent={(agent) => void switchTool(agent, agentHomeRoute[agent] ?? "relay")}
-            />
-          ) : null}
           {gatewayTabByRoute[route] ? (
             <GatewayPage
               extraSettings={
@@ -3744,18 +3025,6 @@ export function App() {
                 <AppSettingsFocus focus={settingsFocus} onDone={() => setSettingsFocus(null)} />
                 <GlobalSettingsScreen
                   sections={settingsSections}
-                  onOpenSetup={() => {
-                    // 重新走一遍启动引导：换 key 让向导从第一步开始；进度卡在主侧栏里，先回到进设置前的页面。
-                    setSetupRun((run) => run + 1);
-                    setSetupOpen(true);
-                    setWizardOpen(true);
-                    void navigate(lastMainRoute.current);
-                  }}
-                  onOpenTour={() => {
-                    // 导览高亮的是主侧栏里的入口，设置模式的侧栏里没有：先回到进设置前的页面再开始，点了马上能看到。
-                    void navigate(lastMainRoute.current);
-                    setTourOpen(true);
-                  }}
                   dirty={settingsDirty}
                   form={settingsForm}
                   onFormChange={setSettingsForm}
@@ -3788,7 +3057,7 @@ export function App() {
           </PageErrorBoundary>
         </section>
       </main>
-      {updatePrompt && !wizardOpen && !tourOpen ? (
+      {updatePrompt ? (
         <UpdateDialog
           update={updatePrompt}
           downloaded={Boolean(updatePrompt.downloaded || (updateDownload?.version === updatePrompt.latestVersion && updateDownload?.state === "ready"))}
@@ -3820,19 +3089,6 @@ export function App() {
           onChoose={(choice) => {
             liveConflictDialog.resolve(choice);
             setLiveConflictDialog(null);
-          }}
-        />
-      ) : null}
-      {sessionIndexCleanupDialog ? (
-        <SessionIndexCleanupDialog
-          request={sessionIndexCleanupDialog}
-          onCancel={() => {
-            sessionIndexCleanupDialog.resolve(null);
-            setSessionIndexCleanupDialog(null);
-          }}
-          onConfirm={(selectedIds) => {
-            sessionIndexCleanupDialog.resolve(selectedIds);
-            setSessionIndexCleanupDialog(null);
           }}
         />
       ) : null}
@@ -3906,10 +3162,6 @@ function isDegradedStatus(status?: Status) {
   return status === "degraded";
 }
 
-function truncateSessionDeletePreview(value: string) {
-  const normalized = value.trim();
-  return normalized.length > 20 ? `${normalized.slice(0, 20)}...` : normalized;
-}
 
 function backendSettingsEqual(left: BackendSettings, right: BackendSettings): boolean {
   const { revision: _leftRevision, ...leftValues } = normalizeSettings(left);

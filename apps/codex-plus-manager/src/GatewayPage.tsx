@@ -51,7 +51,6 @@ import {
 } from "./gateway-model";
 import { AgentsView, Floating, ModelList, type CodexRunControls } from "./GatewayAgents";
 import { AppSelect } from "./AppSelect";
-import { UsageView } from "./GatewayUsage";
 import { Avatar, GatewayLoadError, MemberStatusLabel, QuotaBadge, SectionLabel, Switch, makeRun, moveOptionFocus, type Notify, type Run } from "./gateway-ui";
 import { TopbarActions } from "./TopbarActions";
 import { GatewayNavContext, publishGatewayPayload, refreshGateway, useGatewayState, useGatewayViewState } from "./gateway-store";
@@ -62,7 +61,7 @@ import { Menu, MenuItem } from "./ManagementPages";
 import { AgentGlyph } from "./hub-shared";
 import { RecentRouteFeed } from "./RoutingObservatory";
 
-type Tab = "agents" | "providers" | "routing" | "usage" | "gateway";
+type Tab = "agents" | "providers" | "routing" | "gateway";
 export type GatewayTab = Tab;
 
 /** 组编辑器的模型选择不排除任何供应商；模块级常量，避免每次渲染都换新数组让列表重算。 */
@@ -130,7 +129,7 @@ export function GatewayPage({
   }, []);
 
   // 一份数据都还没读到就失败了：各页签显示原因和重试，不再一直「正在读取…」（用量页签读自己的数据，不受影响）。
-  const loadFailed = !payload && error !== null && tab !== "usage";
+  const loadFailed = !payload && error !== null;
 
   // 模型下拉里「我的组」旁的「管理」→ 路由页。
   const nav = { openModelGroups: () => onTabChange("routing") };
@@ -150,7 +149,7 @@ export function GatewayPage({
 
   return (
     <div className="mg-page gateway-page">
-      <TopbarActions>{tab === "usage" ? null : <>{routingModeSwitch}{refreshButton}</>}</TopbarActions>
+      <TopbarActions>{routingModeSwitch}{refreshButton}</TopbarActions>
       <GatewayNavContext.Provider value={nav}>
       <div className="mg-content gw-content">
         {payload && !payload.helperRunning && payload.agents.some((agent) => agent.enabled) ? (
@@ -168,7 +167,6 @@ export function GatewayPage({
           </>
         ) : null}
         {tab === "routing" && !loadFailed ? <RoutingView busy={busy} payload={payload} run={run} view={routingView} /> : null}
-        {tab === "usage" ? <UsageView busy={busy} notify={notify} payload={payload} run={run} /> : null}
         {tab === "gateway" && !loadFailed ? (
           <>
             <GatewayView busy={busy} defaultAdvancedOpen extraSettings={extraSettings} notify={notify} payload={payload} run={run} />

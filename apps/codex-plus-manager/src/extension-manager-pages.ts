@@ -131,7 +131,6 @@ export const MANAGER_DATA_SOURCES: Record<string, { command: string; args: (para
   gatewayRouting: publicData("gatewayRouting"),
   gatewayHealth: publicData("gatewayHealth"),
   gatewayQuota: publicData("gatewayQuota"),
-  installedSkills: publicData("installedSkills"),
   installedPlugins: publicData("installedPlugins"),
   agentCollaboration: publicData("agentCollaboration"),
 };

@@ -751,10 +751,6 @@ pub fn read_recent_request_logs_at(path: &Path, limit: usize) -> std::io::Result
     Ok(entries.into_iter().rev().collect())
 }
 
-pub fn clear_request_logs() -> std::io::Result<()> {
-    clear_request_logs_at(&request_log_path())
-}
-
 pub fn clear_request_logs_at(path: &Path) -> std::io::Result<()> {
     let _guard = lock_request_log()?;
     match std::fs::remove_file(path) {

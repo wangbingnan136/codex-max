@@ -227,59 +227,6 @@ fn explicit_catalog_trust_preserves_lite_without_enabling_other_models() {
 }
 
 #[test]
-fn mcp_path_inspection_only_suggests_verified_cli_files_and_preserves_configuration() {
-    use codex_plus_core::mcp_config::{McpServerForm, inspect_mcp_startup};
-    let temp = tempfile::tempdir().unwrap();
-    let cli = temp.path().join("codex.exe");
-    std::fs::write(&cli, b"fixture is deliberately not an executable").unwrap();
-    let mut form = McpServerForm {
-        command: r"C:\Program Files\WindowsApps\OpenAI.Codex_26.1007_x64__2p2nqsd0c76g0\app\resources\codex.exe".into(),
-        args: vec!["mcp-server".into()],
-        extra_toml: "custom = 'kept'\n".into(),
-        ..Default::default()
-    };
-    let original = form.clone();
-    let result = inspect_mcp_startup(&form, Some(&cli));
-    assert_eq!(result.code, "replacement_available");
-    assert_eq!(result.replacement_command.as_deref(), cli.to_str());
-    assert_eq!(form, original);
-    for unknown in [
-        original
-            .command
-            .replace("OpenAI.Codex_", "OtherPublisher.Codex_"),
-        original.command.replace("2p2nqsd0c76g0", "otherpublisher"),
-        original.command.replace(
-            r"app\resources\codex.exe",
-            r"app\resources\..\other\codex.exe",
-        ),
-    ] {
-        let untrusted = McpServerForm {
-            command: unknown,
-            ..original.clone()
-        };
-        assert!(
-            inspect_mcp_startup(&untrusted, Some(&cli))
-                .replacement_command
-                .is_none()
-        );
-    }
-    assert_eq!(
-        std::fs::read(&cli).unwrap(),
-        b"fixture is deliberately not an executable"
-    );
-    form.command =
-        r"C:\Program Files\WindowsApps\OpenAI.Codex_26.1007_x64__publisher\app\ChatGPT.exe".into();
-    form.args.clear();
-    let gui = inspect_mcp_startup(&form, Some(&cli));
-    assert_eq!(gui.code, "desktop_executable");
-    assert!(gui.replacement_command.is_none());
-    form.command = "node".into();
-    assert_eq!(inspect_mcp_startup(&form, Some(&cli)).code, "unverified");
-    form.command = cli.with_file_name("missing").to_string_lossy().into();
-    assert_eq!(inspect_mcp_startup(&form, None).code, "missing");
-}
-
-#[test]
 fn disabling_new_flags_does_not_resurrect_true_from_preserved_unknown_fields() {
     use codex_plus_core::settings::SettingsStore;
     let temp = tempfile::tempdir().unwrap();

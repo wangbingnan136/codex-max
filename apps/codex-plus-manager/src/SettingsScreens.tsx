@@ -4,7 +4,6 @@ import { Copy, Download, Github, ExternalLink, Play, MessageCircle, RefreshCw, S
 import { useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ConfigDoctorPanel } from "./ConfigDoctorPanel";
 import { Switch } from "./gateway-ui";
 import { AppSelect, type AppSelectOption } from "./AppSelect";
 import { DisplaySettings } from "./DisplaySettings";
@@ -681,9 +680,7 @@ export function AgentSettingsScreen({
   );
 }
 
-/// 托盘快捷面板开关。值仍存在 gateway.json 的 `trayPanel`（老版本在网关设置里改过的选择照样有效），
-/// 由后端命令读写，后端同时更新托盘行为和内存缓存。
-/** 设置页里直接读写后端的一个开关（托盘快捷面板、轻量模式）：读不到时按开着显示。 */
+/** 设置页里直接读写后端的一个开关（轻量模式）：读不到时按开着显示。 */
 function useBackendToggle(readCommand: string, writeCommand: string) {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
@@ -724,15 +721,9 @@ export function GlobalSettingsScreen({
   theme,
   themePreference,
   actions,
-  onOpenSetup,
-  onOpenTour,
 }: {
   /** 当前显示的设置分类里的卡片 id；其余卡片不渲染。 */
   sections: string[];
-  /** 重新走一遍启动引导（三步向导）。 */
-  onOpenSetup: () => void;
-  /** 只看侧栏各入口的导览。 */
-  onOpenTour: () => void;
   dirty: boolean;
   form: BackendSettings;
   onFormChange: Dispatch<SetStateAction<BackendSettings>>;
@@ -744,7 +735,6 @@ export function GlobalSettingsScreen({
 }) {
   const settingsPath = settings?.settings_path ?? "";
   const shown = (id: string) => sections.includes(id);
-  const trayPanel = useBackendToggle("tray_panel_enabled", "set_tray_panel_enabled");
   const lightweight = useBackendToggle("lightweight_mode_enabled", "set_lightweight_mode_enabled");
   const themeOptions: AppSelectOption<ThemePreference>[] = [
     { value: "system", label: t("跟随系统") },
@@ -770,15 +760,8 @@ export function GlobalSettingsScreen({
             <DisplaySettings />
           </CxCard>
         </CxSection>
-        <CxSection title={t("窗口与托盘")}>
+        <CxSection title={t("窗口")}>
           <CxCard>
-            <CxRow
-              detail={trayPanel.error || t("单击托盘图标查看状态、启动 Codex、切换供应商")}
-              title={t("点击托盘图标弹出快捷面板")}
-              tooltip={t("面板里能看 Codex 状态、一键启动或重启、切换供应商、看用量，本地服务用户还能给各 Agent 换模型。右键仍是原来的菜单，双击打开主窗口；关掉恢复原来的点击行为。")}
-            >
-              <Switch disabled={trayPanel.enabled === null || trayPanel.saving} label={t("点击托盘图标弹出快捷面板")} on={trayPanel.enabled ?? true} onToggle={() => void trayPanel.toggle()} />
-            </CxRow>
             <CxRow
               detail={lightweight.error || t("后台服务照常运行，再次打开时重新加载界面")}
               title={t("关闭窗口后释放界面内存")}
@@ -788,18 +771,7 @@ export function GlobalSettingsScreen({
             </CxRow>
           </CxCard>
         </CxSection>
-        <CxSection title={t("入门")}>
-          <CxCard>
-            <CxRow detail={t("重新走一遍：连接模型、启动 Codex。")} title={t("启动引导")}>
-              <button className="cx-secondary" onClick={onOpenSetup} type="button">{t("重新打开引导")}</button>
-            </CxRow>
-            <CxRow detail={t("半分钟认识侧栏上的各个入口。")} title={t("界面导览")}>
-              <button className="cx-secondary" onClick={onOpenTour} type="button">{t("开始导览")}</button>
-            </CxRow>
-          </CxCard>
-        </CxSection>
       </div> : null}
-      {shown("app-settings-doctor") ? <ConfigDoctorPanel /> : null}
       {shown("app-settings-config") ? <div className="cx-set-group" id="app-settings-config">
         <CxSection title={t("配置备份与迁移")}>
           <CxCard>

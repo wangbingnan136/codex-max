@@ -132,24 +132,18 @@ test("被顶替的页面仍显示所在分组的页签条", () => {
   const replaced = appText.indexOf("{extensionPageView ?? (<>");
   const head = appText.indexOf('<header className="cx-page-head"');
   assert.ok(head >= 0 && replaced > head);
-  // 「本地服务」「用量」「MCP 与 Skills」的页签条都在「拓展页面 ?? 内置页面」那一块的外面、标题行的下面：
+  // 「本地服务」的页签条在「拓展页面 ?? 内置页面」那一块的外面、标题行的下面：
   // 页面被拓展顶替时照常渲染，同组的其它页还能直接切过去。
-  for (const tabs of ["<CustomizeTabs ", "<UsageTabs ", "<LocalServiceTabs "]) {
+  for (const tabs of ["<LocalServiceTabs "]) {
     const at = appText.indexOf(tabs, head);
     assert.ok(at > head && at < replaced, `${tabs.trim()} 要在被顶替的那一块外面`);
     assert.equal(appText.indexOf(tabs, replaced), -1, `${tabs.trim()} 只渲染一处`);
   }
-  // 页签条覆盖的路由不变：用量的两页、本地服务的四页加旧总览。
-  assert.match(appText, /\{route === "gatewayUsage" \|\| route === "requestLog" \? <UsageTabs /);
+  // 页签条覆盖的路由不变：本地服务的几页。
   assert.match(appText, /\{isLocalServiceRoute\(route\) \? <LocalServiceTabs /);
   // 横幅跟着页面，在页签条下面：「使用拓展页面」在页签条之后，「查看内置页面」在拓展页面容器里。
   const restorable = appText.indexOf("{restorableOverride ? (", head);
   assert.ok(restorable > appText.indexOf("<LocalServiceTabs ", head) && restorable < replaced);
   assert.match(appText, /<div className="extension-page-host">\n\s*\{overridingPage \? \(\n\s*<div className="extension-page-banner">/);
-  // 「请求」页的铺满布局（整页不滚动）只给内置页面，拓展页面照普通页面排，不会被裁掉。
-  assert.match(appText, /route === "requestLog" && !shownExtensionPage \? "request-log-screen" : ""/);
-  // 切回内置的「请求」页时多一条横幅：它单独占一行，日志卡仍占满剩余高度。
-  const css = read("./cx-pages-gateway.css");
   assert.match(appText, /\$\{restorableOverride \? "has-override-banner" : ""\}/);
-  assert.match(css, /\.screen\.request-log-screen\.has-override-banner \{\r?\n\s*grid-template-rows: auto auto auto minmax\(0, 1fr\);/);
 });

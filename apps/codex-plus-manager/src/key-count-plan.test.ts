@@ -6,7 +6,7 @@ const read = (name: string) => readFileSync(new URL(`./${name}`, import.meta.url
 
 test("Key 数量用图标 + 数字，不写「N 个 Key」这种句子", () => {
   // ProviderRowReadings.tsx 的副标题显示在本地服务页、概览、Codex / Claude 列表和「挑选」弹层上。
-  for (const name of ["GatewayProviders.tsx", "GatewayPage.tsx", "HubOverview.tsx", "ProviderRowReadings.tsx"]) {
+  for (const name of ["GatewayProviders.tsx", "GatewayPage.tsx", "ProviderRowReadings.tsx"]) {
     assert.doesNotMatch(read(name), /tf\("\{0\} 个 Key/, name);
   }
   // 副标题里的 Key 数走 KeyCount，账号数和分配方式照旧写字；也不借道 credentialSummary 把「N 个 Key」带进来。

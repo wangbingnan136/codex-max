@@ -35,7 +35,7 @@ export function RoutingPath({ entry, payload }: { entry: FlowEntry; payload: Gat
   </div>;
 }
 
-export function RoutingExchange({ entry, onUsage }: { entry: FlowEntry; onUsage: () => void }) {
+export function RoutingExchange({ entry }: { entry: FlowEntry }) {
   const { input, cached } = requestContext(entry);
   const { total, first } = requestRouteTiming(entry);
   return <div className="route-exchange">
@@ -53,7 +53,6 @@ export function RoutingExchange({ entry, onUsage }: { entry: FlowEntry; onUsage:
       </div>
       <small>{t("不记录请求和响应正文")}</small>
     </details>
-    <button type="button" className="hub-routing-more" onClick={onUsage}>{t("查看用量")} <ArrowRight aria-hidden="true" /></button>
   </div>;
 }
 

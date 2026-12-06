@@ -517,7 +517,6 @@
 }
 
 /* 请求日志、会话、MCP 与其他页面同宽：切换「统计 / 请求」页签时标题不跳。 */
-:root .shell .screen.request-log-screen > *,
 :root .shell .screen.management-screen > * {
   width: min(100%, var(--cx-content));
 }

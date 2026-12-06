@@ -10,7 +10,6 @@ use crate::gateway::{
     speed::SpeedView,
     store::{GatewayGroup, GatewaySettings},
 };
-use crate::skills::SkillEntry;
 
 pub fn gateway_providers(gateway: &GatewaySettings) -> Value {
     let providers: Vec<Value> = gateway.providers.iter().map(|provider| {
@@ -106,17 +105,3 @@ pub fn gateway_quota(
     json!({"scope": "managerProcess", "cachedOnly": true, "providers": providers})
 }
 
-pub fn installed_skills(entries: &[SkillEntry]) -> Value {
-    let skills: Vec<Value> = entries.iter().filter(|entry| entry.installed).map(|entry| {
-        let unknown = (!entry.enabled).then(|| entry.locations.iter()
-            .find_map(|location| location.status_error.as_deref())).flatten();
-        let mut skill = json!({"id": entry.id, "name": entry.name, "enabled": entry.enabled, "bundled": entry.bundled,
-            "managed": entry.managed, "agents": entry.agents, "contentHash": entry.content_hash});
-        if let Some(error) = unknown {
-            skill["enabled"] = Value::Null;
-            skill["statusError"] = json!(error);
-        }
-        skill
-    }).collect();
-    json!({"skills": skills})
-}

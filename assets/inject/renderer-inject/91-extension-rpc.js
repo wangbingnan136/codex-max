@@ -331,15 +331,7 @@
   function codexPlusRpcRejectNotice(reason) {
     try {
       if (typeof showToast !== "function") return;
-      const options = { type: "warn" };
-      if (String(reason).includes("Provider sync recovery is pending:")) {
-        options.actionLabel = "打开会话维护";
-        options.onAction = async () => {
-          const result = await postJson("/manager/open", { page: "sessions" });
-          if (result?.status !== "ok") throw new Error(result?.message || "打开管理器失败");
-        };
-      }
-      showToast(reason, options);
+      showToast(reason, { type: "warn" });
     } catch {}
   }
 

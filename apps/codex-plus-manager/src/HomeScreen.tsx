@@ -1,7 +1,7 @@
 // 首页：Codex 启动台 + 薄型概览状态条。
 import { ChevronRight, Play, RotateCcw } from "lucide-react";
-import { AgentGlyph, useGatewayPayload, useTodayUsage } from "./hub-shared";
-import { costText, formatTokens, providerEnabled } from "./gateway-model";
+import { AgentGlyph, useGatewayPayload } from "./hub-shared";
+import { providerEnabled } from "./gateway-model";
 import { t, tf } from "@/i18n";
 import { CxSection, CxStatusIcon } from "./cx-layout";
 import type { Actions, AutoTakeoverResult, ToolEntry } from "./app-types";
@@ -36,7 +36,6 @@ export function HomeScreen({
   watcherEnabled: boolean | null;
 }) {
   const gateway = useGatewayPayload(10_000);
-  const usage = useTodayUsage();
   const connected = new Set((gateway?.agents ?? []).filter((agent) => agent.enabled).map((agent) => agent.agent as string));
   const gatewayInUse = connected.size > 0;
   const pool = gateway?.pool ?? [];
@@ -176,14 +175,7 @@ export function HomeScreen({
     );
   };
 
-  // 薄型概览条：复用首页已在拉的用量和本地服务状态，不引入额外请求或大模块。
-  const todayCalls = usage?.totals.calls ?? 0;
-  const todayCost = costText(usage?.costs);
-  const todayTokens = usage?.totals ? formatTokens(usage.totals.inputTokens + usage.totals.outputTokens) : "";
-  const usageSub = todayCalls > 0
-    ? (todayCost || todayTokens)
-    : (gatewayInUse ? t("今日暂无调用") : t("经本地服务统计"));
-
+  // 薄型概览条：复用首页已在拉的本地服务状态，不引入额外请求或大模块。
   const serviceRunning = Boolean(gateway?.helperRunning && gatewayInUse);
   const servicePrimary = serviceRunning
     ? tf("端口 {0}", [gateway?.port ?? 0])
@@ -203,17 +195,6 @@ export function HomeScreen({
       </CxSection>
 
       <div className="home-metrics" role="region" aria-label={t("状态")}>
-        <button className="home-metric" onClick={() => onNavigate("gatewayUsage")} type="button">
-          <span className="home-metric-head">
-            <span>{t("今日用量")}</span>
-            <ChevronRight aria-hidden="true" />
-          </span>
-          <span className="home-metric-val">
-            <strong>{tf("{0} 次", [todayCalls])}</strong>
-            {usageSub ? <small>{usageSub}</small> : null}
-          </span>
-        </button>
-
         <button className="home-metric" onClick={() => onNavigate("gateway")} type="button">
           <span className="home-metric-head">
             <span>{t("本地服务")}</span>
@@ -237,16 +218,6 @@ export function HomeScreen({
           </span>
         </button>
 
-        <button className="home-metric" onClick={() => onNavigate("sessions")} type="button">
-          <span className="home-metric-head">
-            <span>{t("会话")}</span>
-            <ChevronRight aria-hidden="true" />
-          </span>
-          <span className="home-metric-val">
-            <strong>{t("会话")}</strong>
-            <small>{t("继续或回退本地会话")}</small>
-          </span>
-        </button>
       </div>
 
     </div>

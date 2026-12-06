@@ -63,7 +63,6 @@ test("厂商余额：按供应商 id 取，缓存新鲜度按时间算", () => {
 
 const providers = readFileSync(new URL("./GatewayProviders.tsx", import.meta.url), "utf8");
 const billingLine = readFileSync(new URL("./RelayBillingLine.tsx", import.meta.url), "utf8");
-const usage = readFileSync(new URL("./GatewayUsage.tsx", import.meta.url), "utf8");
 const extras = readFileSync(new URL("./ProviderExtrasDialog.tsx", import.meta.url), "utf8");
 const lib = readFileSync(new URL("../src-tauri/src/lib.rs", import.meta.url), "utf8");
 const commands = readFileSync(new URL("../src-tauri/src/gateway_commands.rs", import.meta.url), "utf8");
@@ -76,8 +75,6 @@ test("DeepSeek 等厂商的卡片余额和「用量」页共用一份查询，�
   assert.match(readFileSync(new URL("./ProviderRowReadings.tsx", import.meta.url), "utf8"), /useProviderBalance\(entry\?\.id \?\? "", /);
   // 卡片和「用量」页都走共享缓存，不各自直接调后端。
   assert.match(billingLine, /loadProviderBalances\(\(\) => invoke<[^>]+>\("load_gateway_balances"\), \{ force \}\)/);
-  assert.match(usage, /loadProviderBalances\(\r?\n?\s*\(\) => invoke<[^>]+>\("load_gateway_balances"\),\r?\n?\s*\{ force, maxAge: null \},/);
-  assert.doesNotMatch(usage, /memo\.balances/);
   assert.match(commands, /balance_api: codex_plus_core::gateway::balance::has_balance_api\(relay\),/);
 });
 

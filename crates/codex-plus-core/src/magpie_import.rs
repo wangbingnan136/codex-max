@@ -60,7 +60,7 @@ pub fn magpie_config_dir() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|dir| dir.is_absolute())
-        .unwrap_or_else(|| crate::computer_use::home_dir().join(".config"))
+        .unwrap_or_else(|| crate::user_dirs::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf()).unwrap_or_else(|| std::path::PathBuf::from(".")).join(".config"))
         .join("magpie")
 }
 

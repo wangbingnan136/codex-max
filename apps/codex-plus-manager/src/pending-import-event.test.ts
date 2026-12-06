@@ -27,7 +27,6 @@ it("App 级轮询走 usePolling（窗口不可见暂停），数据没变沿用�
   assert.match(app, /usePolling\(async \(\) => \{\n\s*const result = await invoke<AutoTakeoverResult>\("load_auto_takeover_state"\);\n\s*if \(autoTakeoverPollingRef\.current\) setAutoTakeoverState\(\(previous\) => keepIfSame\(previous, result\)\);\n\s*\}, 3000, \{ enabled: autoTakeoverPolling \}\);/);
   assert.match(app, /usePolling\(\(\) => refreshMultiLaunchInstances\(true\), 3_000, \{ enabled: route === "multiLaunch" \}\);/);
   assert.match(app, /setMultiLaunchInstances\(\(previous\) => keepIfSame\(previous, instances\)\);/);
-  assert.match(app, /usePolling\(\(\) => refreshSessionIndexRepairReport\(\(\) => routeRef\.current === "sessions"\), 15_000, \{ enabled: route === "sessions" \}\);/);
   assert.match(app, /setWeixinStatus\(\(previous\) => keepIfSame\(previous, result\)\);\n\s*\}, 2_000, \{ enabled: route === "weixin", immediate: false \}\);/);
   assert.match(app, /if \(now - lastRefreshAt < FOCUS_REFRESH_MIN_INTERVAL_MS\) return;/);
   // App 里不再有裸 setInterval 轮询这些命令。

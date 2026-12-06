@@ -6,24 +6,11 @@ import { groupMemberDropOrder, groupMemberKeys, orderGroupMembers, type GroupMod
 
 const read = (name: string) => readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
 
-
-test("总览「最近请求」是真实请求列表，对得上路由记录的那条可展开看这次怎么走的，右上角去请求日志", () => {
-  const hub = read("HubOverview.tsx");
-  assert.match(hub, /title=\{t\("最近请求"\)\}/);
-  assert.match(hub, /onNavigate\("requestLog"\)/);
-  assert.doesNotMatch(hub, /gatewayRouting/);
-  assert.match(hub, /useRequestFlow\(FLOW_REFRESH_MS\)/);
-  assert.match(hub, /<FlowRequestRow entry=\{entry\} payload=\{payload\} \/>/);
-  assert.match(hub, /routeNarrative\(agent, record, payload\)/);
-});
-
 test("界面不再出现「路由组」，统一叫模型组", () => {
-  for (const name of ["GatewayPage.tsx", "GatewayAgents.tsx", "HubOverview.tsx", "gateway-model.ts"]) {
+  for (const name of ["GatewayPage.tsx", "GatewayAgents.tsx", "gateway-model.ts"]) {
     assert.doesNotMatch(read(name), /"[^"\n]*路由组[^"\n]*"/, name);
   }
 });
-
-
 
 test("路由页：「我的组」和「自动组」两段卡片，卡片上直接改路由方式、会话固定、隐藏成员，手动模式点成员锁定", () => {
   const page = read("GatewayPage.tsx");

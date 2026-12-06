@@ -35,8 +35,6 @@ test("本地服务在主侧栏只占一个入口，页内两个页签（服务�
   // 主侧栏没有本地服务（原聚合网关）一组。
   assert.doesNotMatch(sidebar, /data-group="gateway"|const gatewayEntries/);
   // 总览独立在主侧栏「首页」下面；「本地服务」保留一个入口、页内两个页签（服务与接入、路由），两者互不抢选中态。
-  assert.match(sidebar, /\{ key: "hub", route: "hub", label: t\("总览"\), icon: LayoutDashboard, match: \["hub"\] \}/);
-  assert.ok(sidebar.indexOf('key: "home"') < sidebar.indexOf('key: "hub"') && sidebar.indexOf('key: "hub"') < sidebar.indexOf('key: "customize"'));
   assert.match(sidebar, /\{ key: "localService", route: "gateway", label: t\("本地服务"\), icon: Waypoints, match: \["gatewaySettings", \.\.\.localServiceRoutes\] \}/);
   assert.match(text, /export const localServiceRoutes: Route\[\] = \["gateway", "gatewayRouting"\];/);
   assert.match(text, /export const isLocalServiceRoute = \(route: Route\) => route === "gatewaySettings" \|\| localServiceRoutes\.includes\(route\);/);
@@ -100,17 +98,15 @@ test("Agent 一行一个始终可见（与设计图一致）；点开 Agent 后�
   assert.doesNotMatch(functionSource("App"), /<AgentPageTabs\b/);
 });
 
-test("⌘K 打开命令面板，总览页渲染在 hub 路由", () => {
+test("⌘K 打开命令面板", () => {
   const entry = functionSource("App");
   assert.match(entry, /event\.key\.toLowerCase\(\) === "k"/);
   assert.match(entry, /<CommandPalette commands=\{paletteCommands\}/);
-  assert.match(entry, /route === "hub" \? \(\s*<HubOverview/);
 });
 
 test("启动 Codex 一眼可见：Codex 页面顶栏最右侧一个主按钮，侧栏播放键常显，都复用 launch / restart（#2744 / #2745）", () => {
   const entry = functionSource("App");
   const button = readSource("./CodexLaunchButton.tsx");
-  const hub = readSource("./HubOverview.tsx");
   // 一份状态喂给顶栏、侧栏：运行中是「重启 Codex」，没找到 Codex 时置灰并说明原因。
   assert.match(entry, /const codexLaunch: CodexLaunchState = \{\n\s*running: codexAppRunning,\n\s*busy: launchPending,/);
   assert.match(entry, /overview\?\.codex_app\?\.status === "missing"\n\s*\? t\("没有找到 Codex 应用，请先安装 Codex"\)/);
@@ -137,11 +133,9 @@ test("启动 Codex 一眼可见：Codex 页面顶栏最右侧一个主按钮，�
   for (const id of ["relay", "multiLaunch", "enhance", "userScripts", "pluginMarket", "weixin", "agentSettings"]) {
     assert.ok(codexRoutes.includes(id), `${id} 属于 Codex，顶栏要显示启动按钮`);
   }
-  for (const id of ["hub", "gatewayProviders", "gateway", "gatewayUsage", "sessions", "settings"]) {
+  for (const id of ["gatewayProviders", "gateway", "settings"]) {
     assert.ok(!codexRoutes.includes(id), `${id} 不属于 Codex，顶栏不放启动按钮`);
   }
-  // 网关总览面向所有 Agent，不放专门的「启动 Codex」按钮。
-  assert.doesNotMatch(hub, /CodexLaunchButton|codexLaunch/);
   assert.doesNotMatch(entry, /codexLaunch=\{codexLaunch\}/);
   // 侧栏播放键：常显、点击区放大、不依赖悬停；没找到 Codex 时置灰。
   const sidebar = functionSource("AppSidebar");
@@ -171,13 +165,9 @@ test("Claude Code / Claude Desktop / Grok 已整体移除：没有它们的页�
 
 test("页面不再画第二条标题栏：PageHeader 和工具页的操作都送进外壳顶栏", () => {
   const management = readSource("./ManagementPages.tsx");
-  const extra = readSource("./SkillsPage.tsx");
   const cache = readSource("./agent-cache.tsx");
   assert.match(management, /export function PageHeader\([^)]*\) \{\n  return <TopbarActions>\{actions\}<\/TopbarActions>;/);
-  // Skills 页也用 ManagementPages 的 PageHeader，不再自己定义一份。
-  assert.match(extra, /<PageHeader icon=/);
-  assert.doesNotMatch(extra, /function Header\(/);
-  for (const source of [management, extra]) assert.doesNotMatch(source, /className="mg-header"/);
+  assert.doesNotMatch(management, /className="mg-header"/);
   assert.match(cache, /<TopbarActions>/);
   assert.doesNotMatch(cache, /CardHeader|className="panel agent-cache-panel"/);
   // 顶栏里给页面操作留了单独的挂载点，排在「启动 / 重启 Codex」按钮左边。
@@ -191,53 +181,6 @@ test("紧凑密度层：管理页不再套外框，覆盖规则带 .shell 前缀
   const selectors = [...layer.matchAll(/^([^\s/@}][^{]*)\{$/gm)].map((match) => match[1]);
   assert.ok(selectors.length > 20);
   for (const selector of selectors) assert.match(selector, /^\.shell /, selector);
-});
-
-test("请求日志、会话、MCP、Skills 拎成「全局管理」，管理所有 Agent，不再挂在 Codex 下面", () => {
-  // 万物皆拓展按 Agent 拆开（Codex 的 userScripts、Claude Desktop 的 claudeExtensions），不在全局管理里。
-  assert.match(text, /id: "userScripts", get label\(\) \{ return t\("万物皆拓展"\); \}/);
-  // 「用量」入口在全局管理里：统计（gatewayUsage）与请求日志（requestLog）是同一页的两个页签。
-  assert.match(text, /const managementNavigationRoutes: Route\[\] = \["gatewayUsage", "sessions", "context", "skills", "computerUse"\]/);
-  assert.match(text, /const navAliasRoute: Partial<Record<Route, Route>> = \{ requestLog: "gatewayUsage" \};/);
-  for (const id of ["requestLog", "sessions", "context", "skills"]) {
-    const line = text.split("\n").find((row) => row.includes(`{ id: "${id}",`));
-    assert.ok(line, id);
-    assert.doesNotMatch(line, /tool: "codex"/, `${id} 不再只属于 Codex`);
-  }
-  const sections = text.slice(text.indexOf("const navigationSections"), text.indexOf("const globalNavigationRoutes"));
-  assert.doesNotMatch(sections, /"requestLog"|"sessions"|"context"|"skills"/);
-  // 侧栏第一组：首页、MCP 与 Skills（两个胶囊）、Computer Use（仅 macOS）、会话、用量、本地服务；万物皆拓展不在侧栏，在各 Agent 的页签里。
-  const sidebar = functionSource("AppSidebar");
-  assert.doesNotMatch(sidebar, /key: "extensions"|route: "userScripts"/);
-  assert.match(sidebar, /\{ key: "customize", route: "context", label: t\("MCP 与 Skills"\), icon: Network, match: customizeRoutes, tour: "management" \}/, "导览的「全局管理」一步指到 MCP 与 Skills");
-  assert.match(sidebar, /match: customizeRoutes/);
-  assert.match(sidebar, /key: "usage"/);
-  // 用量也记直连代理的请求，放在第一组。
-  const general = sidebar.slice(sidebar.indexOf("const general: SideEntry[]"), sidebar.indexOf("const extensionItems"));
-  assert.match(general, /\{ key: "usage", route: "gatewayUsage", label: t\("用量"\), icon: BarChart3, match: \["gatewayUsage", "requestLog"\] \}/);
-  // 使用模式已经取消：第一组的入口全部显示，不再按模式过滤。
-  assert.match(sidebar, /<div className="cx-side-group">\{general\.map\(renderEntry\)\}<\/div>/);
-  assert.doesNotMatch(text, /routeVisible|visibleRoutes|agent-focus/);
-  assert.match(text, /const customizeRoutes: Route\[\] = \["context", "skills"\];/);
-  // 本地服务的几页不进设置模式。
-  assert.doesNotMatch(text.slice(text.indexOf("const settingsModeRoutes"), text.indexOf("export const localServiceRoutes")), /"gateway/);
-  // 网关的会话页并进「会话」：Codex 页签是完整的会话管理，其余页签是多 Agent 会话列表。
-  assert.doesNotMatch(text, /"gatewaySessions"/);
-  const entry = functionSource("App");
-  // 默认是 Codex 页签（完整的会话管理）。
-  assert.match(entry, /useState<SessionTab>\("codex"\)/);
-  assert.match(entry, /route === "sessions" \? <SessionAgentTabs/);
-  assert.match(entry, /route === "sessions" && sessionTab !== "codex" \? \(/);
-  assert.match(entry, /<SessionsView agent=\{sessionTab\}/);
-  assert.match(entry, /route === "sessions" && sessionTab === "codex" \? \(\s*<ProjectSessionPage/);
-});
-
-test("请求日志按 Agent 筛选；网关记录带 agent 字段，没有的算 Codex", () => {
-  const screen = functionSource("RequestLogScreen");
-  assert.match(screen, /const agentScope = agentFilter;/);
-  assert.match(screen, /agentScope !== "all" && requestLogAgent\(entry\) !== agentScope/);
-  assert.match(screen, /\[entries, filter, query, sessionFilter, agentScope, displayNames\]/);
-  assert.match(functionSource("requestLogAgent"), /return entry\.agent \|\| "codex";/);
 });
 
 test("「Codex 连接」页顶部是连接方式（经网关 / 直连）：没接入时建议改用新版网关，接入后显示状态并能断开还原", () => {
@@ -310,19 +253,6 @@ test("「Codex 连接」页顶部是连接方式（经网关 / 直连）：没�
   assert.doesNotMatch(relay, /nudgeDismissed|DIRECT_POOL_NUDGE_KEY/);
 });
 
-test("Skills 与 MCP 同一种行：每个 Skill 一行，右侧每个 Agent 一枚开关胶囊，不再有页面自己的配色和按钮尺寸", () => {
-  const extra = readSource("./SkillsPage.tsx");
-  const css = readSource("./ManagementPages.css");
-  assert.match(extra, /<CxRow className="cx-skill-row"/);
-  // 列数组是每一行的属性，按隐藏设置过滤并用 useMemo 保持引用稳定。
-  assert.match(extra, /const agentColumns: McpAgentId\[\] = MCP_AGENTS;/);
-  // 行里每个 Agent 一枚开关；分组标题同一列是这一组的批量开关。
-  assert.match(extra, /agentColumns\.map\(\(agent\) => \{[\s\S]*?return <AgentToggle /);
-  assert.match(extra, /agentColumns\.map\(\(agent\) => <GroupAgentSelect /);
-  assert.doesNotMatch(extra, /mg-agent-toggle|mg-skill-group-select/);
-  assert.doesNotMatch(css, /\.dark \.mg-skills-page|\.mg-skills-page \.mg-primary|\.mg-skills-page :is\(\.mg-button/);
-});
-
 test("安装维护并进 Codex 设置：在设置模式的「Codex」分类里，设置页下方渲染维护内容，旧路由跳到设置", () => {
   const app = functionSource("App");
   // 旧路由在入口处经 route-aliases 换成现在的页面，渲染分支里不再出现旧 id。
@@ -364,7 +294,7 @@ test("开关行只有开关本身可点：全局一条规则拦掉 label 的整�
   // 所有窗口启动时装一次，在捕获阶段拦；各页面的开关行不用各自处理。
   const main = readSource("./main.tsx");
   assert.match(main, /import \{ installSwitchOnlyClicks \} from "\.\/switch-only";/);
-  assert.match(main, /const hash = window\.location\.hash;\n[^\n]*\n  installSwitchOnlyClicks\(\);/);
+  assert.match(main, /if \(app instanceof HTMLElement\) \{\n[^\n]*\n  installSwitchOnlyClicks\(\);/);
   assert.match(readSource("./switch-only.ts"), /doc\.addEventListener\("click", \(event\) => \{\n    if \(blocksSwitchRowClick\(event\.target\)\) event\.preventDefault\(\);\n  \}, true\);/);
   // 手型只在开关图形上；禁用时是禁止光标。
   assert.match(styles, /\.toggle-switch-visual \{\n  cursor: pointer;/);
@@ -575,15 +505,6 @@ test("直连供应商编辑页统一为居中标签弹窗，且不再在供应�
   assert.match(readSource("./CodexConnectionMode.tsx"), /openPoolDialog\(\{ kind: "test", id: entry\.id \}\)/);
 });
 
-test("用量图表有鼠标交互：整列感应、高亮当天、浮出明细卡", () => {
-  const usage = readSource("./GatewayUsage.tsx");
-  assert.match(usage, /className="gw-bar-hit"/);
-  assert.match(usage, /className="gw-chart-tip"/);
-  const css = readSource("./GatewayPage.css");
-  assert.match(css, /\.gw-chart\[data-hovering="true"\] \.gw-bar:not\(\[data-active="true"\]\)/);
-  assert.match(css, /\.gw-usage-row:hover/);
-});
-
 test("Agent 没有概览页：页签里没有、内容区不再渲染，旧的 overview 跳到当前 Agent 的落脚页", () => {
   const app = functionSource("App");
   assert.doesNotMatch(app, /<OverviewScreen|route === "overview"/);
@@ -592,8 +513,6 @@ test("Agent 没有概览页：页签里没有、内容区不再渲染，旧的 o
   // 从侧栏点当前 Agent 回到它上次停的页面，不再去概览。
   assert.match(app, /else if \(globalNavigationRoutes\.includes\(route\)\) await navigate\(agentEntryRoute\(toolId\), \{ fromSwitch: true \}\);/);
   assert.match(readSource("./route-aliases.ts"), /overview: "relay",/);
-  // 请求日志仍可按 Agent 预选过滤（从「用量」跳过去时）。
-  assert.match(app, /<RequestLogScreen\s+initialAgent=\{requestLogAgentFilter\}/);
 });
 
 test("「关于」并进「设置」：侧栏底部只留齿轮，设置模式一个分类一页，旧的关于入口换到版本与更新", () => {
@@ -604,73 +523,20 @@ test("「关于」并进「设置」：侧栏底部只留齿轮，设置模式�
   assert.doesNotMatch(app, /settingsSections\.map\(\(id\) => `:not\(#\$\{id\}\)`\)/);
   assert.match(app, /<GlobalSettingsScreen\n\s*sections=\{settingsSections\}/);
   assert.match(app, /<AboutScreen\n\s*sections=\{settingsSections\}/);
-  assert.match(functionSource("GlobalSettingsScreen"), /\{shown\("app-settings-doctor"\) \? <ConfigDoctorPanel \/> : null\}/);
   assert.match(functionSource("AboutScreen"), /\{shown\("app-settings-logs"\) \? <div className="cx-set-group" id="app-settings-logs">/);
   // 日志与诊断在分类显示时才读；切分类不再整页重读。
   assert.match(app, /const settingsLogsShown = route === "settings" && settingsSections\.includes\("app-settings-logs"\);/);
   assert.match(app, /if \(next !== route\) void navigate\(next\);/);
   assert.match(app, /if \(settingsFocus\) setSettingsSections\(settingsSectionsFor\(settingsFocus\)\);/);
   const entries = appDeclarationSource("settingsNavEntries");
-  for (const id of ["app-settings-general", "app-settings-config", "app-settings-doctor", "app-settings-update", "app-settings-logs", "app-settings-diagnostics", "app-settings-about"]) {
+  for (const id of ["app-settings-general", "app-settings-config", "app-settings-update", "app-settings-logs", "app-settings-diagnostics", "app-settings-about"]) {
     assert.ok(entries.includes(`"${id}"`), `${id} 要归到某个设置分类`);
   }
   assert.match(app, /if \(target === "about"\) setSettingsFocus\("app-settings-update"\);/);
   assert.ok(app.indexOf("<GlobalSettingsScreen") < app.indexOf("<AboutScreen"));
   const ids = [...new Set([...entries.matchAll(/"(app-settings-[a-z]+)"/g)].map((match) => match[1]))];
-  assert.equal(ids.length, 7);
-  // 「配置体检」的分组卡片由 ConfigDoctorPanel 自带，其余都在 App.tsx 里。
-  const sections = `${text}\n${readSource("./ConfigDoctorPanel.tsx")}`;
-  for (const id of ids) assert.match(sections, new RegExp(`id="${id}"`));
-});
-
-test("Computer Use 的客户端列表同「本地服务」的 Agent 列表：已接入 / 未接入两节，每行图标 + 开关，不再画三列拓扑", () => {
-  const page = readSource("./ComputerUsePage.tsx");
-  assert.doesNotMatch(page, /HubTopology|data-node="cu-core"/);
-  assert.match(page, /count=\{connectedClients\.length\} title=\{t\("已接入"\)\}/);
-  assert.match(page, /className="cx-section-toggle" onClick=\{\(\) => setOthersOpen\(!othersShown\)\}/);
-  // 一个都没接入时「未接入」直接展开。
-  assert.match(page, /const othersShown = othersOpen \?\? connectedClients\.length === 0;/);
-  // 每行：客户端图标、配置路径，右侧开关接入 / 移除；自定义目录的添加行在「未接入」末尾。
-  assert.match(page, /icon=\{<AgentGlyph agent=\{cuAgentIcon\[kind\]\} \/>\}/);
-  assert.match(page, /onToggle=\{\(\) => void mutateTarget\(id, registered \? "uninstall" : "install"\)\}/);
-  assert.match(page, /\{othersShown \? <CxCard>\{otherClients\.map\(renderClient\)\}\{renderCustomAdd\(\)\}<\/CxCard> : null\}/);
-  // 配置路径不再在「高级」里把客户端再列一遍。
-  assert.doesNotMatch(page, /配置路径与自定义目录/);
-});
-
-test("启动引导是挂在应用顶层的两步向导，进度卡投到侧栏；导览单独打开，旧用户可从设置重开", () => {
-  const app = functionSource("App");
-  // 向导挂在应用顶层（设置模式的侧栏没有卡位，挂在侧栏里会被卸载）；进度卡的位置由侧栏交出来。
-  assert.match(app, /const onboardingSetup = setupOpen && !setupChecking \? \(\s*<OnboardingSetup\n\s*key=\{setupRun\}\n\s*open=\{wizardOpen\}\n\s*onOpenChange=\{setWizardOpen\}\n\s*cardSlot=\{setupSlot\}/);
-  assert.match(app, /<AppSidebar\n\s*setupSlotRef=\{setSetupSlot\}/);
-  assert.match(app, /<CommandPalette[^\n]*\n\s*\{onboardingSetup\}/);
-  assert.match(functionSource("AppSidebar"), /\{setupSlotRef \? <div className="cx-side-setup" ref=\{setupSlotRef\} \/> : null\}/);
-  // 使用模式问卷已经取消，不再有它的弹窗。
-  assert.doesNotMatch(app, /AgentFocusDialog|useAgentFocus|agentFocusOpen/);
-  assert.match(app, /\{tourOpen && !wizardOpen \? <Suspense fallback=\{null\}><OnboardingTour onClose=\{closeTour\} \/><\/Suspense> : null\}/);
-  assert.match(app, /window\.localStorage\.setItem\(TOUR_STORAGE_KEY, String\(TOUR_VERSION\)\)/);
-  // 进度卡和自动打开都由记录决定（预览模式不显示），判定见 onboarding-setup-store。
-  assert.match(app, /const \[setupOpen, setSetupOpen\] = useState\(setupCardNeeded\);/);
-  assert.match(app, /const \[setupChecking, setSetupChecking\] = useState\(setupAutoOpenPossible\);/);
-  // 自动打开等启动流程最先发出的那次设置读取（#2936），打开的同时记下出现过。
-  assert.match(app, /void resolveSetupAutoOpen\(async \(\) => \(await settingsLoad\)\?\.managerAgentFocus\)\.then\(\(autoOpen\) => \{\n\s*if \(autoOpen\) \{\n(?:\s*\/\/[^\n]*\n)*\s*markSetupSeen\(\);\n\s*setSetupOpen\(true\);\n\s*setWizardOpen\(true\);\n\s*\}\n\s*setSetupChecking\(false\);/);
-  // 向导、导览开着时不弹命令面板和更新提示。
-  assert.match(app, /if \(wizardOpen \|\| tourOpen\) return;\s*setPaletteOpen/);
-  assert.match(app, /updatePrompt && !wizardOpen && !tourOpen/);
-  const settingsScreen = functionSource("GlobalSettingsScreen");
-  assert.match(settingsScreen, /onClick=\{onOpenSetup\}/);
-  assert.match(settingsScreen, /onClick=\{onOpenTour\}/);
-  // 设置页里点「重新打开引导」：换 key 让向导从第一步开始，并退出设置模式（进度卡在主侧栏里）。
-  assert.match(app, /onOpenSetup=\{\(\) => \{\n(?:\s*\/\/[^\n]*\n)*\s*setSetupRun\(\(run\) => run \+ 1\);\n\s*setSetupOpen\(true\);\n\s*setWizardOpen\(true\);\n\s*void navigate\(lastMainRoute\.current\);/);
-  // 点「开始导览」：先回到进设置前的页面（导览高亮的入口在主侧栏里）。
-  assert.match(app, /onOpenTour=\{\(\) => \{\n(?:\s*\/\/[^\n]*\n)*\s*void navigate\(lastMainRoute\.current\);\n\s*setTourOpen\(true\);/);
-  const model = readSource("./onboarding-model.ts");
-  const sidebar = functionSource("AppSidebar");
-  for (const match of model.matchAll(/target: "([^"]+)"/g)) {
-    const target = match[1];
-    const anchored = target.startsWith("nav-") ? sidebar.includes(`tour: "${target}"`) : sidebar.includes(`data-tour="${target}"`) || sidebar.includes(`tour: "${target}"`);
-    assert.ok(anchored, `引导目标 ${target} 在侧栏里没有锚点`);
-  }
+  assert.equal(ids.length, 6);
+  for (const id of ids) assert.match(text, new RegExp(`id="${id}"`));
 });
 
 test("设置页「版本与更新」：已是最新时不显示旧版本的安装包和说明；有新版本时说明收进可展开区", () => {
@@ -683,13 +549,6 @@ test("设置页「版本与更新」：已是最新时不显示旧版本的安�
   assert.doesNotMatch(about, /<Metric label=\{t\("状态"\)\}/);
 });
 
-test("Computer Use 的页签与会话页等同一种下划线页签（tp-tabs），不再改写 mg-tabs", () => {
-  const page = readSource("./ComputerUsePage.tsx");
-  assert.match(page, /<div className="tp-tabs cu-tabs" role="tablist"/);
-  const css = readSource("./ComputerUsePage.css");
-  assert.doesNotMatch(css, /\.mg-tabs\.cu-tabs/);
-});
-
 test("供应商头像在任何列表里都不参与伸缩：挑选弹层、导入弹窗都出过被拉成横条的问题", () => {
   const css = readSource("./GatewayPage.css");
   assert.match(css, /span\.gw-avatar\[data-size\] \{\s*flex: none;/);
@@ -697,7 +556,7 @@ test("供应商头像在任何列表里都不参与伸缩：挑选弹层、导�
 });
 
 test("网关页的 Agent 图标：Claude Code / Grok 用遮罩按文字颜色绘制，不再把黑色单色图当 <img>", () => {
-  for (const name of ["GatewayAgents.tsx", "TrayPanel.tsx", "GatewayPage.tsx"]) {
+  for (const name of ["GatewayAgents.tsx", "GatewayPage.tsx"]) {
     const source = readSource(`./${name}`);
     assert.doesNotMatch(source, /src=\{agentIcon\(/, name);
   }
@@ -708,28 +567,6 @@ test("网关页的 Agent 图标：Claude Code / Grok 用遮罩按文字颜色绘
 test("内层滚动的页面（网关各页、Computer Use）滚动区延伸到窗口边，滚动条不压内容", () => {
   const css = readSource("./styles.css");
   assert.match(css, /\.shell :is\(\.gw-content, \.cu-content\) \{[^}]*width: calc\(100% \+ 20px\);[^}]*margin-right: -20px;[^}]*padding-right: 20px;/);
-});
-
-test("会话页可以删除会话，不再有「在终端继续」；Claude Code / Grok 走 delete_agent_session，Codex 走 delete_local_session", () => {
-  const sessions = readSource("./AgentSessions.tsx");
-  assert.doesNotMatch(sessions, /在终端继续|resume_agent_session/);
-  assert.match(sessions, /"delete_agent_session"/);
-  assert.match(sessions, /"delete_local_session"/);
-  assert.match(sessions, /appConfirm\(/);
-  const lib = readSource("../src-tauri/src/lib.rs");
-  assert.match(lib, /gateway_commands::delete_agent_session,/);
-});
-
-test("会话页列出 Claude Desktop 的会话：标出 Desktop / 已归档，恢复命令用 cliSessionId，删除前提示先退出 Desktop", () => {
-  const sessions = readSource("./AgentSessions.tsx");
-  // Desktop / 已归档是行标题旁的小标签（CxRow 的 badges）。
-  assert.match(sessions, /session\.surface === "desktop" \? <CxBadge title=\{t\("Claude Desktop 里的会话"\)\}>Desktop<\/CxBadge>/);
-  assert.match(sessions, /session\.archived \? <CxBadge>\{t\("已归档"\)\}<\/CxBadge>/);
-  assert.match(sessions, /const id = session\.resumeId \?\? session\.id;/);
-  assert.match(sessions, /需要先退出 Claude Desktop/);
-  const commands = readSource("../src-tauri/src/gateway_commands.rs");
-  assert.match(commands, /sessions::list_claude_sessions_with_desktop\(/);
-  assert.match(commands, /"claude" if desktop => \{\n\s*if codex_plus_core::computer_use::claude_desktop_running\(\)/);
 });
 
 test("添加供应商是弹出框，不再铺在共享供应商页面里；池为空时显示引导", () => {
@@ -896,13 +733,6 @@ test("程序内全部弹框统一到管理页居中弹窗风格：毛玻璃遮�
 
   // AgentConfigEditor 补齐右上角关闭按钮。
   assert.match(readSource("./AgentConfigEditor.tsx"), /<button aria-label=\{t\("关闭"\)\} className="gw-icon-button"/);
-});
-
-test("⌘K 的「全局管理」连成一组：首页、管理页、请求日志在「本地服务」之前，标题不会出现两次", () => {
-  const order = ["routeCommand(\"home\", t(\"全局管理\")", "managementNavigationRoutes.forEach", "routeCommand(\"requestLog\", t(\"全局管理\")", "gatewayNavigationRoutes.forEach"]
-    .map((needle) => text.indexOf(needle));
-  assert.ok(order.every((index) => index > 0), "四段命令登记都要在");
-  assert.deepEqual([...order].sort((a, b) => a - b), order);
 });
 
 test("首页卡片的文字和落点一致：Codex 的 enhance 页叫「启动急救」", () => {

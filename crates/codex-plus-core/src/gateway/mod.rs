@@ -60,7 +60,6 @@ pub mod reset_credits;
 pub mod restore;
 pub mod route;
 pub mod server;
-pub mod sessions;
 pub mod speed;
 pub mod store;
 mod subagent_models;

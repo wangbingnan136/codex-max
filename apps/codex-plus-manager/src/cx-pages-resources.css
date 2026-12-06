@@ -1,7 +1,5 @@
 /* 页面重排 · resources 组（cx-layout 骨架之外的页面专属样式）。前缀统一 `:root .shell`。 */
 
-/* ── 万物皆拓展 ──────────────────────────────────────────────── */
-
 /* 顶部一句理念 + 右侧宿主切换，不再是半屏横幅。 */
 :root .shell .ext-hero {
   display: flex;
@@ -198,19 +196,6 @@
   gap: 14px;
 }
 
-:root .shell .cx-skill-groups .mg-skill-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-}
-
-:root .shell .cx-skill-groups .mg-skill-group[data-dragging="true"] {
-  position: relative;
-  z-index: 2;
-  opacity: 0.85;
-}
-
 /* 分组标题：卡片外的小标题（拖动柄 + 折叠箭头 + 名字 + 数量），右侧和行里的 Agent 胶囊同一列是这一组的批量开关。 */
 :root .shell .cx-skill-group-head {
   display: flex;
@@ -218,19 +203,6 @@
   align-items: center;
   gap: 4px;
   padding: 0 14px 0 0;
-}
-
-:root .shell .cx-skill-group-head .mg-skill-drag,
-:root .shell .cx-skill-group-head .mg-skill-drag-placeholder {
-  display: inline-flex;
-  width: 20px;
-  height: 24px;
-  flex: none;
-  color: hsl(var(--muted-foreground) / 0.7);
-}
-
-:root .shell .cx-skill-group-head .mg-skill-drag {
-  cursor: grab;
 }
 
 :root .shell .cx-skill-group-toggle {
@@ -308,19 +280,6 @@
   flex-direction: column;
   gap: 2px;
 }
-
-:root .shell .mg-skills-page .cx-filters-trailing .mg-icon-button {
-  color: hsl(var(--muted-foreground));
-}
-
-/* 「匹配仓库」带文字，和旁边的图标按钮同高。 */
-:root .shell .mg-skills-page .cx-filters-trailing .cx-skill-match {
-  height: 30px;
-  padding: 0 10px;
-  font-size: 12.5px;
-}
-
-/* ── 会话 ────────────────────────────────────────────────────── */
 
 /* 多 Agent 会话列表外面还包着网关页的容器：在会话页里收到和其他页同宽，去掉内层滚动的留白。 */
 :root .shell .screen.management-screen > .mg-page.gateway-page {
@@ -570,53 +529,3 @@
   margin-right: auto;
 }
 
-/* 修复与维护：页面底部一条折叠卡片，平时只占一行。 */
-:root .shell .mg-session-page > .session-maintenance {
-  margin: 0;
-  border: 0;
-  border-radius: var(--cx-radius);
-  background: hsl(var(--card));
-}
-
-:root .shell .mg-session-page > .session-maintenance > .session-maintenance-summary {
-  min-height: 48px;
-  padding: 0 14px;
-}
-
-:root .shell .mg-session-page > .session-maintenance > .session-maintenance-content {
-  max-height: none;
-  padding: 4px 16px 16px;
-  border-top: 1px solid hsl(var(--cx-row-divider));
-}
-
-:root .shell .mg-session-page .session-maintenance-auto-state[data-enabled="true"] {
-  color: hsl(var(--status-success));
-}
-
-:root .shell .mg-session-page .session-maintenance-status {
-  color: hsl(var(--muted-foreground));
-}
-
-:root .shell .mg-session-page .session-maintenance-status[data-error="true"] {
-  color: hsl(var(--status-warning));
-}
-
-:root .shell .session-repair-rows {
-  display: flex;
-  flex-direction: column;
-}
-
-:root .shell .session-repair-rows .setting-row-control {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-:root .shell .session-repair-rows .app-select {
-  min-width: 220px;
-}
-
-:root .shell .session-repair-rows > .settings-autosave {
-  justify-content: flex-end;
-  padding-top: 8px;
-}

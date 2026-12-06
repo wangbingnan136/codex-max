@@ -1,11 +1,11 @@
 // 主界面的全局对话框：更新、通知、配置冲突、会话索引清理、待导入供应商。
-import { CheckCircle2, Copy, Download, Info, Trash2, TriangleAlert, CircleX, X } from "lucide-react";
+import { CheckCircle2, Copy, Download, Info, TriangleAlert, CircleX, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { noticeDuration, noticeTone } from "./notice-model";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { t, tf } from "@/i18n";
-import type { LiveConflictResolution, NoticeState, ProviderImportRequest, SessionIndexCleanupCandidate, TaskProgress, UpdateResult } from "./app-types";
+import type { LiveConflictResolution, NoticeState, ProviderImportRequest, TaskProgress, UpdateResult } from "./app-types";
 import { Metric, TaskProgressBox, Toolbar } from "./app-shared";
 
 export function UpdateDialog({ update, progress, downloaded = false, onClose, onSkipVersion, onMuteToday, onUpdate, onOpenUrl }: {
@@ -151,76 +151,6 @@ export function LiveConflictDialog({
             {t("放弃实时改动、继续切换")}
           </Button>
           <Button onClick={() => onChoose(null)} variant="ghost">{t("取消")}</Button>
-        </Toolbar>
-      </div>
-    </div>
-  );
-}
-
-export function SessionIndexCleanupDialog({
-  request,
-  onConfirm,
-  onCancel,
-}: {
-  request: { candidates: SessionIndexCleanupCandidate[] };
-  onConfirm: (selectedIds: string[]) => void;
-  onCancel: () => void;
-}) {
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const allSelected = request.candidates.length > 0 && selectedIds.size === request.candidates.length;
-  const toggleCandidate = (id: string, selected: boolean) => {
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      if (selected) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  };
-
-  return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
-      <div className="modal-card session-index-cleanup-modal">
-        <div className="modal-head">
-          <div>
-            <h2>{t("清理幽灵任务索引")}</h2>
-            <p className="modal-message">
-              {tf("发现 {0} 条仅存在于 session_index.jsonl、未在本地数据库或 rollout 中找到来源的候选记录。它们也可能是云端或尚未落盘的任务，请逐项核对。任务标题仅用于预览，实际按 thread ID 与数据来源判断。清理前请先完全退出 Codex App / ChatGPT。", [request.candidates.length])}
-            </p>
-          </div>
-          <button className="toast-close" onClick={onCancel} type="button">×</button>
-        </div>
-        <label className="session-index-cleanup-select-all">
-          <input
-            checked={allSelected}
-            onChange={(event) => {
-              setSelectedIds(event.target.checked ? new Set(request.candidates.map((candidate) => candidate.id)) : new Set());
-            }}
-            type="checkbox"
-          />
-          <span>{t("选择全部候选记录")}</span>
-        </label>
-        <div className="session-index-cleanup-list">
-          {request.candidates.map((candidate) => (
-            <label className="session-index-cleanup-item" key={candidate.id}>
-              <input
-                checked={selectedIds.has(candidate.id)}
-                onChange={(event) => toggleCandidate(candidate.id, event.target.checked)}
-                type="checkbox"
-              />
-              <span>
-                <strong>{candidate.threadName || t("未命名任务")}</strong>
-                <code>{candidate.id}</code>
-                <small>{candidate.updatedAt}</small>
-              </span>
-            </label>
-          ))}
-        </div>
-        <Toolbar>
-          <Button disabled={selectedIds.size === 0} onClick={() => onConfirm(Array.from(selectedIds))}>
-            <Trash2 className="h-4 w-4" />
-            {tf("确认清理 {0} 条", [selectedIds.size])}
-          </Button>
-          <Button onClick={onCancel} variant="secondary">{t("取消")}</Button>
         </Toolbar>
       </div>
     </div>

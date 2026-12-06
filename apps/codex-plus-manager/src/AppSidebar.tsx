@@ -7,7 +7,6 @@ import {
   ScrollText,
   GitBranch,
   Layers3,
-  LayoutDashboard,
   Languages,
   House,
   List,
@@ -16,7 +15,6 @@ import {
   Play,
   FileCode2,
   Moon,
-  MousePointerClick,
   PawPrint,
   Network,
   RotateCcw,
@@ -24,7 +22,6 @@ import {
   Settings,
   Square,
   Store,
-  Stethoscope,
   Sun,
   Trash2,
   Wrench,
@@ -36,22 +33,18 @@ import {
   Split,
   BarChart3,
   MessagesSquare,
-  SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
 import { managerNavPages, type ManagerExtensionPage, type ManagerNavGroup } from "./extension-manager-pages";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { AgentGlyph, useGatewayPayload } from "./hub-shared";
 import { paletteShortcut } from "./command-palette-model";
-import { agentName } from "./gateway-model";
-import { agentTabGroups, pageVisibleForTool } from "./page-groups";
+import { agentTabGroups} from "./page-groups";
 import { getLanguage, t, tf, toggleLanguage } from "@/i18n";
 import type { Theme, ToolEntry } from "./app-types";
 import { APP_LOGO_URL } from "./app-shared";
 import { useSideIndicator } from "./side-indicator";
-import { enhancementPlatformFromUserAgent } from "./enhancement-catalog";
 import {
-  customizeRoutes,
   globalNavigationRoutes,
   navigationSections,
   type Route,
@@ -77,14 +70,11 @@ type SettingsNavEntry = {
   keywords?: string;
 };
 
-/** Computer Use 依赖 macOS 版 ChatGPT.app 自带的运行时，其他平台侧栏里不放这一项。 */
-const computerUseSupported = enhancementPlatformFromUserAgent(navigator.userAgent) === "macos";
 
 export function settingsNavEntries(codexAvailable: boolean): SettingsNavEntry[] {
   const entries: SettingsNavEntry[] = [
     { key: "general", label: t("通用"), icon: Settings, route: "settings", sections: ["app-settings-general"], group: "app", keywords: "theme mode tour agent hide sidebar claude codex 主题 模式 引导 托盘 隐藏 侧栏" },
     { key: "config", label: t("配置文件"), icon: FileCode2, route: "settings", sections: ["app-settings-config"], group: "app", keywords: "backup import export 备份 导入 导出 路径" },
-    { key: "doctor", label: t("配置体检"), icon: Stethoscope, route: "settings", sections: ["app-settings-doctor"], group: "app", keywords: "doctor ai config check health 体检 检查 诊断 配置" },
     { key: "update", label: t("版本与更新"), icon: Download, route: "settings", sections: ["app-settings-update"], group: "app", keywords: "update version 更新 版本" },
     { key: "logs", label: t("日志与诊断"), icon: ScrollText, route: "settings", sections: ["app-settings-logs", "app-settings-diagnostics"], group: "app", keywords: "logs diagnostics 日志 诊断" },
     { key: "about", label: t("关于"), icon: Info, route: "settings", sections: ["app-settings-about"], group: "app", keywords: "about github 关于" },
@@ -98,24 +88,6 @@ export function settingsNavEntries(codexAvailable: boolean): SettingsNavEntry[] 
 export function activeSettingsEntry(entries: SettingsNavEntry[], route: Route, settingsSections: string[]) {
   if (route === "settings") return entries.find((entry) => entry.route === "settings" && entry.sections?.[0] === settingsSections[0])?.key ?? "general";
   return entries.find((entry) => entry.route === route)?.key ?? null;
-}
-
-/** 「MCP 与 Skills」页顶部的胶囊。 */
-export function CustomizeTabs({ route, activeTool, onNavigate }: { route: Route; activeTool: ToolId; onNavigate: (route: Route) => void }) {
-  if (!customizeRoutes.includes(route)) return null;
-  const items = customizeRoutes
-    .map((routeId) => routes.find((candidate) => candidate.id === routeId))
-    .filter((item): item is (typeof routes)[number] => Boolean(item) && (!item!.tools || pageVisibleForTool(item!, activeTool)));
-  const label = (routeId: Route) => (routeId === "context" ? "MCP" : "Skills");
-  return (
-    <nav aria-label={t("MCP 与 Skills")} className="tp-tabs cx-pills" role="tablist">
-      {items.map((item) => (
-        <button aria-selected={route === item.id} data-active={route === item.id} key={item.id} onClick={() => onNavigate(item.id)} role="tab" type="button">
-          {label(item.id)}
-        </button>
-      ))}
-    </nav>
-  );
 }
 
 /**
@@ -149,10 +121,7 @@ export function AppSidebar({
   settingsSections = ["app-settings-general"],
   onOpenSettings,
   onExitSettings,
-  setupSlotRef,
 }: {
-  /** 启动引导的进度卡（没完成、没关掉时）由引导组件投到这个位置：侧栏底部。 */
-  setupSlotRef?: (element: HTMLDivElement | null) => void;
   /** 拓展贡献的管理器页面：声明了 manager.nav 的放进对应分组。 */
   extensionPages?: ManagerExtensionPage[];
   activeExtensionKey?: string | null;
@@ -276,18 +245,10 @@ export function AppSidebar({
     );
   }
 
-  // 主模式的入口：每项对应一条路由，match 里的路由都算选中（用量的两个页签、MCP 与 Skills 的两个胶囊）。
-  // 第一组是首页、总览（实时拓扑与最近请求）、MCP 与 Skills、Computer Use（仅 macOS）、会话、用量、本地服务。万物皆拓展按 Agent 拆开，在 Codex / Claude Desktop 各自的页签里。
+  // 主模式的入口：每项对应一条路由，match 里的路由都算选中。第一组是首页、本地服务。
   type SideEntry = { key: string; route: Route; label: string; icon: LucideIcon; match: Route[]; tour?: string };
-  // 用量也记直连代理的请求，不算网关专属。
   const general: SideEntry[] = [
     { key: "home", route: "home", label: t("首页"), icon: House, match: ["home"] },
-    { key: "hub", route: "hub", label: t("总览"), icon: LayoutDashboard, match: ["hub"] },
-    { key: "customize", route: "context", label: t("MCP 与 Skills"), icon: Network, match: customizeRoutes, tour: "management" },
-    // 给任意 Agent 接入 Computer Use：和 MCP 一样跨 Agent，放在主侧栏；它依赖 macOS 版 ChatGPT.app，其他平台不占侧栏位置（⌘K 仍能搜到说明）。
-    ...(computerUseSupported ? [{ key: "computerUse", route: "computerUse" as Route, label: "Computer Use", icon: MousePointerClick, match: ["computerUse" as Route] }] : []),
-    { key: "sessions", route: "sessions", label: t("会话"), icon: MessagesSquare, match: ["sessions"] },
-    { key: "usage", route: "gatewayUsage", label: t("用量"), icon: BarChart3, match: ["gatewayUsage", "requestLog"] },
     // 本地服务（原「聚合网关」一整组）只占一个入口，页内两个页签（服务与接入、路由）。
     { key: "localService", route: "gateway", label: t("本地服务"), icon: Waypoints, match: ["gatewaySettings", ...localServiceRoutes] },
   ];
@@ -455,7 +416,6 @@ export function AppSidebar({
 
       {/* 底部状态卡（对应 Cursor 的 Getting Started）：启动引导没完成时是它的进度卡；有新版本时是更新提示。
           网关状态不再单独占一张卡：有 Agent 接入时侧栏已经有「本地服务」一组，它的「总览」就是同一个入口。 */}
-      {setupSlotRef ? <div className="cx-side-setup" ref={setupSlotRef} /> : null}
       {pendingUpdateVersion ? (
         <button className="cx-side-card" onClick={onOpenUpdate} type="button">
           <span className="cx-side-card-title"><ArrowUp aria-hidden="true" />{pendingUpdateReady ? tf("新版本 {0} 已下载", [pendingUpdateVersion]) : pendingUpdateProgress !== null ? tf("正在下载新版本 {0}", [pendingUpdateVersion]) : tf("新版本 {0}", [pendingUpdateVersion])}</span>

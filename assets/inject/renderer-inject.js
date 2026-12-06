@@ -6495,7 +6495,6 @@
     sessionIndexRepairBusy: false,
     sessionIndexRepairMessage: "",
     sessionIndexRepairFailed: false,
-    sessionManagerMessage: "",
   };
 
   function renderCodexPlusServiceRow(title, description, control, attrs = "") {
@@ -6548,12 +6547,6 @@
     for (const warning of Array.isArray(report?.warnings) ? report.warnings : []) {
       rows.push(renderCodexPlusServiceRow("修复警告", String(warning), "", ' role="alert"'));
     }
-    rows.push(renderCodexPlusServiceRow(
-      "修复历史会话与移动会话目录",
-      "按供应商改写会话归属、把会话移到新的项目目录，在管理工具的「会话」页里操作；移动目录前要先完全退出 Codex。",
-      renderCodexPlusServiceStatus(state.sessionManagerMessage, true, 'data-codex-plus-session-manager-status="true"')
-        + `<button type="button" class="codex-plus-action-button" data-codex-plus-session-open-manager="true">在管理工具中打开</button>`,
-    ));
     return `
             <section class="codex-plus-settings-section" aria-label="会话维护" data-codex-plus-settings-catalog="section" data-codex-plus-service-section="session-maintenance">
               <h2 class="codex-plus-settings-section-title">会话维护</h2>
@@ -6612,18 +6605,6 @@
     }
   }
 
-  async function openCodexPlusSessionsInManager() {
-    const state = codexPlusServiceSettingsState;
-    let result;
-    try {
-      result = await postJson("/manager/open", { page: "sessions" });
-    } catch (error) {
-      result = { status: "failed", message: error?.message || String(error) };
-    }
-    state.sessionManagerMessage = result?.status === "ok" ? "" : (result?.message || "打开管理工具失败");
-    refreshCodexPlusServiceSection("session-maintenance");
-  }
-
   /** 清单分组后面接的服务配置节；只有「会话」组有「会话维护」。 */
   function renderCodexPlusServiceSettingsAfterGroup(groupId) {
     if (groupId !== "chat") return "";
@@ -6653,10 +6634,6 @@
   function handleCodexPlusServiceSettingsClick(target) {
     if (target?.closest?.("[data-codex-plus-session-repair]")) {
       void repairCodexPlusSessionIndex();
-      return true;
-    }
-    if (target?.closest?.("[data-codex-plus-session-open-manager]")) {
-      void openCodexPlusSessionsInManager();
       return true;
     }
     return false;
@@ -16588,15 +16565,7 @@
   function codexPlusRpcRejectNotice(reason) {
     try {
       if (typeof showToast !== "function") return;
-      const options = { type: "warn" };
-      if (String(reason).includes("Provider sync recovery is pending:")) {
-        options.actionLabel = "打开会话维护";
-        options.onAction = async () => {
-          const result = await postJson("/manager/open", { page: "sessions" });
-          if (result?.status !== "ok") throw new Error(result?.message || "打开管理器失败");
-        };
-      }
-      showToast(reason, options);
+      showToast(reason, { type: "warn" });
     } catch {}
   }
 

@@ -852,49 +852,6 @@ pub struct BackendSettings {
     // 默认开启：输入框上方的请求状态条（#2824），纯展示层；关掉后注入层停止轮询 /proxy-status。
     #[serde(rename = "codexAppProxyRequestStatus", default = "default_true")]
     pub codex_app_proxy_request_status: bool,
-    /// Codex++ Computer Use 的审批策略。
-    ///
-    /// - `auto`（默认）：代理就地放行，只留痕。适合信任调用方、只想少弹窗的场景。
-    /// - `claude`：把 Codex 原生的 elicitation 表单透传给客户端，由 Claude 侧审批。
-    ///
-    /// 取字符串而不是 bool：以后可能要加「按应用记忆」之类的第三档，
-    /// 用字符串能平滑扩，也不必再改一次 serde 形状。
-    #[serde(
-        rename = "computerUseApproval",
-        default = "default_computer_use_approval"
-    )]
-    pub computer_use_approval: String,
-    /// Computer Use 给客户端的操作方式：
-    /// - `tools`：原生 CU 的 10 个离散工具（直通 `SkyComputerUseClient mcp`）；
-    /// - `js`：`cua_repl` 的 `js` 工具，和 Codex 当前主要的 CU 路径一致。
-    ///
-    /// MCP 进程启动时读取，对之后新开的客户端会话生效。
-    #[serde(rename = "computerUseMode", default = "default_computer_use_mode")]
-    pub computer_use_mode: String,
-    /// Computer Use 操作后台应用时，在屏幕右上角显示目标窗口的悬浮预览（同 Codex 的画中画）。
-    #[serde(rename = "computerUsePip", default = "default_true")]
-    pub computer_use_pip: bool,
-    /// 目标 Computer Use 运行时包：
-    /// - `codex`（默认）：ChatGPT.app / Codex.app 自带的 Computer Use（`cua_repl` / `SkyComputerUseClient`）；
-    /// - `claude`：Claude Desktop 安装包（或独立提取目录）里的原生 Computer Use（`computer_use.node` + `claude-native-binding.node`）。
-    ///
-    /// MCP 进程启动时读取，对之后新开的客户端会话生效，无需重新接入客户端。
-    #[serde(
-        rename = "computerUsePackage",
-        default = "default_computer_use_package"
-    )]
-    pub computer_use_package: String,
-    /// 自定义 Claude Computer Use 包路径（`.app` 包路径，或已提取的 `.node` 所在目录）；为空时自动探测本机 Claude.app。
-    #[serde(rename = "computerUseClaudePath", default)]
-    pub computer_use_claude_path: String,
-    /// Claude Desktop Computer Use 的默认运行模式（与官方 Claude Desktop 一致）：
-    /// - `background`（默认）：后台应用级控制（`app_*` 工具，不抢焦点），需要全屏时模型可调 `request_full_control` 切换；
-    /// - `full_control`：默认直接开放全屏控制，同时保留全部 `app_*` 后台工具，可调 `release_full_control` 切回后台。
-    #[serde(
-        rename = "computerUseClaudeMode",
-        default = "default_computer_use_claude_mode"
-    )]
-    pub computer_use_claude_mode: String,
     #[serde(rename = "codexAppThreadIdBadge", default)]
     pub codex_app_thread_id_badge: bool,
     #[serde(rename = "codexAppConversationView", default)]
@@ -911,11 +868,6 @@ pub struct BackendSettings {
     /// Codex App 与 CLI 的本地代理响应信任上报用量，不改 usage；旧会话首次响应前仍可能使用原估算。默认关。
     #[serde(rename = "codexAppReportedUsageCompaction", default)]
     pub codex_app_reported_usage_compaction: bool,
-    /// 管理器的启动引导出现过没有（空 = 没出现过）。页面本地存储会丢（例如管理员身份启动时 WebView 数据目录不同），
-    /// 这里再留一个记号，启动时两处都看，向导不会每次都弹（#2902）。
-    /// 字段原来记的是使用模式（"codex" / "enhance" / "all"，已取消），旧值照样算出现过；现在只写 "all"。
-    #[serde(rename = "managerAgentFocus", default)]
-    pub manager_agent_focus: String,
     #[serde(rename = "codexAppCapacityAutoRetry", default)]
     pub codex_app_capacity_auto_retry: bool,
     #[serde(rename = "codexAppTurnRewind", default)]
@@ -1104,12 +1056,6 @@ impl Default for BackendSettings {
             codex_app_usage_status_line: true,
             usage_history_enabled: false,
             codex_app_proxy_request_status: true,
-            computer_use_approval: default_computer_use_approval(),
-            computer_use_mode: default_computer_use_mode(),
-            computer_use_pip: true,
-            computer_use_package: default_computer_use_package(),
-            computer_use_claude_path: String::new(),
-            computer_use_claude_mode: default_computer_use_claude_mode(),
             codex_app_thread_id_badge: false,
             codex_app_conversation_view: false,
             codex_app_thread_scroll_restore: true,
@@ -1117,7 +1063,6 @@ impl Default for BackendSettings {
             codex_app_native_menu_placement: true,
             codex_app_third_party_reasoning_collapse: false,
             codex_app_reported_usage_compaction: false,
-            manager_agent_focus: String::new(),
             codex_app_capacity_auto_retry: false,
             codex_app_turn_rewind: false,
             weixin_connect_enabled: false,
@@ -1395,42 +1340,6 @@ impl BackendSettings {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 pub fn default_true() -> bool {
     true
 }
@@ -1445,28 +1354,6 @@ fn default_session_index_repair_enabled() -> bool {
 /// 「疑似有人在用」的默认策略：先不动，等空闲或用户手动触发。
 pub fn default_auto_takeover_when_active() -> String {
     crate::auto_takeover::ActivePolicy::Defer.as_str().to_string()
-}
-
-/// Computer Use 审批默认放行：与既有行为一致，升级不改变已有用户的使用方式。
-pub fn default_computer_use_approval() -> String {
-    "auto".to_string()
-}
-
-
-
-
-pub fn default_computer_use_mode() -> String {
-    "js".to_string()
-}
-
-/// Computer Use 默认使用 Codex（ChatGPT.app）运行时，保持既有用户行为不变。
-pub fn default_computer_use_package() -> String {
-    "codex".to_string()
-}
-
-/// Claude Desktop Computer Use 默认以「后台控制」启动，和官方 Claude Desktop 一致。
-pub fn default_computer_use_claude_mode() -> String {
-    "background".to_string()
 }
 
 pub fn default_relay_base_url() -> String {
@@ -1616,19 +1503,6 @@ pub fn is_default_single_profile(profiles: &[RelayProfile]) -> bool {
 pub fn default_aggregate_member_weight() -> u32 {
     1
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 // 兼容直接写入 JSON 对象的配置；保存时仍使用原有文本形态。
 // 对象里直接写数字的（`{"model-a": 500000}`）转成文本形态里的字符串：窗口、压缩百分比这两张表
@@ -2351,11 +2225,6 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
     merge_bool_setting(target, source, "codexAppNativeMenuPlacement");
     merge_bool_setting(target, source, "codexAppThirdPartyReasoningCollapse");
     merge_bool_setting(target, source, "codexAppReportedUsageCompaction");
-    if let Some(value @ ("" | "codex" | "enhance" | "all")) =
-        source.get("managerAgentFocus").and_then(Value::as_str)
-    {
-        target.insert("managerAgentFocus".to_string(), Value::String(value.to_string()));
-    }
     merge_bool_setting(target, source, "codexAppCapacityAutoRetry");
     merge_bool_setting(target, source, "codexAppTurnRewind");
     merge_bool_setting(target, source, "weixinConnectEnabled");
@@ -3198,11 +3067,6 @@ mod tests {
             .keep()
     }
 
-
-
-
-
-
     #[test]
     fn atomic_write_replaces_existing_file_and_removes_temp_file() {
         let dir = temp_dir();
@@ -3241,9 +3105,6 @@ mod tests {
         assert!(settings.weixin_connect_project_id.is_empty());
         assert_eq!(settings.weixin_connect_sandbox, "read-only");
     }
-
-
-
 
     /// issue #2846：老 settings.json 没有 sessionIndexRepairEnabled 字段，
     /// 反序列化时必须补成 true（修复索引默认开），不能因为缺字段跟着 provider sync 一起被关。
@@ -4035,7 +3896,6 @@ experimental_bearer_token = "sk-existing""#
         );
     }
 
-
     #[test]
     fn settings_store_save_load_roundtrip_preserves_aggregate_relay_settings() {
         let dir = temp_dir();
@@ -4133,23 +3993,6 @@ experimental_bearer_token = "sk-existing""#
     }
 
     #[test]
-    fn settings_store_update_persists_manager_agent_focus() {
-        // #2902：记号存进设置文件，只认已知的三个值（沿用旧的使用模式取值）。
-        let dir = temp_dir();
-        let store = SettingsStore::new(dir.join("settings.json"));
-        store.save(&BackendSettings::default()).unwrap();
-        assert_eq!(store.load().unwrap().manager_agent_focus, "");
-
-        let updated = store.update(json!({ "managerAgentFocus": "enhance" })).unwrap();
-        assert_eq!(updated.manager_agent_focus, "enhance");
-        assert_eq!(store.load().unwrap().manager_agent_focus, "enhance");
-
-        let ignored = store.update(json!({ "managerAgentFocus": "bogus" })).unwrap();
-        assert_eq!(ignored.manager_agent_focus, "enhance", "未知值不覆盖");
-    }
-
-
-    #[test]
     fn settings_store_update_only_mutates_present_known_fields() {
         let dir = temp_dir();
         let store = SettingsStore::new(dir.join("settings.json"));
@@ -4193,12 +4036,6 @@ experimental_bearer_token = "sk-existing""#
         );
         assert_eq!(store.load().unwrap(), updated);
     }
-
-
-
-
-
-
 
     #[test]
     fn settings_store_update_persists_weixin_connect_settings() {
@@ -4358,7 +4195,6 @@ experimental_bearer_token = "sk-existing""#
         let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert!(saved.get("launchMode").is_none());
     }
-
 
     #[test]
     fn settings_store_update_persists_relay_profiles_and_active_profile() {
@@ -4934,7 +4770,6 @@ experimental_bearer_token = "sk-existing""#
         assert!(reloaded.codex_app_auto_takeover);
         assert_eq!(reloaded.codex_app_auto_takeover_when_active, "immediate");
     }
-
 
     #[test]
     fn turn_rewind_is_opt_in_and_round_trips_through_settings_file() {

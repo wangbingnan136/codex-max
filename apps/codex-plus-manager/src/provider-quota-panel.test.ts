@@ -63,7 +63,7 @@ test("原有账号详情显示剩余比例和具体重置日期，未知 Credit 
   assert.equal(elements(tree).find(e => e.props?.role === "progressbar")!.props["aria-valuenow"], undefined);
 });
 
-test("供应商详情按实际时长显示窗口，用量页日历由账号卡片挂载", () => {
+test("供应商详情按实际时长显示窗口", () => {
   const entry = account();
   entry.quota!.windows = [
     { windowMinutes: 180, usedPercent: 20, resetsAtMs: null },
@@ -74,10 +74,7 @@ test("供应商详情按实际时长显示窗口，用量页日历由账号卡�
   assert.match(text(tree), /2 天/);
   assert.doesNotMatch(text(tree), /5 小时|每周/);
   const providers = readFileSync(new URL("./GatewayProviders.tsx", import.meta.url), "utf8");
-  const usage = readFileSync(new URL("./GatewayUsage.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(providers, /QuotaCards|QuotaCalendar|ProviderQuotaTimeline/);
-  assert.match(usage, /<QuotaCards entries=\{quotas\}/);
-  assert.doesNotMatch(usage, /QuotaCalendar/);
   const panel = readFileSync(new URL("./ProviderQuotaPanel.tsx", import.meta.url), "utf8");
   assert.match(panel, /<QuotaCalendar\s[^>]+entry=\{entry\}\s+minutes=\{calendarWindow.minutes\}/);
 });

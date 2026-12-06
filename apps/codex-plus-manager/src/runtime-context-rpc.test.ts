@@ -136,19 +136,12 @@ function turnFrame(hostId: string | undefined = "local"): Frame {
 }
 
 describe("runtime context through host RPC", () => {
-  it("opens session maintenance from the pending journal notice only when clicked", async () => {
+  it("rejection notices are plain warnings without a manager action", () => {
     const notices: any[] = [];
-    const requests: any[] = [];
     const notify = new Function("window", "showToast", "postJson", `${source}\nreturn codexPlusRpcRejectNotice;`)(
-      {}, (_message: string, options: any) => notices.push(options),
-      (route: string, payload: any) => { requests.push({ route, payload }); return { status: "ok" }; });
-    notify("普通错误");
-    assert.equal(notices[0].onAction, undefined);
+      {}, (_message: string, options: any) => notices.push(options), () => ({ status: "ok" }));
     notify("Provider sync recovery is pending: fixture");
-    assert.equal(notices[1].actionLabel, "打开会话维护");
-    assert.deepEqual(requests, []);
-    await notices[1].onAction();
-    assert.deepEqual(requests, [{ route: "/manager/open", payload: { page: "sessions" } }]);
+    assert.deepEqual(notices, [{ type: "warn" }]);
   });
   it("passes the original frame through when the gateway client cannot be found", async () => {
     const env = runtime();

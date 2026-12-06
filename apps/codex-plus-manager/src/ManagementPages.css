@@ -1,4 +1,4 @@
-.mg-page{display:flex;flex:1;min-height:0;flex-direction:column;color:hsl(var(--foreground));background:hsl(var(--background))}.mg-button,.mg-icon-button{font:inherit;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid hsl(var(--border));background:transparent;color:hsl(var(--foreground));border-radius:7px;height:30px;padding:0 10px;cursor:pointer}.mg-button:hover,.mg-icon-button:hover{background:hsl(var(--accent))}.mg-button:disabled,.mg-icon-button:disabled{opacity:.45;cursor:not-allowed}.mg-primary{background:hsl(var(--primary));color:hsl(var(--primary-foreground));border-color:hsl(var(--primary))}.mg-icon-button{width:30px;padding:0;border-color:transparent}.mg-menu-wrap{position:relative}.mg-menu{position:absolute;right:0;top:34px;z-index:30;min-width:180px;padding:5px;background:hsl(var(--popover));border:1px solid hsl(var(--border));border-radius:8px;box-shadow:var(--shadow-lg)}.mg-menu button{display:block;width:100%;padding:7px;border:0;background:transparent;text-align:left;color:inherit;font:inherit;border-radius:5px}.mg-menu button:hover{background:hsl(var(--accent))}.mg-search{height:30px;min-width:220px;width:300px;display:flex;align-items:center;gap:7px;border:1px solid hsl(var(--input));border-radius:7px;padding:0 8px;color:hsl(var(--muted-foreground))}.mg-search input{min-width:0;flex:1;border:0;outline:0;background:transparent;color:inherit;font:inherit}.mg-content{display:flex;min-height:0;flex:1;flex-direction:column;padding:0 22px 18px;overflow:auto}.mg-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:3px}.mg-drawer-backdrop{position:fixed;inset:0;z-index:50;background:hsl(226 30% 4%/.48);display:flex;justify-content:flex-end}.mg-drawer{height:100%;width:min(560px,100vw);background:hsl(var(--background));border-left:1px solid hsl(var(--border));box-shadow:var(--shadow-xl);display:flex;flex-direction:column}.mg-drawer>header{height:56px;min-height:56px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid hsl(var(--border))}.mg-drawer h2{font-size:16px;margin:0}.mg-drawer-body{padding:18px;overflow:auto;display:flex;flex-direction:column;gap:14px}.mg-drawer>footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid hsl(var(--border))}.mg-field{display:flex;flex-direction:column;gap:6px;color:hsl(var(--muted-foreground));font-size:12px}.mg-field>span{font-weight:600;color:hsl(var(--foreground))}.mg-field input,.mg-field textarea,.mg-field select{font:inherit;color:hsl(var(--foreground));background:hsl(var(--input)/.35);border:1px solid hsl(var(--input));border-radius:6px;padding:7px 9px;outline:0}.mg-code{font-family:var(--font-mono,monospace);font-size:12px;line-height:1.55;resize:vertical}.mg-tabs,.mg-segmented{display:flex;align-items:center;gap:2px;padding:3px;background:hsl(var(--muted));border-radius:7px;width:max-content}.mg-tabs button,.mg-segmented button{border:0;background:transparent;color:hsl(var(--muted-foreground));border-radius:5px;padding:5px 10px;font:inherit}.mg-tabs button[data-active=true],.mg-segmented button[data-active=true]{background:hsl(var(--card));color:hsl(var(--foreground))}.mg-skill-name{min-width:0;display:flex;align-items:center;gap:7px;flex-wrap:wrap}.mg-skill-name strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.012em}.mg-skill-name code{font-size:11px;color:hsl(var(--muted-foreground))}.mg-skill-name small{flex-basis:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:hsl(var(--muted-foreground))}.mg-switch{width:32px;height:18px;border:0;border-radius:999px;background:hsl(var(--switch-track));padding:2px}.mg-switch span{display:block;width:14px;height:14px;border-radius:50%;background:hsl(var(--switch-thumb));transition:transform .16s}.mg-switch.is-on{background:hsl(var(--primary))}.mg-switch.is-on span{transform:translateX(14px)}.mg-chevron-collapsed{transform:rotate(-90deg)}.mg-detail{display:grid;grid-template-columns:100px minmax(0,1fr);gap:10px;margin:0;font-size:12px}.mg-detail dt{color:hsl(var(--muted-foreground))}.mg-detail dd{margin:0;overflow-wrap:anywhere}.mg-notice{padding:10px;border:1px solid hsl(var(--border));border-radius:7px}.mg-warning{color:hsl(var(--status-warning))}.mg-check-line{display:flex;align-items:center;gap:7px}
+.mg-page{display:flex;flex:1;min-height:0;flex-direction:column;color:hsl(var(--foreground));background:hsl(var(--background))}.mg-button,.mg-icon-button{font:inherit;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid hsl(var(--border));background:transparent;color:hsl(var(--foreground));border-radius:7px;height:30px;padding:0 10px;cursor:pointer}.mg-button:hover,.mg-icon-button:hover{background:hsl(var(--accent))}.mg-button:disabled,.mg-icon-button:disabled{opacity:.45;cursor:not-allowed}.mg-primary{background:hsl(var(--primary));color:hsl(var(--primary-foreground));border-color:hsl(var(--primary))}.mg-icon-button{width:30px;padding:0;border-color:transparent}.mg-menu-wrap{position:relative}.mg-menu{position:absolute;right:0;top:34px;z-index:30;min-width:180px;padding:5px;background:hsl(var(--popover));border:1px solid hsl(var(--border));border-radius:8px;box-shadow:var(--shadow-lg)}.mg-menu button{display:block;width:100%;padding:7px;border:0;background:transparent;text-align:left;color:inherit;font:inherit;border-radius:5px}.mg-menu button:hover{background:hsl(var(--accent))}.mg-search{height:30px;min-width:220px;width:300px;display:flex;align-items:center;gap:7px;border:1px solid hsl(var(--input));border-radius:7px;padding:0 8px;color:hsl(var(--muted-foreground))}.mg-search input{min-width:0;flex:1;border:0;outline:0;background:transparent;color:inherit;font:inherit}.mg-content{display:flex;min-height:0;flex:1;flex-direction:column;padding:0 22px 18px;overflow:auto}.mg-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:3px}.mg-drawer-backdrop{position:fixed;inset:0;z-index:50;background:hsl(226 30% 4%/.48);display:flex;justify-content:flex-end}.mg-drawer{height:100%;width:min(560px,100vw);background:hsl(var(--background));border-left:1px solid hsl(var(--border));box-shadow:var(--shadow-xl);display:flex;flex-direction:column}.mg-drawer>header{height:56px;min-height:56px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid hsl(var(--border))}.mg-drawer h2{font-size:16px;margin:0}.mg-drawer-body{padding:18px;overflow:auto;display:flex;flex-direction:column;gap:14px}.mg-drawer>footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid hsl(var(--border))}.mg-field{display:flex;flex-direction:column;gap:6px;color:hsl(var(--muted-foreground));font-size:12px}.mg-field>span{font-weight:600;color:hsl(var(--foreground))}.mg-field input,.mg-field textarea,.mg-field select{font:inherit;color:hsl(var(--foreground));background:hsl(var(--input)/.35);border:1px solid hsl(var(--input));border-radius:6px;padding:7px 9px;outline:0}.mg-code{font-family:var(--font-mono,monospace);font-size:12px;line-height:1.55;resize:vertical}.mg-tabs,.mg-segmented{display:flex;align-items:center;gap:2px;padding:3px;background:hsl(var(--muted));border-radius:7px;width:max-content}.mg-tabs button,.mg-segmented button{border:0;background:transparent;color:hsl(var(--muted-foreground));border-radius:5px;padding:5px 10px;font:inherit}.mg-tabs button[data-active=true],.mg-segmented button[data-active=true]{background:hsl(var(--card));color:hsl(var(--foreground))}.mg-switch{width:32px;height:18px;border:0;border-radius:999px;background:hsl(var(--switch-track));padding:2px}.mg-switch span{display:block;width:14px;height:14px;border-radius:50%;background:hsl(var(--switch-thumb));transition:transform .16s}.mg-switch.is-on{background:hsl(var(--primary))}.mg-switch.is-on span{transform:translateX(14px)}.mg-chevron-collapsed{transform:rotate(-90deg)}.mg-detail{display:grid;grid-template-columns:100px minmax(0,1fr);gap:10px;margin:0;font-size:12px}.mg-detail dt{color:hsl(var(--muted-foreground))}.mg-detail dd{margin:0;overflow-wrap:anywhere}.mg-notice{padding:10px;border:1px solid hsl(var(--border));border-radius:7px}.mg-warning{color:hsl(var(--status-warning))}.mg-check-line{display:flex;align-items:center;gap:7px}
 
 /* Codex++ 自有视觉层：沿用管理页信息架构，但避免与参考产品的中性平面样式重合。 */
 .mg-page{background:radial-gradient(900px 360px at 90% -10%,hsl(var(--brand-accent)/.12),transparent 62%),hsl(var(--background))}.mg-button,.mg-icon-button{border-radius:9px}.mg-primary{background:linear-gradient(135deg,hsl(var(--brand-accent)),hsl(var(--brand-accent-2)));border-color:transparent;box-shadow:0 5px 16px hsl(var(--brand-accent)/.22)}.mg-search{width:340px;min-width:240px;border-radius:10px;background:hsl(var(--surface-sunken)/.38)}.mg-switch.is-on{background:linear-gradient(90deg,hsl(var(--brand-accent)),hsl(var(--brand-accent-2)))}.mg-segmented,.mg-tabs{border:1px solid hsl(var(--brand-accent)/.18);background:hsl(var(--brand-accent)/.06);border-radius:10px}.mg-segmented button[data-active="true"],.mg-tabs button[data-active="true"]{color:hsl(var(--brand-accent));box-shadow:0 2px 10px hsl(var(--brand-accent)/.14)}.mg-drawer{width:min(600px,100vw);background:hsl(var(--surface-raised))}.mg-drawer>header{height:64px;min-height:64px;background:linear-gradient(90deg,hsl(var(--brand-accent)/.08),transparent 72%)}.mg-drawer h2{letter-spacing:-.02em}@media (max-width:760px){.mg-content{padding-inline:16px}.mg-search{width:100%}}
@@ -14,10 +14,7 @@
 .mg-repo-row{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid hsl(var(--border))}.mg-repo-row>div{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}.mg-repo-row small{color:hsl(var(--muted-foreground));font-size:11px}.mg-repo-row:last-child{border-bottom:0}
 
 /* Skills: fixed two-line rows, with status split into toggle and state. */
-.mg-skill-name{min-width:0;width:100%;height:48px;display:flex;flex-direction:column;flex-wrap:nowrap;align-items:flex-start;justify-content:center;gap:3px;border:0;background:transparent;color:inherit;text-align:left;overflow:hidden;cursor:pointer}
-.mg-skill-name strong,.mg-skill-name small{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mg-skill-name strong{width:100%;flex:0 0 auto;line-height:20px}
-.mg-skill-name small{width:100%;flex:0 0 auto;font-size:11px;line-height:16px;color:hsl(var(--muted-foreground))}
+
 .mg-repo-manager{border:1px solid hsl(var(--border));border-radius:9px;overflow:hidden;background:hsl(var(--card))}
 .mg-repo-manager-head{display:flex;align-items:center;justify-content:space-between;padding:11px 13px;background:hsl(var(--muted));font-size:12px}
 .mg-repo-manager-head span{color:hsl(var(--muted-foreground))}
@@ -30,28 +27,9 @@
 .mg-muted{margin:0;color:hsl(var(--muted-foreground));font-size:11px}
 .mg-form-error{margin:0;color:hsl(var(--status-warning));font-size:12px}
 .mg-link-button{display:inline-flex;align-items:center;gap:5px;padding:0;border:0;background:transparent;color:hsl(var(--brand-accent));font:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}
-.mg-skills-page .mg-drawer h2{min-width:0;overflow-wrap:anywhere;letter-spacing:0}
-.mg-skills-page .mg-drawer>header{height:auto;min-height:64px;gap:12px;padding-block:12px}
-.mg-skills-page .mg-drawer>header>.mg-icon-button{flex-shrink:0}
-.mg-skill-detail{display:flex;flex-direction:column;gap:10px;min-width:0}
-.mg-skill-detail>.mg-notice{margin:0;padding:8px 10px}
-.mg-skill-detail .mg-detail{grid-template-columns:100px minmax(0,1fr);gap:6px 12px;line-height:1.45}
-.mg-skill-detail .mg-link-button{max-width:100%;min-width:0}
-.mg-skill-detail .mg-row-actions{justify-content:flex-start;flex-wrap:wrap;gap:6px;margin-top:4px}
-.mg-skill-detail>section h3{margin:0 0 6px;font-size:13px}
-.mg-skill-detail .mg-source-row{grid-template-columns:minmax(0,1fr);gap:4px;padding:7px 0}
-.mg-skill-detail .mg-source-row>div:first-child{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;min-width:0}
-.mg-skill-detail .mg-source-row strong{overflow-wrap:anywhere}
-.mg-skill-detail .mg-source-row small{margin-top:2px}
+
 @media (max-width:680px){.mg-form-grid{grid-template-columns:1fr}}
-/* Skills 页的颜色、按钮和表格与 MCP 页共用；这里只保留仓库抽屉自己的分隔线和强调色。 */
-.mg-skills-page {
-  --mg-divider: color-mix(in srgb, hsl(var(--border)), hsl(var(--foreground)) 17%);
-  --mg-accent-ink: color-mix(in srgb, hsl(var(--brand-accent)), hsl(var(--foreground)) 28%);
-}
-.mg-skills-page :is(.mg-drawer,.mg-drawer>header,.mg-drawer>footer) { border-color:var(--mg-divider); }
-.mg-skills-page :is(button,input):focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:2px; }
-.mg-skills-page .mg-link-button { color:var(--mg-accent-ink); }
+
 /* 居中弹窗（ManagementDrawer 的 modal）：四周留白，避开左上角的红绿灯。 */
 .mg-drawer-backdrop.mg-modal-backdrop { justify-content:center; align-items:center; padding:40px 32px 32px; background:hsl(var(--shadow-color)/.55); backdrop-filter:blur(4px) saturate(130%); }
 .mg-drawer.mg-modal { width:min(640px,100%); height:auto; max-height:100%; border:1px solid hsl(var(--input)); border-radius:14px; box-shadow:var(--shadow-xl); overflow:hidden; animation:modal-rise 180ms var(--motion-ease); }
@@ -68,13 +46,7 @@
 @media (prefers-reduced-motion:reduce) { .mg-drawer.mg-modal { animation:none; } }
 /* MCP 编辑弹窗：短字段并排，检查按钮跟在命令输入框后面。 */
 .mg-modal-form>.mg-drawer-body { padding:18px 20px 20px; gap:16px; }
-.mg-mcp-head { display:flex; align-items:flex-start; gap:12px; }
-.mg-mcp-head>.mg-field { flex:1; min-width:0; }
-.mg-mcp-head>.mg-tabs { flex-shrink:0; margin-top:21px; }
-.mg-mcp-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-.mg-mcp-row.mg-mcp-transport { grid-template-columns:160px minmax(0,1fr); }
-.mg-mcp-row>.mg-field { min-width:0; }
-.mg-mcp-transport .app-select-trigger { min-height:34px; height:34px; }
+
 .mg-input-action { display:flex; gap:8px; }
 .mg-input-action>input { flex:1; min-width:0; }
 .mg-input-action>.mg-button { flex-shrink:0; height:auto; }
@@ -86,7 +58,7 @@
 .mg-modal-form .mg-write-to { display:flex; align-items:center; gap:10px 16px; padding:12px 14px; border:1px solid hsl(var(--border)); border-radius:10px; background:hsl(var(--surface-sunken)/.4); font-size:12px; }
 .mg-modal-form .mg-write-to>span { font-weight:600; }
 .mg-modal-form .mg-write-to small { font-size:11px; }
-@media (max-width:620px) { .mg-mcp-row,.mg-mcp-row.mg-mcp-transport { grid-template-columns:minmax(0,1fr); } }
+
 @media (max-width:760px) { .mg-drawer-backdrop.mg-modal-backdrop { padding:36px 12px 12px; } }
 .mg-repo-workspace { display:grid; grid-template-columns:340px minmax(0,1fr); grid-template-rows:minmax(0,1fr); flex:1; min-height:0; }
 .mg-repo-workspace[data-editing=true] { grid-template-rows:minmax(0,1fr) auto; }
@@ -120,8 +92,7 @@
 .mg-repo-results>.mg-muted { padding-block:20px; }
 .mg-repo-skill { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:16px; height:64px; min-height:64px; box-sizing:border-box; border-bottom:1px solid var(--mg-divider); }
 .mg-repo-skill:hover { background:hsl(var(--brand-accent)/.035); }
-.mg-repo-skill .mg-skill-name { min-width:0; padding:0 6px; }
-.mg-repo-skill .mg-skill-name strong { font-size:13px; font-weight:550; }
+
 .mg-repo-skill-actions { display:grid; grid-template-columns:64px 76px; align-items:center; gap:8px; padding-right:6px; }
 .mg-repo-skill-actions .mg-button { width:100%; margin:0; padding-inline:8px; border-radius:7px; }
 .mg-repo-install-slot { min-width:0; min-height:32px; display:flex; align-items:center; }
@@ -169,8 +140,6 @@
   .mg-repo-form-footer .mg-row-actions { gap:5px; }
 }
 
-.mg-skill-group { display:flex; flex-direction:column; gap:0; margin-bottom:12px; }
-
 /* 会话管理以列表为主；覆盖共享管理页的外框，避免宽度再叠加左右 margin。 */
 .screen.management-screen > .mg-session-page {
   width:100%;
@@ -182,7 +151,7 @@
 }
 .mg-session-page :is(.mg-button,.mg-icon-button) { height:32px; white-space:nowrap; border-radius:7px; font-size:12px; box-shadow:none; }
 .mg-session-page :is(button,input):focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:2px; }
-.mg-session-page > .session-maintenance { flex-shrink:0; margin-bottom:14px; border-top:0; }
+
 .mg-session-selected-count { margin-right:4px; font-size:12px; color:hsl(var(--foreground)); white-space:nowrap; }
 /* 删除这类不可逆操作的按钮：红色描边浅底，不用品牌渐变。 */
 .mg-danger-button { color:hsl(var(--destructive)); border-color:hsl(var(--destructive)/.3); background:hsl(var(--destructive)/.07); }
@@ -192,16 +161,9 @@
 .mg-target-list { display:flex; flex-wrap:wrap; gap:6px 16px; }
 .mg-target-list .hub-agent-glyph { width:14px; height:14px; }
 
-
 /* Skills 与 MCP 共用 .mg-agent-matrix：名称 | 来源 | 每个 Agent 一列勾选 | 操作；分组标题是表格里的一行 */
-.mg-skills-page { min-width:0; }
+
 .mg-menu .mg-menu-label { padding:6px 7px 3px; font-size:11px; color:hsl(var(--muted-foreground)); }
 .mg-menu .mg-menu-sep { height:1px; margin:4px 6px; background:hsl(var(--border)); }
 .mg-menu button[aria-checked="true"]::after { content:"✓"; float:right; color:hsl(var(--brand-accent)); }
-/* 多 Agent 表头（MCP / Skills）：Agent 列是图标 + 名字 + 数量三行，比普通表头高，上下留出边距 */
-.mg-skill-file-times { position:relative; margin-top:6px; font-size:12px; }
-.mg-skill-file-times summary { min-height:26px; padding-right:32px; line-height:26px; cursor:pointer; color:hsl(var(--muted-foreground)); }
-.mg-skill-file-times>button.mg-icon-button { position:absolute; top:0; right:0; width:26px; height:26px; }
-.mg-skill-file-times ul { display:grid; gap:4px; max-height:220px; margin:6px 0; padding:0; overflow:auto; list-style:none; }
-.mg-skill-file-times li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 12px; overflow-wrap:anywhere; }
-.mg-skill-file-times time { white-space:nowrap; color:hsl(var(--muted-foreground)); }
+

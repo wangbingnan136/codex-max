@@ -3179,16 +3179,6 @@ fn load_gateway_usage_blocking(
     }
 }
 
-/// 清空用量统计（请求日志不受影响）。
-#[tauri::command]
-pub fn clear_gateway_usage() -> CommandResult<Option<GatewayPayload>> {
-    respond(
-        "用量统计已清空。",
-        "清空用量失败",
-        codex_plus_core::gateway::usage::UsageStore::default().clear(),
-    )
-}
-
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayBalances {
@@ -3238,119 +3228,6 @@ pub async fn load_gateway_balances() -> CommandResult<GatewayBalances> {
     let gateway = GatewayStore::default().load().unwrap_or_default();
     let balances = codex_plus_core::gateway::balance::fetch_balances(&gateway).await;
     ok("余额已刷新。", GatewayBalances { balances })
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentSessions {
-    pub sessions: Vec<codex_plus_core::gateway::sessions::AgentSession>,
-}
-
-/// Claude Code（含 Claude Desktop 里的）/ Grok 的本地会话（Codex 的会话走 `list_local_sessions`）。
-#[tauri::command]
-pub async fn list_agent_sessions(agent: String) -> CommandResult<AgentSessions> {
-    let sessions = tauri::async_runtime::spawn_blocking(move || {
-        use codex_plus_core::gateway::sessions;
-        match agent.as_str() {
-            "claude" => sessions::list_claude_sessions_with_desktop(
-                &ClaudeContext::default_paths().claude_home,
-                &sessions::claude_desktop_data_dirs(),
-                300,
-            ),
-            "grok" => sessions::list_grok_sessions(
-                &codex_plus_core::grok_config::default_grok_home_dir(),
-                300,
-            ),
-            _ => Vec::new(),
-        }
-    })
-    .await
-    .unwrap_or_default();
-    ok("会话已加载。", AgentSessions { sessions })
-}
-
-/// 删掉的会话移到了哪里。CommandResult 会把 payload 摊平，只能是结构体，不能是字符串。
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DeletedSession {
-    pub trash_path: Option<String>,
-}
-
-/// 删除 Claude Code（含 Claude Desktop 里的）/ Grok 的一个本地会话：移进废纸篓，可以找回。Codex 的会话走 `delete_local_session`。
-#[tauri::command]
-pub async fn delete_agent_session(agent: String, id: String) -> CommandResult<DeletedSession> {
-    // 移动文件、检查 Desktop 进程都是阻塞操作，放到后台线程。
-    tauri::async_runtime::spawn_blocking(move || delete_agent_session_blocking(agent, id))
-        .await
-        .unwrap_or_else(|error| {
-            failed(&format!("删除失败：{error}"), DeletedSession::default())
-        })
-}
-
-fn delete_agent_session_blocking(agent: String, id: String) -> CommandResult<DeletedSession> {
-    use codex_plus_core::gateway::sessions;
-    let trash = sessions::default_trash_dir();
-    let desktop = agent == "claude" && id.starts_with("local_");
-    let result = match agent.as_str() {
-        // Desktop 运行时内存里还有这个会话，删了记录也可能被它写回来，所以要求先退出。
-        "claude" if desktop => {
-            if codex_plus_core::computer_use::claude_desktop_running() {
-                Err(anyhow::anyhow!(
-                    "Claude Desktop 正在运行。请在 Desktop 里删除这个会话，或退出 Desktop 后再删"
-                ))
-            } else {
-                sessions::delete_claude_desktop_session(
-                    &ClaudeContext::default_paths().claude_home,
-                    &sessions::claude_desktop_data_dirs(),
-                    &id,
-                    &trash,
-                )
-            }
-        }
-        "claude" => sessions::delete_claude_session(
-            &ClaudeContext::default_paths().claude_home,
-            &id,
-            &trash,
-        ),
-        "grok" => sessions::delete_grok_session(
-            &codex_plus_core::grok_config::default_grok_home_dir(),
-            &id,
-            &trash,
-        ),
-        other => Err(anyhow::anyhow!("{other} 的会话不在这里删除")),
-    };
-    match result {
-        Ok(path) => ok(
-            if desktop {
-                "已从 Claude Desktop 删除，会话记录和对话文件移到了废纸篓。"
-            } else {
-                "会话已移到废纸篓，需要时可以从废纸篓找回。"
-            },
-            DeletedSession {
-                trash_path: Some(path.display().to_string()),
-            },
-        ),
-        Err(error) => failed(&format!("删除失败：{error:#}"), DeletedSession::default()),
-    }
-}
-
-/// 在终端里继续一个会话（执行 Agent 自己的恢复命令）。
-#[tauri::command]
-pub fn resume_agent_session(
-    agent: String,
-    id: String,
-    cwd: String,
-) -> CommandResult<Option<GatewayPayload>> {
-    let result = (|| {
-        use codex_plus_core::gateway::sessions;
-        let command = sessions::resume_command(&agent, &id)?;
-        let scratch = codex_plus_core::paths::default_app_state_dir().join("tmp");
-        sessions::open_in_terminal(&cwd, &command, &scratch)
-    })();
-    match result {
-        Ok(()) => ok("已在终端里打开。", None),
-        Err(error) => failed(&format!("打开失败：{error:#}"), None),
-    }
 }
 
 /// 最近一次打开的登录页地址：登录提示条上「复制登录链接」读它，方便用无痕窗口或别的浏览器打开（#2823）。
@@ -3999,7 +3876,6 @@ mod disconnect_preview_tests {
         assert!(value.get("preview").is_some());
     }
 }
-
 
 #[tauri::command]
 pub async fn load_gateway_quota_history(

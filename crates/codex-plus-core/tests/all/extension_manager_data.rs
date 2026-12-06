@@ -10,7 +10,6 @@ use codex_plus_core::{
         store::{GatewayGroup, GatewayProvider, GatewaySettings, GatewayStore, GroupMember},
     },
     settings::RelayProfile,
-    skills::{SkillEntry, SkillsManager},
     user_scripts::{MANAGER_DATA_SOURCES, UserScriptManager},
 };
 use serde_json::{Value, json};
@@ -225,90 +224,6 @@ fn quota_view_distinguishes_missing_cache_from_zero_usage() {
 }
 
 #[test]
-fn skills_view_excludes_paths_descriptions_and_uninstalled_entries() {
-    let entry = SkillEntry {
-        id: "skill".into(),
-        instance_key: "skill".into(),
-        conflict_kind: None,
-        safe_disable_agents: Vec::new(),
-        safe_toggle_agents: Vec::new(),
-        name: "Skill".into(),
-        description: "SECRET_DESCRIPTION".into(),
-        repo_key: "SECRET_REPO".into(),
-        repo_path: "SECRET_PATH".into(),
-        display_group_repo_key: Some("SECRET_GROUP".into()),
-        installed: true,
-        enabled: true,
-        bundled: false,
-        content_hash: "hash".into(),
-        remote_hash: "SECRET_REMOTE_HASH".into(),
-        update_available: false,
-        agents: vec!["codex".into()],
-        managed: true,
-        managed_source_dir: Some("SECRET_SOURCE".into()),
-        managed_source_status: None,
-        managed_source_error: None,
-        locations: Vec::new(),
-        conflict: None,
-        original_dir: Some("SECRET_ORIGINAL_PATH".into()),
-        install_channel: "SECRET_CHANNEL".into(),
-        ..Default::default()
-    };
-    let mut remote = entry.clone();
-    remote.installed = false;
-    let view = public::installed_skills(&[entry, remote]);
-    assert_eq!(view["skills"].as_array().unwrap().len(), 1);
-    keys(
-        &view["skills"][0],
-        &[
-            "id",
-            "name",
-            "enabled",
-            "bundled",
-            "managed",
-            "agents",
-            "contentHash",
-        ],
-    );
-    assert!(!view.to_string().contains("SECRET"));
-}
-
-#[test]
-fn public_skills_follow_shared_native_enable_rules() {
-    let temp = tempfile::tempdir().unwrap();
-    let shared = temp.path().join("shared");
-    let manager = SkillsManager::new(
-        temp.path().join("library"), temp.path().join("backups"),
-        temp.path().join("state.json"), temp.path().join("codex"),
-    ).with_shared_skills_dir(&shared);
-    fs::create_dir_all(shared.join("example")).unwrap();
-    fs::write(shared.join("example/SKILL.md"), "---\nname: example\n---\n").unwrap();
-    assert_eq!(public::installed_skills(&manager.try_local_inventory().unwrap())["skills"][0]["enabled"], true);
-    manager.set_enabled_for("codex", "example", false).unwrap();
-    assert_eq!(public::installed_skills(&manager.try_local_inventory().unwrap())["skills"][0]["enabled"], false);
-    manager.set_enabled_for("codex", "example", true).unwrap();
-    assert_eq!(public::installed_skills(&manager.try_local_inventory().unwrap())["skills"][0]["enabled"], true);
-}
-
-#[test]
-fn public_skills_distinguish_unknown_from_disabled() {
-    let temp = tempfile::tempdir().unwrap();
-    let shared = temp.path().join("shared");
-    let codex = temp.path().join("codex");
-    let manager = SkillsManager::new(
-        temp.path().join("library"), temp.path().join("backups"),
-        temp.path().join("state.json"), &codex,
-    ).with_shared_skills_dir(&shared);
-    fs::create_dir_all(shared.join("example")).unwrap();
-    fs::create_dir_all(&codex).unwrap();
-    fs::write(shared.join("example/SKILL.md"), "---\nname: &alias example\n---\n").unwrap();
-    fs::write(codex.join("config.toml"), "[[skills.config]]\nname = \"example\"\nenabled = false\n").unwrap();
-    let view = public::installed_skills(&manager.try_local_inventory().unwrap());
-    assert!(view["skills"][0]["enabled"].is_null());
-    assert!(view["skills"][0]["statusError"].as_str().unwrap().contains("状态未知"));
-}
-
-#[test]
 fn missing_stores_are_read_without_creating_directories() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("absent");
@@ -316,16 +231,6 @@ fn missing_stores_are_read_without_creating_directories() {
     assert_eq!(
         public::gateway_providers(&gateway),
         json!({"providers": []})
-    );
-    let skills = SkillsManager::new(
-        root.join("skills"),
-        root.join("backups"),
-        root.join("skills.json"),
-        root.join("codex"),
-    );
-    assert_eq!(
-        public::installed_skills(&skills.local_inventory()),
-        json!({"skills": []})
     );
     assert!(!root.exists());
 }

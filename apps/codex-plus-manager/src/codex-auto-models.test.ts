@@ -53,7 +53,7 @@ test("模型按钮：自动切换的模型带「自动」标签与专用图标�
   const ui = readFileSync(new URL("./gateway-ui.tsx", import.meta.url), "utf8");
   assert.match(ui, /export function ModelViewGlyph/);
   assert.match(ui, /export function AutoTag/);
-  for (const file of ["./GatewayAgents.tsx", "./TrayPanel.tsx"]) {
+  for (const file of ["./GatewayAgents.tsx"]) {
     assert.match(readFileSync(new URL(file, import.meta.url), "utf8"), /<AutoTag view=\{display\} \/>/, file);
   }
 });

@@ -15,7 +15,6 @@ import {
   relayFilterFromFocus,
   type GatewayPayload,
 } from "./gateway-model.ts";
-import { hubAgents, hubFeed, hubPoolState } from "./hub-overview-model.ts";
 import { readAppSource } from "./app-source.test-helper.ts";
 
 const read = (name: string) => readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
@@ -145,9 +144,6 @@ test("界面上显示供应商名的地方都打码（含悬停提示、无障�
   assert.match(providers, /tf\("\{0\} 参与调度", \[maskAccountName\(entry\.name\)\]\)/);
   assert.match(providers, /<strong>\{maskAccountName\(item\.name\)\}<\/strong>/);
   assert.doesNotMatch(providers, /<strong>\{item\.name\}<\/strong>/);
-  const usage = read("GatewayUsage.tsx");
-  assert.match(usage, /title=\{maskAccountName\(balance\.provider\)\}/);
-  assert.doesNotMatch(usage, /title=\{group\.label\}/);
   // 提示（toast）里的后端文案统一过 maskAccountText。
   assert.match(read("gateway-ui.tsx"), /notify\(title, maskAccountText\(result\.message\), "ok"\)/);
 });
@@ -170,36 +166,7 @@ test("冷却 / 熔断没有剩余时间时不显示空的「 ·  后恢复」；
   assert.deepEqual(memberStatus(data, "chatgpt-1"), { state: "cooling", text: "连续出错", args: [] });
 });
 
-test("总览：读取中、空池、全部关闭分开显示；最近请求没记请求模型时退回实际模型；直连供应商名打码", () => {
-  assert.equal(hubPoolState(null), "loading");
-  const data = payload();
-  assert.equal(hubPoolState(data), "ready");
-  data.pool.forEach((entry) => (entry.enabled = false));
-  assert.equal(hubPoolState(data), "allOff");
-  data.pool = [];
-  assert.equal(hubPoolState(data), "empty");
-
-  data.activity = {
-    agents: [{
-      agent: "claude", requests: 1, rerouted: 0, errors: 0, inFlight: [],
-      last: { requestedModel: "", model: "gpt-5.5", planned: [], steps: [], result: "answered", finishedAtMs: 1, elapsedMs: 1 },
-    }],
-  };
-  assert.equal(hubFeed(data)[0].requested, "gpt-5.5");
-  assert.equal(hubAgents(null, { running: true, providerName: "ChatGPT · me@example.com" })[0].detail, "ChatGPT · m***@example.com");
-
-  const hub = read("HubOverview.tsx");
-  assert.match(hub, /poolState === "loading" \? <p className="hub-empty">\{error \? t\("读取失败"\) : t\("读取中…"\)\}<\/p>/);
-  assert.match(hub, /\{!payload && error \? <GatewayLoadError error=\{error\} \/> : null\}/, "读不到本地服务状态时给重试，不再一直读取中");
-  assert.match(hub, /poolState === "allOff"/);
-  assert.match(hub, /\? t\("正在读取本地服务状态…"\)/);
-  assert.match(read("GatewayPage.tsx"), /\{!payload \? <CxCard><CxLoading \/><\/CxCard> : null\}/);
-});
-
 test("路由说明的失败原因按标记翻译，不再按「是不是汉字开头」猜", () => {
-  const hub = read("HubOverview.tsx");
-  assert.doesNotMatch(hub, /一-龥/);
-  assert.match(hub, /typeof arg === "object" \? t\(arg\.zh\) : arg/);
   assert.match(read("GatewayProviders.tsx"), /\$\{keyLabel\(entry\.keys, key\.keyId\)\}\$\{t\("："\)\}/);
 });
 
@@ -221,16 +188,9 @@ test("「从上游获取」的勾选列表里按回车不提交表单", () => {
   assert.match(picker, /if \(event\.key === "Enter"\) event\.preventDefault\(\);/);
 });
 
-test("用量页快速切换范围：只认最后一次读取的结果", () => {
-  const usage = read("GatewayUsage.tsx");
-  assert.match(usage, /const id = \+\+latest\.current;/);
-  assert.match(usage, /if \(id !== latest\.current\) return;/);
-});
-
 test("网关页改了数据立刻推给侧栏和总览", () => {
   const page = read("GatewayPage.tsx");
   assert.match(page, /makeRun\(setBusy, publishGatewayPayload, notify\)/);
-  assert.match(read("HubOverview.tsx"), /export \{ useGatewayPayload \};/);
   assert.match(read("gateway-store.ts"), /export function publishGatewayPayload/);
 });
 
@@ -313,47 +273,6 @@ test("生图模型在 Agent 接入里按 Agent 选；共享供应商按模型改
   assert.match(read("GatewayProviders.tsx"), /"save_gateway_provider_metadata", \{ id: entry\.id, modelMetadata \}/);
 });
 
-test("用量与请求日志并成一页：两个页签各是一条路由，统计表点一行跳到请求并筛选", () => {
-  const app = readAppSource();
-  assert.match(app, /route === "gatewayUsage" \|\| route === "requestLog" \? <UsageTabs onChange=\{\(next\) => void navigate\(next\)\} value=\{route\} \/> : null/);
-  assert.match(app, /match: \["gatewayUsage", "requestLog"\]/, "在请求页签时侧栏「用量」也是选中");
-  assert.match(app, /useEffect\(\(\) => onOpenRequestLog\(\(focus\) => \{/);
-  assert.match(read("GatewayUsage.tsx"), /onClick=\{\(\) => openRequestLog\(split === "agent"/);
-  assert.match(read("GatewayUsage.tsx"), /\{ relayId: group\.key, relayLabel: maskAccountName\(group\.label\), range \}/, "按供应商 id 精确筛，时间段跟着统计页");
-  assert.match(read("GatewayUsage.tsx"), /\{ model: group\.key, range \}/);
-  assert.match(app, /const args = silent && cursorRef\.current \? \{ \.\.\.filterRef\.current, cursor: cursorRef\.current \} : filterRef\.current;/, "时间段、供应商、模型在后端筛，先截 300 条再筛会漏；自动刷新带游标只读新增");
-  assert.match(app, /invoke<RequestLogsResult>\("load_request_logs", args\)/);
-  assert.match(app, /entry\.statusCode \|\| \(entry\.success \? "OK" : "ERR"\)/);
-  assert.match(read("GatewayPage.tsx"), /<TopbarActions>\{tab === "usage" \? null : <>\{routingModeSwitch\}\{refreshButton\}<\/>\}<\/TopbarActions>/, "用量页签只留一个刷新");
-});
-
-test("统计里点「未知」供应商：请求页按「无供应商」筛，不退化成不筛（null）", () => {
-  // 「全部供应商」：没有筛选，后端不收到任何供应商条件。
-  assert.equal(relayFilterFromFocus({}), null);
-  assert.deepEqual(relayFilterArgs(null), { relayId: null, relayUnknown: false });
-
-  // 「未知」行的 relayId 是空串：必须得到一个筛选状态，而不是 null。
-  const unknown = relayFilterFromFocus({ relayUnknown: true, relayLabel: "未知" });
-  assert.notEqual(unknown, null, "「未知」和「全部供应商」是两种筛选状态");
-  assert.equal(unknown?.unknown, true);
-  assert.deepEqual(relayFilterArgs(unknown), { relayId: null, relayUnknown: true });
-  assert.notDeepEqual(relayFilterArgs(unknown), relayFilterArgs(null));
-  // 即使带着空 relayId 进来也一样，不能被 `relayId ? … : null` 吞掉。
-  assert.notEqual(relayFilterFromFocus({ relayId: "", relayUnknown: true }), null);
-
-  // 普通供应商仍按 id 精确筛，不带「未知」标记。
-  const named = relayFilterFromFocus({ relayId: "relay-a", relayLabel: "供应商 A" });
-  assert.deepEqual(named, { id: "relay-a", label: "供应商 A" });
-  assert.deepEqual(relayFilterArgs(named), { relayId: "relay-a", relayUnknown: false });
-
-  const usage = read("GatewayUsage.tsx");
-  assert.match(usage, /\{ relayUnknown: true, relayLabel: t\("未知"\), range \}/, "空 key 的供应商行点击带「未知」标记");
-  const app = readAppSource();
-  assert.match(app, /useState<RelayFilter \| null>\(\(\) => relayFilterFromFocus\(initialFocus\)\)/);
-  assert.match(app, /\.\.\.relayFilterArgs\(relayFilter\),/, "「未知」要把 relayUnknown 传给 load_request_logs");
-  assert.doesNotMatch(app, /relayId: relayFilter\?\.id \?\? null/, "不能再用 relayFilter?.id 拼参数，空 id 会变成不筛");
-});
-
 test("启动落在首页，不落在上次那个 Agent 的概览", () => {
   const app = readAppSource();
   const body = app.slice(app.indexOf("function loadInitialRoute(): Route {"), app.indexOf("function initialTourOpen"));
@@ -361,18 +280,14 @@ test("启动落在首页，不落在上次那个 Agent 的概览", () => {
   assert.doesNotMatch(body, /return "overview"/);
 });
 
-test("保存之后才回来的轮询结果作废；新手引导的 Esc 走 Esc 栈", () => {
+test("保存之后才回来的轮询结果作废", () => {
   const store = read("gateway-store.ts");
   assert.match(store, /generation \+= 1;/, "推新数据时版本加一");
   assert.match(store, /if \(started === generation\) \{/, "共享数据的轮询丢掉旧答复");
   const page = read("GatewayPage.tsx");
   assert.doesNotMatch(page, /invoke<GatewayResult>\("load_gateway"\)/, "本地服务页不再自己读：回前台刷新和路由页轮询都走共享存储（丢旧答复见 gateway-store.test.ts）");
   assert.match(page, /refreshGateway\(\)/);
-  const tour = read("OnboardingTour.tsx");
-  assert.match(tour, /useEscapeLayer\(true, \(\) => onClose\(false\)\)/);
-  assert.doesNotMatch(tour, /event\.key === "Escape"/, "不再自己监听 Esc");
 });
-
 
 test("更换 token 先确认（危险操作），写明谁要跟着改；换完给「复制新 token」", () => {
   const page = read("GatewayPage.tsx");

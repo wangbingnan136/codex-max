@@ -2193,7 +2193,7 @@ fn installed_skill_summaries(root: &Path, manifest: &Value, enabled: bool) -> Ve
                             .and_then(|name| name.to_str())
                             .unwrap_or("skill");
                         let (name, description) =
-                            crate::skills::parse_skill_frontmatter(&text, fallback);
+                            parse_skill_frontmatter(&text, fallback);
                         skills.push(json!({ "name": name, "description": description, "shortDescription": description, "enabled": enabled, "path": path.to_string_lossy(), "interface": null }));
                     }
                 }
@@ -3924,4 +3924,73 @@ enabled = true
             }])
         );
     }
+}
+
+/// 读 SKILL.md 开头 frontmatter 里的 name / description（插件详情里的技能列表用）。
+/// 解析 SKILL.md 的 YAML frontmatter。只取 `name` 和 `description` 两个标量，
+/// 不引 YAML 依赖——codex 自己也只读这两个字段。
+fn parse_skill_frontmatter(text: &str, fallback_id: &str) -> (String, String) {
+    let mut name = String::new();
+    let mut description = String::new();
+    let mut in_frontmatter = false;
+    let mut description_block: Option<bool> = None;
+    for (index, line) in text.lines().enumerate() {
+        let trimmed = line.trim_end();
+        if trimmed.trim() == "---" {
+            if index == 0 {
+                in_frontmatter = true;
+                continue;
+            }
+            if in_frontmatter {
+                break;
+            }
+            continue;
+        }
+        if !in_frontmatter {
+            continue;
+        }
+        if let Some(literal) = description_block {
+            if line.starts_with(' ') || line.starts_with('\t') || line.trim().is_empty() {
+                if !description.is_empty() {
+                    description.push(if literal { '\n' } else { ' ' });
+                }
+                description.push_str(line.trim());
+                continue;
+            }
+            description_block = None;
+        }
+        // 嵌套字段（如 metadata 下的键）缩进了，跳过，只认顶层。
+        if line.starts_with(' ') || line.starts_with('\t') {
+            continue;
+        }
+        if let Some(value) = trimmed.strip_prefix("name:") {
+            name = unquote_scalar(value);
+        } else if let Some(value) = trimmed.strip_prefix("description:") {
+            let value = value.trim();
+            if matches!(value, ">" | ">-" | ">+" | "|" | "|-" | "|+") {
+                description_block = Some(value.starts_with('|'));
+                description.clear();
+            } else {
+                description = unquote_scalar(value);
+            }
+        }
+    }
+    if name.is_empty() {
+        name = fallback_id.to_string();
+    }
+    (name, description)
+}
+
+fn unquote_scalar(value: &str) -> String {
+    let trimmed = value.trim();
+    let unquoted = trimmed
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .or_else(|| {
+            trimmed
+                .strip_prefix('\'')
+                .and_then(|rest| rest.strip_suffix('\''))
+        })
+        .unwrap_or(trimmed);
+    unquoted.to_string()
 }

@@ -36,7 +36,6 @@ import type {
   RelayProfile,
   RelayProtocol,
   RelaySessionProvider,
-  RequestLogEntry,
   RuntimeServiceState,
   Status,
   TaskProgress,
@@ -161,11 +160,6 @@ export const defaultSettings: BackendSettings = {
   tools: {},
   activeTool: "codex",
 };
-
-/** 请求来自哪个 Agent：网关记录带 agent 字段，Codex 直连代理的记录没有。 */
-export function requestLogAgent(entry: RequestLogEntry): string {
-  return entry.agent || "codex";
-}
 
 /** Codex 接入网关时，网关在直连模式的供应商列表里放的托管供应商（core 的 `CODEX_GATEWAY_RELAY_ID`）。 */
 export const CODEX_GATEWAY_RELAY_ID = "codex-plus-gateway";

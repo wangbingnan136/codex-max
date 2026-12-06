@@ -41,30 +41,13 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "Command::new(\"explorer\")",
         "explorer 是 GUI 程序，用来在资源管理器里显示文件",
     ),
-    // 刻意打开终端：用户点「在终端继续 / 在终端启动」就是要看到窗口。
-    (
-        "crates/codex-plus-core/src/gateway/sessions.rs",
-        "Command::new(\"cmd\")",
-        "在新终端里继续会话 / 启动 CLI Agent，窗口是用户要的",
-    ),
     // 只构造不执行：返回的 Command 由调用方交给 git_output（其中设置标志）。
     (
         "crates/codex-plus-core/src/plugin_market.rs",
         "let mut command = Command::new(git);",
         "git_command_with_binary 只拼参数，执行统一走 git_output",
     ),
-    // macOS 分支：cfg 属性离调用点超过 CFG_LOOKBACK_LINES 行。
-    (
-        "crates/codex-plus-core/src/gateway/sessions.rs",
-        "Command::new(\"open\")",
-        "#[cfg(target_os = \"macos\")] 块里用「终端」打开 .command 文件",
-    ),
     // 只在 macOS 运行期分支里走到的调用（用 `if cfg!` / 平台判断而非 cfg 属性门控）。
-    (
-        "crates/codex-plus-core/src/computer_use.rs",
-        "Command::new(\"mdfind\")",
-        "Computer Use 只支持 macOS，Spotlight 兜底找 ChatGPT.app",
-    ),
     (
         "crates/codex-plus-core/src/launcher.rs",
         "let child = Command::new(executable)",
@@ -79,11 +62,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "crates/codex-plus-core/src/launcher.rs",
         "Command::new(\"osascript\")",
         "函数开头已 `if !cfg!(target_os = \"macos\")` 返回",
-    ),
-    (
-        "apps/codex-plus-manager/src-tauri/src/computer_use_commands.rs",
-        "Command::new(\"open\").arg(&app_path)",
-        "Computer Use 只支持 macOS，打开 ChatGPT.app",
     ),
     (
         "crates/codex-plus-core/src/update/macos.rs",

@@ -1,12 +1,7 @@
 mod agent_collaboration_commands;
 mod extension_creator_commands;
-mod agent_launch_commands;
-mod agent_mcp_commands;
 mod auto_takeover;
 pub mod commands;
-mod computer_use_commands;
-mod config_doctor_commands;
-mod cu_pip;
 mod extension_community_commands;
 mod extension_curation_commands;
 mod extension_publish_commands;
@@ -16,8 +11,6 @@ mod lightweight;
 mod provider_lookup_commands;
 mod remote_control_commands;
 mod runtime_health;
-mod skill_backup_usage;
-mod tray_panel;
 mod shutdown_watchdog;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -99,116 +92,6 @@ pub fn restore_gateway_for_uninstall() {
     gateway_commands::restore_for_uninstall();
 }
 
-/// Computer Use 诊断入口。只给命令行与排障使用，不经过 GUI，也不注册到路由。
-/// Computer Use 的 MCP 入口（stdio）。作为代理运行，直到客户端断开。
-pub fn run_computer_use_mcp() -> anyhow::Result<()> {
-    codex_plus_core::computer_use_proxy::serve()
-}
-
-/// 浏览器控制的 MCP 入口（stdio）。与 CU 分开：原生 CU server 没有浏览器工具，
-/// 浏览器面走 Codex 的 Chrome 扩展桥，需要 cua-repl 且每次调用带 turn 元数据。
-pub fn run_browser_use_mcp() -> anyhow::Result<()> {
-    codex_plus_core::browser_use::serve()
-}
-
-pub fn run_computer_use_cli(args: &[std::ffi::OsString]) -> anyhow::Result<()> {
-    // CLI 进程没有 GUI，抓帧前必须先连上 WindowServer，否则 CoreGraphics 会断言崩溃
-    codex_plus_core::window_capture::ensure_graphics_initialized();
-    let action = args
-        .first()
-        .map(|value| value.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "status".to_string());
-    let target = args
-        .get(1)
-        .map(|value| value.to_string_lossy().into_owned());
-    let output = match action.as_str() {
-        "status" => serde_json::to_value(codex_plus_core::computer_use::status()?)?,
-        "check" => serde_json::to_value(codex_plus_core::computer_use::check())?,
-        "install" => {
-            let id = target.as_deref().ok_or_else(|| {
-                anyhow::anyhow!(
-                    "install 需要 target：claudeCode / claudeDesktop / dsh / zcode / workBuddy / devin / baocode / antigravity / antigravityBaoCode"
-                )
-            })?;
-            let parsed = codex_plus_core::computer_use::Target::parse(id)?;
-            serde_json::to_value(codex_plus_core::computer_use::install(parsed)?)?
-        }
-        "uninstall" => {
-            let id = target.as_deref().ok_or_else(|| anyhow::anyhow!("uninstall 需要 target：claudeCode / claudeDesktop / dsh / zcode / workBuddy / devin / baocode / antigravity / antigravityBaoCode（codex：移除旧版本留在 Codex 里的条目）"))?;
-            let parsed = codex_plus_core::computer_use::Target::parse(id)?;
-            serde_json::to_value(codex_plus_core::computer_use::uninstall(parsed)?)?
-        }
-        // 浏览器回合钩子：install / uninstall，不传就是 read。
-        "hooks" => {
-            let action = target.as_deref().unwrap_or("read");
-            let receipt = match action {
-                "install" => serde_json::to_value(codex_plus_core::claude_hooks::install()?)?,
-                "uninstall" => serde_json::to_value(codex_plus_core::claude_hooks::uninstall()?)?,
-                "read" => serde_json::json!({
-                    "installed": codex_plus_core::claude_hooks::is_installed(),
-                    "events": codex_plus_core::claude_hooks::installed_events(),
-                    "settings": codex_plus_core::claude_hooks::claude_settings_path().display().to_string(),
-                }),
-                other => anyhow::bail!("hooks 只支持 install / uninstall / read，收到 {other}"),
-            };
-            receipt
-        }
-        // 窗口取流诊断：list 列出可预览窗口；frame <window_id> [缩放] 抓一帧存到临时文件
-        "preview" => {
-            let action = target.as_deref().unwrap_or("list");
-            match action {
-                "list" => serde_json::json!({
-                    "permitted": codex_plus_core::window_capture::has_permission(),
-                    "windows": codex_plus_core::window_capture::list_windows()?,
-                }),
-                "frame" => {
-                    let id = args
-                        .get(2)
-                        .and_then(|v| v.to_string_lossy().parse::<u32>().ok())
-                        .ok_or_else(|| anyhow::anyhow!("frame 需要 window_id"))?;
-                    let scale = args
-                        .get(3)
-                        .and_then(|v| v.to_string_lossy().parse::<f64>().ok())
-                        .unwrap_or(0.5);
-                    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
-                    let handle = codex_plus_core::window_capture::start_preview(
-                        id,
-                        scale,
-                        12.0,
-                        codex_plus_core::window_capture::CaptureMode::Screenshot,
-                        move |jpeg| {
-                            let _ = tx.send(jpeg);
-                        },
-                    )?;
-                    let frame = rx.recv_timeout(std::time::Duration::from_secs(20));
-                    let thread_error = handle.error();
-                    handle.stop();
-                    match frame {
-                        Ok(bytes) => {
-                            let path = std::env::temp_dir().join("codex-plus-preview-frame.jpg");
-                            std::fs::write(&path, &bytes)?;
-                            serde_json::json!({
-                                "windowId": id,
-                                "bytes": bytes.len(),
-                                "path": path.display().to_string(),
-                            })
-                        }
-                        Err(error) => {
-                            let reason =
-                                thread_error.unwrap_or_else(|| "（线程没有留下原因）".into());
-                            anyhow::bail!("20 秒内没有拿到帧：{error}；线程报告：{reason}")
-                        }
-                    }
-                }
-                other => anyhow::bail!("preview 只支持 list / frame，收到 {other}"),
-            }
-        }
-        other => anyhow::bail!("未知的 Computer Use 诊断动作：{other}"),
-    };
-    println!("{}", serde_json::to_string_pretty(&output)?);
-    Ok(())
-}
-
 pub fn run() {
     install_panic_logger();
     let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
@@ -284,7 +167,6 @@ pub fn run() {
             } else {
                 MAIN_WINDOW_URL
             };
-            lightweight::install_ready_listener(app.handle());
             build_main_window(app.handle(), url, !start_minimized)?;
             install_tray(app)?;
             gateway_commands::set_app_handle(app.handle().clone());
@@ -312,8 +194,6 @@ pub fn run() {
                 Ok(())
             });
             start_window_activation_listener(app.handle().clone());
-            // Computer Use 操作后台应用时的悬浮预览（同 Codex 的画中画）。
-            cu_pip::start(app.handle().clone());
             commands::start_weixin_connect_from_saved_settings();
             // 远程控制（默认关闭）：打开过就随管理器启动。
             remote_control_commands::start_from_saved_state_in_background();
@@ -350,46 +230,15 @@ pub fn run() {
             commands::restart_codex_plus,
             commands::stop_codex_plus,
             commands::load_settings,
-            config_doctor_commands::config_doctor_request,
             remote_control_commands::remote_control_request,
             remote_control_commands::chat_robot_request,
             commands::load_request_logs,
             commands::load_request_flow,
-            commands::clear_request_logs,
-            computer_use_commands::computer_use_status,
-            computer_use_commands::computer_use_install,
-            computer_use_commands::computer_use_uninstall,
-            computer_use_commands::computer_use_custom_add,
-            computer_use_commands::computer_use_custom_rename,
-            computer_use_commands::computer_use_mode_set,
-            computer_use_commands::computer_use_package_set,
-            computer_use_commands::computer_use_claude_mode_set,
-            computer_use_commands::computer_use_pip_set,
-            cu_pip::cu_pip_target,
-            cu_pip::cu_pip_dismiss,
-            cu_pip::cu_pip_activate,
-            computer_use_commands::computer_use_custom_remove,
-            computer_use_commands::computer_use_check,
-            computer_use_commands::computer_use_open_app,
-            computer_use_commands::computer_use_browser_extension_status,
-            computer_use_commands::computer_use_open_extension_store,
-            computer_use_commands::computer_use_approval_get,
-            computer_use_commands::computer_use_approval_set,
-            computer_use_commands::computer_use_approval_forget,
-            computer_use_commands::computer_use_approval_clear,
-            computer_use_commands::computer_use_preview_windows,
-            computer_use_commands::computer_use_preview_request_permission,
-            computer_use_commands::computer_use_preview_start,
-            computer_use_commands::computer_use_preview_stop,
             commands::save_settings,
-            commands::set_manager_agent_focus,
             commands::list_tools,
             commands::test_vlm,
             provider_lookup_commands::fetch_provider_models,
             provider_lookup_commands::lookup_model_prices,
-            agent_launch_commands::open_agent_terminal,
-            agent_mcp_commands::load_agent_mcp,
-            agent_mcp_commands::save_agent_mcp,
             gateway_commands::load_gateway,
             gateway_commands::save_gateway_binding,
             gateway_commands::preview_gateway_disconnect,
@@ -455,12 +304,8 @@ pub fn run() {
             gateway_commands::save_agent_config,
             gateway_commands::read_relay_common_config,
             gateway_commands::load_gateway_usage,
-            gateway_commands::clear_gateway_usage,
             gateway_commands::load_gateway_balances,
             gateway_commands::probe_gateway_provider_billing,
-            gateway_commands::list_agent_sessions,
-            gateway_commands::resume_agent_session,
-            gateway_commands::delete_agent_session,
             gateway_commands::login_gateway_chatgpt,
             gateway_commands::start_gateway_copilot_login,
             gateway_commands::finish_gateway_copilot_login,
@@ -479,13 +324,8 @@ pub fn run() {
             gateway_commands::gateway_provider_reasoning,
             gateway_commands::save_gateway_image_model,
             gateway_commands::save_gateway_image_inline,
-            tray_panel::tray_panel_action,
-            tray_panel::tray_panel_enabled,
-            tray_panel::set_tray_panel_enabled,
-            tray_panel::refresh_tray_mode,
             lightweight::lightweight_mode_enabled,
             lightweight::set_lightweight_mode_enabled,
-            lightweight::main_window_prepare,
             lightweight::main_window_release_when_hidden,
             commands::weixin_connect_qr_start,
             commands::weixin_connect_qr_status,
@@ -506,22 +346,6 @@ pub fn run() {
             commands::confirm_pending_provider_import,
             commands::dismiss_pending_provider_import,
             commands::list_local_sessions,
-            commands::list_project_sessions,
-            commands::delete_local_session,
-            commands::delete_local_sessions,
-            commands::undo_delete_local_sessions,
-            commands::archive_local_sessions,
-            commands::preview_session_relocation,
-            commands::apply_session_relocation,
-            commands::load_provider_sync_targets,
-            commands::repair_session_index,
-            commands::load_session_index_repair_report,
-            commands::preview_session_index_cleanup,
-            commands::preview_provider_sync,
-            commands::apply_session_index_cleanup,
-            commands::sync_providers_now,
-            commands::load_provider_sync_recovery,
-            commands::recover_provider_sync,
             commands::refresh_script_market,
             commands::list_native_installed_plugins,
             commands::refresh_plugin_market,
@@ -542,34 +366,6 @@ pub fn run() {
             commands::extension_manager_backend_call,
             commands::extension_manager_data,
             commands::delete_user_script,
-            commands::refresh_skill_catalog,
-            commands::list_installed_skills,
-            commands::list_skill_versions,
-            commands::manage_skill_version,
-            commands::list_skill_file_times,
-            commands::find_skill_repository_matches,
-            commands::apply_skill_repository_matches,
-            commands::discover_skill_source_evidence,
-            commands::preview_skill_duplicates,
-            commands::archive_skill_duplicate,
-            commands::preview_skill_in_place_update,
-            commands::discard_skill_in_place_update_preview,
-            commands::execute_skill_in_place_update,
-            commands::import_ccs_skills,
-            commands::import_local_skills,
-            commands::export_skill_bundle,
-            commands::import_skill_bundle,
-            commands::install_skill,
-            commands::update_skill,
-            commands::set_skill_enabled,
-            commands::set_skill_enabled_for,
-            commands::uninstall_skill,
-            commands::restore_skill_backup,
-            commands::delete_skill_backup,
-            skill_backup_usage::skill_backup_usage,
-            commands::upsert_skill_repo,
-            commands::inspect_skill_repo,
-            commands::delete_skill_repo,
             commands::open_external_url,
             commands::repair_shortcuts,
             commands::check_update,
@@ -601,7 +397,6 @@ pub fn run() {
             commands::set_settings_path,
             commands::reset_settings_path,
             commands::reset_settings,
-            commands::relay_status,
             commands::read_relay_files,
             commands::check_env_conflicts,
             commands::check_relay_environment,
@@ -609,17 +404,9 @@ pub fn run() {
             commands::save_relay_file,
             commands::write_diagnostic_event,
             commands::backfill_relay_profile_from_live,
-            commands::list_context_entries,
             commands::read_live_context_entries,
             commands::sync_live_context_entries,
-            commands::upsert_context_entry,
             commands::apply_context_entry,
-            commands::delete_context_entry,
-            commands::parse_mcp_entry,
-            commands::inspect_mcp_startup,
-            commands::build_mcp_entry,
-            commands::preview_mcp_servers_json,
-            commands::import_mcp_servers_json,
             commands::extract_relay_common_config,
             commands::test_relay_profile,
             commands::diagnose_relay_profile,
@@ -774,10 +561,6 @@ fn install_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
-            // 快捷面板打开时左键单击交给面板；关掉时保持原来的行为。
-            if tray_panel::handle_tray_event(tray.app_handle(), &event) {
-                return;
-            }
             if tray_event_shows_main_window(&event) {
                 show_main_window(tray.app_handle());
             }
@@ -808,7 +591,6 @@ fn install_tray<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
 
     // Tauri 的资源表持有托盘对象，局部句柄释放不会移除菜单栏入口。
     let _ = tray_builder.build(app)?;
-    tray_panel::apply_tray_mode(app.handle(), TRAY_ID);
     Ok(())
 }
 
@@ -966,7 +748,6 @@ fn build_main_window<R: tauri::Runtime>(
     if let Some(icon) = app.default_window_icon().cloned() {
         main_window_builder = main_window_builder.icon(icon)?;
     }
-    lightweight::mark_main_window_loading();
     let main_window = main_window_builder.build()?;
     register_main_window_events(main_window.clone());
     Ok(main_window)
@@ -1016,8 +797,7 @@ fn register_main_window_events<R: tauri::Runtime>(window: tauri::WebviewWindow<R
             let _ = focus_event_window.emit(MANAGER_NAVIGATION_EVENT, ());
         }
         WindowEvent::Destroyed => {
-            lightweight::mark_main_window_loading();
-        }
+                }
         WindowEvent::CloseRequested { api, .. } => {
             if APP_EXITING.load(Ordering::SeqCst) {
                 return;
@@ -1076,23 +856,10 @@ fn update_tray_labels<R: tauri::Runtime>(
     }
 }
 
-/// 托盘快捷面板的「打开 Codex++」。
-pub(crate) fn show_main_window_from<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>) {
-    show_main_window(app_handle);
-}
-
-/// 托盘快捷面板的「退出」：与托盘菜单的退出一致。
-pub(crate) fn request_app_exit<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>) {
-    APP_EXITING.store(true, Ordering::SeqCst);
-    app_handle.exit(0);
-}
-
-/// 所有「打开主窗口」的入口（托盘、Dock、二次启动、导航请求、快捷面板）都走这里：
+/// 所有「打开主窗口」的入口（托盘、Dock、二次启动、导航请求）都走这里：
 /// 窗口在就显示并聚焦，轻量模式下已销毁就按原配置重建再显示（#2677）。必须在主线程调用。
 fn show_main_window<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>) {
     lightweight::cancel_pending_release();
-    // 打开主窗口时顺手收起快捷面板（开着才会真的收起）。
-    tray_panel::hide(app_handle);
     let Some((window, created)) = ensure_main_window(app_handle) else {
         return;
     };
@@ -1140,8 +907,7 @@ pub fn focus_existing_manager_window() {
         .to_string();
     let _ = std::fs::write(path, request);
     // Windows 上本进程刚由用户启动，持有前台权限，借它把已显示的主窗口提到前台。
-    // 只碰可见窗口：隐藏窗口若用 Win32 直接翻出来，会绕过 tao 的可见标记，主窗口已销毁时
-    // 还会翻出隐藏的托盘快捷面板且收不起来（issue #3223）。隐藏/已销毁的主窗口由上面的请求文件
+    // 只碰可见窗口：隐藏窗口若用 Win32 直接翻出来，会绕过 tao 的可见标记（issue #3223）。隐藏/已销毁的主窗口由上面的请求文件
     // 交给主进程 show_main_window 处理。
     #[cfg(windows)]
     {

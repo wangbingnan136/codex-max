@@ -67,6 +67,5 @@ test("导入弹窗多选、一次导完；官方登录账号直接去登录；�
   assert.match(providers, /const pendingKeys = \(\) => new Set\(pendingImports\(payload\)\.map\(keyOf\)\);\n\s*const \[picked, setPicked\] = useState<Set<string>>\(pendingKeys\);/, "默认勾上还没导入的");
   assert.match(providers, /onClick=\{onLogin\} type="button">\{t\("去登录"\)\}/);
   assert.match(providers, /setAdding\("import"\)/);
-  assert.match(read("HubOverview.tsx"), /setAdding\("import"\)/);
   assert.doesNotMatch(read("../src-tauri/src/lib.rs"), /gateway_commands::import_gateway_provider,/, "单项导入命令已被批量导入取代");
 });

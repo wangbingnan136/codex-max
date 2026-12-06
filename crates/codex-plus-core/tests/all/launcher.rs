@@ -1037,7 +1037,6 @@ fn retired_plugin_cache_features_have_no_command_or_startup_entrypoints() {
         assert!(!command_source.contains(command));
         assert!(!command_registry.contains(command));
     }
-    assert!(core_source.contains("pub mod skills;"));
     assert!(relay_source.contains("preserve_live_marketplace_configs"));
 }
 

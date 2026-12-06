@@ -3,11 +3,9 @@ import type { ManagerPageSummary } from "./extension-manager-pages";
 import type { CodexContextEntries, ContextKind } from "./context-config-text";
 import type { BlockedInstall, CuratedPackage } from "./CuratedPackages";
 import type { ExtensionConfigField } from "./extension-config-form";
-import type { UsageCost } from "./gateway-model";
 import type { LocalSessionFilter, SessionProjectCount } from "./management-model";
 import type { RelayModelRoute } from "./model-routes";
 import type { RelayApiKey } from "./provider-api-keys";
-import type { FrontendRecoveryReport } from "./history-recovery-report";
 import type { ThemePreference } from "./theme-mode";
 import type { MultiLaunchInstance } from "./multi-launch-model";
 
@@ -71,8 +69,6 @@ export type BackendSettings = {
   providerSyncEnabled: boolean;
   /** 「启动前修复会话索引」与 providerSyncEnabled 分开（#2846）：只补投影、不改会话归属。 */
   sessionIndexRepairEnabled?: boolean;
-  /** 「启动引导出现过」的记号（#2902）：非空即出现过，本地存储丢了时靠它不再重复弹。原来记的是已取消的使用模式。 */
-  managerAgentFocus?: string;
   threadModelFollowSwitchEnabled?: boolean;
   /** 非官方登录时保留本地项目（#2947 / #3018）：启动前挪走 Codex 的账号隔离容器，切回官方登录时放回。 */
   /** 纯 API Key 解锁 ChatGPT 登录专属入口：本地 ChatGPT 兼容服务 + 改写 ~/.codex，关闭时还原。 */
@@ -185,7 +181,6 @@ export type ToolEntry = {
   activeRelayName: string | null;
   relayCount: number;
 };
-
 
 export type RelayProfile = {
   id: string;
@@ -311,7 +306,6 @@ export type RelayMode = "official" | "mixedApi" | "pureApi" | "aggregate";
 export type RelaySessionProvider = "custom" | "openai";
 export type RelayEditorMode = "official" | "mixedApi" | "pureApi";
 
-
 export type BuiltinExtension = {
   id: string;
   key: string;
@@ -365,62 +359,6 @@ export type UserScriptInventory = {
     source_url?: string;
     homepage?: string;
   }>;
-};
-
-type RequestLogUsage = {
-  inputTokens: number;
-  outputTokens: number;
-  cachedTokens?: number;
-  reasoningTokens?: number;
-};
-
-type RequestLogAttemptDetail = {
-  attempt: number;
-  code?: string | null;
-  message?: string | null;
-  delayMs?: number | null;
-};
-
-export type RequestLogEntry = {
-  id: string;
-  /** 网关模式下发起请求的 Agent（claude / grok）；Codex 直连代理的记录为空。 */
-  agent?: string | null;
-  timestampMs: number;
-  startedAtMs: number;
-  durationMs: number;
-  method: string;
-  path: string;
-  statusCode: number;
-  success: boolean;
-  stream: boolean;
-  model: string;
-  upstreamModel: string;
-  relayId: string;
-  relayName: string;
-  wireApi: string;
-  /** Codex 会话/线程 id（来自请求头；旧日志没有该字段）。 */
-  threadId?: string | null;
-  /** 会话标题（后端按 threadId 从 Codex 本地会话库补齐；可能缺失）。 */
-  threadTitle?: string | null;
-  attempts: number;
-  autoRetries: number;
-  retryReasons?: string[];
-  /** 每次自动重试前的失败尝试摘要；旧日志没有该字段。 */
-  attemptDetails?: RequestLogAttemptDetail[] | null;
-  /** 请求进行中时为 running；旧日志没有该字段。 */
-  state?: string | null;
-  /** 首字耗时（毫秒）。 */
-  firstTokenMs?: number | null;
-  /** 成功那次上游请求真正发出的 unix 毫秒时间：转发前排队/重试可据此单独统计（#3267）。旧日志没有该字段。 */
-  upstreamStartedAtMs?: number | null;
-  /** 运行中按流式增量粗估的输出 token。 */
-  estimatedOutputTokens?: number | null;
-  error?: string | null;
-  streamOutcome?: string | null;
-  usage?: RequestLogUsage | null;
-  cacheHitRatio?: number | null;
-  /** 按供应商里填的价格估算的费用（后端读日志时补上；没填价格时没有）。 */
-  cost?: UsageCost | null;
 };
 
 export type SettingsResult = CommandResult<SettingsPayload>;
@@ -490,11 +428,6 @@ export type LocalSessionsResult = CommandResult<{
   /** 这一页对应的搜索词和归档筛选。 */
   query: string;
   archived: boolean | null;
-}>;
-
-export type McpImportPreviewResult = CommandResult<{
-  entries: Array<{ id: string; tomlBody: string }>;
-  warnings: string[];
 }>;
 
 export type LiveContextEntriesResult = CommandResult<{
@@ -610,98 +543,12 @@ export type RelayEnvironmentResult = CommandResult<{
   };
 }>;
 
-export type ProviderSyncPayload = {
-  syncStatus?: string;
-  syncMessage?: string;
-  recoveryJournalPath?: string | null;
-  recoveryAvailable?: boolean;
-  recoveryErrors?: string[];
-  databaseOutcomes?: Array<{ database: string; attemptedRows: number; restoredRows: number; remainingRows: number }>;
-  targetProvider?: string;
-  changedSessionFiles?: number;
-  skippedLockedRolloutFiles?: string[];
-  sqliteRowsUpdated?: number;
-  sqliteProviderRowsUpdated?: number;
-  sqliteUserEventRowsUpdated?: number;
-  sqliteCwdRowsUpdated?: number;
-  sqliteCatalogRowsInserted?: number;
-  sqliteCatalogRowsRemoved?: number;
-  updatedWorkspaceRoots?: number;
-  prunedSessionIndexEntries?: number;
-  encryptedContentWarning?: string | null;
-  repairAudit?: {
-    catalogOnlySessions: number;
-    catalogOnlyWithCurrentRollout: number;
-    catalogOnlyWithBackupDatabase: number;
-    catalogOnlyWithoutRecoverySource: number;
-  };
-  backupDir?: string | null;
-};
-
-export type SessionIndexCleanupCandidate = {
-  id: string;
-  threadName: string;
-  updatedAt: string;
-};
-
-export type ProviderSyncTargetSource = "config" | "rollout" | "sqlite" | "manual";
-
-export type ProviderSyncTargetOption = {
-  id: string;
-  sources: ProviderSyncTargetSource[];
-  isCurrentProvider: boolean;
-  isManual: boolean;
-  isSaved: boolean;
-  isResolvable: boolean;
-  unavailableReason: string | null;
-};
-
-type ProviderSyncTargetsPayload = {
-  currentProvider: string;
-  targets: ProviderSyncTargetOption[];
-};
-
-export type ProviderSyncTargetsResult = CommandResult<ProviderSyncTargetsPayload>;
-
-export type ProviderSyncProgress = {
-  active: boolean;
-  percent: number;
-  message: string;
-  result: CommandResult<ProviderSyncPayload> | null;
-};
-
 export type TaskProgress = {
   active: boolean;
   percent: number;
   message: string;
   indeterminate?: boolean;
   failed?: boolean;
-};
-
-export type SessionIndexRepairReport = {
-  frontendRecovery?: FrontendRecoveryReport | null;
-  scannedFiles: number;
-  cachedFiles: number;
-  repairedItems: number;
-  alreadyPresent: number;
-  skippedItems: number;
-  deferredItems?: number;
-  issues: string[];
-  issuesTruncated?: number;
-  abortedReason?: string | null;
-  warnings?: string[];
-  backupPath: string | null;
-  elapsedMs: number;
-  checkedAtMs?: number;
-  pendingDetails?: {
-    threadId: string | null;
-    turnId: string | null;
-    reason: string;
-    state: "waiting" | "blocked";
-    firstSeenAtMs: number;
-    lastCheckedAtMs: number;
-    checks: number;
-  }[];
 };
 
 export type LogsResult = CommandResult<{
@@ -825,11 +672,6 @@ export type Actions = {
   chooseCodexAppPath: (mode: "folder" | "file") => Promise<void>;
   clearCodexAppPath: () => Promise<void>;
   saveManualCodexAppPath: () => Promise<void>;
-  syncProvidersNow: () => Promise<void>;
-  recoverProviderSync: () => Promise<void>;
-  repairSessionIndex: () => Promise<void>;
-  refreshProviderSyncTargets: (silent?: boolean) => Promise<ProviderSyncTargetsResult | null>;
-  setProviderSyncTarget: (provider: string) => void;
   refreshRelayFiles: () => Promise<RelayFilesResult | null>;
   refreshEnvConflicts: (silent?: boolean) => Promise<EnvConflictsResult | null>;
   refreshRelayEnvironment: (silent?: boolean) => Promise<RelayEnvironmentResult | null>;
@@ -853,19 +695,13 @@ export type Actions = {
   showExtensionNotice: (title: string, message: string) => void;
   deleteUserScript: (key: string) => Promise<void>;
   refreshLocalSessions: (silent?: boolean, offset?: number, filter?: LocalSessionFilter) => Promise<LocalSessionsResult | null>;
-  listProjectSessions: (cwd: string) => Promise<LocalSession[]>;
   // 返回是否真正执行（用户取消时为 false），调用方据此决定是否清空选择。
-  deleteLocalSession: (session: LocalSession) => Promise<boolean>;
-  deleteLocalSessions: (sessions: LocalSession[]) => Promise<boolean>;
-  archiveLocalSessions: (sessions: LocalSession[], archived?: boolean) => Promise<boolean>;
   openExternalUrl: (url: string) => Promise<void>;
   applyRelayInjection: () => Promise<boolean>;
   applyPureApiInjection: () => Promise<boolean>;
   clearRelayInjection: () => Promise<boolean>;
   saveRelayFile: (kind: "config" | "auth", contents: string, silent?: boolean) => Promise<void>;
   applyContextEntry: (settings: BackendSettings, kind: ContextKind, id: string, tomlBody: string | null) => Promise<boolean>;
-  previewMcpServersJson: (json: string) => Promise<McpImportPreviewResult | null>;
-  importMcpServersJson: (settings: BackendSettings, json: string) => Promise<BackendSettings | null>;
   extractRelayCommonConfig: (configContents: string) => Promise<ExtractRelayCommonConfigResult | null>;
   testRelayProfile: (profile: RelayProfile) => Promise<void>;
   diagnoseRelayProfile: (profile: RelayProfile) => Promise<ProviderDoctorResult | null>;

@@ -20,7 +20,4 @@
   border-color: var(--flow-provider-color);
   background: color-mix(in srgb, var(--flow-provider-color) 10%, transparent);
 }
-.hub-links [data-flow-provider] .hub-stream-dot {
-  fill: var(--flow-provider-color);
-  filter: drop-shadow(0 0 2px var(--flow-provider-color));
-}
+

@@ -93,9 +93,6 @@ fn manager_lightweight_mode_destroys_and_rebuilds_the_main_window() {
     let lightweight_rs =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lightweight.rs"))
             .expect("read manager lightweight.rs");
-    let tray_panel_rs =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tray_panel.rs"))
-            .expect("read manager tray_panel.rs");
 
     // 关窗：照旧隐藏，再按开关排期销毁。
     assert!(lib_rs.contains("lightweight::schedule_release(&close_event_app);"));
@@ -114,25 +111,6 @@ fn manager_lightweight_mode_destroys_and_rebuilds_the_main_window() {
     assert!(!lib_rs.contains("get_webview_window(\"main\")"));
     // 最后一个窗口销毁不等于退出。
     assert!(lib_rs.contains("if code.is_none() && !APP_EXITING.load(Ordering::SeqCst) {"));
-    // 快捷面板的「打开」可能要建窗口，不能是同步命令（Windows 上会死锁）。
-    assert!(tray_panel_rs.contains("pub async fn tray_panel_action"));
-    assert!(lightweight_rs.contains("pub async fn main_window_prepare"));
-}
-
-#[test]
-fn macos_tray_panel_is_shown_with_rounded_corners() {
-    let panel_rs =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/tray_panel.rs"))
-            .expect("read tray_panel.rs");
-
-    // 显示之后再裁圆角，阴影才会按圆角轮廓重算。
-    let shown = panel_rs.find("let _ = window.show();").expect("panel shows the window");
-    let rounded = panel_rs
-        .find("round_corners(app, &window);")
-        .expect("panel rounds its corners");
-    assert!(shown < rounded);
-    assert!(panel_rs.contains("codex_plus_core::macos_window::round_corners("));
-    assert!(panel_rs.contains("app.run_on_main_thread("));
 }
 
 #[test]
@@ -413,28 +391,22 @@ fn relay_settings_keeps_profile_config_and_auth_files_isolated() {
 }
 
 #[test]
-fn relay_context_management_is_global_not_supplier_scoped() {
+fn plugin_config_entries_are_global_not_supplier_scoped() {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let app_tsx = read_manager_app_source(manifest_dir);
     let commands_rs = manifest_dir.join("src/commands.rs");
     let commands_rs = std::fs::read_to_string(&commands_rs).expect("read manager commands.rs");
 
-    // MCP 页（ManagementPages.tsx 的 McpPage）是全局配置，不挂在供应商下面。
-    assert!(app_tsx.contains("label: \"MCP\"") || app_tsx.contains("label: t(\"MCP\")"));
+    // 「Codex 插件」页的本机配置（config.toml 的 [plugins.*]）是全局配置，不挂在供应商下面。
     assert!(!app_tsx.contains("label: \"上下文配置\""));
     assert!(!app_tsx.contains("title=\"上下文配置\""));
     assert!(!app_tsx.contains("<strong>Codex 上下文</strong>"));
-    assert!(app_tsx.contains("id: \"context\""));
-    assert!(app_tsx.contains("route === \"context\""));
-    assert!(app_tsx.contains("case \"context\":"));
     assert!(app_tsx.contains("read_live_context_entries"));
     assert!(app_tsx.contains("refreshLiveContextEntries"));
     // 保存 / 启停 / 删除都走 apply_context_entry：后端在同一次调用里改公共配置、保存设置、同步 live 配置。
     assert!(app_tsx.contains("\"apply_context_entry\""));
     assert!(commands_rs.contains("fn apply_context_entry_blocking("));
     assert!(commands_rs.contains("let synced = sync_live_context_entries_blocking(ContextSettingsRequest {"));
-    // JSON 导入仍是导入后再同步 live 配置。
-    assert!(app_tsx.contains("syncLiveContextEntries(next, true)"));
     assert!(app_tsx.contains("function contextEntriesWithLiveEntries"));
     assert!(app_tsx.contains("liveByKind"));
     assert!(app_tsx.contains("mergeLiveContextEntries"));

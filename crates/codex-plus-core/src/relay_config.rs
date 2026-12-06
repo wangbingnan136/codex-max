@@ -2908,9 +2908,9 @@ const CODEX_PLUS_OWNED_MCP_SERVER_IDS: &[&str] = &[
     crate::agent_collaboration::integration::SERVER_ID,
     crate::extension_creator::SERVER_ID,
     crate::extension_creator::LEGACY_SERVER_ID,
-    crate::computer_use::SERVER_ID,
-    crate::computer_use::BROWSER_SERVER_ID,
-    crate::computer_use::CODEX_SERVER_ID,
+    "codex-plus-cu",
+    "codex-plus-browser",
+    "codex_plus_cu",
 ];
 
 /// 停用的托管条目不写进 live。只对 MCP（以及遗留的 `[skills.<id>]`）这样做：

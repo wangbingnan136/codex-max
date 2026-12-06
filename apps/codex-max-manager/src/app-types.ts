@@ -1,7 +1,6 @@
 // 管理器主界面（App 与各页面）共用的后端载荷与设置类型。
 import type { ManagerPageSummary } from "./extension-manager-pages";
 import type { CodexContextEntries } from "./context-config-text";
-import type { BlockedInstall, CuratedPackage } from "./CuratedPackages";
 import type { ExtensionConfigField } from "./extension-config-form";
 import type { LocalSessionFilter, SessionProjectCount } from "./management-model";
 import type { ThemePreference } from "./theme-mode";
@@ -73,7 +72,6 @@ export type BackendSettings = {
   codexAppMarkdownExport: boolean;
   codexAppUsageStatusLine: boolean;
   usageHistoryEnabled: boolean;
-  codexAppProxyRequestStatus: boolean;
   codexAppThreadIdBadge: boolean;
   codexAppConversationView: boolean;
   codexAppThreadScrollRestore: boolean;
@@ -157,11 +155,6 @@ export type UserScriptInventory = {
     error: string;
     /** 只含清单本身的问题，空串表示清单没问题；管理器页面能不能用只看这一项。旧版后端没有。 */
     manifestError?: string;
-    market_id?: string;
-    version?: string;
-    installed?: boolean;
-    source_url?: string;
-    homepage?: string;
   }>;
 };
 
@@ -295,37 +288,6 @@ export type UpdateResult = CommandResult<{
 /** 后台下载更新的状态：只下载、不安装。 */
 export type UpdateDownloadState = { version: string; state: "downloading" | "ready" | "failed"; percent: number | null; message?: string };
 
-export type ScriptMarketItem = {
-  id: string;
-  name: string;
-  description: string;
-  version: string;
-  author: string;
-  tags: string[];
-  homepage: string;
-  script_url: string;
-  /// 可选图标地址，清单多数条目没有。
-  icon?: string;
-  /// 该脚本最近更新时间（ISO），清单逐条提供；老清单没有时为空（#2781）。
-  updatedAt?: string;
-  installed: boolean;
-  installedVersion: string;
-  updateAvailable: boolean;
-};
-
-export type ScriptMarketResult = CommandResult<{
-  market: {
-    status: string;
-    message: string;
-    indexUrl: string;
-    updatedAt: string;
-    scripts: ScriptMarketItem[];
-    /** 精选拓展包（含官方），锁定到审核过的提交。老版本后端没有这个字段。 */
-    packages?: CuratedPackage[];
-    blockedInstalled?: BlockedInstall[];
-  };
-  user_scripts: UserScriptInventory;
-}>;
 export type Theme = "dark" | "light";
 
 export type AutoSaveOutcome = { status: "saved" } | { status: "invalid" | "failed"; message: string };
@@ -353,10 +315,8 @@ export type Actions = {
   clearCodexAppPath: () => Promise<void>;
   saveManualCodexAppPath: () => Promise<void>;
   refreshLiveContextEntries: () => Promise<LiveContextEntriesResult | null>;
-  refreshScriptMarket: (silent?: boolean, preserveRuntime?: boolean, force?: boolean) => Promise<void>;
   refreshUserScriptInventory: () => Promise<SettingsResult | null>;
   reloadUserScripts: () => Promise<void>;
-  installMarketScript: (id: string) => Promise<void>;
   setUserScriptsEnabled: (enabled: boolean) => Promise<void>;
   setUserScriptsSkipNextStart: (skip: boolean) => Promise<void>;
   setUserScriptEnabled: (key: string, enabled: boolean) => Promise<void>;

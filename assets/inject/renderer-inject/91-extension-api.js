@@ -52,8 +52,6 @@
     "/cdp/evaluate",
     // 只读：最近已完成的模型请求（模型、耗时、供应商、token、成败），写「请求提示」这类功能用。
     "/request-log/recent",
-    // 只读：进行中的模型请求（阶段、首字耗时、重试），与内置请求状态条同源。
-    "/proxy-status",
     // 只读：当前会话最近的 token 事件（读 rollout 尾部，可秒级轮询），与内置用量状态栏同源。
     "/thread-usage-live",
     // 只读：codex-max 版本与连接状态。
@@ -83,7 +81,6 @@
     // 对「最近请求 / 实时用量」这类只读展示，两秒的滞后看不出来。
     ["/request-log/recent", 2000],
     ["/thread-usage-live", 2000],
-    ["/proxy-status", 2000],
     ["/backend/status", 2200],
     ["/thread-usage-history", 3000],
     ["/settings/public", 5000],

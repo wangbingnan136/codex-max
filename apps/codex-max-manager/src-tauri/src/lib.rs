@@ -2,9 +2,6 @@ mod agent_collaboration_commands;
 mod extension_creator_commands;
 mod auto_takeover;
 pub mod commands;
-mod extension_community_commands;
-mod extension_curation_commands;
-mod extension_publish_commands;
 pub mod install;
 mod lightweight;
 mod remote_control_commands;
@@ -188,9 +185,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             agent_collaboration_commands::agent_collaboration_request,
-            extension_community_commands::extension_community_request,
-            extension_publish_commands::extension_publish_request,
-            extension_curation_commands::extension_curation_request,
             extension_creator_commands::extension_creator_request,
             commands::startup_options,
             commands::consume_pending_manager_navigation,
@@ -217,14 +211,12 @@ pub fn run() {
             commands::weixin_connect_stop,
             commands::find_desktop_codex_cli,
             commands::list_local_sessions,
-            commands::refresh_script_market,
             commands::list_native_installed_plugins,
             commands::refresh_plugin_market,
             commands::install_plugin_market_item,
             commands::uninstall_plugin_market_item,
             commands::refresh_user_script_inventory,
             commands::reload_user_scripts,
-            commands::install_market_script,
             commands::set_user_scripts_enabled,
             commands::set_user_scripts_skip_next_start,
             commands::set_user_script_enabled,

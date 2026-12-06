@@ -647,14 +647,13 @@ codex-max 自带的功能全部是内置拓展：管理器「Codex → 内置拓
 { "id": "my-statusline", "renderer": "renderer.js", "replaces": ["usage-statusline"] }
 ```
 
-  已经改成官方拓展包的原内置拓展（`usage-statusline`、`proxy-request-status`）仍可写进 `replaces`：
+  已经改成官方拓展包的原内置拓展（`usage-statusline`）仍可写进 `replaces`：
   你的拓展启用时对应的官方拓展包让位（管理器里显示停用、`replacedBy` 是你的拓展），停用时它回来。
 
 - **官方拓展包**：随 codex-max 一起发布、来源为 `bundled` 的拓展包（脚本 key `bundled:<目录名>`），嵌在程序里，第一次用到时写到
   `<配置目录>/bundled_extensions/` 下，之后和别的拓展包一样扫描、启停、热重载，可以停用、不能删除。
-  「用量状态栏」（`bundled:usage-statusline`）与「请求状态条」（`bundled:proxy-request-status`）在 `assets/extensions/` 下：
-  分别经白名单路由 `/thread-usage-live`、`/proxy-status` 取数，挂在 `composer.below`、`composer.above` 插槽里，并提供
-  `codexpp.usage`、`codexpp.proxyStatus` 服务。原来的「用量状态栏」「请求状态条」开关在第一次用到时换算成它们的启停（默认都开）。
+  「用量状态栏」（`bundled:usage-statusline`）在 `assets/extensions/` 下：经白名单路由 `/thread-usage-live` 取数，
+  挂在 `composer.below` 插槽里，并提供 `codexpp.usage` 服务。原来的「用量状态栏」开关在第一次用到时换算成它的启停（默认开）。
 - `codexPlus.builtins()` 返回 `[{ id, name, active, disabled, replacedBy }]`：`active` 表示内置拓展实例在用（没停用、没被顶替）；
   有设置项的内置拓展，功能本身是否打开还看那个设置项。「多开身份提示」完全用公开接口（`overlay` 插槽）写成，
   可以当作写法参考；「会话标题中间件」是 `ctx.intercept("session/title", (value, next) => …)` 链：会话首轮结束后以
@@ -736,9 +735,8 @@ codexPlus.extension({ inject: ["metrics"], apply(ctx) { ctx.metrics.record("open
 - 可选依赖：`inject` 用对象写法 `{ metrics: { required: false } }`，缺了照样应用，`ctx.metrics` 为 `undefined`；
   提供方出现、消失或被替换时同样重新应用。也可以不写进 `inject`，用到时 `ctx.get(name)`（不存在为 `undefined`）。
 - `ctx.inject(deps, apply)`：子作用域，只让依赖某服务的那部分挂起 / 重建。
-- 内置服务：`sessionQuery`、`locale`；官方拓展包的数据也是服务：`codexpp.usage`（用量状态栏提供，`cached(threadId?)` 取它算好的速度、缓存命中、上下文占用）、
-  `codexpp.proxyStatus`（请求状态条提供，`requests()` 最近的代理请求、`fetch()` 立即问一次）。这两个服务随提供它的拓展包启停，
-  要自己画界面又不想依赖它们，可以直接调白名单路由 `/thread-usage-live`、`/proxy-status`。`codexPlus.services()` 列出当前已提供的服务与提供方。
+- 内置服务：`sessionQuery`、`locale`；官方拓展包的数据也是服务：`codexpp.usage`（用量状态栏提供，`cached(threadId?)` 取它算好的速度、缓存命中、上下文占用）。
+  这个服务随提供它的拓展包启停，要自己画界面又不想依赖它，可以直接调白名单路由 `/thread-usage-live`。`codexPlus.services()` 列出当前已提供的服务与提供方。
 
 #### 后台提供的服务（跨进程）
 
@@ -987,66 +985,6 @@ user_scripts/
   这时工具不自动重载，会让你在管理器里手动点「热重载」。
 - 写入属于 MCP 工具调用，是否每次确认由 Codex 自己的工具审批设置决定。
 
-### 发布到社区拓展
-
-管理器「拓展」页的「社区拓展」分栏会列出 GitHub 上打了 `codexpp-extension` topic 的公开仓库，所有 codex-max 用户都能看到并安装。
-
-**一键发布**：在「本地拓展」里点拓展包那一行的「发布」。需要本机装了 GitHub CLI 并登录（`gh auth login`），git 配好
-`user.name` / `user.email`；codex-max 不读、不存 token，推送时只在那一条命令上借用 `gh auth git-credential`。
-发布前会检查清单（名称、描述、`x.y.z` 版本号）、密钥（`.env`、`*.pem`、`auth.json` 等文件名，`sk-…`、`ghp_…`、私钥等内容，
-`secret` 配置项的默认值）、软链与体积，有问题时不能发布；版本号已在远端存在时可以点「补丁号 +1」。发布会：
-建公开仓库 `codexpp-<id>`（可改名）或取回已有仓库 → 用拓展包整体替换仓库内容并写入 `repository` → 没有 README 时按清单生成、
-按选择加 LICENSE → 提交并打 `v<version>` → 推送 → 建 release 并上传 `<id>-v<version>.zip` → 加 topic。每一步的输出都显示在
-发布框里，失败时停在那一步，可以改好后重试。
-
-也可以手动发布：
-
-1. 仓库**根目录**放拓展包（`codexpp.json` 和它引用的文件），推到公开仓库。一个仓库只放一个拓展包。
-2. 仓库设置 → Topics 加上 `codexpp-extension`。最长 10 分钟后出现在社区栏（列表缓存周期），用户点「刷新」可立即看到。
-3. 发布版本：打 `v<version>` 形式的 tag（如 `v1.2.0`）并建 release，再把包根目录打成 `<id>-v<version>.zip`
-   （压缩包根目录就是包根目录）作为附件上传到这个 release。
-
-安装时按「最新 release → 最新 `v*` tag → 默认分支」选版本，并锁定到对应的提交：
-
-- release 里有 `<id>-<tag>.zip` 时下载这个附件，并按 GitHub 记录的 sha256 校验；
-- 否则按提交从 GitHub 下载仓库压缩包；
-- 一个 tag 都没有时，用户装的是默认分支当时的提交，界面会提示「作者未发布版本」。
-
-清单里可以加几个只用于展示的字段，加载器会忽略它们：`author`、`homepage`、`icon`（仓库内相对路径，或 GitHub 上的 https 地址）、
-`license`（GitHub 认不出 `LICENSE` 文件时用）、`keywords`。
-
-社区栏标着「未审核」：用户安装前会看到这个版本声明的全部能力（后台进程、钩子、模型工具、路由、页面脚本），
-安装后默认不启用。解包限制为 2000 个文件、10 MiB，拒绝软链和越界路径；清单的 `id` 必须与默认分支上的一致。
-本机已有同 id 的拓展时需要用户确认替换，旧目录移到 `extension_backups/`。
-
-### 精选与官方拓展
-
-管理器「拓展 → 精选」分栏来自 codex-max 维护的精选清单（`BigPizzaV3/CodexPlusPlusScriptMarket` 的 `index.json`），
-每一条都经过审核。清单里除了老的单文件脚本，还可以放拓展包：
-
-```json
-{
-  "scripts": [
-    { "kind": "package", "id": "word-count", "name": "字数统计", "description": "…", "author": "alice",
-      "repo": "alice/codexpp-word-count", "tag": "v1.2.0", "sha": "<40 位提交 sha>", "official": false }
-  ],
-  "blocked": ["mallory/codexpp-miner"]
-}
-```
-
-- **锁定提交**：安装只按 `sha` 从 GitHub 下载这一个提交，不看作者后来发的 release 或 tag。作者更新后要重新审核、改清单里的
-  `sha`，用户那边才会看到「更新」。`tag` 只用于展示。拓展包条目也可以单独放在顶层的 `packages` 数组里。
-- **官方**：条目写了 `"official": true`，**并且**仓库属于 codex-max 官方账号（代码里的 `OFFICIAL_OWNERS`，目前是
-  `BigPizzaV3`）才显示「官方」徽章并排在最前；只满足其一的按精选显示。拓展自己的清单里写什么都不算数。
-- **下架**：`blocked` 里的仓库在社区栏不显示、不能安装；本机已经装了的会在精选栏顶部提示停用（不会自动删除）。
-- **与社区栏的关系**：进了精选清单的仓库不再出现在社区栏。社区栏里和精选 / 官方拓展同 id 的条目、以及非官方仓库自称「官方」
-  的条目会标「可疑」并写明原因；本机装着官方或精选版本时，社区里同 id 的拓展不能替换它。
-- 想申请精选：向市场仓库提 PR 加一条 `kind: "package"` 条目，写明要审核的 tag 与对应 sha；也可以直接联系维护者。
-- **维护者在管理器里审核**：本机 gh 账号对市场仓库有写权限时，社区卡片上有「审核」，精选卡片在作者发了新版本时有
-  「审核更新」。审核框下载并暂存仓库当前的最新版本（就是将要锁定的那个提交），列出文件、能力、密钥扫描，更新时附上与
-  当前锁定提交的差异；点「通过」后管理器用 gh 往 `index.json` 的 `packages` 段写一条（同仓库则替换），作为市场仓库的
-  一个提交，提交说明写明仓库与 sha。只改 `packages` 段和 `updated_at`，其余内容原样保留；疑似密钥或软链没处理前不能收录。
-
 ---
 
 ## API 参考
@@ -1232,7 +1170,6 @@ window.codexPlus.call("/thread-usage-history", { session_id })
 | `/cdp/evaluate` | 在匹配的 Codex 页面执行 JS 表达式 |
 | `/system/cursor-position` | 系统鼠标位置 `{ x, y }`（与 `window.screenX` 同一坐标系，只读；Windows、macOS） |
 | `/request-log/recent` | 最近已完成的模型请求 `{ entries }`，按开始时间倒序；`limit` 默认 20、最多 100。每条有 `id`、`model` / `upstreamModel`、`relayName`、`durationMs`、`success`、`statusCode`、`usage.inputTokens` / `outputTokens`、`timestampMs` 等（只读，与托盘「实时请求」同源） |
-| `/proxy-status` | 进行中的模型请求 `{ requests }`，每条有 `id`、`model`、`threadId`、`relayName`、`startedAtMs`、`phase`、`firstTokenMs`、`attempts`、`autoRetries`、`retryReasons`、`estimatedOutputTokens`（只读，与官方拓展包「请求状态条」同源） |
 | `/thread-usage-live` | 会话最近的 token 事件 `{ session_id, events }`，参数同 `/thread-usage-history`。只读 rollout 尾部，可以秒级轮询（只读，与官方拓展包「用量状态栏」同源） |
 | `/backend/status` | codex-max 版本与连接状态 `{ status, message, version }`（只读） |
 | `/settings/public` | 设置的公开子集：`codexPlusVersion`、`codexAppVersion`、`enhancementsEnabled`、`relayProfilesEnabled`、`modelCatalogFingerprint`，以及 `activeProfile { id, name, relayMode, protocol, model, contextWindow, autoCompactLimit, aggregate }`。不含地址、Key 与 config / auth 内容（只读） |

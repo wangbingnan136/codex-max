@@ -1,4 +1,4 @@
-// 用量状态栏、请求状态条改成了官方拓展包（assets/extensions/usage-statusline、proxy-request-status）。
+// 用量状态栏改成了官方拓展包（assets/extensions/usage-statusline）。
 // 这里按拓展内核加载包的方式（各 renderer 文件拼进同一作用域）把包放进沙箱，给一个最小的 codexPlus / ctx，
 // 验证只经公开接口工作：插槽、服务、清单里声明的路由，以及停用时撤干净。
 import assert from "node:assert/strict";
@@ -36,7 +36,6 @@ function environment() {
   const window = {
     setTimeout: schedule, setInterval: schedule, clearInterval: clear, clearTimeout: clear,
     __codexPlusUsageStatusLineRuntime: { dispose: () => legacyDisposed.push("usage") },
-    __codexPlusProxyRequestStatusRuntime: { dispose: () => legacyDisposed.push("proxy") },
   };
   return { document, window, styles, timers, FakeMutationObserver, clear, legacyDisposed };
 }
@@ -128,119 +127,4 @@ test("用量状态栏：经 composer.below 插槽挂载、提供 codexpp.usage�
   assert.equal(h.services.has("codexpp.usage"), false);
   assert.equal([...h.listeners.values()].reduce((sum, list) => sum + list.length, 0), 0);
   assert.equal(h.scans.length, 0);
-});
-
-test("请求状态条：经 composer.above 插槽挂载、提供 codexpp.proxyStatus，轮询 /proxy-status 带超时，停用即停", async () => {
-  let reply: Promise<unknown> = Promise.resolve({ status: "ok", requests: [{ id: "r1", threadId: "t1" }] });
-  const h = harness("proxy-request-status", ["status.js", "main.js"], ["codexPlusProxyStatusState"], () => reply);
-  assert.deepEqual(h.slots.map((slot) => slot.slot), ["composer.above"]);
-  assert.equal(h.scope.codexPlusProxyStatusState.running, true);
-  assert.deepEqual(h.legacyDisposed, ["proxy"], "先停掉旧版注入里的内置请求状态条");
-  assert.ok(h.styles.has("codex-plus-proxy-request-status-style"));
-  assert.equal(h.timers.size, 2, "轮询与倒计时两个定时器");
-
-  // 装上时立刻问一次；超时交给 ctx.call，不再自己拼 Promise.race。
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(h.calls[0], { route: "/proxy-status", payload: {}, options: { timeout: 2500 } });
-  const service = h.services.get("codexpp.proxyStatus");
-  assert.deepEqual(service.requests(), [{ id: "r1", threadId: "t1" }]);
-  assert.notEqual(service.requests(), h.scope.codexPlusProxyStatusState.requests, "给出去的是副本");
-
-  // fetch 失败时回空数组，不抛给调用方。
-  reply = Promise.reject(new Error("调用 /proxy-status 超时"));
-  assert.deepEqual(await service.fetch(), []);
-  reply = Promise.resolve({ status: "ok", requests: [{ id: "r2" }] });
-  assert.deepEqual(await service.fetch(), [{ id: "r2" }]);
-
-  h.dispose();
-  assert.equal(h.scope.codexPlusProxyStatusState.running, false);
-  assert.equal(h.timers.size, 0, "停用后不再轮询");
-  assert.equal(h.styles.size, 0);
-  assert.deepEqual(h.scope.codexPlusProxyStatusState.requests, []);
-  assert.equal(h.services.has("codexpp.proxyStatus"), false);
-});
-
-test("请求状态条空闲时不找输入框、不读布局（#2883 跟进）", () => {
-  const source = packageSource("proxy-request-status", ["status.js"]);
-  let cardLookups = 0;
-  const document = {
-    hidden: false,
-    head: { appendChild: () => undefined },
-    getElementById: () => null,
-    createElement: () => ({ dataset: {}, setAttribute: () => undefined }),
-    // 找输入框卡片会走到这里；空闲时一次都不该调用。
-    querySelectorAll: (selector: string) => { if (selector.includes("data-composer-surface-variant")) cardLookups += 1; return []; },
-    querySelector: () => null,
-  };
-  const window = { setInterval: () => 1, clearInterval: () => undefined, setTimeout: () => 1, clearTimeout: () => undefined };
-  const api = new Function("document", "window", `${source}\nreturn { state: codexPlusProxyStatusState, render: codexPlusProxyStatusRender };`)(document, window) as {
-    state: { running: boolean; requests: unknown[] };
-    render(): void;
-  };
-  api.state.running = true;
-  api.state.requests = [];
-  for (let i = 0; i < 20; i += 1) api.render();
-  assert.equal(cardLookups, 0, "没有进行中的请求时不该去找输入框（那一步会逐个读布局）");
-  // 有请求时照常去找输入框。
-  api.state.requests = [{ threadId: "t1", phase: "requesting" }];
-  api.render();
-  assert.equal(cardLookups, 1);
-});
-
-test("请求状态条：同一会话两次请求之间保留占位，输入框不再上下跳（#3236）", () => {
-  const source = packageSource("proxy-request-status", ["status.js"]);
-  let threadId = "t1";
-  const makeNode = () => {
-    const node: any = {
-      dataset: {}, isConnected: false, nextElementSibling: null, parentElement: null,
-      setAttribute: () => undefined, replaceChildren: () => undefined, append: () => undefined, appendChild: () => undefined,
-      remove: () => { node.isConnected = false; },
-    };
-    return node;
-  };
-  const composerRoot: any = {
-    parentElement: {},
-    getAttribute: (name: string) => (name === "data-composer-placement" ? "thread" : null),
-    querySelector: () => ({ getAttribute: () => threadId }),
-    insertAdjacentElement: (_where: string, node: any) => { node.isConnected = true; node.nextElementSibling = composerRoot; },
-  };
-  const card = {
-    isConnected: true,
-    getBoundingClientRect: () => ({ width: 600, height: 80 }),
-    closest: (selector: string) => (selector === "[data-codex-composer-root]" ? composerRoot : null),
-    querySelector: () => ({}),
-  };
-  const document = {
-    hidden: false,
-    documentElement: { lang: "zh-CN" },
-    head: { appendChild: () => undefined },
-    getElementById: () => null,
-    createElement: makeNode,
-    querySelectorAll: (selector: string) => (selector.includes("data-composer-surface-variant") ? [card] : []),
-    querySelector: () => null,
-  };
-  const window = { setInterval: () => 1, clearInterval: () => undefined, setTimeout: () => 1, clearTimeout: () => undefined };
-  const api = new Function("document", "window", `${source}\nreturn { state: codexPlusProxyStatusState, render: codexPlusProxyStatusRender };`)(document, window) as {
-    state: { running: boolean; requests: unknown[]; nowMs: number; node: any };
-    render(): void;
-  };
-  const at = (nowMs: number, requests: unknown[]) => {
-    api.state.nowMs = nowMs;
-    api.state.requests = requests;
-    api.render();
-    const { hidden, idle } = api.state.node.dataset;
-    return idle === "true" ? "占位" : hidden === "false" ? "显示" : "收起";
-  };
-  api.state.running = true;
-  assert.equal(at(1_000, [{ threadId: "t1", phase: "generating" }]), "显示");
-  // 工具调用之间没有请求：只隐去内容、保留高度，下一次请求原地接上。
-  assert.equal(at(2_000, []), "占位");
-  assert.equal(at(3_000, [{ threadId: "t1", phase: "requesting" }]), "显示");
-  // 一轮真的结束了：保留期过后收起。
-  assert.equal(at(4_000, []), "占位");
-  assert.equal(at(60_000, []), "收起");
-  // 切到别的会话（原会话还在跑）：立刻收起，不给别的会话留占位，也不显示它的请求。
-  assert.equal(at(61_000, [{ threadId: "t1", phase: "generating" }]), "显示");
-  threadId = "t2";
-  assert.equal(at(61_500, [{ threadId: "t1", phase: "generating" }]), "收起");
 });

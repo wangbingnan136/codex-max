@@ -127,7 +127,7 @@ pub fn detect_system_proxy() -> Option<String> {
 
 /// 自动代理必须针对实际目标 URL 求值，不能把 PAC 地址当成 HTTP 代理地址。
 /// 配了 PAC 地址时按 PAC 求，只开「自动检测设置」时做 WPAD 探测（#1329）。
-/// 脚本市场、插件市场这类偶发的外部下载走这里。
+/// 插件市场这类偶发的外部下载走这里。
 pub fn detect_system_proxy_for_url(url: &str) -> Option<String> {
     if let Some(proxy) = detect_system_proxy() {
         return Some(proxy);

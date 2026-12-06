@@ -1,32 +1,23 @@
-// 拓展页（用户脚本、脚本市场、内置拓展）与启动急救页。
+// 拓展页（本地拓展、内置拓展）与启动急救页。
 import { invoke } from "@tauri-apps/api/core";
-import { Blocks, Check, Download, PowerOff, RefreshCw, Settings, Sparkles, Trash2, AppWindow, Upload } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { isGitHubRepositoryHomepage } from "./github-repository";
-import { CommunityExtensionsPanel, type CommunitySort } from "./CommunityExtensionsPanel";
-import { AppSelect } from "./AppSelect";
-import { ExtensionCard, githubAvatar } from "./ExtensionCard";
-import { CuratedPackagesSection } from "./CuratedPackages";
-import { ExtensionPublishDialog } from "./ExtensionPublishDialog";
-import { MyPublishedPanel } from "./MyPublishedPanel";
+import { Blocks, Check, PowerOff, RefreshCw, Settings, Sparkles, Trash2, AppWindow } from "lucide-react";
+import { useEffect, useState } from "react";
 import { ExtensionConfigForm } from "./extension-config-form";
 import { ExtensionManagerPanel } from "./ExtensionManagerPanel";
 import { TopbarActions } from "./TopbarActions";
-import { defaultMarketSort, localScriptState, parseMarketTime, relativeAge, sortMarketScripts, type LocalScriptState, type ScriptMarketSort } from "./script-market-model";
+import { localScriptState, type LocalScriptState } from "./extension-manager-pages";
 import { Menu, MenuItem } from "./ManagementPages";
 import {
   enhancementItem,
 } from "./enhancement-catalog";
 import { getLanguage, t, tf } from "@/i18n";
-import { CxBadge, CxBanner, CxCard, CxEmpty, CxFilters, CxRow, CxSection, CxStatusIcon, CxToolbar } from "./cx-layout";
+import { CxBadge, CxBanner, CxCard, CxEmpty, CxRow, CxSection, CxStatusIcon, CxToolbar } from "./cx-layout";
 import { Puzzle } from "lucide-react";
 import * as AgentCx from "./cx-layout"; // cx-pages:agents：Agent 页面在函数内解构，避免和别的分组的具名导入重名
-import type { Actions, BackendSettings, BuiltinExtension, ScriptMarketItem, ScriptMarketResult, SettingsResult, UserScriptInventory } from "./app-types";
+import type { Actions, BackendSettings, BuiltinExtension, SettingsResult, UserScriptInventory } from "./app-types";
 import type { ManagerExtensionPage, ManagerPageConflict } from "./extension-manager-pages";
 import { isKnownRoute, routeTitle } from "./routes";
 import { AutoSaveStatus, ToggleVisual, useEnhanceAutoSave } from "./app-shared";
-
-const SCRIPT_MARKET_REPOSITORY_URL = "https://github.com/BigPizzaV3/CodexPlusPlusScriptMarket";
 
 /// 「启动急救」页：把所有能让 Codex 恢复启动 / 恢复正常显示的开关放在一处——
 /// 增强总开关（关掉后 Codex 不再注入，没法在 Codex 里再打开）、总开关关掉后仍生效的独立模式补丁、
@@ -111,8 +102,8 @@ export function EnhanceScreen({
   );
 }
 
-export function UserScriptsScreen({ settings, market, onOpenRescue, onOpenPluginMarket, actions, managerPages = [], managerPageConflicts = {} }: {
-  settings: SettingsResult | null; market: ScriptMarketResult | null; onOpenRescue: () => void; onOpenPluginMarket?: () => void; actions: Actions;
+export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, actions, managerPages = [], managerPageConflicts = {} }: {
+  settings: SettingsResult | null; onOpenRescue: () => void; onOpenPluginMarket?: () => void; actions: Actions;
   /** 当前可用的拓展管理器页面与顶替冲突：App 算好的那一份（侧栏入口、⌘K、顶替都用它），行菜单「打开面板」和冲突提示与之一致。 */
   managerPages?: ManagerExtensionPage[];
   managerPageConflicts?: Record<string, ManagerPageConflict[]>;
@@ -129,53 +120,9 @@ export function UserScriptsScreen({ settings, market, onOpenRescue, onOpenPlugin
   };
   const inventory = settings?.user_scripts;
   const scripts = inventory?.scripts ?? [];
-  const marketScripts = market?.market.scripts ?? [];
-  const marketPackages = market?.market.packages ?? [];
-  // 参照 Cursor 的 Customize：一个搜索框管所有筛选（精选 / 社区 / 本地 / 我发布的），
-  // 一排筛选胶囊切换来源，列表按「已安装」「可安装」（本地是「已启用」「未启用」）分节。
+  // 一个搜索框过滤本地拓展；列表按「已启用」「未启用」分节。
   const [search, setSearch] = useState("");
-  const [communitySort, setCommunitySort] = useState<CommunitySort>("stars");
-  const [pane, setPane] = useState<"market" | "community" | "local" | "mine">("market");
-  // 直接打开本页（命令面板、深链）时市场可能还没读过，自动读一次，不再要用户点「刷新」。
-  useEffect(() => {
-    if (!market) void actions.refreshScriptMarket();
-  }, []);
   const query = search.trim().toLocaleLowerCase();
-  const filteredMarketScripts = useMemo(() => {
-    if (!query) return marketScripts;
-    return marketScripts.filter((script) => {
-      const haystack = [
-        script.name,
-        script.author,
-        script.description,
-        script.version,
-        script.homepage,
-        ...script.tags,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLocaleLowerCase();
-      return haystack.includes(query);
-    });
-  }, [query, marketScripts]);
-  // 用户没手动选排序时跟随数据：清单里每个脚本都标了更新时间就默认「最近更新」，否则保持清单原顺序。
-  const [marketSortChoice, setMarketSortChoice] = useState<ScriptMarketSort | null>(null);
-  const marketSort = marketSortChoice ?? defaultMarketSort(marketScripts);
-  const sortedMarketScripts = useMemo(
-    () => sortMarketScripts(filteredMarketScripts, marketSort),
-    [filteredMarketScripts, marketSort],
-  );
-  const hasMarketUpdateTimes = marketScripts.some((script) => parseMarketTime(script.updatedAt) !== null);
-  // market_id -> 本地脚本 key。只用 user 来源的脚本：内置脚本走的是 builtin: 前缀，
-  // 后端 delete_user_script 只接受 user:，映射过去会直接报错。
-  const installedKeyByMarketId = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const script of scripts) {
-      if (script.source !== "user" || !script.market_id) continue;
-      map.set(script.market_id, script.key);
-    }
-    return map;
-  }, [scripts]);
   const localEnabled = inventory?.enabled !== false;
   const skipNextStart = Boolean(inventory?.skip_next_start);
   const localScripts = (query
@@ -198,48 +145,6 @@ export function UserScriptsScreen({ settings, market, onOpenRescue, onOpenPlugin
       overrideConflicts={overrideConflictsFor(script.key)}
     />
   );
-  const marketRow = (script: ScriptMarketItem) => (
-    <MarketScriptCard actions={actions} installedKey={installedKeyByMarketId.get(script.id)} key={script.id} script={script} />
-  );
-  const panes = [
-    { id: "market" as const, label: t("精选"), count: marketScripts.length + marketPackages.length },
-    { id: "community" as const, label: t("社区") },
-    { id: "local" as const, label: t("本地"), count: scripts.length },
-    { id: "mine" as const, label: t("我发布的") },
-  ];
-  const sortControl = pane === "market" ? (
-    <AppSelect
-      ariaLabel={t("拓展市场排序")}
-      className="script-market-sort"
-      onChange={(value) => setMarketSortChoice(value)}
-      options={[
-        { value: "default", label: t("默认顺序") },
-        {
-          value: "updated",
-          label: t("最近更新"),
-          title: hasMarketUpdateTimes ? undefined : t("市场清单暂未提供更新时间"),
-        },
-        { value: "name", label: t("名称") },
-      ]}
-      size="sm"
-      title={t("拓展市场排序")}
-      value={marketSort}
-    />
-  ) : pane === "community" ? (
-    <AppSelect
-      ariaLabel={t("社区拓展排序")}
-      className="script-market-sort"
-      onChange={(value) => setCommunitySort(value)}
-      options={[
-        { value: "stars", label: t("星数") },
-        { value: "updated", label: t("最近更新") },
-        { value: "name", label: t("名称") },
-      ]}
-      size="sm"
-      title={t("社区拓展排序")}
-      value={communitySort}
-    />
-  ) : null;
   return (
     <div className="tp-page cx-page user-scripts-page">
       <TopbarActions>
@@ -249,7 +154,7 @@ export function UserScriptsScreen({ settings, market, onOpenRescue, onOpenPlugin
         </button>
         {/* 不常用的整体开关收进三点菜单；关着时页面顶部会有一条提示带「启用」。 */}
         <Menu label={t("更多操作")}>
-          <MenuItem onClick={() => void (async () => { await actions.refreshScriptMarket(false, false, true); await actions.refreshCurrent(); })()}>{t("刷新列表")}</MenuItem>
+          <MenuItem onClick={() => void actions.refreshCurrent()}>{t("刷新列表")}</MenuItem>
           <MenuItem checked={localEnabled} disabled={!inventory} onClick={() => void actions.setUserScriptsEnabled(!localEnabled)}>{t("启用本地拓展")}</MenuItem>
           <MenuItem checked={skipNextStart} disabled={!inventory} onClick={() => void actions.setUserScriptsSkipNextStart(!skipNextStart)}>{t("下次启动跳过拓展")}</MenuItem>
           {/* 这两个整体开关在「启动急救」页里也有一份（Codex 打不开时从那里一起处理）。 */}
@@ -275,123 +180,25 @@ export function UserScriptsScreen({ settings, market, onOpenRescue, onOpenPlugin
           <button className="cx-secondary" onClick={() => void actions.setUserScriptsSkipNextStart(false)} type="button">{t("取消跳过")}</button>
         </CxBanner>
       ) : null}
-      <CxFilters items={panes} label={t("拓展")} onChange={setPane} trailing={sortControl} value={pane} />
-      {pane === "market" ? (
-        <CuratedPackagesSection
-          blockedInstalled={market?.market.blockedInstalled ?? []}
-          emptyText={market?.status === "failed" ? market.message : t("正在读取拓展市场…")}
-          hasScripts={marketScripts.length > 0}
-          installedScripts={sortedMarketScripts.filter((script) => script.installed).map(marketRow)}
-          onInstalled={async () => { await actions.reloadUserScripts(); await actions.refreshScriptMarket(false, true); }}
-          onOpenUrl={(url) => void actions.openExternalUrl(url)}
-          packages={marketPackages}
-          search={search}
-        >
-          {sortedMarketScripts.filter((script) => !script.installed).map(marketRow)}
-        </CuratedPackagesSection>
-      ) : pane === "community" ? (
-        <CommunityExtensionsPanel onCurated={actions.refreshScriptMarket} search={search} sort={communitySort} onInstalled={actions.reloadUserScripts} onOpenUrl={(url) => void actions.openExternalUrl(url)} />
-      ) : pane === "mine" ? (
-        <MyPublishedPanel onOpenUrl={(url) => void actions.openExternalUrl(url)} search={search} />
-      ) : (
-        <>
-          {enabledScripts.length ? (
-            <CxSection count={enabledScripts.length} title={t("已启用")}>
-              <CxCard>{enabledScripts.map(scriptRow)}</CxCard>
-            </CxSection>
-          ) : null}
-          {idleScripts.length ? (
-            <CxSection count={idleScripts.length} title={t("未启用")}>
-              <CxCard>{idleScripts.map(scriptRow)}</CxCard>
-            </CxSection>
-          ) : null}
-          {!localScripts.length ? (
-            <CxCard>
-              <CxEmpty title={query ? t("没有匹配的拓展。") : t("还没有本地拓展。")}>
-                {query ? <button className="cx-secondary" onClick={() => setSearch("")} type="button">{t("清除搜索")}</button>
-                  : <button className="cx-secondary" onClick={() => setPane("market")} type="button">{t("浏览精选")}</button>}
-              </CxEmpty>
-            </CxCard>
-          ) : null}
-          {inventory?.builtins?.length ? <BuiltinExtensionsSummary builtins={inventory.builtins} /> : null}
-        </>
-      )}
+      {enabledScripts.length ? (
+        <CxSection count={enabledScripts.length} title={t("已启用")}>
+          <CxCard>{enabledScripts.map(scriptRow)}</CxCard>
+        </CxSection>
+      ) : null}
+      {idleScripts.length ? (
+        <CxSection count={idleScripts.length} title={t("未启用")}>
+          <CxCard>{idleScripts.map(scriptRow)}</CxCard>
+        </CxSection>
+      ) : null}
+      {!localScripts.length ? (
+        <CxCard>
+          <CxEmpty title={query ? t("没有匹配的拓展。") : t("还没有本地拓展。")}>
+            {query ? <button className="cx-secondary" onClick={() => setSearch("")} type="button">{t("清除搜索")}</button> : null}
+          </CxEmpty>
+        </CxCard>
+      ) : null}
+      {inventory?.builtins?.length ? <BuiltinExtensionsSummary builtins={inventory.builtins} /> : null}
     </div>
-  );
-}
-
-/// 市场脚本更新时间的相对描述：刚刚 / N 小时前 / N 天前 / N 个月前 / N 年前。
-function formatRelativeAge(time: number, now = Date.now()): string {
-  const age = relativeAge(time, now);
-  switch (age.unit) {
-    case "justNow":
-      return t("刚刚");
-    case "hours":
-      return tf("{0} 小时前", [age.value]);
-    case "days":
-      return tf("{0} 天前", [age.value]);
-    case "months":
-      return tf("{0} 个月前", [age.value]);
-    case "years":
-      return tf("{0} 年前", [age.value]);
-  }
-}
-
-function MarketScriptCard({
-  script,
-  actions,
-  installedKey,
-}: {
-  script: ScriptMarketItem;
-  actions: Actions;
-  /// 已安装市场脚本在本地清单里的 key（`user:market-*.js`）。后端按 id 生成文件名，
-  /// 前端不重算，直接取自 user_scripts 清单；为空表示未安装或不可删除。
-  installedKey?: string;
-}) {
-  // 「未安装」是默认状态：满屏同一个徽标只是噪音，只给已安装 / 可更新打标。
-  const status = script.updateAvailable ? t("可更新") : script.installed ? tf("已安装 {0}", [script.installedVersion]) : null;
-  const isGitHubHomepage = script.homepage ? isGitHubRepositoryHomepage(script.homepage) : false;
-  const updatedTime = parseMarketTime(script.updatedAt);
-  // 头像：清单给的图标，否则主页仓库作者的 GitHub 头像；主页就是市场仓库时退回名字首字，免得全是同一个头像。
-  const homepageRepo = isGitHubHomepage ? script.homepage.replace(/^https?:\/\/github\.com\//, "").split(/[/?#]/).slice(0, 2).join("/") : "";
-  const icon = script.icon || (homepageRepo && !SCRIPT_MARKET_REPOSITORY_URL.includes(homepageRepo) ? githubAvatar(homepageRepo) : "");
-  const updatedText = updatedTime !== null ? tf("{0}更新", [formatRelativeAge(updatedTime)]) : "";
-  const meta = [script.author || t("未知作者"), `v${script.version}`, updatedText].filter(Boolean).join(" · ");
-  // 已安装且是最新版时不再给按钮（重新安装收进菜单），未安装 / 可更新时右侧一个按钮。
-  const showInstall = !script.installed || script.updateAvailable;
-  return (
-    <ExtensionCard
-      description={script.description}
-      icon={icon}
-      link={script.homepage ? { url: script.homepage, text: isGitHubHomepage ? tf("在 GitHub 上支持作者：{0}", [script.name]) : t("主页") } : null}
-      menu={
-        <>
-          {script.installed && !script.updateAvailable ? (
-            <MenuItem onClick={() => void actions.installMarketScript(script.id)}>
-              <span className="ext-row-menu-item"><Download size={14} />{t("重新安装")}</span>
-            </MenuItem>
-          ) : null}
-          {installedKey ? (
-            <MenuItem danger onClick={() => void actions.deleteUserScript(installedKey)}>
-              <span className="ext-row-menu-item"><Trash2 size={14} />{t("卸载")}</span>
-            </MenuItem>
-          ) : null}
-        </>
-      }
-      meta={meta}
-      name={script.name}
-      onOpenUrl={(url) => void actions.openExternalUrl(url)}
-      primary={
-        showInstall ? (
-          <button className="cx-secondary" onClick={() => void actions.installMarketScript(script.id)} type="button">
-            <Download />
-            {script.updateAvailable ? t("更新") : t("安装")}
-          </button>
-        ) : null
-      }
-      status={status ? { text: status, highlight: script.updateAvailable } : null}
-      tags={script.tags}
-    />
   );
 }
 
@@ -585,11 +392,9 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
 }) {
   const enabled = script.enabled;
   const isPackage = script.kind === "package";
-  const source = script.market_id
-    ? tf("市场 · {0}", [script.version || t("未知版本")])
-    : isPackage
-      ? tf("拓展包 · {0}", [script.package?.version || t("未知版本")])
-      : script.source === "builtin" ? t("内置") : t("用户");
+  const source = isPackage
+    ? tf("拓展包 · {0}", [script.package?.version || t("未知版本")])
+    : script.source === "builtin" ? t("内置") : t("用户");
   // 拓展包是文件夹：后端整个移进废纸篓（可找回，#2919），单文件脚本直接删除。
   const canDelete = script.source === "user";
   const state = localScriptState(script, globalEnabled);
@@ -604,9 +409,6 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
   // 拓展在 Codex 页面里运行出错（script.error）不影响它的面板，两处不会一个有一个没有。
   const managerPage = enabled && managerPageAvailable ? script.package?.managerPage ?? null : null;
   const [panelOpen, setPanelOpen] = useState(false);
-  // 用户自己的拓展包可以一键发布到 GitHub（单文件脚本、内置拓展没有这个入口）。
-  const canPublish = isPackage && script.source === "user" && !!script.package?.id;
-  const [publishOpen, setPublishOpen] = useState(false);
   const displayName = localizedPackageText(script.package?.locales, "title", script.name);
   const displayDescription = localizedPackageText(script.package?.locales, "description", script.package?.description ?? "");
   // 拓展声明的能力，排成一行小标签；警示类（资源超限、顶替管理器页面被别的拓展抢先）用警告色。
@@ -695,16 +497,11 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
         />
         <ToggleVisual />
       </label>
-      {canPublish || canDelete || managerPage ? (
+      {canDelete || managerPage ? (
         <Menu label={tf("{0} 的更多操作", [displayName])}>
           {managerPage ? (
             <MenuItem onClick={() => setPanelOpen((open) => !open)}>
               <span className="user-script-menu-item"><AppWindow className="h-4 w-4" />{panelOpen ? t("收起面板") : t("打开面板")}</span>
-            </MenuItem>
-          ) : null}
-          {canPublish ? (
-            <MenuItem onClick={() => setPublishOpen(true)}>
-              <span className="user-script-menu-item"><Upload className="h-4 w-4" />{t("发布到 GitHub")}</span>
             </MenuItem>
           ) : null}
           {canDelete ? (
@@ -715,9 +512,6 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
         </Menu>
       ) : <span className="user-script-menu-spacer" aria-hidden="true" />}
     </CxRow>
-    {publishOpen && script.package?.id ? (
-      <ExtensionPublishDialog id={script.package.id} onClose={() => setPublishOpen(false)} onOpenUrl={(url) => void actions.openExternalUrl(url)} />
-    ) : null}
     {panelOpen && managerPage ? (
       <div className="cx-row-expand"><ExtensionManagerPanel
         scriptKey={script.key}

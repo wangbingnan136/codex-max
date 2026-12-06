@@ -7,8 +7,6 @@ const LAZY_MODULES = [
   "AgentCollaborationPage", "PluginMarketScreen",
   "RemoteControlPage", "WeixinPage", "ExtensionsPage", "ExtensionManagerPanel",
   "SettingsScreens", "agent-cache",
-  // 只被上面这些页面用到的大模块，也要跟着按需加载。
-  "CommunityExtensionsPanel",
 ];
 
 const src = new URL("./", import.meta.url);

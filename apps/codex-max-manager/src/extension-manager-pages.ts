@@ -163,6 +163,27 @@ const FALLBACK_SCRIPT_STATUS = "not_loaded";
  * 清单有错或已停用（`failed` / `disabled`）、新增的、启停变了的，以及上一份里是清单错误或停用状态的，都以新清单为准。
  * 没有要沿用的就原样返回 `next`（引用不变）。带运行状态的清单不要经过这里。
  */
+/**
+ * 本地脚本合并后的单列状态：用户开关 + 整体开关 + 运行时加载状态。
+ */
+export type LocalScriptState = "off" | "globalOff" | "loaded" | "loading" | "failed" | "notLoaded" | "unknown";
+
+export function localScriptState(script: { enabled: boolean; status: string }, globalEnabled: boolean): LocalScriptState {
+  if (script.status === "unknown") return "unknown";
+  if (!script.enabled) return "off";
+  if (!globalEnabled) return "globalOff";
+  switch (script.status) {
+    case "loaded":
+      return "loaded";
+    case "loading":
+      return "loading";
+    case "failed":
+      return "failed";
+    default:
+      return "notLoaded";
+  }
+}
+
 export function keepUserScriptRuntime<T extends RuntimeInventory | null | undefined>(previous: RuntimeInventory | null | undefined, next: T): T {
   if (!next?.scripts?.length || !previous?.scripts?.length) return next;
   const known = new Map(previous.scripts.map((script) => [script.key, script]));

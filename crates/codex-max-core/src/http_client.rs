@@ -152,44 +152,6 @@ pub fn proxied_client_with_timeouts(
     )
 }
 
-/// 同 `proxied_client_with_timeouts`，但按目标地址解析系统代理，
-/// Windows 上配置了 PAC 脚本或「自动检测设置」时也能拿到实际代理。
-/// 脚本市场、主题市场这类固定访问 GitHub raw 的请求走这里（#1329 / #1339）。
-pub fn proxied_client_for_url_with_timeouts(
-    user_agent: &str,
-    target_url: &str,
-    connect_timeout: std::time::Duration,
-    total_timeout: std::time::Duration,
-) -> anyhow::Result<reqwest::Client> {
-    build_proxied_client_with_timeouts(
-        user_agent,
-        None,
-        Some(target_url),
-        Some(connect_timeout),
-        Some(total_timeout),
-        None,
-    )
-}
-
-/// 同 `proxied_client_for_url_with_timeouts`，并指定重定向策略。
-/// 用于需要自己限定跳转次数与协议的下载（例如 Agent 桌宠取图只允许 https）。
-pub fn proxied_client_for_url_with_redirect(
-    user_agent: &str,
-    target_url: &str,
-    connect_timeout: std::time::Duration,
-    total_timeout: std::time::Duration,
-    redirect: reqwest::redirect::Policy,
-) -> anyhow::Result<reqwest::Client> {
-    build_proxied_client_with_timeouts(
-        user_agent,
-        None,
-        Some(target_url),
-        Some(connect_timeout),
-        Some(total_timeout),
-        Some(redirect),
-    )
-}
-
 pub fn proxied_client(user_agent: &str) -> anyhow::Result<reqwest::Client> {
     build_proxied_client(user_agent, None)
 }

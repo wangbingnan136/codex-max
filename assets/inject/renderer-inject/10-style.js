@@ -1494,10 +1494,6 @@
         color: var(--codex-plus-text);
       }
 
-      /* 「官方」徽标：与管理器精选栏的绿色小标签同义。 */
-
-      @keyframes codex-plus-ext-install-spin { to { transform: rotate(360deg); } }
-
 
     `;
       // 32 位 FNV-1a，只用来区分样式表内容。

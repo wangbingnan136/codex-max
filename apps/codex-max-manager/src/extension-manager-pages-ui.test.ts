@@ -3,14 +3,27 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
-import { localScriptState } from "./script-market-model.ts";
-import { managerExtensionPages, managerPageOverrideConflicts } from "./extension-manager-pages.ts";
+import { localScriptState, managerExtensionPages, managerPageOverrideConflicts } from "./extension-manager-pages.ts";
 import { EN_TEMPLATE } from "./i18n-en.ts";
 
 // 拓展的管理器页面在界面上的三件事：本地拓展行的「打开面板」与侧栏入口同一个条件、
 // 顶替被别的拓展抢先时行上有警告标签、被顶替的页面仍显示所在分组的页签条。
 
 const read = (name: string) => readFileSync(new URL(name, import.meta.url), "utf8");
+
+test("localScriptState 合并用户开关、整体开关与运行时状态", () => {
+  assert.equal(localScriptState({ enabled: false, status: "disabled" }, true), "off");
+  assert.equal(localScriptState({ enabled: false, status: "loaded" }, true), "off");
+  assert.equal(localScriptState({ enabled: true, status: "disabled" }, false), "globalOff");
+  assert.equal(localScriptState({ enabled: true, status: "loaded" }, true), "loaded");
+  assert.equal(localScriptState({ enabled: true, status: "loading" }, true), "loading");
+  assert.equal(localScriptState({ enabled: true, status: "failed" }, true), "failed");
+  assert.equal(localScriptState({ enabled: true, status: "unknown" }, true), "unknown");
+  assert.equal(localScriptState({ enabled: false, status: "unknown" }, true), "unknown");
+  assert.equal(localScriptState({ enabled: true, status: "unknown" }, false), "unknown");
+  assert.equal(localScriptState({ enabled: true, status: "not_loaded" }, true), "notLoaded");
+  assert.equal(localScriptState({ enabled: true, status: "" }, true), "notLoaded");
+});
 const appText = read("./App.tsx");
 const pageText = read("./ExtensionsPage.tsx");
 const page = ts.createSourceFile("ExtensionsPage.tsx", pageText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);

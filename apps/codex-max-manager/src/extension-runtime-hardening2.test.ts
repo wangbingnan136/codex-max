@@ -534,12 +534,12 @@ describe("codexPlus.call 的合并缓存", () => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
     let fail = true;
     const k = harness({ bridge: () => (fail ? { status: "failed", message: "后端报错" } : rows()) });
-    await assert.rejects(Promise.all([k.call("/proxy-status", {}), k.call("/proxy-status", {})]), /后端报错/);
+    await assert.rejects(Promise.all([k.call("/thread-usage-live", {}), k.call("/thread-usage-live", {})]), /后端报错/);
     await flush();
     assert.equal(k.callCache.size, 0);
     fail = false;
-    assert.deepEqual(await k.call("/proxy-status", {}), rows());
-    assert.equal(k.calls("/proxy-status").length, 2);
+    assert.deepEqual(await k.call("/thread-usage-live", {}), rows());
+    assert.equal(k.calls("/thread-usage-live").length, 2);
   });
 
   it("过期条目被淘汰：payload 带变化值时缓存有上限，窗口过后清空", async (t) => {

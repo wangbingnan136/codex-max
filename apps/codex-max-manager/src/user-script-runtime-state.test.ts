@@ -53,8 +53,6 @@ function harness(actionNames: string[] = []) {
     },
     t: (value: string) => value,
     isSuccessStatus: (status: string) => status === "ok",
-    setScriptMarket: () => {},
-    syncMarketInstalledState: (current: unknown) => current,
     showResultNotice: () => {},
   });
   vm.runInContext(transpile([
@@ -80,7 +78,7 @@ test("默认的 setSettings 沿用上一份清单的运行状态，其余内容�
   assert.equal(h.state.settings?.user_scripts.scripts[1].error, "TypeError: boom");
   assert.equal(h.state.settings?.settings.revision, "2", "设置本身用新的");
   assert.equal(saved.user_scripts.scripts[0].status, "not_loaded", "不改后端返回的对象");
-  // 函数式更新（刷新市场、安装市场拓展用的写法）同样经过合并。
+  // 函数式更新同样经过合并。
   h.actions.setSettings((current: Result | null) => (current ? { ...current, user_scripts: result([script("user:a", "not_loaded"), script("user:c", "not_loaded")]).user_scripts } : current));
   assert.deepEqual(statuses(h.state.settings), { "user:a": "loaded", "user:c": "not_loaded" });
   // 只改设置、清单还是同一个对象时不重新合并。

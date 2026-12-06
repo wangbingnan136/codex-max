@@ -1916,10 +1916,6 @@
         color: var(--codex-plus-text);
       }
 
-      /* 「官方」徽标：与管理器精选栏的绿色小标签同义。 */
-
-      @keyframes codex-plus-ext-install-spin { to { transform: rotate(360deg); } }
-
 
     `;
       // 32 位 FNV-1a，只用来区分样式表内容。
@@ -12051,8 +12047,6 @@
     "/cdp/evaluate",
     // 只读：最近已完成的模型请求（模型、耗时、供应商、token、成败），写「请求提示」这类功能用。
     "/request-log/recent",
-    // 只读：进行中的模型请求（阶段、首字耗时、重试），与内置请求状态条同源。
-    "/proxy-status",
     // 只读：当前会话最近的 token 事件（读 rollout 尾部，可秒级轮询），与内置用量状态栏同源。
     "/thread-usage-live",
     // 只读：codex-max 版本与连接状态。
@@ -12082,7 +12076,6 @@
     // 对「最近请求 / 实时用量」这类只读展示，两秒的滞后看不出来。
     ["/request-log/recent", 2000],
     ["/thread-usage-live", 2000],
-    ["/proxy-status", 2000],
     ["/backend/status", 2200],
     ["/thread-usage-history", 3000],
     ["/settings/public", 5000],
@@ -17557,8 +17550,7 @@
    */
   function codexPlusBuiltinExtensionCatalog() {
     return [
-      // 用量状态栏、请求状态条已改成随 codex-max 发布的官方拓展包（bundled:usage-statusline、
-      // bundled:proxy-request-status），不再是内置拓展。
+      // 用量状态栏已改成随 codex-max 发布的官方拓展包 bundled:usage-statusline，不再是内置拓展。
       { id: "turn-rewind", name: "轮次回退", apply: codexPlusTurnRewindExtension },
       { id: "side-chat-save", name: "侧聊保存", apply: codexPlusSideChatSaveExtension },
       // 由 Rust 经 CDP 驱动，页面侧只登记；被顶替时 Rust 侧不再补载，顶替它的拓展订阅 codexpp/session-index-repaired 自己做。
@@ -17591,8 +17583,7 @@
   });
   const codexPlusBuiltinExtensionHandles = window.__codexPlusBuiltinExtensionHandles = new Map();
 
-  // 用量状态栏、请求状态条的数据服务 codexpp.usage / codexpp.proxyStatus 改由对应的官方拓展包提供
-  // （assets/extensions/usage-statusline、proxy-request-status）。
+  // 用量状态栏的数据服务 codexpp.usage 改由官方拓展包提供（assets/extensions/usage-statusline）。
 
   /** 按下发状态装上 / 卸下内置拓展。重复调用只处理有变化的项。 */
   function syncCodexPlusBuiltinExtensions() {

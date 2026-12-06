@@ -413,21 +413,17 @@ fn injection_script_exposes_capacity_auto_retry_control() {
 }
 
 #[test]
-fn usage_status_line_and_proxy_request_status_left_the_injection_script() {
+fn usage_status_line_left_the_injection_script() {
     let script = assets::injection_script(57321);
 
-    // 两者已改成官方拓展包（assets/extensions/usage-statusline、proxy-request-status），见 bundled_builtins.rs；
-    // 注入脚本里不再有它们的代码、设置开关和内置拓展项，也不再自己轮询 /thread-usage-live、/proxy-status。
+    // 用量状态栏已改成官方拓展包（assets/extensions/usage-statusline），见 bundled_builtins.rs；
+    // 注入脚本里不再有它的代码、设置开关和内置拓展项，也不再自己轮询 /thread-usage-live。
     for gone in [
         "codexPlusUsageState",
-        "codexPlusProxyStatusState",
         "usageStatusLine:",
-        "proxyRequestStatus:",
         "__CODEX_PLUS_USAGE_STATUSLINE_SYNC__",
         "postJson(\"/thread-usage-live\"",
-        "postJson(\"/proxy-status\"",
         "id: \"usage-statusline\"",
-        "id: \"proxy-request-status\"",
     ] {
         assert!(!script.contains(gone), "注入脚本里还有 {gone}");
     }

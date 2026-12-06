@@ -49,11 +49,7 @@
   color: hsl(var(--status-success));
 }
 
-:root .shell .user-scripts-page .script-market-sort {
-  min-width: 112px;
-}
-
-/* 拓展行（精选 / 社区 / 我发布的）：头像铺满 30px 方块。 */
+/* 拓展行：头像铺满 30px 方块。 */
 :root .shell .ext-row .cx-row-icon {
   overflow: hidden;
 }
@@ -128,7 +124,7 @@
   border-top: 1px solid hsl(var(--cx-row-divider));
 }
 
-/* 卡片里的提示条（社区开关）。 */
+/* 卡片里提示条中的开关。 */
 :root .shell .cx-banner .gw-switch,
 :root .shell .cx-banner [role="switch"] {
   flex: none;

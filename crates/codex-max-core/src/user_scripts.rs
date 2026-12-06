@@ -8,8 +8,6 @@ use anyhow::Context;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::script_market::MarketScript;
-
 pub const BOOTSTRAP_SCRIPT: &str = include_str!("../../../assets/inject/user-scripts-bootstrap.js");
 const RUNTIME_SCRIPT: &str = include_str!("../../../assets/inject/user-scripts-runtime.js");
 
@@ -218,8 +216,6 @@ pub struct UserScriptConfig {
     /// 否则被顶替的内置功能会既没人接管、又被按「关」处理。拓展真正加载进页面（新页面初始化、热重载）时清掉。
     #[serde(default, skip_serializing_if = "is_false")]
     pub skipped_session: bool,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub market: BTreeMap<String, MarketScriptInstall>,
     /// 拓展包的配置值，键是脚本 key（`user:<id>`）。只存清单 schema 里声明过的键。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub configs: BTreeMap<String, Map<String, Value>>,
@@ -239,7 +235,6 @@ impl Default for UserScriptConfig {
             scripts: BTreeMap::new(),
             skip_next_start: false,
             skipped_session: false,
-            market: BTreeMap::new(),
             configs: BTreeMap::new(),
         }
     }
@@ -247,16 +242,6 @@ impl Default for UserScriptConfig {
 
 fn is_false(value: &bool) -> bool {
     !*value
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MarketScriptInstall {
-    pub id: String,
-    pub name: String,
-    pub version: String,
-    pub script_url: String,
-    pub homepage: String,
-    pub installed_at: String,
 }
 
 #[derive(Debug, Clone)]
@@ -293,12 +278,10 @@ impl UserScriptManager {
         self
     }
 
-    /// 原来的用量状态栏、请求状态条改成了官方拓展包：第一次见到时按旧设置写入配置与启停，迁移过就不再动。
+    /// 原来的用量状态栏改成了官方拓展包：第一次见到时按旧设置写入配置与启停，迁移过就不再动。
     pub fn migrate_bundled_builtins(&self, settings: &crate::settings::BackendSettings) -> anyhow::Result<()> {
         let (config, enabled) = crate::bundled_extensions::usage_statusline_migration(settings);
         self.migrate_bundled(crate::bundled_extensions::USAGE_STATUSLINE_KEY, config, enabled)?;
-        let (config, enabled) = crate::bundled_extensions::proxy_request_status_migration(settings);
-        self.migrate_bundled(crate::bundled_extensions::PROXY_REQUEST_STATUS_KEY, config, enabled)?;
         Ok(())
     }
 
@@ -564,31 +547,6 @@ impl UserScriptManager {
         let _guard = self.lock_for_update()?;
         let mut config = self.load_config_for_update()?;
         config.scripts.remove(key);
-        config.market.remove(key);
-        self.save_config_unlocked(&config)?;
-        Ok(config)
-    }
-
-    pub fn user_script_path_for_market_id(&self, id: &str) -> PathBuf {
-        self.user_dir.join(market_script_filename(id))
-    }
-
-    pub fn record_market_install(&self, script: &MarketScript) -> anyhow::Result<UserScriptConfig> {
-        let _guard = self.lock_for_update()?;
-        let mut config = self.load_config_for_update()?;
-        let key = format!("user:{}", market_script_filename(&script.id));
-        config.scripts.entry(key.clone()).or_insert(true);
-        config.market.insert(
-            key,
-            MarketScriptInstall {
-                id: script.id.clone(),
-                name: script.name.clone(),
-                version: script.version.clone(),
-                script_url: script.script_url.clone(),
-                homepage: script.homepage.clone(),
-                installed_at: current_unix_timestamp_string(),
-            },
-        );
         self.save_config_unlocked(&config)?;
         Ok(config)
     }
@@ -1416,7 +1374,6 @@ impl UserScriptManager {
             .scan_script_files(config)?
             .into_iter()
             .map(|script| {
-                let market = config.market.get(&script.key);
                 let package_error = script
                     .package
                     .as_ref()
@@ -1456,11 +1413,6 @@ impl UserScriptManager {
                     // 只是清单本身的问题（坏 JSON、版本不兼容……）。`error` 还混着页面里运行时报的错，
                     // 管理器判断「这个拓展的清单能不能用」（它的管理器页面、侧栏入口）要看这一项。
                     "manifestError": package_error.unwrap_or(""),
-                    "market_id": market.as_ref().map(|item| item.id.as_str()).unwrap_or(""),
-                    "version": market.as_ref().map(|item| item.version.as_str()).unwrap_or(""),
-                    "installed": market.is_some(),
-                    "source_url": market.as_ref().map(|item| item.script_url.as_str()).unwrap_or(""),
-                    "homepage": market.as_ref().map(|item| item.homepage.as_str()).unwrap_or("")
                 })
             })
             .collect())
@@ -1710,7 +1662,7 @@ pub(crate) fn default_user_script_manager_for_settings(settings_path: PathBuf) -
     let manager = UserScriptManager::new(builtin_dir, config_dir.join("user_scripts"), config_dir.join("user_scripts.json"))
         .with_settings_path(settings_path.clone())
         .with_bundled_dir(bundled_dir.clone());
-    // 每个进程第一次用到时写出官方拓展包、迁移旧的用量状态栏 / 请求状态条设置；失败只记日志，不影响别的拓展。
+    // 每个进程第一次用到时写出官方拓展包、迁移旧的用量状态栏设置；失败只记日志，不影响别的拓展。
     static BUNDLED_READY: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     BUNDLED_READY.get_or_init(|| {
         if let Err(error) = crate::bundled_extensions::materialize(&bundled_dir) {
@@ -2841,16 +2793,6 @@ fn config_from_object(raw: &Map<String, Value>) -> UserScriptConfig {
                 .collect::<BTreeMap<_, _>>()
         })
         .unwrap_or_default();
-    let market = raw
-        .get("market")
-        .and_then(Value::as_object)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|(key, value)| Some((key.clone(), market_install_from_value(value)?)))
-                .collect::<BTreeMap<_, _>>()
-        })
-        .unwrap_or_default();
     let configs = raw
         .get("configs")
         .and_then(Value::as_object)
@@ -2866,33 +2808,8 @@ fn config_from_object(raw: &Map<String, Value>) -> UserScriptConfig {
         scripts,
         skip_next_start,
         skipped_session: raw.get("skipped_session").and_then(Value::as_bool).unwrap_or(false),
-        market,
         configs,
     }
-}
-
-pub fn market_script_filename(id: &str) -> String {
-    let sanitized = sanitize_market_id(id);
-    format!(
-        "market-{}.js",
-        if sanitized.is_empty() {
-            "script".to_string()
-        } else {
-            sanitized
-        }
-    )
-}
-
-fn market_install_from_value(value: &Value) -> Option<MarketScriptInstall> {
-    let raw = value.as_object()?;
-    Some(MarketScriptInstall {
-        id: string_field(raw, "id")?,
-        name: string_field(raw, "name").unwrap_or_default(),
-        version: string_field(raw, "version")?,
-        script_url: string_field(raw, "script_url")?,
-        homepage: string_field(raw, "homepage").unwrap_or_default(),
-        installed_at: string_field(raw, "installed_at").unwrap_or_default(),
-    })
 }
 
 fn string_field(raw: &Map<String, Value>, key: &str) -> Option<String> {
@@ -2901,27 +2818,6 @@ fn string_field(raw: &Map<String, Value>, key: &str) -> Option<String> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
-}
-
-fn sanitize_market_id(id: &str) -> String {
-    id.chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-                ch
-            } else {
-                '-'
-            }
-        })
-        .collect::<String>()
-        .trim_matches('-')
-        .to_string()
-}
-
-fn current_unix_timestamp_string() -> String {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|value| value.as_secs().to_string())
-        .unwrap_or_else(|_| "0".to_string())
 }
 
 /// 移进废纸篓：同名时在文件名后加时间戳，不覆盖废纸篓里已有的东西。只做重命名，不删除任何内容。
@@ -2952,6 +2848,20 @@ mod runtime_status_tests {
             url: url.to_string(),
             web_socket_debugger_url: Some(websocket.to_string()),
         }
+    }
+
+    #[test]
+    fn config_ignores_legacy_market_key() {
+        let raw = json!({
+            "enabled": false,
+            "scripts": { "user:a.js": true },
+            "market": { "user:a.js": { "id": "a", "version": "1.0.0" } }
+        });
+
+        let config = config_from_object(raw.as_object().unwrap());
+
+        assert!(!config.enabled);
+        assert_eq!(config.scripts.get("user:a.js"), Some(&true));
     }
 
     #[test]

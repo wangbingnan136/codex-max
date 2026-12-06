@@ -59,6 +59,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "函数开头已 `if !cfg!(target_os = \"macos\")` 返回",
     ),
     (
+        "crates/codex-max-core/src/launcher.rs",
+        "Command::new(\"pkill\")",
+        "只在 macOS 退出清理路径执行；非 macOS 的 run_macos_cleanup_command 直接返回",
+    ),
+    (
         "crates/codex-max-core/src/update/macos.rs",
         "Command::new(",
         "模块只在 macOS（及测试）编译",

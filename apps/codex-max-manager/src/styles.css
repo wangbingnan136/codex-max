@@ -6007,15 +6007,9 @@ select {
   font-weight: 600;
 }
 
-/* 插件页：状态条（两个整体开关 + 摘要）、市场 / 本地切换，卡片更紧凑 */
+/* 插件页：卡片更紧凑 */
 .shell .user-scripts-page {
   grid-template-columns: minmax(0, 1fr);
-}
-/* 市场排序下拉：按内容宽度，不占满工具栏（#2781） */
-.shell .user-scripts-page .app-select.script-market-sort {
-  flex: 0 0 auto;
-  width: auto;
-  min-width: 112px;
 }
 /* 拓展的管理器面板（manager.page）：展开在拓展行下面，iframe 高度由页面上报。 */
 .shell .extension-manager-panel {

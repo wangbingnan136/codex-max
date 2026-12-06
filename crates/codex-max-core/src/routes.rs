@@ -1,10 +1,8 @@
 use std::path::PathBuf;
-use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::{Value, json};
 
 use crate::models::{DeleteResult, DeleteStatus, ExportResult, ExportStatus, SessionRef};
@@ -114,18 +112,6 @@ pub trait BridgeRuntimeService: Send + Sync {
     /// 按需开启 app-server 客户端捕获（拓展的 codex/request 中间件需要）。默认不可用。
     async fn request_app_server_client_capture(&self) -> anyhow::Result<Value> {
         anyhow::bail!("app-server client capture is unavailable")
-    }
-    /// 拉市场清单，并合并本地已安装状态。
-    async fn script_market_list(&self) -> anyhow::Result<Value> {
-        anyhow::bail!("script market is unavailable")
-    }
-    /// 按 id 从市场安装脚本。
-    async fn script_market_install(&self, _payload: Value) -> anyhow::Result<Value> {
-        anyhow::bail!("script market is unavailable")
-    }
-    /// 精选 / 官方拓展包的安装步骤（prepare / install / discard）。
-    async fn script_market_package(&self, _action: &str, _payload: Value) -> anyhow::Result<Value> {
-        anyhow::bail!("script market is unavailable")
     }
     async fn open_devtools(&self) -> anyhow::Result<Value>;
     async fn open_manager(&self, payload: Value) -> anyhow::Result<Value>;
@@ -358,14 +344,6 @@ pub async fn handle_bridge_request(
         // 开放给拓展的模型目录：只给模型列表与每模型元数据（含上下文窗口），去掉来源地址、config 路径。
         "/model-catalog/public" => ctx.runtime.codex_model_catalog().await.map(public_model_catalog_value),
         "/diagnostics/log" => diagnostic_log_value(payload.clone()),
-        // 用户脚本（如 Prompt Optimize）调外部 LLM：渲染层的原生 fetch 已被 Codex 拒绝，只能走这里。
-        "/llm-proxy" => llm_proxy_value(payload.clone()).await,
-        "/script-market/list" => ctx.runtime.script_market_list().await,
-        "/script-market/install" => ctx.runtime.script_market_install(payload.clone()).await,
-        // 精选 / 官方拓展包：prepare（下载校验、返回权限）→ install（用户确认后放进拓展目录）/ discard。
-        "/script-market/package/prepare" => ctx.runtime.script_market_package("prepare", payload.clone()).await,
-        "/script-market/package/install" => ctx.runtime.script_market_package("install", payload.clone()).await,
-        "/script-market/package/discard" => ctx.runtime.script_market_package("discard", payload.clone()).await,
         "/delete" => {
             let session = session_from_payload(&payload);
             match session.require_local_delete() {
@@ -453,8 +431,7 @@ pub async fn handle_bridge_request(
         }
         "/request-log/recent" => {
             // 只读：最近已完成的模型请求（与托盘「实时请求」同一份 request-log.jsonl），
-            // 开放给拓展做请求提示这类功能。进行中的请求只在代理进程内存里，这里不返回，
-            // 需要的话走 /proxy-status。
+            // 开放给拓展做请求提示这类功能。进行中的请求只在代理进程内存里，这里不返回。
             let limit = payload
                 .get("limit")
                 .and_then(Value::as_u64)
@@ -470,27 +447,6 @@ pub async fn handle_bridge_request(
             .map_err(|error| anyhow::anyhow!(error.to_string()))
             .and_then(|result| result.map_err(|error| anyhow::anyhow!(error.to_string())))
             .map(|entries| json!({ "status": "ok", "entries": entries }))
-        }
-        "/proxy-status" => {
-            // 代理进程的实时请求状态只存在管理器内存里；桥接进程通过本地 helper
-            // 的只读路由取一份快照，供 Codex 页面里的状态条轮询。
-            let client = reqwest::Client::new();
-            match client
-                .post("http://127.0.0.1:57321/proxy-status")
-                .json(&serde_json::json!({}))
-                .timeout(std::time::Duration::from_secs(2))
-                .send()
-                .await
-            {
-                Ok(response) => response
-                    .json::<Value>()
-                    .await
-                    .map_err(|error| anyhow::anyhow!(error.to_string())),
-                Err(error) => Ok(serde_json::json!({
-                    "status": "failed",
-                    "message": error.to_string()
-                })),
-            }
         }
         _ => {
             let _ = crate::diagnostic_log::append_diagnostic_log(
@@ -675,35 +631,6 @@ impl BridgeRuntimeService for CoreRuntimeService {
             anyhow::bail!("Codex 页面尚未连接");
         }
         self.user_script_inventory().await
-    }
-
-    async fn script_market_list(&self) -> anyhow::Result<Value> {
-        let Some(user_scripts) = &self.user_scripts else {
-            anyhow::bail!("用户脚本目录不可用");
-        };
-        crate::script_market::list_market_scripts(user_scripts).await
-    }
-
-    async fn script_market_install(&self, payload: Value) -> anyhow::Result<Value> {
-        let Some(user_scripts) = &self.user_scripts else {
-            anyhow::bail!("用户脚本目录不可用");
-        };
-        let id = payload
-            .get("id")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or_default();
-        if id.is_empty() {
-            anyhow::bail!("脚本 id 不能为空");
-        }
-        crate::script_market::install_market_script_by_id(user_scripts, id).await
-    }
-
-    async fn script_market_package(&self, action: &str, payload: Value) -> anyhow::Result<Value> {
-        let Some(user_scripts) = &self.user_scripts else {
-            anyhow::bail!("用户脚本目录不可用");
-        };
-        crate::script_market::market_package_request(user_scripts, action, &payload).await
     }
 
     async fn reload_user_scripts(&self) -> anyhow::Result<Value> {
@@ -954,186 +881,6 @@ where
     T: serde::Serialize,
 {
     Ok(serde_json::to_value(result?)?)
-}
-
-async fn llm_proxy_value(payload: Value) -> anyhow::Result<Value> {
-    let url = validate_llm_proxy_url(
-        payload
-            .get("url")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-    )?;
-    let method = payload
-        .get("method")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or("POST");
-    if !method.eq_ignore_ascii_case("POST") {
-        anyhow::bail!("LLM Bridge 仅支持 POST 请求");
-    }
-
-    // 上限对齐 Prompt Optimize 自己的 120 秒等待，推理模型常超过 60 秒。
-    let timeout_ms = payload
-        .get("timeout_ms")
-        .and_then(Value::as_u64)
-        .unwrap_or(60_000)
-        .clamp(1_000, 120_000);
-    let body = payload
-        .get("body")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    if body.len() > 1_048_576 {
-        anyhow::bail!("LLM Bridge 请求体过大");
-    }
-
-    let mut client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_millis(timeout_ms))
-        .redirect(reqwest::redirect::Policy::none());
-    // 系统代理（Shadowrocket 等）不该接手本机网关的请求。
-    if url.host_str().is_some_and(is_loopback_llm_proxy_host) {
-        client = client.no_proxy();
-    }
-    let client = client.build()?;
-    let response = client
-        .post(url)
-        .headers(llm_proxy_headers(&payload)?)
-        .body(body)
-        .send()
-        .await?;
-    let http_status = response.status().as_u16();
-    let ok = response.status().is_success();
-    let content_type = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default()
-        .to_string();
-    if let Some(length) = response.content_length() {
-        if length > 4 * 1024 * 1024 {
-            anyhow::bail!("LLM Bridge 响应体过大");
-        }
-    }
-    let bytes = response.bytes().await?;
-    if bytes.len() > 4 * 1024 * 1024 {
-        anyhow::bail!("LLM Bridge 响应体过大");
-    }
-    let body_text = String::from_utf8_lossy(&bytes).to_string();
-    let body_json = if content_type
-        .split(';')
-        .next()
-        .map(str::trim)
-        .is_some_and(|value| value.eq_ignore_ascii_case("application/json"))
-    {
-        serde_json::from_slice::<Value>(&bytes).ok()
-    } else {
-        None
-    };
-
-    Ok(json!({
-        "status": "ok",
-        "http_status": http_status,
-        "ok": ok,
-        "body_text": body_text,
-        "body_json": body_json,
-    }))
-}
-
-fn validate_llm_proxy_url(raw: &str) -> anyhow::Result<reqwest::Url> {
-    let url = reqwest::Url::parse(raw.trim()).map_err(|_| anyhow::anyhow!("Base URL 格式无效"))?;
-    let host = url
-        .host_str()
-        .ok_or_else(|| anyhow::anyhow!("Base URL 缺少主机名"))?;
-    // 本机回环（magpie 等本地网关）可用 HTTP；局域网 / 私有网段仍然拒绝。
-    let loopback = is_loopback_llm_proxy_host(host);
-    if url.scheme() != "https" && !(loopback && url.scheme() == "http") {
-        anyhow::bail!("Base URL 必须使用 HTTPS（本机地址可用 HTTP）");
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        anyhow::bail!("Base URL 不得包含用户名或密码");
-    }
-    if !loopback && is_blocked_llm_proxy_host(host) {
-        anyhow::bail!("Base URL 不得指向局域网或私有网络");
-    }
-    Ok(url)
-}
-
-fn is_loopback_llm_proxy_host(host: &str) -> bool {
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    host.eq_ignore_ascii_case("localhost")
-        || std::net::IpAddr::from_str(host).is_ok_and(|ip| ip.is_loopback())
-}
-
-fn is_blocked_llm_proxy_host(host: &str) -> bool {
-    let host = host
-        .trim()
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .to_lowercase();
-    if host.is_empty()
-        || host == "localhost"
-        || host.ends_with(".localhost")
-        || host.ends_with(".local")
-    {
-        return true;
-    }
-    if let Ok(ip) = std::net::IpAddr::from_str(&host) {
-        return match ip {
-            std::net::IpAddr::V4(ip) => {
-                ip.is_loopback()
-                    || ip.is_private()
-                    || ip.is_link_local()
-                    || ip.is_multicast()
-                    || ip.is_broadcast()
-                    || ip.is_documentation()
-                    || ip.octets()[0] == 0
-                    || ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1])
-            }
-            std::net::IpAddr::V6(ip) => {
-                ip.is_loopback()
-                    || ip.is_unspecified()
-                    || ip.is_multicast()
-                    || (ip.segments()[0] & 0xfe00) == 0xfc00
-                    || (ip.segments()[0] & 0xffc0) == 0xfe80
-            }
-        };
-    }
-    false
-}
-
-fn llm_proxy_headers(payload: &Value) -> anyhow::Result<HeaderMap> {
-    let mut headers = HeaderMap::new();
-    let Some(raw_headers) = payload.get("headers").and_then(Value::as_object) else {
-        return Ok(headers);
-    };
-    for (name, value) in raw_headers {
-        if !is_allowed_llm_proxy_header(name) {
-            continue;
-        }
-        let Some(value) = value.as_str() else {
-            continue;
-        };
-        let header_name = HeaderName::from_bytes(name.as_bytes())?;
-        let header_value = HeaderValue::from_str(value)?;
-        headers.insert(header_name, header_value);
-    }
-    Ok(headers)
-}
-
-fn is_allowed_llm_proxy_header(name: &str) -> bool {
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "accept"
-            | "api-key"
-            | "anthropic-beta"
-            | "anthropic-version"
-            | "authorization"
-            | "content-type"
-            | "openai-organization"
-            | "openai-project"
-            | "x-api-key"
-    )
 }
 
 /// 在后台开始下载本地 SenseVoice 模型，立即返回当前状态（phase 记为 downloading）。

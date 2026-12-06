@@ -8,7 +8,7 @@ use codex_max_core::routes::{
     BridgeContext, BridgeDataService, BridgeRuntimeService, BridgeSettingsService,
     handle_bridge_request,
 };
-use codex_max_core::settings::{BackendSettings, SettingsStore};
+use codex_max_core::settings::BackendSettings;
 use serde_json::{Value, json};
 
 struct MockSettings(Option<bool>);
@@ -250,39 +250,3 @@ async fn saving_enabled_setting_does_not_create_or_clear_an_index() {
     assert!(data.queries.lock().unwrap().is_empty());
 }
 
-#[test]
-fn usage_history_and_proxy_status_settings_are_independent() {
-    let settings: BackendSettings = serde_json::from_value(json!({
-        "enhancementsEnabled": true,
-    }))
-    .unwrap();
-    assert!(!settings.usage_history_enabled);
-    assert!(settings.codex_app_proxy_request_status);
-
-    let directory = tempfile::tempdir().unwrap();
-    let store = SettingsStore::new(directory.path().join("settings.json"));
-    store.save(&settings).unwrap();
-    let updated = store
-        .update(json!({
-            "usageHistoryEnabled": true,
-            "codexAppProxyRequestStatus": false,
-        }))
-        .unwrap();
-    assert!(updated.usage_history_enabled);
-    assert!(!updated.codex_app_proxy_request_status);
-
-    let updated = store
-        .update(json!({ "usageHistoryEnabled": false }))
-        .unwrap();
-    assert!(!updated.usage_history_enabled);
-    assert!(!updated.codex_app_proxy_request_status);
-
-    let updated = store
-        .update(json!({ "codexAppProxyRequestStatus": true }))
-        .unwrap();
-    assert!(!updated.usage_history_enabled);
-    assert!(updated.codex_app_proxy_request_status);
-    let persisted = store.load().unwrap();
-    assert!(!persisted.usage_history_enabled);
-    assert!(persisted.codex_app_proxy_request_status);
-}

@@ -61,40 +61,12 @@ await new Promise((r) => setTimeout(r, 2500));
 //    真实桥接是 launcher 侧 Rust 回调，页面重载后就断了，看门狗要等一轮才补，
 //    期间拓展页只会显示「桥接不可用」。这里用固定数据顶上，专门把布局渲染出来。
 await evaluate(`(() => {
-  const marketScripts = [
-    {
-      id: "translator",
-      name: "翻译助手",
-      description: "在会话里选中文本即可调用翻译，支持多语言互译与整段润色。",
-      version: "1.4.0",
-      author: "BigPizzaV3",
-      tags: ["翻译"],
-      requirements: ["需要配置翻译服务"],
-      limitations: ["纯离线环境不可用"],
-      icon: "",
-      installed: false,
-      installedVersion: "",
-      updateAvailable: false,
-    },
-    {
-      id: "with-icon",
-      name: "带图标的插件",
-      description: "清单里给了 icon 字段的条目，走 img 分支。",
-      version: "0.2.0",
-      author: "社区",
-      tags: [],
-      icon: "data:image/svg+xml;utf8,<svg xmlns=\\"http://www.w3.org/2000/svg\\" viewBox=\\"0 0 16 16\\"><rect width=\\"16\\" height=\\"16\\" fill=\\"%234a9eff\\"/></svg>",
-      installed: false,
-      installedVersion: "",
-      updateAvailable: false,
-    },
-  ];
   const inventory = {
     status: "ok",
     message: "",
     scripts: [
-      { key: "user:translator.js", name: "翻译助手", enabled: true, market_id: "translator", version: "1.4.0", description: "在会话里选中文本即可调用翻译。" },
-      { key: "user:local-only.js", name: "本地脚本", enabled: false, description: "只有本地清单里有的脚本。" },
+      { key: "user:translator.js", name: "翻译助手", enabled: true, kind: "script", source: "user", status: "loaded", package: null, description: "在会话里选中文本即可调用翻译。" },
+      { key: "user:local-only.js", name: "本地脚本", enabled: false, kind: "script", source: "user", status: "not_loaded", package: null, description: "只有本地清单里有的脚本。" },
     ],
   };
   window.__codexSessionDeleteCallbacks = new Map();
@@ -106,13 +78,11 @@ await evaluate(`(() => {
     cb.resolve(result);
   };
   window.__codexSessionDeleteBridge = (path) => Promise.resolve(
-    path === "/script-market/list"
-      ? { status: "ok", message: "", indexUrl: "", updatedAt: "2026-09-30", scripts: marketScripts }
-      : path === "/user-scripts/list" || path === "/user-scripts/load"
-        ? inventory
-        : path === "/settings/get"
-          ? { status: "ok", settings: { userScriptsEnabled: true, enhancementsEnabled: true } }
-          : { status: "ok" },
+    path === "/user-scripts/list" || path === "/user-scripts/load"
+      ? inventory
+      : path === "/settings/get"
+        ? { status: "ok", settings: { userScriptsEnabled: true, enhancementsEnabled: true } }
+        : { status: "ok" },
   );
   window.__codexPlusBridgeHealth = { lastInjectionAt: Date.now(), lastSuccessAt: Date.now(), lastAttemptAt: Date.now() };
   return true;

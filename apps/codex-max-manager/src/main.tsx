@@ -10,7 +10,6 @@ import { applyMacTitlebarClass } from "./mac-titlebar";
 import "./ManagementPages.css";
 import "./ToolPages.css";
 import "./AgentCollaborationPage.css";
-import "./CommunityExtensionsPanel.css";
 import "./shared-ui.css";
 import "./PluginMarketScreen.css";
 import "./styles.css";

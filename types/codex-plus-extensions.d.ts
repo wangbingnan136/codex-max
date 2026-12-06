@@ -25,7 +25,6 @@ type CodexPlusExtensionRoute =
   | "/cdp/targets"
   | "/cdp/evaluate"
   | "/request-log/recent"
-  | "/proxy-status"
   | "/thread-usage-live"
   | "/backend/status"
   | "/settings/public"

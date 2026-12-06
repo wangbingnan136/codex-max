@@ -700,8 +700,6 @@ fn extension_packages_are_scanned_bundled_and_exposed_with_manifest() {
     assert_eq!(package["package"]["id"], "hello");
     assert_eq!(package["package"]["version"], "0.2.0");
     assert_eq!(package["package"]["routes"], json!(["/diagnostics/log"]));
-    // 市场版本号只给市场脚本用，包的版本走 package.version，避免误判「可更新」。
-    assert_eq!(package["version"], "");
     let plain = scripts.iter().find(|item| item["key"] == "user:plain.js").unwrap();
     assert_eq!(plain["kind"], "script");
     assert!(plain["package"].is_null());

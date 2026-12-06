@@ -38,7 +38,6 @@ export const defaultSettings: BackendSettings = {
   codexAppMarkdownExport: true,
   codexAppUsageStatusLine: true,
   usageHistoryEnabled: false,
-  codexAppProxyRequestStatus: true,
   codexAppThreadIdBadge: false,
   codexAppConversationView: false,
   codexAppThreadScrollRestore: true,

@@ -95,7 +95,7 @@ export function routeSubtitle(route: Route) {
     home: t("Codex 的运行状态与快捷入口"),
     weixin: t("通过个人微信连接本机 Codex 会话"),
     enhance: t("Codex 打不开或显示异常时用：增强总开关与本地拓展"),
-    userScripts: t("codex-max 拓展：内置、精选、社区和自己做的拓展"),
+    userScripts: t("codex-max 拓展：内置和自己做的拓展"),
     pluginMarket: t("Codex 官方插件目录：检索插件，按需下载并安装到 Codex"),
     agentCache: t("扫描 Codex、Claude 与 codex-max 的已知缓存目录，由你选择清理项目。"),
     agentCollaboration: t("连接 Codex、DeepSeek Harness、Claude Code 与 Google Antigravity，派发任务并查看结果。"),

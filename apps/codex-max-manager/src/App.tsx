@@ -43,7 +43,6 @@ import type {
   NoticeAction,
   NoticeState,
   OverviewResult,
-  ScriptMarketResult,
   SettingsResult,
   Status,
   TaskProgress,
@@ -51,7 +50,6 @@ import type {
   ToolEntry,
   UpdateDownloadState,
   UpdateResult,
-  UserScriptInventory,
   WatcherResult,
   WeixinConnectStatusResult,
   WeixinQrResult,
@@ -136,31 +134,6 @@ type InstallResult = CommandResult<{
   management_shortcut: { installed: boolean; path: string | null };
 }>;
 
-
-function syncMarketInstalledState(current: ScriptMarketResult | null, userScripts: UserScriptInventory): ScriptMarketResult | null {
-  if (!current) return current;
-  const installed = new Map(
-    (userScripts.scripts ?? [])
-      .filter((script) => script.market_id)
-      .map((script) => [script.market_id || "", script.version || ""]),
-  );
-  return {
-    ...current,
-    user_scripts: userScripts,
-    market: {
-      ...current.market,
-      scripts: current.market.scripts.map((script) => {
-        const installedVersion = installed.get(script.id) || "";
-        return {
-          ...script,
-          installed: Boolean(installedVersion),
-          installedVersion,
-          updateAvailable: Boolean(installedVersion) && installedVersion !== script.version,
-        };
-      }),
-    },
-  };
-}
 
 type StartupResult = CommandResult<{
   showUpdate: boolean;
@@ -249,7 +222,6 @@ export function App() {
     percent: 0,
     message: t("尚未运行安装包更新。"),
   });
-  const [scriptMarket, setScriptMarket] = useState<ScriptMarketResult | null>(null);
   const [launchForm, setLaunchForm] = useState({
     appPath: "",
     debugPort: "9229",
@@ -428,25 +400,11 @@ export function App() {
     return result;
   };
 
-  /// force 只在「刷新列表」时为 true：后端跳过清单缓存重新下载；其余时候用缓存。
-  const refreshScriptMarket = async (silent = false, preserveRuntime = false, force = false) => {
-    const result = await run(() => call<ScriptMarketResult>("refresh_script_market", { force }));
-    if (result) {
-      setScriptMarket(result);
-      setSettings((current) => (current ? {
-        ...current,
-        user_scripts: preserveRuntime ? current.user_scripts : result.user_scripts,
-      } : current));
-      if (!silent || !isSuccessStatus(result.status)) showResultNotice(t("拓展"), result, { silentSuccess: true });
-    }
-  };
-
   const refreshUserScriptInventory = async () => {
     const result = await run(() => call<SettingsResult>("refresh_user_script_inventory"));
     if (result) {
       // 这份清单带页面运行状态（Codex 没开时就是实打实的「未加载」）：整份替换，不沿用旧状态。
       setSettingsWithRuntime(result);
-      setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
     }
     return result;
   };
@@ -456,26 +414,15 @@ export function App() {
     if (result) {
       // 热重载的结果就是最新的运行状态（失败时是「未加载」/「状态待确认」）：整份替换。
       setSettingsWithRuntime(result);
-      setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
       showResultNotice(t("本地拓展"), result, { silentSuccess: silent });
     }
     return result?.status;
-  };
-
-  const installMarketScript = async (id: string) => {
-    const result = await run(() => call<ScriptMarketResult>("install_market_script", { id }));
-    if (result) {
-      setScriptMarket(result);
-      setSettings((current) => (current ? { ...current, user_scripts: result.user_scripts } : current));
-      showResultNotice(t("拓展"), result);
-    }
   };
 
   const setUserScriptsEnabled = async (enabled: boolean) => {
     const result = await run(() => call<SettingsResult>("set_user_scripts_enabled", { enabled }));
     if (!result) return;
     setSettings(result);
-    setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
     showResultNotice(t("本地拓展"), result);
     if (isSuccessStatus(result.status)) await reloadUserScripts();
   };
@@ -484,7 +431,6 @@ export function App() {
     const result = await run(() => call<SettingsResult>("set_user_scripts_skip_next_start", { skip }));
     if (!result) return;
     setSettings(result);
-    setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
     showResultNotice(t("本地拓展"), result);
   };
 
@@ -511,7 +457,6 @@ export function App() {
     const result = await run(() => call<SettingsResult>("set_user_script_enabled", { key, enabled }));
     if (result) {
       setSettings(result);
-      setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
       if (isSuccessStatus(result.status)) {
         const reloadStatus = await reloadUserScripts();
         if (reloadStatus !== "warning") await refreshUserScriptInventory();
@@ -533,7 +478,6 @@ export function App() {
     const result = await run(() => call<SettingsResult>("delete_user_script", { key }));
     if (result) {
       setSettings(result);
-      setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
       showResultNotice(t("本地拓展"), result);
       await refreshUserScriptInventory();
     }
@@ -695,11 +639,9 @@ export function App() {
         break;
       case "userScripts":
         loads.push((async () => {
-          // 市场和本地清单一起读；清单是最新的本地状态，两个都回来后以它为准。
-          const [, inventory] = await Promise.all([refreshScriptMarket(true), refreshUserScriptInventory()]);
+          const inventory = await refreshUserScriptInventory();
           if (inventory) {
             setSettingsWithRuntime(inventory);
-            setScriptMarket((current) => syncMarketInstalledState(current, inventory.user_scripts));
           }
         })());
         break;
@@ -1562,10 +1504,8 @@ export function App() {
         }
       },
       refreshLiveContextEntries,
-      refreshScriptMarket,
       refreshUserScriptInventory,
       reloadUserScripts: async () => { await reloadUserScripts(); },
-      installMarketScript,
       setUserScriptsEnabled,
       setUserScriptsSkipNextStart,
       setUserScriptEnabled,
@@ -1882,7 +1822,7 @@ export function App() {
               actions={actions}
             />
           ) : null}
-          {route === "userScripts" ? <UserScriptsScreen settings={settings} market={scriptMarket} onOpenRescue={() => void navigate("enhance")} onOpenPluginMarket={() => void switchTool("codex", "pluginMarket")} actions={actions} managerPages={extensionPages} managerPageConflicts={pageOverrideConflicts} /> : null}
+          {route === "userScripts" ? <UserScriptsScreen settings={settings} onOpenRescue={() => void navigate("enhance")} onOpenPluginMarket={() => void switchTool("codex", "pluginMarket")} actions={actions} managerPages={extensionPages} managerPageConflicts={pageOverrideConflicts} /> : null}
           {route === "pluginMarket" ? (
             <PluginMarketScreen
               configEntries={pluginConfigEntries}

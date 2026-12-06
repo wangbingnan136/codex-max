@@ -1616,26 +1616,6 @@ impl BridgeRuntimeService for LauncherRuntimeService {
         Ok(serde_json::json!({ "status": "ok", "started": started }))
     }
 
-    async fn script_market_list(&self) -> anyhow::Result<Value> {
-        codex_max_core::script_market::list_market_scripts(&self.user_scripts).await
-    }
-
-    async fn script_market_install(&self, payload: Value) -> anyhow::Result<Value> {
-        let id = payload
-            .get("id")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or_default();
-        if id.is_empty() {
-            anyhow::bail!("脚本 id 不能为空");
-        }
-        codex_max_core::script_market::install_market_script_by_id(&self.user_scripts, id).await
-    }
-
-    async fn script_market_package(&self, action: &str, payload: Value) -> anyhow::Result<Value> {
-        codex_max_core::script_market::market_package_request(&self.user_scripts, action, &payload).await
-    }
-
     async fn open_devtools(&self) -> anyhow::Result<Value> {
         let debug_port = *self.debug_port.lock().unwrap();
         let targets = codex_max_core::cdp::list_targets(debug_port).await?;

@@ -12,7 +12,7 @@ use codex_max_core::launcher::{
     MacosDebugLaunchAction, browser_identity_changed, build_codex_arguments,
     build_codex_arguments_for_settings, build_codex_command, build_macos_cleanup_command,
     build_macos_open_command, build_packaged_activation, launch_and_inject_with_hooks,
-    select_macos_debug_launch_action,
+    macos_app_process_name_pattern, select_macos_debug_launch_action,
 };
 #[cfg(windows)]
 use codex_max_core::launcher::{WindowsProcessControlStrategy, windows_process_control_strategy};
@@ -1618,6 +1618,13 @@ fn launcher_macos_cleanup_is_skipped_when_app_was_already_running() {
     );
 
     assert_eq!(command, None);
+}
+
+#[test]
+fn launcher_macos_sigterm_fallback_pattern_escapes_regex_metacharacters() {
+    assert_eq!(macos_app_process_name_pattern(Path::new("/Applications/ChatGPT.app")), "ChatGPT");
+    assert_eq!(macos_app_process_name_pattern(Path::new("/Applications/Codex++.app")), r"Codex\+\+");
+    assert_eq!(macos_app_process_name_pattern(Path::new("/Applications/OpenAI Codex.app")), "OpenAI Codex");
 }
 
 #[test]

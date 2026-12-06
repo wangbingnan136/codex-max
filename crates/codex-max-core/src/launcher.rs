@@ -3597,21 +3597,54 @@ async fn run_macos_cleanup_command(
     Ok(())
 }
 
-async fn quit_macos_app_and_wait(app_dir: &Path) -> anyhow::Result<()> {
-    run_macos_cleanup_command(app_dir, MacosCleanupPolicy::QuitIfNotPreviouslyRunning).await?;
+/// `pkill -x` 的进程名模式：按 .app 名精确匹配主进程（Helper 进程名不同），正则元字符转义（如 Codex++）。
+pub fn macos_app_process_name_pattern(app_dir: &Path) -> String {
+    let app_name = app_dir
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or("Codex");
+    app_name
+        .chars()
+        .flat_map(|c| ("\\.^$*+?()[]{}|".contains(c).then_some('\\')).into_iter().chain([c]))
+        .collect()
+}
+
+async fn wait_macos_app_exit(app_dir: &Path) -> bool {
     let deadline = tokio::time::Instant::now()
         + std::time::Duration::from_millis(MACOS_DEBUG_TAKEOVER_WAIT_MS);
     while is_macos_app_running(app_dir).await {
         if tokio::time::Instant::now() >= deadline {
-            anyhow::bail!(
-                "macOS app did not exit before debug relaunch: {}",
-                app_dir.display()
-            );
+            return false;
         }
         tokio::time::sleep(std::time::Duration::from_millis(
             MACOS_DEBUG_TAKEOVER_INTERVAL_MS,
         ))
         .await;
+    }
+    true
+}
+
+async fn quit_macos_app_and_wait(app_dir: &Path) -> anyhow::Result<()> {
+    run_macos_cleanup_command(app_dir, MacosCleanupPolicy::QuitIfNotPreviouslyRunning).await?;
+    if !wait_macos_app_exit(app_dir).await {
+        // AppleScript 退出要「自动化」权限（换签名或 bundle id 后会失效），也可能卡在退出确认框：改发 SIGTERM 让它正常退出。
+        let pattern = macos_app_process_name_pattern(app_dir);
+        let _ = Command::new("pkill")
+            .args(["-TERM", "-x", &pattern])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .await;
+        let _ = crate::diagnostic_log::append_diagnostic_log(
+            "launcher.macos_existing_app_sigterm_fallback",
+            serde_json::json!({ "app_dir": app_dir, "pattern": pattern }),
+        );
+        if !wait_macos_app_exit(app_dir).await {
+            anyhow::bail!(
+                "macOS app did not exit before debug relaunch: {}",
+                app_dir.display()
+            );
+        }
     }
     let _ = crate::diagnostic_log::append_diagnostic_log(
         "launcher.macos_existing_app_without_cdp_stopped",

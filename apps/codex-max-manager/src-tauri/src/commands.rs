@@ -2168,6 +2168,14 @@ pub async fn reload_user_scripts() -> CommandResult<SettingsPayload> {
     let manager = default_user_script_manager();
     // 手动改过拓展文件后热重载：顺带让 Codex 钩子条目与拓展声明一致。
     codex_max_core::extension_hooks::sync_default(&manager);
+    // Codex 不是经 codex-max 启动时没有调试端口，热重载无从连起：说清楚怎么生效，而不是甩连接错误。
+    if codex_max_core::cdp::list_targets(debug_port).await.is_err() {
+        return CommandResult {
+            status: "warning".to_string(),
+            message: "拓展已保存。现在的 Codex 不是由 codex-max 启动的，没法热加载；点「重启 Codex」后生效。".to_string(),
+            payload: fallback_settings_payload(),
+        };
+    }
     match codex_max_core::user_scripts::reload_live_scripts(debug_port, &manager).await {
         Ok(user_scripts) => {
             let page_reload = user_scripts["reload_mode"] == "page";

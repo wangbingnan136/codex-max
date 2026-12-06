@@ -2132,6 +2132,7 @@ export const EN_BACKEND_PATTERNS: Array<[RegExp, string]> = [
   [/^脚本删除失败：(.+)$/, "Failed to delete script: $1"],
   [/^拓展配置保存失败：(.+)$/, "Failed to save extension settings: $1"],
   [/^用户脚本热重载失败：(.+)$/, "Failed to hot-reload extensions: $1"],
+  [/^拓展已保存。现在的 Codex 不是由 codex-max 启动的，没法热加载；点「重启 Codex」后生效。$/, "Extensions saved. This Codex wasn't started by codex-max, so they can't be hot-reloaded; click \"Restart Codex\" to apply them."],
   [/^拓展删除失败：(.+)$/, "Failed to delete extension: $1"],
   [/^打开链接失败：(.+)$/, "Failed to open link: $1"],
   [/^检查更新失败：(.+)$/, "Failed to check for updates: $1"],

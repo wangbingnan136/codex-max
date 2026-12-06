@@ -187,14 +187,14 @@ async fn public_model_catalog_route_drops_sources_and_paths() {
 }
 
 #[tokio::test]
-async fn llm_proxy_rejects_local_addresses() {
+async fn llm_proxy_rejects_private_network_addresses() {
     let ctx = test_context();
 
     let result = handle_bridge_request(
         ctx,
         "/llm-proxy",
         json!({
-            "url": "https://127.0.0.1/v1/chat/completions",
+            "url": "https://192.168.1.10/v1/chat/completions",
             "method": "POST",
             "headers": {"Authorization": "Bearer sk-test"},
             "body": "{}"
@@ -203,7 +203,27 @@ async fn llm_proxy_rejects_local_addresses() {
     .await;
 
     assert_eq!(result["status"], json!("failed"));
-    assert_eq!(result["message"], json!("Base URL 不得指向本机或私有网络"));
+    assert_eq!(result["message"], json!("Base URL 不得指向局域网或私有网络"));
+}
+
+#[tokio::test]
+async fn llm_proxy_allows_loopback_http_gateways() {
+    let ctx = test_context();
+
+    // Port 1 refuses the connection, so a failure here proves validation passed.
+    let result = handle_bridge_request(
+        ctx,
+        "/llm-proxy",
+        json!({
+            "url": "http://127.0.0.1:1/v1/responses",
+            "method": "POST",
+            "body": "{}"
+        }),
+    )
+    .await;
+
+    assert_eq!(result["status"], json!("failed"));
+    assert!(!result["message"].as_str().unwrap_or_default().contains("Base URL"), "{result}");
 }
 
 #[tokio::test]
@@ -222,7 +242,7 @@ async fn llm_proxy_requires_https() {
     .await;
 
     assert_eq!(result["status"], json!("failed"));
-    assert_eq!(result["message"], json!("Base URL 必须使用 HTTPS"));
+    assert_eq!(result["message"], json!("Base URL 必须使用 HTTPS（本机地址可用 HTTP）"));
 }
 
 #[tokio::test]

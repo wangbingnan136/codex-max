@@ -988,10 +988,14 @@ async fn llm_proxy_value(payload: Value) -> anyhow::Result<Value> {
         anyhow::bail!("LLM Bridge 请求体过大");
     }
 
-    let client = reqwest::Client::builder()
+    let mut client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_millis(timeout_ms))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?;
+        .redirect(reqwest::redirect::Policy::none());
+    // 系统代理（Shadowrocket 等）不该接手本机网关的请求。
+    if url.host_str().is_some_and(is_loopback_llm_proxy_host) {
+        client = client.no_proxy();
+    }
+    let client = client.build()?;
     let response = client
         .post(url)
         .headers(llm_proxy_headers(&payload)?)
@@ -1038,19 +1042,27 @@ async fn llm_proxy_value(payload: Value) -> anyhow::Result<Value> {
 
 fn validate_llm_proxy_url(raw: &str) -> anyhow::Result<reqwest::Url> {
     let url = reqwest::Url::parse(raw.trim()).map_err(|_| anyhow::anyhow!("Base URL 格式无效"))?;
-    if url.scheme() != "https" {
-        anyhow::bail!("Base URL 必须使用 HTTPS");
+    let host = url
+        .host_str()
+        .ok_or_else(|| anyhow::anyhow!("Base URL 缺少主机名"))?;
+    // 本机回环（magpie 等本地网关）可用 HTTP；局域网 / 私有网段仍然拒绝。
+    let loopback = is_loopback_llm_proxy_host(host);
+    if url.scheme() != "https" && !(loopback && url.scheme() == "http") {
+        anyhow::bail!("Base URL 必须使用 HTTPS（本机地址可用 HTTP）");
     }
     if !url.username().is_empty() || url.password().is_some() {
         anyhow::bail!("Base URL 不得包含用户名或密码");
     }
-    let host = url
-        .host_str()
-        .ok_or_else(|| anyhow::anyhow!("Base URL 缺少主机名"))?;
-    if is_blocked_llm_proxy_host(host) {
-        anyhow::bail!("Base URL 不得指向本机或私有网络");
+    if !loopback && is_blocked_llm_proxy_host(host) {
+        anyhow::bail!("Base URL 不得指向局域网或私有网络");
     }
     Ok(url)
+}
+
+fn is_loopback_llm_proxy_host(host: &str) -> bool {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost")
+        || std::net::IpAddr::from_str(host).is_ok_and(|ip| ip.is_loopback())
 }
 
 fn is_blocked_llm_proxy_host(host: &str) -> bool {

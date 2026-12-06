@@ -51,11 +51,11 @@ jobs:
 
       # 统一应用会把前端 dist 嵌进二进制，和发版一样先构建前端再编。
       - name: Install frontend dependencies
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm ci
 
       - name: Build frontend
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm run vite:build
 
       - name: Build release
@@ -91,11 +91,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install frontend dependencies
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm ci
 
       - name: Build frontend
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm run vite:build
 
       - name: Build release

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // 清理 dist/ 下历史本地构建（dist/local-build-*），避免 Finder / Launchpad 里
-// 堆积一排同名 Codex++ 应用。
+// 堆积一排同名 codex-max 应用。
 //
 // 背景：每个本地构建副本都带独立的 bundle id，`open` 之后都会被 LaunchServices
-// 注册成一个独立应用；构建一次多一个，久了就搜出一大排 Codex++。
-// 约定（见 AGENTS.md「改完即构建启动」）：本地实例固定为 dist/local-build/Codex++.app，
+// 注册成一个独立应用；构建一次多一个，久了就搜出一大排 codex-max。
+// 约定：本地实例固定为 dist/local-build/codex-max.app，
 // 不要再按任务名/时间戳新建目录。
 //
 // 本脚本默认只打印计划（dry-run）；加 --apply 才把旧构建移入废纸篓（可恢复），
@@ -216,4 +216,4 @@ for (const entry of removable) {
   moved += 1;
 }
 console.log(`\n已移入废纸篓 ${moved} 个历史构建。清空废纸篓后可释放约 ${formatSize(totalKb)}。`);
-console.log("固定实例仍是 dist/local-build/Codex++.app，下次构建直接原地替换即可。");
+console.log("固定实例仍是 dist/local-build/codex-max.app，下次构建直接原地替换即可。");

@@ -92,23 +92,23 @@ jobs:
           if (-not $makensis) { throw "NSIS 安装失败或编译器不可用，停止 PR 构建。" }
 
       - name: Install frontend dependencies
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm ci
 
       - name: Frontend tests
         if: matrix.run_tests
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm test
 
 
 
       - name: TypeScript check
         if: matrix.run_tests
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm run check
 
       - name: Build frontend
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm run vite:build
 
       - name: Rust tests
@@ -121,14 +121,14 @@ jobs:
           if ($env:RUST_TEST_FILTER) {
             cargo test --workspace -- $env:RUST_TEST_FILTER --test-threads=1
           } else {
-            cargo test --workspace --exclude codex-plus-data
+            cargo test --workspace --exclude codex-max-data
           }
 
       - name: Data tests (shared memory budget)
         if: ${{ matrix.run_tests && !inputs.rust_test_filter }}
         timeout-minutes: 60
         # 大行索引用例共享进程级缓冲预算，避免不同夹具并发耗尽预算而提前返回 partial。
-        run: cargo test -p codex-plus-data -- --test-threads=1
+        run: cargo test -p codex-max-data -- --test-threads=1
 
       - name: Build application (no tests)
         # 不跑测试的架构（arm64）只做编译链接检查；手动触发时下面会编 release，这里跳过。
@@ -147,7 +147,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/windows/app | Out-Null
-          Copy-Item target/release/codex-plus-plus.exe dist/windows/app/
+          Copy-Item target/release/codex-max.exe dist/windows/app/
           if ((Get-ChildItem dist/windows/app -Filter *.exe).Count -ne 1) { throw "Windows 安装包必须只有一个应用程序。" }
 
       - name: Build Windows installer
@@ -176,7 +176,7 @@ jobs:
           try {
             # 版本资源只收 X.X.X.X：去掉预发布后缀；手动在分支上跑（版本是分支名）时用 0.0.0.0。
             $viVersion = if ($version -match '^(\d+)\.(\d+)\.(\d+)') { "$($Matches[1]).$($Matches[2]).$($Matches[3]).0" } else { "0.0.0.0" }
-            & $makensis "/INPUTCHARSET" "UTF8" "/DVERSION=$version" "/DVI_VERSION=$viVersion" "/DARCH=${{ matrix.windows_arch }}" CodexPlusPlus.nsi
+            & $makensis "/INPUTCHARSET" "UTF8" "/DVERSION=$version" "/DVI_VERSION=$viVersion" "/DARCH=${{ matrix.windows_arch }}" codex-max.nsi
             if ($LASTEXITCODE -ne 0) { throw "NSIS 打包失败，退出码 $LASTEXITCODE" }
           } finally {
             Pop-Location
@@ -186,7 +186,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: codex-plus-plus-windows-binaries${{ matrix.artifact_suffix }}
+          name: codex-max-windows-binaries${{ matrix.artifact_suffix }}
           path: dist/windows/app/*
           if-no-files-found: error
 
@@ -194,7 +194,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: codex-plus-plus-windows-installer${{ matrix.artifact_suffix }}
+          name: codex-max-windows-installer${{ matrix.artifact_suffix }}
           path: dist/windows/*.exe
           if-no-files-found: error
 
@@ -231,11 +231,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install frontend dependencies
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm ci
 
       - name: Build frontend
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm run vite:build
 
       - name: Check macOS build
@@ -263,17 +263,17 @@ jobs:
           apps=(dist/macos/stage/*.app)
           test "${#apps[@]}" = "2"
           test -f "dist/macos/stage/.hidden"
-          grep -qx "Codex++ 管理工具.app" "dist/macos/stage/.hidden"
-          for app in "dist/macos/stage/Codex++.app" "dist/macos/stage/Codex++ 管理工具.app"; do
+          grep -qx "codex-max 管理工具.app" "dist/macos/stage/.hidden"
+          for app in "dist/macos/stage/codex-max.app" "dist/macos/stage/codex-max 管理工具.app"; do
             test -f "$app/Contents/Info.plist"
             test -f "$app/Contents/PkgInfo"
             test -x "$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
             if [[ "$app" == *"管理工具.app" ]]; then
-              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = "com.bigpizzav3.codexplusplus.manager"
-              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")" = "CodexPlusPlusManager"
+              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = "com.codexmax.app.manager"
+              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")" = "codex-max-manager"
             else
-              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = "com.bigpizzav3.codexplusplus"
-              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")" = "CodexPlusPlus"
+              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = "com.codexmax.app"
+              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")" = "codex-max"
             fi
             test "$(/usr/libexec/PlistBuddy -c 'Print :CodexPlusUnifiedApp' "$app/Contents/Info.plist")" = "true"
             plutil -lint "$app/Contents/Info.plist" >/dev/null
@@ -285,7 +285,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: codex-plus-plus-macos-universal-dmg
+          name: codex-max-macos-universal-dmg
           path: dist/macos/*.dmg
           if-no-files-found: error
 
@@ -341,35 +341,35 @@ jobs:
             try_install
           fi
       - name: Install frontend dependencies
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm ci
 
       - name: Frontend tests
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm test
 
       - name: TypeScript check
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm run check
 
       - name: Build frontend
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm run vite:build
 
       - name: Rust tests
         # 有用例卡死时到点失败，不要一直占着 runner 到作业 6 小时上限（编译加测试平时 20 分钟左右）。
         timeout-minutes: 60
-        run: cargo test --workspace --exclude codex-plus-data
+        run: cargo test --workspace --exclude codex-max-data
 
       - name: Data tests (shared memory budget)
         timeout-minutes: 60
         # 与 Windows 一致，只串行化共用全局缓冲预算的 data 测试。
-        run: cargo test -p codex-plus-data -- --test-threads=1
+        run: cargo test -p codex-max-data -- --test-threads=1
 
       # 以下打 DEB 的步骤只在手动触发时跑；PR 和推送 main 只跑测试。
       - name: Build Linux application
         if: github.event_name == 'workflow_dispatch'
-        run: cargo build --release -p codex-plus-manager
+        run: cargo build --release -p codex-max-manager
       - name: Check default version outside repository
         if: github.event_name == 'workflow_dispatch'
         shell: bash
@@ -377,7 +377,7 @@ jobs:
           set -euo pipefail
           cd /tmp
           "$GITHUB_WORKSPACE/scripts/installer/linux/build-deb.sh" --help
-          test -f "$GITHUB_WORKSPACE/apps/codex-plus-manager/package.json"
+          test -f "$GITHUB_WORKSPACE/apps/codex-max-manager/package.json"
       - name: Build DEB from outside repository
         if: github.event_name == 'workflow_dispatch'
         shell: bash
@@ -392,20 +392,20 @@ jobs:
           set -euo pipefail
           deb_file="$(find dist/linux -maxdepth 1 -name "*.deb" -print -quit)"
           test -n "$deb_file"
-          test "$(dpkg-deb -f "$deb_file" Package)" = "codex-plus-plus"
-          test "$(dpkg-deb -f "$deb_file" Version)" = "$(node -p 'require("./apps/codex-plus-manager/package.json").version')"
-          dpkg-deb -c "$deb_file" | grep -F "./usr/bin/codex-plus-plus"
-          if dpkg-deb -c "$deb_file" | grep -Fq "./usr/bin/codex-plus-plus-manager"; then exit 1; fi
+          test "$(dpkg-deb -f "$deb_file" Package)" = "codex-max"
+          test "$(dpkg-deb -f "$deb_file" Version)" = "$(node -p 'require("./apps/codex-max-manager/package.json").version')"
+          dpkg-deb -c "$deb_file" | grep -F "./usr/bin/codex-max"
+          if dpkg-deb -c "$deb_file" | grep -Fq "./usr/bin/codex-max-manager"; then exit 1; fi
           sudo apt-get install -y "./$deb_file"
-          test -x /usr/bin/codex-plus-plus
-          dpkg -V codex-plus-plus
-          ldd /usr/bin/codex-plus-plus | tee /tmp/codex-plus-plus-ldd.log
-          ! grep -q "not found" /tmp/codex-plus-plus-ldd.log
+          test -x /usr/bin/codex-max
+          dpkg -V codex-max
+          ldd /usr/bin/codex-max | tee /tmp/codex-max-ldd.log
+          ! grep -q "not found" /tmp/codex-max-ldd.log
       - name: Upload DEB
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: codex-plus-plus-linux-amd64-deb
+          name: codex-max-linux-amd64-deb
           path: dist/linux/*.deb
           if-no-files-found: error
 
@@ -457,22 +457,22 @@ jobs:
           pkg_file="$(find dist/linux -maxdepth 1 -name '*.pkg.tar.zst' -print -quit)"
           test -n "$pkg_file"
           pacman -Qip "$pkg_file"
-          test "$(pacman -Qip "$pkg_file" | awk -F': ' '/^Name/ {print $2}')" = "codex-plus-plus"
+          test "$(pacman -Qip "$pkg_file" | awk -F': ' '/^Name/ {print $2}')" = "codex-max"
           test "$(pacman -Qip "$pkg_file" | awk -F': ' '/^Architecture/ {print $2}')" = "x86_64"
           # 真装一次：依赖名写错（例如 Arch 仓库里没有某个包）会在这里直接失败。
           pacman -U --noconfirm "$pkg_file"
-          test -x /usr/bin/codex-plus-plus
-          ldd /usr/bin/codex-plus-plus | tee /tmp/codex-plus-plus-ldd.log
-          ! grep -q "not found" /tmp/codex-plus-plus-ldd.log
+          test -x /usr/bin/codex-max
+          ldd /usr/bin/codex-max | tee /tmp/codex-max-ldd.log
+          ! grep -q "not found" /tmp/codex-max-ldd.log
           # epoch=1 时 makepkg 产物文件名含冒号（1:x.y.z-1），upload-artifact@v4 禁止路径中出现 ':'；
           # 与 release-assets.yml 保持一致，复制到不含冒号的统一文件名后再上传。
-          version="$(node -p 'require("./apps/codex-plus-manager/package.json").version')"
+          version="$(node -p 'require("./apps/codex-max-manager/package.json").version')"
           mkdir -p dist/release
-          cp "$pkg_file" "dist/release/CodexPlusPlus-${version}-linux-x86_64.pkg.tar.zst"
+          cp "$pkg_file" "dist/release/codex-max-${version}-linux-x86_64.pkg.tar.zst"
 
       - name: Upload pacman package
         uses: actions/upload-artifact@v4
         with:
-          name: codex-plus-plus-linux-x86_64-pacman
+          name: codex-max-linux-x86_64-pacman
           path: dist/release/*.pkg.tar.zst
           if-no-files-found: error

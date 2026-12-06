@@ -205,7 +205,7 @@
     scheduleBackendHeartbeat();
   }
 
-  // 「官登混入 Key」时隐藏官方额度提示、解锁发送：供应商配置已从 Codex++ 移除，策略恒为关闭。
+  // 「官登混入 Key」时隐藏官方额度提示、解锁发送：供应商配置已从 codex-max 移除，策略恒为关闭。
   function officialUsagePolicy() {
     return { official: false, hideAlerts: false, unlockSend: false };
   }

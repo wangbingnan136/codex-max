@@ -1,0 +1,137 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+fn main() {
+    let args: Vec<_> = std::env::args_os().collect();
+    // MCP 是独立 stdio 进程，必须在 GUI、单实例锁和启动日志之前处理。
+    // 加加（远程控制里的聊天机器人）的工具：只做转发，由侧车 app-server 给加加的会话拉起。
+    if args.get(1).is_some_and(|arg| arg == codex_max_core::remote_control::jiajia::MCP_FLAG) {
+        if let Err(error) = codex_max_core::remote_control::jiajia::mcp::serve() {
+            eprintln!("加加 MCP 退出：{error:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    // 旧版卸载器在删除主程序前调用：codex-max 已不再改写 Codex 的供应商配置，无需清理，直接退出。
+    if args.get(1).is_some_and(|arg| arg == "--codex-plus-uninstall-cleanup") {
+        return;
+    }
+    if args.get(1).is_some_and(|arg| arg == "--codex-plus-agent-mcp") {
+        if let Err(error) = codex_max_manager_lib::run_agent_collaboration_mcp(&args[2..]) {
+            eprintln!("Agent 协作 MCP 启动失败：{error:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    // Codex 钩子分发：拓展在 codexpp.json 里声明的 hooks 都经这一条命令运行，stdout 写合并后的决定。
+    if args.get(1).is_some_and(|arg| arg == codex_max_core::extension_hooks::HOOK_FLAG) {
+        let event = args.get(2).and_then(|arg| arg.to_str()).unwrap_or_default().to_string();
+        std::process::exit(codex_max_manager_lib::run_extension_hook(&event));
+    }
+    if args.get(1).is_some_and(|arg| arg == codex_max_core::extension_backend::HOST_CALL_FLAG) {
+        std::process::exit(codex_max_manager_lib::run_extension_host_call());
+    }
+    // 旧参数 --codex-plus-plugin-mcp 是改名前接入写下的，重新接入前仍要能启动。
+    if args.get(1).is_some_and(|arg| {
+        arg == codex_max_core::extension_creator::MCP_FLAG
+            || arg == codex_max_core::extension_creator::LEGACY_MCP_FLAG
+    }) {
+        if let Err(error) = codex_max_manager_lib::run_extension_creator_mcp(&args[2..]) {
+            eprintln!("拓展创作 MCP 启动失败：{error:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    if launched_from_legacy_manager_compat_bundle() {
+        // 旧版更新器要求 DMG 中有第二个 manager bundle，并会在替换后打开它。
+        // 兼容壳只满足身份校验；让真正的统一 codex-max app 接管界面。
+        return;
+    }
+    // 开机启动也只打开界面；禁用开机项不影响用户主动双击。
+    if should_skip_autostart(
+        std::env::args(),
+        codex_max_core::watcher::default_watcher_disabled_flag().exists(),
+    ) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let args: Vec<_> = std::env::args_os().collect();
+        if args
+            .get(1)
+            .is_some_and(|arg| arg == "--apply-codex-plus-update")
+        {
+            let result = if args.len() == 3 {
+                codex_max_core::update::macos::run_update_helper(std::path::Path::new(&args[2]))
+            } else {
+                Err(anyhow::anyhow!(
+                    "更新 helper 需要且仅接受一个计划文件路径。"
+                ))
+            };
+            if let Err(error) = result {
+                eprintln!("更新 helper 失败：{error:#}");
+                let _ = codex_max_core::diagnostic_log::append_diagnostic_log(
+                    "update.macos.helper_failed",
+                    serde_json::json!({ "message": error.to_string() }),
+                );
+                std::process::exit(1);
+            }
+            return;
+        }
+    }
+    if std::env::args().any(|arg| arg == "--show-update") {
+        unsafe {
+            std::env::set_var("CODEX_PLUS_SHOW_UPDATE", "1");
+        }
+    }
+    codex_max_manager_lib::run();
+}
+
+#[cfg(target_os = "macos")]
+fn launched_from_legacy_manager_compat_bundle() -> bool {
+    std::env::current_exe()
+        .ok()
+        .map(|path| path.to_string_lossy().contains("codex-max 管理工具.app"))
+        .unwrap_or(false)
+}
+
+fn should_skip_autostart(args: impl IntoIterator<Item = String>, disabled: bool) -> bool {
+    disabled && args.into_iter().any(|arg| arg == "--autostart")
+}
+
+
+
+#[cfg(test)]
+mod tests {
+    use super::should_skip_autostart;
+
+
+    #[test]
+    fn disabling_login_startup_still_allows_opening_the_gui() {
+        for args in [
+            vec!["codex-max"],
+            vec!["codex-max", "--background"],
+            vec!["codex-max", "--helper-only"],
+        ] {
+            assert!(!should_skip_autostart(
+                args.into_iter().map(String::from),
+                true
+            ));
+        }
+        assert!(should_skip_autostart(
+            ["codex-max", "--autostart"].map(String::from),
+            true
+        ));
+        assert!(!should_skip_autostart(
+            ["codex-max", "--autostart"].map(String::from),
+            false
+        ));
+    }
+}
+
+/// 测试不许碰用户的真实目录：main 之前进家目录沙箱（见 `codex_max_core::test_sandbox`）。
+#[cfg(test)]
+#[ctor::ctor]
+fn enter_test_sandbox() {
+    codex_max_core::test_sandbox::enter();
+}

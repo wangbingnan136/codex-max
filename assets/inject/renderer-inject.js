@@ -46,7 +46,7 @@
   const codexPlusSidebarNavId = "codex-plus-sidebar-nav";
   const codexPlusPageClass = "codex-plus-page-overlay";
   // 新版 Codex 在最左侧多出一条导航图标栏（navigation rail）。
-  // 两个入口分别挂进去：Codex++ 主页和任务面板。
+  // 两个入口分别挂进去：codex-max 主页和任务面板。
   const codexPlusRailNavId = "codex-plus-rail-nav";
   // 「任务面板」：记下要做什么、看清每件事到了哪一步（47-task-board-page.js）。
   const codexPlusRailTasksId = "codex-plus-rail-tasks";
@@ -117,7 +117,7 @@
     conversationViewFooter: "[data-thread-scroll-footer]",
   };
 
-  // #3036 / #3078：经 Codex++ 启动后新建对话报「Maximum call stack size exceeded」。页面里的异常不进日志，
+  // #3036 / #3078：经 codex-max 启动后新建对话报「Maximum call stack size exceeded」。页面里的异常不进日志，
   // 定位不到是哪一段在递归。这里只做记录：发往 app-server 的几处包装捕获到栈溢出时，把栈的前几十行写进
   // codex-plus.log（renderer stack_overflow），然后原样抛出；返回值、this 和原函数上的标记属性都不变。
   const codexPlusStackOverflowSeen = window.__codexPlusStackOverflowSeen || (window.__codexPlusStackOverflowSeen = new Set());
@@ -196,7 +196,7 @@
    * 生命周期约定（很重要）：
    *   注册表持久，DOM 瞬态。
    *
-   * Codex++ 的 UI 宿主会被反复重建（overlay 每次打开都清空重建、会话行按钮在
+   * codex-max 的 UI 宿主会被反复重建（overlay 每次打开都清空重建、会话行按钮在
    * 版本号变化时整组重建），所以任何消费方都不能缓存 DOM 引用，必须每次从注册
    * 表读数据全量重建。反过来说，第三方脚本不需要关心 DOM 何时被销毁。
    *
@@ -228,7 +228,7 @@
   /**
    * 必须被扫描调度忽略的选择器。
    *
-   * 这些节点由 Codex++ 自己（或拓展）插入到 Codex 的容器里，而容器本身是
+   * 这些节点由 codex-max 自己（或拓展）插入到 Codex 的容器里，而容器本身是
    * scan-relevant 的。如果不排除，就会形成「写入 → 观察到自己的写入 → 200ms
    * 后再 scan → 再写入」的自喂循环：空闲时也每秒全量扫描五次，macOS 上足以
    * 吃满一个核（issue #1960）。
@@ -833,7 +833,7 @@
       .codex-plus-service-status[data-tone="error"] { color: var(--codex-plus-danger, #dc2626); }
 
       /*
-       * 新版导航图标栏里的 Codex++ / 任务面板入口：原生按钮只放图标，
+       * 新版导航图标栏里的 codex-max / 任务面板入口：原生按钮只放图标，
        * 这里对齐它的尺寸。
        *
        * 用 [data-codex-plus-rail] 而不是逐个列 id——早先按 id 写，加第三个入口时
@@ -1460,7 +1460,7 @@
       .codex-plus-backend-label[data-status="failed"] { color: var(--codex-plus-danger); }
       .codex-plus-backend-label[data-status="degraded"] { color: var(--codex-plus-warning); }
 
-      /* Codex++ 设置主页：对齐原生设置页，保持其它页面与弹窗的布局独立。 */
+      /* codex-max 设置主页：对齐原生设置页，保持其它页面与弹窗的布局独立。 */
       .${codexPlusPageClass} .codex-plus-modal-content[data-codex-plus-active-tab="home"] {
         background: var(--codex-plus-settings-page-bg, var(--codex-plus-bg-primary)) !important;
       }
@@ -2478,7 +2478,7 @@
     return "Codex 首页会根据项目文件和已连接应用生成「下一步做什么」的建议，会在后台持续调用模型、消耗 token。中转模式下 Codex 设置页隐藏了这个开关，可以在这里关闭。";
   }
 
-  /** 增强面板里的一行：直接读写 Codex 自己的设置，不经过 Codex++ 后端。 */
+  /** 增强面板里的一行：直接读写 Codex 自己的设置，不经过 codex-max 后端。 */
   function renderCodexAmbientSuggestionsRow() {
     const state = codexAmbientSuggestionsState;
     const pending = state.status === "idle" || state.status === "loading" || state.status === "saving";
@@ -2563,7 +2563,7 @@
     return "";
   }
 
-  // 供应商配置已从 Codex++ 移除：没有「当前供应商的默认模型」可兜底。
+  // 供应商配置已从 codex-max 移除：没有「当前供应商的默认模型」可兜底。
   function codexServiceTierCurrentModelName() {
     return "";
   }
@@ -2838,7 +2838,7 @@
         new Promise((_, reject) => {
           timeoutId = setTimeout(() => {
             sendCodexPlusDiagnostic("app_server_preparation_read_timeout", { path, timeoutMs });
-            reject(new Error(`Codex++ preparation read timed out: ${path}`));
+            reject(new Error(`codex-max preparation read timed out: ${path}`));
           }, timeoutMs);
         }),
       ]);
@@ -2909,7 +2909,7 @@
 
   /**
    * 在 Codex 页面里改了一项设置后发公开事件 `settings/changed`，参数 `{ key, value, persisted }`：
-   * key 是改动的设置字段（存在 Codex++ 后端的用后端字段名，如 codexAppCapacityAutoRetry；只存页面本地的用页面键名）；
+   * key 是改动的设置字段（存在 codex-max 后端的用后端字段名，如 codexAppCapacityAutoRetry；只存页面本地的用页面键名）；
    * 先按新值发一次 persisted: false（这时读设置已是新值），写进后端后再发一次 persisted: true。
    * 跟着设置走的内置拓展订阅它，内核不再逐个点名功能。
    */
@@ -3014,7 +3014,7 @@
   }
 
   let codexPlusUserScripts = { enabled: true, builtin_dir: "", user_dir: "", scripts: [] };
-  // Codex++ 的 logo（apps/codex-plus-manager/src/assets/codex-plus-logo.png 缩到 48px），图标栏入口用。
+  // codex-max 的 logo（apps/codex-max-manager/src/assets/codex-plus-logo.png 缩到 48px），图标栏入口用。
   const codexPlusLogoDataUrl = "data:image/png;base64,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";
   let codexPlusBackendStatus = window.__codexPlusBackendStatus || { status: "checking", message: "正在检查后端…" };
   let codexPlusBackendCheckSeq = 0;
@@ -3068,7 +3068,7 @@
     if (codexPlusBackendStatus.version) {
       codexPlusVersion = codexPlusBackendStatus.version;
       document.querySelectorAll("[data-codex-plus-version]").forEach((node) => {
-        node.textContent = `Codex++ ${codexPlusVersion}`;
+        node.textContent = `codex-max ${codexPlusVersion}`;
       });
     }
     const labelFallback = status === "ok" ? "后端已连接" : status === "degraded" ? "桥接降级，自动修复中" : status === "checking" ? "正在检查后端…" : "未连接";
@@ -3185,7 +3185,7 @@
     if (tab === "home") {
       const nav = document.createElement("nav");
       nav.className = "codex-plus-page-nav";
-      nav.setAttribute("aria-label", "Codex++ 设置分组");
+      nav.setAttribute("aria-label", "codex-max 设置分组");
       nav.innerHTML = `
         <div class="codex-plus-page-nav-header" data-codex-plus-settings-nav-header="true"></div>
         <div class="codex-plus-page-nav-body" data-codex-plus-page-nav-body="true">${renderCodexPlusPageNavItems(tab, overlay)}</div>
@@ -3239,7 +3239,7 @@
       if (on) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     }
-    // Codex++ 入口在设置页和收进它里面的页面（供应商、远程控制、微信连接）打开时都亮。
+    // codex-max 入口在设置页和收进它里面的页面（供应商、远程控制、微信连接）打开时都亮。
     [
       [codexPlusRailNavId, ["home"]],
       [codexPlusRailTasksId, ["tasks"]],
@@ -3384,7 +3384,7 @@
       delete overlay.dataset.codexPlusSurface;
     }
     // 有图标栏时看 backing 是否从图标栏右边开始；没有图标栏的降级外壳不参与覆盖，
-    // 原生宽侧栏里的功能菜单必须保留，Codex++ 左栏改在页面内部正常排版。
+    // 原生宽侧栏里的功能菜单必须保留，codex-max 左栏改在页面内部正常排版。
     const sidebarOpen = underTitlebar && hasNavigationRail && backingRect.left > left + 1;
     // 侧栏展开时原生面板从侧栏右边起：记下侧栏宽度，CSS 让有左栏的页面照原生「左灰右黑带圆角」画。
     if (sidebarOpen) {
@@ -3400,7 +3400,7 @@
       if (navWidth > 4) overlay.style.setProperty("--codex-plus-native-peek-width", `${(zoom === 1 ? navWidth : navWidth / zoom) - 4}px`);
       else overlay.style.removeProperty("--codex-plus-native-peek-width");
     } else if (underTitlebar) {
-      // 降级外壳没有图标栏：overlay 已在原生侧栏右边，Codex++ 左栏作为页面内部一列，
+      // 降级外壳没有图标栏：overlay 已在原生侧栏右边，codex-max 左栏作为页面内部一列，
       // 不能隐藏原生侧栏，也不能误用 floating（那会把整列导航藏起来）。
       overlay.dataset.codexPlusSidebar = "detached";
       overlay.style.removeProperty("--codex-plus-native-sidebar-width");
@@ -3506,7 +3506,7 @@
       if (!leavingWindow) {
         const railButton = target?.closest("[data-codex-plus-rail] > button");
         if (railButton) {
-          // 收进 Codex++ 的页面（供应商等）最左边也是 Codex++ 的分组栏，所以和设置页一样浮它自己的左栏。
+          // 收进 codex-max 的页面（供应商等）最左边也是 codex-max 的分组栏，所以和设置页一样浮它自己的左栏。
           if (codexPlusSidebarFloating()) next = page && railButton.getAttribute("aria-current") === "page" ? "page" : railButton.parentElement.id;
         } else if (page?.card.contains(target)) next = "page";
         else if (peek?.dataset.open === "true" && peek.contains(target)) next = shown;
@@ -3557,8 +3557,8 @@
     if (railId === codexPlusRailNavId) {
       if (!codexPlusSettingsCatalog) refreshAfter(loadCodexPlusSettingsCatalog);
       return {
-        label: "Codex++ 设置分组",
-        titleHtml: `Codex++ ${escapeHtml(codexPlusVersion)}`,
+        label: "codex-max 设置分组",
+        titleHtml: `codex-max ${escapeHtml(codexPlusVersion)}`,
         attrs: ' data-codex-plus-active-tab="home" data-codex-plus-section-nav="true"',
         items: codexPlusSettingsPeekNavItems(),
         pick(button) {
@@ -3823,7 +3823,7 @@
 
   // ── 设置项清单 ──────────────────────────────────────────────────────────────
   // 设置页里每个开关的标题、说明、分组都来自后端 /settings/catalog，
-  // 与管理器「Codex → 内置拓展」页 import 的是同一份 JSON（crates/codex-plus-core/assets/enhancement-settings.json）。
+  // 与管理器「Codex → 内置拓展」页 import 的是同一份 JSON（crates/codex-max-core/assets/enhancement-settings.json）。
   // 每个功能是一个内置拓展：开关就是它对应的设置项，子选项（清单里 parent 指向它）缩进排在它下面；
   // 没有设置项的内置拓展（清单顶层 builtins）经 /user-scripts/set-script-enabled 启停。
   // 这里不写任何一份设置文案：拿不到清单时只显示原因与重试，绝不退回写死的副本。
@@ -4275,7 +4275,7 @@
     });
   }
 
-  /** 读用户脚本清单：Codex++ 设置页只用来同步内置拓展的启停与顶替状态。 */
+  /** 读用户脚本清单：codex-max 设置页只用来同步内置拓展的启停与顶替状态。 */
   async function loadUserScripts(path = "/user-scripts/list", payload = {}) {
     try {
       const result = await postJson(path, payload);
@@ -4310,12 +4310,12 @@
       const state = failed
         ? `
                 <div class="codex-plus-row" data-codex-plus-settings-catalog-state="failed" role="alert">
-                  <div><div class="codex-plus-row-title">设置项读取失败</div><div class="codex-plus-row-description">无法从 Codex++ 后端读取设置项清单${message ? `：${escapeHtml(message)}` : ""}。确认后端已连接后重试。</div></div>
+                  <div><div class="codex-plus-row-title">设置项读取失败</div><div class="codex-plus-row-description">无法从 codex-max 后端读取设置项清单${message ? `：${escapeHtml(message)}` : ""}。确认后端已连接后重试。</div></div>
                   <button type="button" class="codex-plus-action-button" data-codex-plus-settings-catalog-retry="true">重试</button>
                 </div>`
         : `
                 <div class="codex-plus-row" data-codex-plus-settings-catalog-state="loading" role="status">
-                  <div><div class="codex-plus-row-title">正在读取设置项…</div><div class="codex-plus-row-description">设置项清单由 Codex++ 后端提供，读取完成后显示。</div></div>
+                  <div><div class="codex-plus-row-title">正在读取设置项…</div><div class="codex-plus-row-description">设置项清单由 codex-max 后端提供，读取完成后显示。</div></div>
                 </div>`;
       return renderCodexPlusSettingsGroup("core", "常规", renderCodexPlusSettingsSection("设置", renderCodexPlusBackendStatusRow() + state),
         ' data-codex-plus-settings-catalog="group"');
@@ -4378,9 +4378,9 @@
     applyCodexPlusZoom(overlay);
     // 下拉箭头与勾选图标使用已安装的 Lucide ChevronDown / Check（ISC）路径。
     overlay.innerHTML = `
-      <div class="codex-plus-modal-content" role="dialog" aria-modal="true" aria-label="Codex++">
+      <div class="codex-plus-modal-content" role="dialog" aria-modal="true" aria-label="codex-max">
         <div class="codex-plus-modal-header">
-          <div class="codex-plus-modal-title"><span class="codex-plus-backend-indicator" data-codex-backend-indicator="true" data-status="checking"></span><span data-codex-plus-version="true">Codex++ ${codexPlusVersion}</span></div>
+          <div class="codex-plus-modal-title"><span class="codex-plus-backend-indicator" data-codex-backend-indicator="true" data-status="checking"></span><span data-codex-plus-version="true">codex-max ${codexPlusVersion}</span></div>
           ${pageMode ? "" : `<button type="button" class="codex-plus-modal-close" aria-label="关闭">×</button>`}
         </div>
         <div class="codex-plus-modal-body">
@@ -4407,15 +4407,7 @@
                   <button type="button" class="codex-plus-action-button" data-codex-open-devtools="true">打开 DevTools</button>
                 </div>
                 <div class="codex-plus-row">
-                  <div><div class="codex-plus-row-title">关于 Codex++</div><div class="codex-plus-about">Codex++ 是通过外部 launcher 注入的增强菜单，不修改 Codex App 原始安装文件。<br>Build: <span data-codex-plus-build="true">${codexPlusBuild}</span><br>GitHub: <a href="https://github.com/BigPizzaV3/CodexPlusPlus" target="_blank" rel="noreferrer">https://github.com/BigPizzaV3/CodexPlusPlus</a><br>Discord: <a href="https://discord.gg/y96kX7A76v" target="_blank" rel="noreferrer">https://discord.gg/y96kX7A76v</a><br>Telegram: <a href="https://t.me/CodexPlusPlus" target="_blank" rel="noreferrer">https://t.me/CodexPlusPlus</a></div></div>
-                </div>
-                <div class="codex-plus-row">
-                  <div><div class="codex-plus-row-title">Discord 社区</div><div class="codex-plus-row-description">加入 Discord 获取更新消息、反馈问题或交流使用体验。</div></div>
-                  <button type="button" class="codex-plus-action-button" data-codex-plus-discord="true">打开 Discord</button>
-                </div>
-                <div class="codex-plus-row">
-                  <div><div class="codex-plus-row-title">Telegram 频道</div><div class="codex-plus-row-description">加入 Telegram 获取更新消息和交流使用体验。</div></div>
-                  <button type="button" class="codex-plus-action-button" data-codex-plus-telegram="true">打开 Telegram</button>
+                  <div><div class="codex-plus-row-title">关于 codex-max</div><div class="codex-plus-about">codex-max 是通过外部 launcher 注入的增强菜单，不修改 Codex App 原始安装文件。<br>Build: <span data-codex-plus-build="true">${codexPlusBuild}</span><br>GitHub: <a href="https://github.com/wangbingnan136/codex-max" target="_blank" rel="noreferrer">https://github.com/wangbingnan136/codex-max</a><br>Telegram: <a href="https://t.me/codex-max" target="_blank" rel="noreferrer">https://t.me/codex-max</a></div></div>
                 </div>
                 <div class="codex-plus-row">
                   <div><div class="codex-plus-row-title">提出问题</div><div class="codex-plus-row-description">打开 GitHub Issues 反馈问题或建议。</div></div>
@@ -4489,17 +4481,9 @@
         openManagerFromCodex();
         return;
       }
-      if (target?.closest("[data-codex-plus-discord]")) {
-        window.open("https://discord.gg/y96kX7A76v", "_blank");
-        return;
-      }
-      if (target?.closest("[data-codex-plus-telegram]")) {
-        window.open("https://t.me/CodexPlusPlus", "_blank");
-        return;
-      }
       const issueButton = target?.closest("[data-codex-plus-issue]");
       if (issueButton) {
-        const issueUrl = "https://github.com/BigPizzaV3/CodexPlusPlus/issues";
+        const issueUrl = "https://github.com/wangbingnan136/codex-max/issues";
         window.open(issueUrl, "_blank");
         return;
       }
@@ -4538,7 +4522,7 @@
     }
     selectCodexPlusTab(initialTab);
     // 必须在 selectCodexPlusTab 之后：激活态要靠 data-codex-plus-active-tab
-    // 判断当前是 Codex++ 还是「拓展」，提前调用会永远落到 home 上。
+    // 判断当前是 codex-max 还是「拓展」，提前调用会永远落到 home 上。
     if (pageMode) setCodexPlusSidebarNavActive(true, codexPlusActiveEntry() || "home");
     renderCodexPlusMenu();
     refreshCodexPlusBackendToggles();
@@ -4697,9 +4681,9 @@
       button.removeAttribute("aria-current");
       button.removeAttribute("disabled");
       button.removeAttribute("aria-disabled");
-      button.setAttribute("aria-label", "Codex++");
+      button.setAttribute("aria-label", "codex-max");
       button.textContent = "";
-      button.innerHTML = `<span class="codex-plus-sidebar-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg></span><span class="truncate">Codex++</span><span class="codex-plus-sidebar-nav-status" data-status="${codexPlusBackendStatus.status || "checking"}" aria-hidden="true"></span>`;
+      button.innerHTML = `<span class="codex-plus-sidebar-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg></span><span class="truncate">codex-max</span><span class="codex-plus-sidebar-nav-status" data-status="${codexPlusBackendStatus.status || "checking"}" aria-hidden="true"></span>`;
       button.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -4758,7 +4742,7 @@
   /**
    * 入口按钮能否沿用。
    *
-   * 同页重复注入（Codex++ 重启 / 升级而 Codex 没重启）时，上一次注入建的入口按钮还在，
+   * 同页重复注入（codex-max 重启 / 升级而 Codex 没重启）时，上一次注入建的入口按钮还在，
    * 按钮上绑的是旧闭包：点「拓展」打开的仍是旧版页面，里面的开关也走旧逻辑。
    * 按钮记下建它的注入代次；最新一代遇到别代的按钮就重建。旧代即便还在跑也不重建，
    * 免得两代来回抢同一个 id。
@@ -4943,17 +4927,17 @@
     button.addEventListener("pointerdown", close);
   }
 
-  /** Codex++ 自己各页面的图标：图标栏的 Codex++ 入口用 logo，收进去的页面在左栏「页面」一节里用其余几个。 */
+  /** codex-max 自己各页面的图标：图标栏的 codex-max 入口用 logo，收进去的页面在左栏「页面」一节里用其余几个。 */
   function codexPlusPageIcons() {
     return {
-      // Codex++ 入口直接用 Codex++ 自己的 logo（彩色），一眼能和原生入口区分开。
+      // codex-max 入口直接用 codex-max 自己的 logo（彩色），一眼能和原生入口区分开。
       home: `<img class="codex-plus-rail-logo" src="${codexPlusLogoDataUrl}" alt="" draggable="false">`,
       // Lucide 的 square-kanban：同一套 24 格线性风格。
       tasks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/></svg>',
     };
   }
 
-  /** 把 Codex++、任务面板入口挂到新版图标栏。
+  /** 把 codex-max、任务面板入口挂到新版图标栏。
    *
    * Codex 的 rail 渲染晚于注入，所以这里每次 scan 都会被调用；靠 id 判存避免重复插入。
    */
@@ -4965,7 +4949,7 @@
     // 那只是暂时状态，不能因此判定"没有 rail"而回退旧模式，否则入口会整个消失。
     const template = codexPlusRailTemplateButton(rail);
 
-    // 旧逻辑把"点原生导航就关掉 Codex++ 页面"的监听挂在侧边栏的 navigation 上，
+    // 旧逻辑把"点原生导航就关掉 codex-max 页面"的监听挂在侧边栏的 navigation 上，
     // 但 rail 模式下那个函数会提前 return，监听压根装不上，所以这里补一份。
     if (rail.dataset.codexPlusRailNavigationListener !== "true") {
       rail.dataset.codexPlusRailNavigationListener = "true";
@@ -4981,7 +4965,7 @@
 
     const icons = codexPlusPageIcons();
     const specs = [
-      { id: codexPlusRailNavId, label: "Codex++", iconMarkup: icons.home, withStatus: true, onActivate: openCodexPlusPage },
+      { id: codexPlusRailNavId, label: "codex-max", iconMarkup: icons.home, withStatus: true, onActivate: openCodexPlusPage },
       { id: codexPlusRailTasksId, label: "任务面板", iconMarkup: icons.tasks, withStatus: false, onActivate: openCodexPlusTaskBoardPage },
     ];
 
@@ -4997,7 +4981,7 @@
         wrapper = createCodexPlusRailButton({ ...spec, template });
         if (!wrapper) return;
       }
-      // 顺序：Codex++ 在前，任务面板在后；紧跟在 primary 区锚点后面。
+      // 顺序：codex-max 在前，任务面板在后；紧跟在 primary 区锚点后面。
       if (cursor?.nextSibling) {
         host.insertBefore(wrapper, cursor.nextSibling);
       } else if (cursor) {
@@ -5018,7 +5002,7 @@
   }
 
   /** 图标栏存在时走它，否则回退到旧版宽面板侧边栏入口。两条路径互斥，不会重复出现。 */
-  // Codex++ 设置页的「会话维护」一节：修复会话索引、查看最近报告、跳到管理器会话页。
+  // codex-max 设置页的「会话维护」一节：修复会话索引、查看最近报告、跳到管理器会话页。
   // 语音输入、下一步建议与原生浏览器状态的服务配置已随对应功能下线。
 
   const codexPlusServiceSettingsState = {
@@ -8491,7 +8475,7 @@
   /**
    * 侧栏重建时过滤已删会话（#2671）。
    *
-   * 根因：本地删除走 Codex++ 后端直接删库/删文件，Codex 自己的会话列表缓存并不知道；
+   * 根因：本地删除走 codex-max 后端直接删库/删文件，Codex 自己的会话列表缓存并不知道；
    * 以前靠 refresh-recent-conversations-for-host 让 Codex 重读列表，新版 Codex 已没有
    * 这个请求，于是折叠再展开项目分组时，Codex 按缓存把这条会话重新渲染出来。
    * 样式表只能按行属性匹配，这里再用与删除按钮同一套 sessionRefFromRow 解析行身份
@@ -8901,7 +8885,7 @@
    *
    *   本分片补上的就是这一段：横幅还在、原生又不再自动重试时，替用户点按钮。
    *   节奏默认与手动点击一致——上一轮失败后立刻重试（0 秒间隔，内部有 1 秒地板值
-   *   防热循环），间隔和次数上限都可以在 Codex++ 设置里改。
+   *   防热循环），间隔和次数上限都可以在 codex-max 设置里改。
    *
    *   原生那 4 档阶梯（10/30/120/300 秒）不是我们复刻的对象，也不等待：倒计时显示
    *   「10 秒后重试」时本功能同样在下一秒就把按钮点掉，等于把原生那 4 次也压成 0 秒。
@@ -10253,7 +10237,7 @@
   });
 
   function turnRewindAvailability(branch, identityOnly = false) {
-    if (!codexPlusTurnRewindEnabled()) return { reason: "请先在 Codex++ 设置中开启轮次回退。" };
+    if (!codexPlusTurnRewindEnabled()) return { reason: "请先在 codex-max 设置中开启轮次回退。" };
     const details = {};
     const target = turnRewindContextFromNode(branch, details, identityOnly);
     if (!target) {
@@ -10261,7 +10245,7 @@
         ? "消息结构超出当前支持的安全识别范围，未执行回退。"
         : details.identityCount !== 1
         ? "无法唯一识别此消息的聊天和轮次，未执行回退。请重新打开此聊天后重试。"
-        : "无法获取此聊天的原生回退接口，未执行回退。请确认通过最新 Codex++ 测试版启动客户端。";
+        : "无法获取此聊天的原生回退接口，未执行回退。请确认通过最新 codex-max 测试版启动客户端。";
       return { reason, details };
     }
     if (identityOnly) return codexPlusTurnRewind.getActive(target.threadId)
@@ -10288,7 +10272,7 @@
         button.className = `${branch.className || ""} codex-plus-turn-rewind-item`;
         button.setAttribute("data-codex-plus-ext", turnRewindMenuMark);
         button.setAttribute("role", "menuitem");
-        button.textContent = "回退到本轮之前 · Codex++";
+        button.textContent = "回退到本轮之前 · codex-max";
         button.style.cssText = "width:100%;text-align:start;cursor:pointer;";
         button.addEventListener("click", async (event) => {
           event.preventDefault();
@@ -11250,7 +11234,7 @@
     return `<span class="codex-session-action-glyph">${glyph}</span>`;
   }
 
-  /** 拓展行操作的回调参数。归档页的行未必读得到会话 id，resolve() 必要时问 Codex++ 按标题找。 */
+  /** 拓展行操作的回调参数。归档页的行未必读得到会话 id，resolve() 必要时问 codex-max 按标题找。 */
   function sessionRowActionContext(row, extra = {}) {
     const archived = extra.archived === true;
     const ref = archived ? archivedRefFromRow(row) : sessionRefFromRow(row);
@@ -12016,7 +12000,7 @@
   /**
    * 对外接口层：window.codexPlus
    *
-   * 第三方用户脚本不认识 Codex++ 内部的闭包函数，只能通过这个对象调用能力。
+   * 第三方用户脚本不认识 codex-max 内部的闭包函数，只能通过这个对象调用能力。
    * 设计要点：
    *
    *   1. 只挂一个全局名。之前 42 个 window.__codexPlus* 里绝大多数是补丁哨兵，
@@ -12024,7 +12008,7 @@
    *   2. 注册表持久、DOM 瞬态。每个 register* 只把数据写进注册中心，渲染由消费方
    *      负责。第三方不需要关心宿主何时重建（overlay 重开、会话行重建）。
    *   3. 失败隔离。第三方回调一律经 runCodexPlusExtensionCallback 包一层，抛错
-   *      记进该脚本的状态通道，不会让 Codex++ 自己的 UI 白屏。
+   *      记进该脚本的状态通道，不会让 codex-max 自己的 UI 白屏。
    *
    * 这个分片必须在 renderer-inject 内部的所有 UI 消费方之前执行，因为它只做定义、
    * 不读 DOM；实际挂载发生在 99-tail 之前，那时所有依赖函数都已可用。
@@ -12071,9 +12055,9 @@
     "/proxy-status",
     // 只读：当前会话最近的 token 事件（读 rollout 尾部，可秒级轮询），与内置用量状态栏同源。
     "/thread-usage-live",
-    // 只读：Codex++ 版本与连接状态。
+    // 只读：codex-max 版本与连接状态。
     "/backend/status",
-    // 只读：设置的公开子集（Codex++ 与 Codex 版本、增强总开关），不含整份设置。
+    // 只读：设置的公开子集（codex-max 与 Codex 版本、增强总开关），不含整份设置。
     "/settings/public",
     // 只读：模型目录（模型列表与每模型元数据，含上下文窗口），去掉了来源地址与本机路径。
     "/model-catalog/public",
@@ -12343,7 +12327,7 @@
   /**
    * 注册一个整页视图，并自动配一个图标栏入口。
    *
-   * 内置的两个页面（Codex++ / 任务面板）都是「rail 入口 + 整页」的形态，
+   * 内置的两个页面（codex-max / 任务面板）都是「rail 入口 + 整页」的形态，
    * 第三方页面沿用同一种形态，用户才不会在弹窗里找入口。抽成独立函数是因为
    * codexPlus.registerPage 与插件内核的 ctx.registerPage 共用这一套逻辑。
    */
@@ -12512,7 +12496,7 @@
       registerToolView(definition, options = {}) {
         return codexPlusRegisterToolView(definition, options);
       },
-      /** Codex++ 设置页左栏加一组，选中时 render({ container, close }) 画右边内容，可返回清理函数（切走或关页时调用）。 */
+      /** codex-max 设置页左栏加一组，选中时 render({ container, close }) 画右边内容，可返回清理函数（切走或关页时调用）。 */
       registerSettingsSection(definition, options = {}) {
         return codexPlusRegisterSettingsSection(definition, options);
       },
@@ -12536,13 +12520,13 @@
       },
 
       /**
-       * 在 Codex++ 菜单的「主页」面板里加一行。
+       * 在 codex-max 菜单的「主页」面板里加一行。
        *
        * 两种形态，按 definition 里给的字段决定：
        *   - 开关：给 `onChange(next)`，可选 `toggleValue()` 提供当前值
        *   - 按钮：给 `onActivate({ close })`
        *
-       * 这些是 Codex++ 自己的设置面板，改动会立刻反映到当前打开的菜单上；
+       * 这些是 codex-max 自己的设置面板，改动会立刻反映到当前打开的菜单上；
        * 菜单重新打开时会从 `toggleValue()` 重新读一次状态。
        */
       registerMenuItem(definition, options = {}) {
@@ -12552,7 +12536,7 @@
       /**
        * 注册一个整页视图。
        *
-       * 同时自动配一个图标栏入口——内置的两个页面（Codex++ / 任务面板）
+       * 同时自动配一个图标栏入口——内置的两个页面（codex-max / 任务面板）
        * 都是「rail 入口 + 整页」的形态，第三方页面沿用同一种形态，用户才不会
        * 在弹窗里找入口。`options.navLabel` / `options.icon` 控制入口外观。
        *
@@ -12616,7 +12600,7 @@
   /**
    * 拓展间服务。名字是一个扁平命名空间：ctx.provide(name, value) 提供，声明了 inject 的拓展
    * 在依赖齐全时才应用；提供者卸载或被替换时，依赖方先卸载、回到挂起，提供者回来后自动
-   * 重新应用。内置服务（如 sessionQuery）由 Codex++ 提供，归属为 "builtin"。
+   * 重新应用。内置服务（如 sessionQuery）由 codex-max 提供，归属为 "builtin"。
    */
   const codexPlusServices = new Map();
   let codexPlusServiceSeq = 0;
@@ -12678,7 +12662,7 @@
     };
   }
 
-  /** 内置的只读会话查询服务：方法名与参数对齐会话查询接口，经桥接转到 Codex++。 */
+  /** 内置的只读会话查询服务：方法名与参数对齐会话查询接口，经桥接转到 codex-max。 */
   function codexPlusSessionQueryService() {
     const invoke = (method, params) => {
       const bridge = window.__codexSessionDeleteBridge;
@@ -12950,7 +12934,7 @@
     return { type: "message", role, content: [{ type: role === "assistant" ? "output_text" : "input_text", text: String(entry?.text ?? "") }] };
   }
 
-  /** 按方法名调用会话写入；params 形状见 codexPlusSessionsService。也给 Codex++ 进程经 CDP 调（后台、工具）。 */
+  /** 按方法名调用会话写入；params 形状见 codexPlusSessionsService。也给 codex-max 进程经 CDP 调（后台、工具）。 */
   async function codexPlusSessionsCall(name, params = {}) {
     const method = codexPlusSessionMethods[name];
     if (!method) throw new Error(`会话服务没有方法 ${name}`);
@@ -13058,7 +13042,7 @@
    * 交给某个拓展实例的内置服务：建立订阅的那几个方法（返回撤销函数的 observeAll / observeSession / register）
    * 包一层，把撤销函数登记进该实例的副作用表（track），实例卸载、热重载时自动撤销；拓展没把订阅包进
    * ctx.effect 也不会留下监听和会话轮询。返回的撤销函数照旧可以提前调，重复调无害。
-   * 只认 Codex++ 自己提供的 sessionQuery / locale；其它拓展 ctx.provide 的服务原样交出去。
+   * 只认 codex-max 自己提供的 sessionQuery / locale；其它拓展 ctx.provide 的服务原样交出去。
    */
   function codexPlusScopeServiceToInstance(name, entry, track) {
     let methods = null;
@@ -13340,7 +13324,7 @@
   }
 
   /**
-   * Codex++ 后台经 CDP 发给拓展的公开事件（只认 codexpp/ 前缀），例如会话索引修复结束的
+   * codex-max 后台经 CDP 发给拓展的公开事件（只认 codexpp/ 前缀），例如会话索引修复结束的
    * `codexpp/session-index-repaired`。拓展用 ctx.on 订阅。
    */
   window.__codexPlusEmitHostEvent = (event, payload) => {
@@ -13728,9 +13712,9 @@
     // 生效配置（清单 config 默认值叠加用户在管理器 / 对话里设置的值）。改配置会热重载拓展，这里是只读快照。
     let config = Object.freeze({ ...(manifest?.config && typeof manifest.config === "object" ? manifest.config : {}) });
     const configHandlers = new Set();
-    // 常驻后台：call 调方法（首次调用时 Codex++ 启动后台进程），on 订阅后台 emit 的事件（长轮询，
+    // 常驻后台：call 调方法（首次调用时 codex-max 启动后台进程），on 订阅后台 emit 的事件（长轮询，
     // 随实例卸载停止；on 本身不启动后台）。走内部桥接路由，不经拓展路由白名单，key 固定为本脚本。
-    // 用过后台的实例卸载时通知 Codex++ 停掉它；带实例标识，热重载时不会误停新实例拉起的后台。
+    // 用过后台的实例卸载时通知 codex-max 停掉它；带实例标识，热重载时不会误停新实例拉起的后台。
     const backendHandlers = new Map();
     const backendInstance = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     let backendPolling = false;
@@ -14023,7 +14007,7 @@
         return track(() => window.clearInterval(timer));
       },
       /**
-       * 跟着 Codex++ 的页面扫描跑：Codex 的界面变了（会话切换、侧栏重建、输入框重建……）时调用 handler，
+       * 跟着 codex-max 的页面扫描跑：Codex 的界面变了（会话切换、侧栏重建、输入框重建……）时调用 handler，
        * 按帧合并、页面隐藏时不跑。phase：deferred（默认，完整扫描）或 light（每次变化都跑的轻量扫描，handler 要便宜）。
        * handler 插进页面的节点必须带 data-codex-plus-ext 属性，否则会触发自喂扫描循环。返回的撤销函数带 run()：立即跑一次。
        */
@@ -14114,7 +14098,7 @@
   /**
    * 同一个文档里重复注入之后，把用户脚本搬到这一代内核上。99-startup 在 window.codexPlus 挂好后调一次。
    *
-   * Codex++ 重启 / 升级而 Codex 没重启、或看门狗补注入时，注入脚本在同一个页面里再执行一遍：注册表、监听表、
+   * codex-max 重启 / 升级而 Codex 没重启、或看门狗补注入时，注入脚本在同一个页面里再执行一遍：注册表、监听表、
    * 中间件表都是新闭包，用户脚本（含随包发布的官方拓展）却不会重跑——页面已经初始化过，/user-scripts/load
    * 对它什么都不执行。它们的实例还挂在上一代内核上：codex/request、agent/pre-step 这类拦截静默失效，
    * 定时器、监听、扫描步骤却还在跑。这里请求一次显式重载：后端让页面先跑各脚本登记的清理函数
@@ -14444,7 +14428,7 @@
         if (typeof config.model === "string" && config.model && config.model !== seed.model) {
           result.model = config.model;
         } else if (typeof config.provider === "string" && config.provider && config.provider !== provider && base) {
-          // 只换了供应商：沿用 Codex++ 的「供应商/模型」写法拼回去。
+          // 只换了供应商：沿用 codex-max 的「供应商/模型」写法拼回去。
           result.model = `${config.provider}/${base}`;
         }
         if (typeof config.reasoningEffort === "string" && config.reasoningEffort !== seed.reasoningEffort) {
@@ -14537,7 +14521,7 @@
     const entry = { ordinal, handler, at: now };
     if (handler.answer) {
       // 拒绝理由会原样出现在对端的 reject 里，用它认回包，不依赖序号。
-      entry.marker = `Codex++ answers ${expr[3][0]} itself (#${++codexPlusRpcAnswers.seq})`;
+      entry.marker = `codex-max answers ${expr[3][0]} itself (#${++codexPlusRpcAnswers.seq})`;
       entry.outcome = Promise.resolve().then(handler.answer).then((result) => ({ result }), (error) => ({ error }));
       tracker.markers.set(entry.marker, entry);
       codexPlusRpcAnswers.frames.set(frame, entry.marker);
@@ -14745,7 +14729,7 @@
         new Promise((resolve) => {
           timer = setTimeout(() => {
             timedOut = true;
-            controller.abort(new Error("Codex++ 拓展中间件超时"));
+            controller.abort(new Error("codex-max 拓展中间件超时"));
             resolve(null);
           }, codexPlusRpcMiddlewareTimeoutMs);
         }),
@@ -16800,7 +16784,7 @@
    *
    * - registerToolView：对话里的工具调用 / 命令条目末尾挂一块自己的内容（在 activity.after 插槽上），
    *   按工具名或条目类型匹配；render 收到的 call 带工具名、参数、结果（从会话日志里按调用 id 找）。
-   * - registerSettingsSection：Codex++ 设置页左栏加一组（排在内置分组之后、「工具与关于」之前），选中时画拓展自己的内容。
+   * - registerSettingsSection：codex-max 设置页左栏加一组（排在内置分组之后、「工具与关于」之前），选中时画拓展自己的内容。
    * - registerSettingsPanel：只登记、不挂载（Codex 里已没有拓展详情页；配置在管理器「万物皆拓展」里改）。
    *   接口保留是为了让调用它的第三方拓展不报错。
    */
@@ -16881,11 +16865,11 @@
     }, options);
   }
 
-  // ---------------------------------------------------------------- Codex++ 设置页分区
+  // ---------------------------------------------------------------- codex-max 设置页分区
   /**
-   * 只登记数据：Codex++ 设置页左栏按注册表画出「一个分区一组」，选中时才调 render 画右边
+   * 只登记数据：codex-max 设置页左栏按注册表画出「一个分区一组」，选中时才调 render 画右边
    * （40-backend-settings.js 的「拓展注册的设置分区」一段）。以前挂在 Codex 原生设置页左栏最底下，
-   * 在列表外面、不显眼，现在和 Codex++ 自己的设置分组并排。
+   * 在列表外面、不显眼，现在和 codex-max 自己的设置分组并排。
    */
   function codexPlusRegisterSettingsSection(definition, options = {}) {
     if (typeof definition?.render !== "function") throw new Error("设置分区需要 render({ container, close })");
@@ -16923,7 +16907,7 @@
     const instanceId = options.instanceId ? String(options.instanceId) : "";
     const owner = instanceId ? codexPlusRegistry.settingsPanels.get(id)?.instanceId : "";
     if (owner && owner !== instanceId) {
-      console.info(`[Codex++] 拓展 ${scriptKey} 的设置面板每个拓展一个：已由实例 ${owner} 注册，实例 ${instanceId} 的 registerSettingsPanel 已忽略`);
+      console.info(`[codex-max] 拓展 ${scriptKey} 的设置面板每个拓展一个：已由实例 ${owner} 注册，实例 ${instanceId} 的 registerSettingsPanel 已忽略`);
       return () => {};
     }
     return registerCodexPlusExtension("settingsPanel", codexPlusRegistry.settingsPanels, id, instanceId ? { ...definition, instanceId } : definition, scriptKey);
@@ -17135,7 +17119,7 @@
     scheduleBackendHeartbeat();
   }
 
-  // 「官登混入 Key」时隐藏官方额度提示、解锁发送：供应商配置已从 Codex++ 移除，策略恒为关闭。
+  // 「官登混入 Key」时隐藏官方额度提示、解锁发送：供应商配置已从 codex-max 移除，策略恒为关闭。
   function officialUsagePolicy() {
     return { official: false, hideAlerts: false, unlockSend: false };
   }
@@ -17543,7 +17527,7 @@
     scheduleDeferredScan();
   }
   /**
-   * 内置拓展：Codex++ 自带的功能也挂在拓展内核上，和第三方拓展走同一套生命周期
+   * 内置拓展：codex-max 自带的功能也挂在拓展内核上，和第三方拓展走同一套生命周期
    * （没有特权功能：自带的也能单独停用、被别的拓展顶替）。
    *
    *   - 每个内置功能是一个拓展实例（scriptKey = builtin:<id>）：实例在时功能可用，卸载时功能撤下；
@@ -17551,7 +17535,7 @@
    *   - 第三方拓展包在 codexpp.json 里声明 `replaces: ["<id>"]`，它启用时对应的内置拓展让位；
    *   - 功能自己的设置开关（如「轮次回退」）照旧生效：内置拓展是外面一层，两者都开功能才出现。
    *
-   * 停用 / 顶替状态由 Codex++ 随用户脚本注入包下发（window.__codexPlusBuiltinExtensionState），
+   * 停用 / 顶替状态由 codex-max 随用户脚本注入包下发（window.__codexPlusBuiltinExtensionState），
    * 热重载时更新。功能的开关检查在注入早期（本分片执行前）、以及只抽单个分片的测试里也会被调用，所以只记
    * 「停用的」：globalThis.__codexPlusBuiltinInactive 里没有的 id 都算启用，功能侧写成
    * `!globalThis.__codexPlusBuiltinInactive?.has("<id>")`。实例卸载时加进集合，装上时移出。
@@ -17573,7 +17557,7 @@
    */
   function codexPlusBuiltinExtensionCatalog() {
     return [
-      // 用量状态栏、请求状态条已改成随 Codex++ 发布的官方拓展包（bundled:usage-statusline、
+      // 用量状态栏、请求状态条已改成随 codex-max 发布的官方拓展包（bundled:usage-statusline、
       // bundled:proxy-request-status），不再是内置拓展。
       { id: "turn-rewind", name: "轮次回退", apply: codexPlusTurnRewindExtension },
       { id: "side-chat-save", name: "侧聊保存", apply: codexPlusSideChatSaveExtension },
@@ -17805,7 +17789,7 @@
   }
 
   /**
-   * 对话宽度：完整扫描、窗口缩放时对齐对话区宽度；Codex++ 设置变了（管理器里改、心跳同步过来）且开关有变化时立即重算。
+   * 对话宽度：完整扫描、窗口缩放时对齐对话区宽度；codex-max 设置变了（管理器里改、心跳同步过来）且开关有变化时立即重算。
    */
   function codexPlusConversationViewExtension(ctx) {
     ctx.onScan(refreshConversationView);
@@ -17900,7 +17884,7 @@
   window.__codexSessionDeleteDeferredPending = false;
 
   /**
-   * 这个节点是不是 Codex++ 自己（或拓展）的 UI。
+   * 这个节点是不是 codex-max 自己（或拓展）的 UI。
    *
    * 内置选择器写在这里；拓展通过注册中心登记的选择器走 isCodexPlusExtensionNode，
    * 那边已把选择器合并成一个串并在 Set 变化时重建缓存，所以这里每次调用只多一次
@@ -18132,4 +18116,4 @@
   syncCodexPlusBuiltinExtensions();
 })();
 
-// === 粘贴修复 (CodexPlusPlus 页面增强) ===
+// === 粘贴修复 (codex-max 页面增强) ===

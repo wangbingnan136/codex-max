@@ -39,12 +39,12 @@ export const VERSION_FILES = [
         .join("\n[[package]]\n"),
   },
   {
-    file: "apps/codex-plus-manager/package.json",
+    file: "apps/codex-max-manager/package.json",
     read: (text) => JSON.parse(text).version,
     bump: (text, from, to) => text.replace(`"version": "${from}"`, `"version": "${to}"`),
   },
   {
-    file: "apps/codex-plus-manager/package-lock.json",
+    file: "apps/codex-max-manager/package-lock.json",
     read: (text) => {
       const lock = JSON.parse(text);
       return lock.version === lock.packages?.[""]?.version ? lock.version : undefined;
@@ -56,7 +56,7 @@ export const VERSION_FILES = [
         .replace(new RegExp(`("": \\{\\n\\s+"name": "[^"]+",\\n\\s+"version": )"${escapeRegExp(from)}"`), `$1"${to}"`),
   },
   {
-    file: "apps/codex-plus-manager/src-tauri/tauri.conf.json",
+    file: "apps/codex-max-manager/src-tauri/tauri.conf.json",
     read: (text) => JSON.parse(text).version,
     bump: (text, from, to) => text.replace(`"version": "${from}"`, `"version": "${to}"`),
   },

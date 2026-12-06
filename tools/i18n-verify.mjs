@@ -15,7 +15,7 @@ import path from "node:path";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
-const appRoot = path.join(repoRoot, "apps", "codex-plus-manager");
+const appRoot = path.join(repoRoot, "apps", "codex-max-manager");
 const require = createRequire(path.join(appRoot, "package.json"));
 const ts = require("typescript");
 
@@ -56,7 +56,7 @@ for (const f of SRC_FILES) scanFile(f);
 // 增强设置项清单的文案在管理器里以 t(item.title) 这类动态参数翻译，扫描调用点看不到，
 // 这里按 src/enhancement-catalog.ts 的 enhancementCatalogStrings() 同样的字段补进来。
 const catalog = JSON.parse(
-  readFileSync(path.join(repoRoot, "crates", "codex-plus-core", "assets", "enhancement-settings.json"), "utf8"),
+  readFileSync(path.join(repoRoot, "crates", "codex-max-core", "assets", "enhancement-settings.json"), "utf8"),
 );
 for (const group of catalog.groups) {
   usedPlain.add(group.title);

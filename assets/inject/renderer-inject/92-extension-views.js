@@ -3,7 +3,7 @@
    *
    * - registerToolView：对话里的工具调用 / 命令条目末尾挂一块自己的内容（在 activity.after 插槽上），
    *   按工具名或条目类型匹配；render 收到的 call 带工具名、参数、结果（从会话日志里按调用 id 找）。
-   * - registerSettingsSection：Codex++ 设置页左栏加一组（排在内置分组之后、「工具与关于」之前），选中时画拓展自己的内容。
+   * - registerSettingsSection：codex-max 设置页左栏加一组（排在内置分组之后、「工具与关于」之前），选中时画拓展自己的内容。
    * - registerSettingsPanel：只登记、不挂载（Codex 里已没有拓展详情页；配置在管理器「万物皆拓展」里改）。
    *   接口保留是为了让调用它的第三方拓展不报错。
    */
@@ -84,11 +84,11 @@
     }, options);
   }
 
-  // ---------------------------------------------------------------- Codex++ 设置页分区
+  // ---------------------------------------------------------------- codex-max 设置页分区
   /**
-   * 只登记数据：Codex++ 设置页左栏按注册表画出「一个分区一组」，选中时才调 render 画右边
+   * 只登记数据：codex-max 设置页左栏按注册表画出「一个分区一组」，选中时才调 render 画右边
    * （40-backend-settings.js 的「拓展注册的设置分区」一段）。以前挂在 Codex 原生设置页左栏最底下，
-   * 在列表外面、不显眼，现在和 Codex++ 自己的设置分组并排。
+   * 在列表外面、不显眼，现在和 codex-max 自己的设置分组并排。
    */
   function codexPlusRegisterSettingsSection(definition, options = {}) {
     if (typeof definition?.render !== "function") throw new Error("设置分区需要 render({ container, close })");
@@ -126,7 +126,7 @@
     const instanceId = options.instanceId ? String(options.instanceId) : "";
     const owner = instanceId ? codexPlusRegistry.settingsPanels.get(id)?.instanceId : "";
     if (owner && owner !== instanceId) {
-      console.info(`[Codex++] 拓展 ${scriptKey} 的设置面板每个拓展一个：已由实例 ${owner} 注册，实例 ${instanceId} 的 registerSettingsPanel 已忽略`);
+      console.info(`[codex-max] 拓展 ${scriptKey} 的设置面板每个拓展一个：已由实例 ${owner} 注册，实例 ${instanceId} 的 registerSettingsPanel 已忽略`);
       return () => {};
     }
     return registerCodexPlusExtension("settingsPanel", codexPlusRegistry.settingsPanels, id, instanceId ? { ...definition, instanceId } : definition, scriptKey);

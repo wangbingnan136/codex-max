@@ -17,7 +17,7 @@
     },
     {
       "name": "20-menu.js",
-      "description": "Codex++ 菜单、Codex 资源模块定位、原生设置读写与服务层级判定",
+      "description": "codex-max 菜单、Codex 资源模块定位、原生设置读写与服务层级判定",
       "lines": 522
     },
     {
@@ -28,11 +28,11 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页与用户脚本状态",
-      "lines": 2152
+      "lines": 2136
     },
     {
       "name": "46-service-settings.js",
-      "description": "Codex++ 设置页的「会话维护」：修复会话索引、查看最近报告",
+      "description": "codex-max 设置页的「会话维护」：修复会话索引、查看最近报告",
       "lines": 153
     },
     {

@@ -105,7 +105,7 @@ try {
 
   const page = await fetch(`${LAN}/`);
   const html = await page.text();
-  record("手机经 HTTPS 打开网页", page.status === 200 && html.includes("Codex++ 远程控制") && (page.headers.get("content-security-policy") || "").includes(`wss://${lanIp}:${LAN_PORT}`), lanIp);
+  record("手机经 HTTPS 打开网页", page.status === 200 && html.includes("codex-max 远程控制") && (page.headers.get("content-security-policy") || "").includes(`wss://${lanIp}:${LAN_PORT}`), lanIp);
   const manifest = await fetch(`${LAN}/manifest.webmanifest`);
   record("可添加到主屏幕（manifest）", manifest.status === 200 && (await manifest.json()).display === "standalone");
 

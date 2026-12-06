@@ -7,11 +7,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 DIST="$ROOT/dist/macos"
 STAGE="$DIST/stage"
 BINARY_DIR="${BINARY_DIR:-$ROOT/target/release}"
-DMG="$DIST/CodexPlusPlus-${VERSION}-macos-${ARCH}.dmg"
+DMG="$DIST/codex-max-${VERSION}-macos-${ARCH}.dmg"
 # macOS 用带圆角方形底的版本：macOS 26 会把不是标准圆角方形的图标放进一块灰色底板。没有时退回通用图标。
-ICON_SOURCE="$ROOT/apps/codex-plus-manager/src-tauri/icons/icon-macos.png"
-[ -f "$ICON_SOURCE" ] || ICON_SOURCE="$ROOT/apps/codex-plus-manager/src-tauri/icons/icon.png"
-ICON_NAME="codex-plus-plus.icns"
+ICON_SOURCE="$ROOT/apps/codex-max-manager/src-tauri/icons/icon-macos.png"
+[ -f "$ICON_SOURCE" ] || ICON_SOURCE="$ROOT/apps/codex-max-manager/src-tauri/icons/icon.png"
+ICON_NAME="codex-max.icns"
 ICON_ICNS="$DIST/$ICON_NAME"
 BACKGROUND_SOURCE="$ROOT/assets/installer/macos/dmg-background.svg"
 BACKGROUND_PATH="$STAGE/.background/background.png"
@@ -39,7 +39,7 @@ prepare_background() {
 }
 
 prepare_icon() {
-  local iconset="$DIST/codex-plus-plus.iconset"
+  local iconset="$DIST/codex-max.iconset"
   rm -rf "$iconset"
   mkdir -p "$iconset"
 
@@ -64,7 +64,6 @@ create_app() {
   local bundle_id="$4"
   local lsui_element="${5:-false}"
   local app_dir="$STAGE/$app_name.app"
-  local url_types=""
 
   if [ ! -x "$binary_path" ]; then
     echo "error: binary not found or not executable: $binary_path" >&2
@@ -77,20 +76,6 @@ create_app() {
   cp "$ICON_ICNS" "$app_dir/Contents/Resources/$ICON_NAME"
   chmod +x "$app_dir/Contents/MacOS/$executable_name"
   printf 'APPL????' > "$app_dir/Contents/PkgInfo"
-  if [ "$executable_name" = "CodexPlusPlus" ]; then
-    url_types='  <key>CFBundleURLTypes</key>
-  <array>
-    <dict>
-      <key>CFBundleURLName</key>
-      <string>Codex++ Links</string>
-      <key>CFBundleURLSchemes</key>
-      <array>
-        <string>codexplusplus</string>
-        <string>dreamskin</string>
-      </array>
-    </dict>
-  </array>'
-  fi
   cat > "$app_dir/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -118,7 +103,6 @@ create_app() {
   <string>$executable_name</string>
   <key>CFBundleIconFile</key>
   <string>$ICON_NAME</string>
-$url_types
   <key>LSMinimumSystemVersion</key>
   <string>12.0</string>
   <key>NSHighResolutionCapable</key>
@@ -234,24 +218,24 @@ verify_app() {
 
 prepare_icon
 prepare_background
-create_app "Codex++" "CodexPlusPlus" "$BINARY_DIR/codex-plus-plus" "com.bigpizzav3.codexplusplus" "false"
+create_app "codex-max" "codex-max" "$BINARY_DIR/codex-max" "com.codexmax.app" "false"
 # 旧版 1.7.x 更新器要求第二个 manager bundle。它使用独立的小型兼容壳，
 # 启动后立即退出；新版启动主 app 后会把这个壳归档到 legacy-migrations。
-create_app "Codex++ 管理工具" "CodexPlusPlusManager" "$BINARY_DIR/codex-plus-legacy-shim" "com.bigpizzav3.codexplusplus.manager" "true"
+create_app "codex-max 管理工具" "codex-max-manager" "$BINARY_DIR/codex-max-legacy-shim" "com.codexmax.app.manager" "true"
 
-sign_app "$STAGE/Codex++.app"
-sign_app "$STAGE/Codex++ 管理工具.app"
+sign_app "$STAGE/codex-max.app"
+sign_app "$STAGE/codex-max 管理工具.app"
 
-verify_app "$STAGE/Codex++.app"
-verify_app "$STAGE/Codex++ 管理工具.app"
+verify_app "$STAGE/codex-max.app"
+verify_app "$STAGE/codex-max 管理工具.app"
 
 # Finder 隐藏兼容壳；旧更新器按精确路径读取它，不能改名或放入子目录。
-printf '%s\n' "Codex++ 管理工具.app" > "$STAGE/.hidden"
-chflags hidden "$STAGE/Codex++ 管理工具.app"
+printf '%s\n' "codex-max 管理工具.app" > "$STAGE/.hidden"
+chflags hidden "$STAGE/codex-max 管理工具.app"
 
 ln -s /Applications "$STAGE/Applications"
 
-DMG_WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/codex-plus-plus-dmg.XXXXXX")"
+DMG_WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/codex-max-dmg.XXXXXX")"
 DMG_WORK_PATH="$DMG_WORK_DIR/$(basename "$DMG")"
 DMG_CREATED=false
 MOUNT_POINT=""
@@ -333,7 +317,7 @@ trap cleanup_dmg_work_dir EXIT
 
 DMG_CREATED=false
 for attempt in 1 2 3 4 5; do
-  if hdiutil create -volname "Codex++" -srcfolder "$STAGE" -ov -format UDRW "$DMG_WORK_PATH"; then
+  if hdiutil create -volname "codex-max" -srcfolder "$STAGE" -ov -format UDRW "$DMG_WORK_PATH"; then
     DMG_CREATED=true
     break
   fi
@@ -380,8 +364,8 @@ with timeout of 30 seconds
 
     tell dmgDisk
       set position of item "Applications" to {1000, 390}
-      set position of item "Codex++.app" to {460, 390}
-      set visible of item "Codex++ 管理工具.app" to false
+      set position of item "codex-max.app" to {460, 390}
+      set visible of item "codex-max 管理工具.app" to false
     end tell
 
     close dmgWindow

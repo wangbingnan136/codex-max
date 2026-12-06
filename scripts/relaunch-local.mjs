@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// 本地构建 + 重启固定开发实例 + 清理旧构建（AGENTS.md「改完即构建启动」的推荐入口）。
+// 本地构建 + 重启固定开发实例 + 清理旧构建。
 //
-// 固定使用 dist/local-build/Codex++.app：
-//   - 只替换 Contents/MacOS/CodexPlusPlus，保留 bundle 的 Info.plist / LSEnvironment / state，
-//     这样每次构建都复用同一个应用身份和测试配置，不会在 Finder / Launchpad 里多出一个 Codex++。
+// 固定使用 dist/local-build/codex-max.app：
+//   - 只替换 Contents/MacOS/codex-max，保留 bundle 的 Info.plist / LSEnvironment / state，
+//     这样每次构建都复用同一个应用身份和测试配置，不会在 Finder / Launchpad 里多出一个 codex-max。
 //   - 图标源（src-tauri/icons/icon-macos.png）变了（按内容指纹判断），按打包脚本同样的方式重新生成 .icns，
 //     否则换了 logo 之后 Dock 里还是旧图标。只换这一个文件，不动 Info.plist 与 bundle 身份。
 //   - 旧的历史构建交给 scripts/prune-local-builds.mjs 移入废纸篓。
@@ -21,11 +21,11 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = path.join(root, "dist");
 const bundleDir = path.join(distDir, "local-build");
-const bundle = path.join(bundleDir, "Codex++.app");
-const bundleBinary = path.join(bundle, "Contents", "MacOS", "CodexPlusPlus");
-const builtBinary = path.join(root, "target", "release", "codex-plus-plus");
+const bundle = path.join(bundleDir, "codex-max.app");
+const bundleBinary = path.join(bundle, "Contents", "MacOS", "codex-max");
+const builtBinary = path.join(root, "target", "release", "codex-max");
 const stagingDir = path.join(distDir, ".local-build-staging");
-const stagingBundle = path.join(stagingDir, "Codex++.app");
+const stagingBundle = path.join(stagingDir, "codex-max.app");
 const pruneScript = path.join(root, "scripts", "prune-local-builds.mjs");
 
 /**
@@ -34,9 +34,9 @@ const pruneScript = path.join(root, "scripts", "prune-local-builds.mjs");
  * 所以在 Resources 里记一份图标源的 sha256，内容不同才重新生成。
  */
 function refreshBundleIcon(target) {
-  const source = path.join(root, "apps", "codex-plus-manager", "src-tauri", "icons", "icon-macos.png");
+  const source = path.join(root, "apps", "codex-max-manager", "src-tauri", "icons", "icon-macos.png");
   if (!existsSync(source)) return false;
-  let iconName = "codex-plus-plus.icns";
+  let iconName = "codex-max.icns";
   try {
     iconName = execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleIconFile", path.join(target, "Contents", "Info.plist")], { encoding: "utf8" }).trim() || iconName;
   } catch {
@@ -47,7 +47,7 @@ function refreshBundleIcon(target) {
   const marker = path.join(target, "Contents", "Resources", ".icon-source.sha256");
   const digest = createHash("sha256").update(readFileSync(source)).digest("hex");
   if (existsSync(icns) && existsSync(marker) && readFileSync(marker, "utf8").trim() === digest) return false;
-  const iconset = path.join(stagingDir, "codex-plus-plus.iconset");
+  const iconset = path.join(stagingDir, "codex-max.iconset");
   mkdirSync(iconset, { recursive: true });
   for (const [name, size] of [
     ["icon_16x16", 16], ["icon_16x16@2x", 32], ["icon_32x32", 32], ["icon_32x32@2x", 64],
@@ -64,7 +64,7 @@ function refreshBundleIcon(target) {
 }
 
 function localBundleProcessPattern(bundle) {
-  // pgrep/pkill 使用扩展正则；Codex++.app 的加号必须按字面量匹配。
+  // pgrep/pkill 使用扩展正则；codex-max.app 的加号必须按字面量匹配。
   return `${bundle}/Contents/MacOS/`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
@@ -77,23 +77,73 @@ const run = (command, argv, options = {}) => {
   execFileSync(command, argv, { stdio: "inherit", ...options });
 };
 
-if (!existsSync(bundle)) {
-  console.error(
-    `缺少固定开发实例：${bundle}\n` +
-      "按 AGENTS.md「改完即构建启动」从 /Applications/Codex++.app 复制一份并补 LSEnvironment 后再试。",
-  );
-  process.exit(1);
+/**
+ * 第一次运行时建固定开发实例：Info.plist 与 scripts/installer/macos/package-dmg.sh 的 create_app 一致，
+ * 另加 LSEnvironment，让测试配置落在 dist/local-build/state、守护端口不和正式安装冲突。二进制和图标由后面的步骤放进去。
+ */
+function createLocalBundle(target) {
+  const version = JSON.parse(readFileSync(path.join(root, "apps", "codex-max-manager", "src-tauri", "tauri.conf.json"), "utf8")).version;
+  mkdirSync(path.join(target, "Contents", "MacOS"), { recursive: true });
+  mkdirSync(path.join(target, "Contents", "Resources"), { recursive: true });
+  writeFileSync(path.join(target, "Contents", "PkgInfo"), "APPL????");
+  writeFileSync(path.join(target, "Contents", "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>codex-max</string>
+  <key>CFBundleDisplayName</key>
+  <string>codex-max</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.codexmax.app</string>
+  <key>CFBundleVersion</key>
+  <string>${version}</string>
+  <key>CFBundleShortVersionString</key>
+  <string>${version}</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CodexPlusUnifiedApp</key>
+  <true/>
+  <key>CFBundleSignature</key>
+  <string>????</string>
+  <key>CFBundleExecutable</key>
+  <string>codex-max</string>
+  <key>CFBundleIconFile</key>
+  <string>codex-max.icns</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>12.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>LSUIElement</key>
+  <false/>
+  <key>LSEnvironment</key>
+  <dict>
+    <key>CODEX_PLUS_STATE_DIR</key>
+    <string>${path.join(bundleDir, "state")}</string>
+    <key>CODEX_PLUS_MANAGER_GUARD_PORT</key>
+    <string>63122</string>
+    <key>CODEX_PLUS_LAUNCHER_GUARD_PORT</key>
+    <string>63123</string>
+  </dict>
+</dict>
+</plist>
+`);
+  console.log(`已创建固定开发实例：${path.relative(root, target)}`);
 }
+
+if (!existsSync(bundle)) createLocalBundle(bundle);
 
 if (!skipBuild) {
   console.log("1/4 构建前端");
-  run("npm", ["run", "vite:build"], { cwd: path.join(root, "apps/codex-plus-manager") });
+  run("npm", ["run", "vite:build"], { cwd: path.join(root, "apps/codex-max-manager") });
   console.log("2/4 构建 release 二进制");
   run(path.join(process.env.HOME ?? "", ".cargo", "bin", "cargo"), [
     "build",
     "--release",
     "-p",
-    "codex-plus-manager",
+    "codex-max-manager",
   ], {
     cwd: root,
     env: {
@@ -108,7 +158,7 @@ if (!skipBuild) {
 }
 
 if (!existsSync(builtBinary)) {
-  console.error(`找不到构建产物：${builtBinary}，先执行 cargo build --release -p codex-plus-manager`);
+  console.error(`找不到构建产物：${builtBinary}，先执行 cargo build --release -p codex-max-manager`);
   process.exit(1);
 }
 
@@ -117,8 +167,8 @@ console.log(`3/4 原地替换 ${bundle}`);
 rmSync(stagingDir, { recursive: true, force: true });
 mkdirSync(stagingDir, { recursive: true });
 cpSync(bundle, stagingBundle, { recursive: true, verbatimSymlinks: true });
-cpSync(builtBinary, path.join(stagingBundle, "Contents", "MacOS", "CodexPlusPlus"));
-chmodSync(path.join(stagingBundle, "Contents", "MacOS", "CodexPlusPlus"), 0o755);
+cpSync(builtBinary, path.join(stagingBundle, "Contents", "MacOS", "codex-max"));
+chmodSync(path.join(stagingBundle, "Contents", "MacOS", "codex-max"), 0o755);
 const iconUpdated = refreshBundleIcon(stagingBundle);
 // 签名身份优先级：
 //   1. Developer ID Application（按 Team ID 记账，重建后 TCC 授权不失效）；
@@ -227,7 +277,7 @@ const stopOldInstance = () => {
 stopOldInstance();
 
 // 只换 .app，保留 bundle 目录下的 state / 日志，测试配置不丢。
-const previousBundle = path.join(bundleDir, ".Codex++.app.previous");
+const previousBundle = path.join(bundleDir, ".codex-max.app.previous");
 rmSync(previousBundle, { recursive: true, force: true });
 renameSync(bundle, previousBundle);
 renameSync(stagingBundle, bundle);
@@ -248,7 +298,7 @@ if (!noOpen) {
   console.log("4/4 启动");
   // 正式版可同时运行且 bundle id 相同；强制启动这个路径，避免仅激活正式版。
   // open 会把调用方的环境变量带给应用：从 Claude Code / 终端里跑本脚本时，
-  // 会话变量（CLAUDE_CODE_*、ANTHROPIC_*）和代理变量会一路漏进 Codex++ 拉起的 Claude，
+  // 会话变量（CLAUDE_CODE_*、ANTHROPIC_*）和代理变量会一路漏进 codex-max 拉起的 Claude，
   // 让完整功能模式的 Claude Code 绕过本地服务直连官方而 401。按访达启动的干净环境来。
   const launchEnv = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !/^(CLAUDE_CODE_|CLAUDECODE$|ANTHROPIC_|(HTTPS?|ALL|NO)_PROXY$)/i.test(name)),

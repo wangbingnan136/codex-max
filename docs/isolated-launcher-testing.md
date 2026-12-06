@@ -23,9 +23,9 @@
 定向回归：
 
 ```text
-cargo test -p codex-plus-core --test all launcher::
-cargo test -p codex-plus-core --test all bridge_routes::
-cargo test -p codex-plus-core --test all common::isolated_paths_
+cargo test -p codex-max-core --test all launcher::
+cargo test -p codex-max-core --test all bridge_routes::
+cargo test -p codex-max-core --test all common::isolated_paths_
 ```
 
 ## 真实桌面测试

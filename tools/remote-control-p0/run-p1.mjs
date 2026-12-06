@@ -3,7 +3,7 @@
 //
 // 前提：隔离桌面与假上游已按 README 启动；远程桥用 example 单独启动：
 //   P1_HOME=… P1_APP=… P1_CDP_PORT=9333 P1_PORT=57399 P1_TOKEN=… \
-//     cargo run -p codex-plus-core --example remote_control_serve
+//     cargo run -p codex-max-core --example remote_control_serve
 // 然后：P1_PORT=57399 P1_TOKEN=… P1_WORK=… node run-p1.mjs
 import fs from "node:fs";
 import http from "node:http";
@@ -72,7 +72,7 @@ try {
   // 安全检查
   const page = await fetch(`${BASE}/`);
   const html = await page.text();
-  record("网页可访问且带 CSP", page.status === 200 && html.includes("Codex++ 远程控制") && (page.headers.get("content-security-policy") || "").includes("frame-ancestors 'none'"));
+  record("网页可访问且带 CSP", page.status === 200 && html.includes("codex-max 远程控制") && (page.headers.get("content-security-policy") || "").includes("frame-ancestors 'none'"));
   record("没有令牌被拒", (await api("GET", "/status", null, { token: "" })).status === 401);
   record("错误令牌被拒", (await api("GET", "/status", null, { token: "x".repeat(64) })).status === 401);
   record("跨站 Origin 被拒", (await api("GET", "/status", null, { headers: { Origin: "https://evil.example" } })).status === 403);

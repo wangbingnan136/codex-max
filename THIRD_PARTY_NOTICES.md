@@ -2,12 +2,12 @@
 
 ## Codex-Dream-Skin
 
-Codex++ includes adapted CSS and renderer injection logic from:
+codex-max includes adapted CSS and renderer injection logic from:
 
 https://github.com/Fei-Away/Codex-Dream-Skin
 
 Bundled Dream Skin renderer and CSS: upstream v1.5.20
-(commit `1c2e8fea9e44e2ce8384bbd1c8759b99397c5d7d`), with Codex++ header,
+(commit `1c2e8fea9e44e2ce8384bbd1c8759b99397c5d7d`), with codex-max header,
 code-block toolbar, compact home layout and composer corner adaptations retained.
 Upstream v1.5.21 (commit `6fc42df48a6a5365011f55cc349e20c038e56d1d`) only changed
 Windows installer scripts; its renderer and CSS are identical to v1.5.20, so theme
@@ -44,8 +44,8 @@ images before redistribution when you do not hold the required rights.
 
 ## CC Switch
 
-Codex++ 的 Claude Code 供应商配置（`crates/codex-plus-core/src/tools/claude.rs`、
-`apps/codex-plus-manager/src/claude-provider-model.ts`）参考了 CC Switch 的关键字段 /
+codex-max 的 Claude Code 供应商配置（`crates/codex-max-core/src/tools/claude.rs`、
+`apps/codex-max-manager/src/claude-provider-model.ts`）参考了 CC Switch 的关键字段 /
 独有字段划分与 Claude 供应商预设（预设链接已去掉推广参数）：
 
 https://github.com/farion1231/cc-switch

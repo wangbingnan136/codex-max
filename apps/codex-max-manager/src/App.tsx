@@ -1,0 +1,2049 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { Languages, Moon, Rocket, Sun, AppWindow } from "lucide-react";
+import { keepUserScriptRuntime, managerExtensionPages, managerPageOverrideConflicts, managerPageOverrides, type ManagerExtensionPage } from "./extension-manager-pages";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type SetStateAction } from "react";
+import { Button } from "@/components/ui/button";
+import { rebaseSettingsEdits } from "./settings-rebase";
+import { contextEntriesByKind, type CodexContextEntries } from "./context-config-text";
+import { AppDialogHost, appConfirm } from "./app-dialog";
+import { CommandPalette, type PaletteCommand } from "./CommandPalette";
+import { pageVisibleForTool } from "./page-groups";
+import { keepIfSame, usePolling } from "./use-polling";
+import { useStableCallbacks } from "./use-stable-callbacks";
+import { isRouteAlias, resolveRouteAlias } from "./route-aliases";
+import { CodexLaunchButton, type CodexLaunchState } from "./CodexLaunchButton";
+import "./ToolPages.css";
+import { UPDATE_CHECK_INTERVAL_MS, UpdateNotifications, updatePreferencesFrom } from "./update-notification";
+import type { LocalSessionFilter } from "./management-model";
+import { managerNavigationDestination, type ManagerNavigationIntent } from "./enhancement-navigation";
+import { resolveLaunchStatus, launchCompletionNotice } from "./launch-status";
+import { subscribeLanguage, getLanguage, t, tf, toggleLanguage } from "@/i18n";
+import {
+  applyResolvedTheme,
+  loadThemePreference,
+  resolveTheme,
+  storeThemePreference,
+  systemPrefersDark,
+  toggledThemePreference,
+  watchSystemTheme,
+  type ThemePreference,
+} from "./theme-mode";
+import type {
+  Actions,
+  AutoSaveOutcome,
+  AutoTakeoverResult,
+  BackendSettings,
+  CommandResult,
+  DiagnosticsResult,
+  LiveContextEntriesResult,
+  LocalSessionsResult,
+  LogsResult,
+  NoticeAction,
+  NoticeState,
+  OverviewResult,
+  ScriptMarketResult,
+  SettingsResult,
+  Status,
+  TaskProgress,
+  Theme,
+  ToolEntry,
+  UpdateDownloadState,
+  UpdateResult,
+  UserScriptInventory,
+  WatcherResult,
+  WeixinConnectStatusResult,
+  WeixinQrResult,
+} from "./app-types";
+import {
+  defaultSettings,
+  isSuccessStatus,
+  normalizeSettings,
+  SettingsAutoSave,
+  stringifyError,
+} from "./app-shared";
+import {
+  agentEntryRoute,
+  agentHomeRoute,
+  agentRoutes,
+  globalNavigationRoutes,
+  isKnownRoute,
+  lastAgentRoute,
+  type Route,
+  routes,
+  routeSubtitle,
+  type RouteTarget,
+  routeTitle,
+  routeTool,
+  settingsModeRoutes,
+  type ToolId,
+  visibleActiveTool,
+} from "./routes";
+import { HomeScreen } from "./HomeScreen";
+import { NoticeDialog, UpdateDialog } from "./AppDialogs";
+import { activeSettingsEntry, AppSidebar, settingsNavEntries } from "./AppSidebar";
+import { lazyNamed, PageFallback, preloadLazyPages } from "./lazy-page";
+import { PageErrorBoundary } from "./page-error-boundary";
+
+// 不常用的页面按需加载（首页、侧栏、Codex 连接 / 多开 / 会话 / MCP 等常用页仍随主界面一起加载）。
+const AgentCollaborationPage = lazyNamed(() => import("./AgentCollaborationPage"), "AgentCollaborationPage");
+const PluginMarketScreen = lazyNamed(() => import("./PluginMarketScreen"), "PluginMarketScreen");
+const RemoteControlPage = lazyNamed(() => import("./RemoteControlPage"), "RemoteControlPage");
+const WeixinConnectScreen = lazyNamed(() => import("./WeixinPage"), "WeixinConnectScreen");
+const UserScriptsScreen = lazyNamed(() => import("./ExtensionsPage"), "UserScriptsScreen");
+const EnhanceScreen = lazyNamed(() => import("./ExtensionsPage"), "EnhanceScreen");
+const ExtensionManagerPanel = lazyNamed(() => import("./ExtensionManagerPanel"), "ExtensionManagerPanel");
+const GlobalSettingsScreen = lazyNamed(() => import("./SettingsScreens"), "GlobalSettingsScreen");
+const AboutScreen = lazyNamed(() => import("./SettingsScreens"), "AboutScreen");
+const AppSettingsFocus = lazyNamed(() => import("./SettingsScreens"), "AppSettingsFocus");
+const MaintenanceScreen = lazyNamed(() => import("./SettingsScreens"), "MaintenanceScreen");
+const AgentSettingsScreen = lazyNamed(() => import("./SettingsScreens"), "AgentSettingsScreen");
+const AgentCachePanel = lazyNamed(() => import("./agent-cache"), "AgentCachePanel");
+
+type LaunchCommandResult = CommandResult<{
+  launchStartedAtMs?: number;
+}>;
+
+type ToolsResult = {
+  status: string;
+  message: string;
+  tools: ToolEntry[];
+  activeTool: string;
+};
+
+/** apply_context_entry：改完后 live config.toml 里的条目（失败时为 null）。 */
+type AppliedContextEntryResult = CommandResult<{
+  liveEntries: CodexContextEntries | null;
+}>;
+
+type DesktopCodexCliResult = CommandResult<{
+  path: string | null;
+}>;
+
+type UpdateStage = "downloading" | "writing" | "launching";
+
+type UpdateProgressEvent = {
+  stage: UpdateStage;
+  downloadedBytes: number;
+  totalBytes: number | null;
+  percent: number | null;
+  elapsedMs: number;
+};
+
+type InstallResult = CommandResult<{
+  silent_shortcut: { installed: boolean; path: string | null };
+  management_shortcut: { installed: boolean; path: string | null };
+}>;
+
+
+function syncMarketInstalledState(current: ScriptMarketResult | null, userScripts: UserScriptInventory): ScriptMarketResult | null {
+  if (!current) return current;
+  const installed = new Map(
+    (userScripts.scripts ?? [])
+      .filter((script) => script.market_id)
+      .map((script) => [script.market_id || "", script.version || ""]),
+  );
+  return {
+    ...current,
+    user_scripts: userScripts,
+    market: {
+      ...current.market,
+      scripts: current.market.scripts.map((script) => {
+        const installedVersion = installed.get(script.id) || "";
+        return {
+          ...script,
+          installed: Boolean(installedVersion),
+          installedVersion,
+          updateAvailable: Boolean(installedVersion) && installedVersion !== script.version,
+        };
+      }),
+    },
+  };
+}
+
+type StartupResult = CommandResult<{
+  showUpdate: boolean;
+}>;
+
+const MANAGER_NAVIGATION_EVENT = "manager-navigation-requested";
+/** 窗口聚焦触发的概览刷新最短间隔。 */
+const FOCUS_REFRESH_MIN_INTERVAL_MS = 5_000;
+/** 轻量检查 Codex 进程是否还在的间隔（只在管理器窗口可见时查）。 */
+const codexRunningPollMs = 5_000;
+
+export function App() {
+  useSyncExternalStore(subscribeLanguage, getLanguage, getLanguage);
+  const [themePreference, setThemePreference] = useState<ThemePreference>(() => loadThemePreference());
+  const [systemDark, setSystemDark] = useState(() => systemPrefersDark());
+  const theme: Theme = resolveTheme(themePreference, systemDark);
+  const [route, setRouteState] = useState<Route>(() => loadInitialRoute());
+  // 启动后空闲时把按需加载的页面代码预先读进来：第一次切到这些页面也不用等（见 lazy-page.tsx）。
+  useEffect(() => preloadLazyPages(), []);
+  // 轮询、事件回调里读当前页用（闭包里的 route 可能是旧的）。
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  /** 合并后的「设置」页里要滚到的分组（原来跳「关于」的地方滚到版本与更新、日志）。 */
+  const [settingsFocus, setSettingsFocus] = useState<string | null>(() => initialSettingsFocus());
+  /** 设置模式里整体设置页当前显示的卡片（一个分类一页）；深链到某张卡片时换到它所在的分类。 */
+  const [settingsSections, setSettingsSections] = useState<string[]>(() => settingsSectionsFor(initialSettingsFocus() ?? "app-settings-general"));
+  const setRoute = setRouteState;
+  /** 进设置模式前停的页面：侧栏「返回」回到这里。 */
+  const lastMainRoute = useRef<Route>("home");
+  const [notice, setNotice] = useState<NoticeState | null>(null);
+  const [overview, setOverview] = useState<OverviewResult | null>(null);
+  const [settings, setSettingsWithRuntime] = useState<SettingsResult | null>(null);
+  // 只有 refresh_user_script_inventory / reload_user_scripts 的返回值问过 Codex 页面、带各拓展的运行状态，
+  // 它们用 setSettingsWithRuntime 整份替换。其余命令（保存设置、切「下次启动跳过拓展」、保存拓展配置、
+  // 外部改设置后重新读取……）返回的 user_scripts 只扫了磁盘，启用的拓展一律是兜底的 not_loaded：
+  // 直接替换会把本地列表里的「已加载」全冲成「未加载」，所以默认的 setSettings 沿用上一份清单的运行状态。
+  const setSettings = useCallback((next: SetStateAction<SettingsResult | null>) => {
+    setSettingsWithRuntime((current) => {
+      const value = typeof next === "function" ? next(current) : next;
+      if (!value || !current || value.user_scripts === current.user_scripts) return value;
+      const userScripts = keepUserScriptRuntime(current.user_scripts, value.user_scripts);
+      return userScripts === value.user_scripts ? value : { ...value, user_scripts: userScripts };
+    });
+  }, []);
+  // 外部改设置时要拿「上次读到的设置」与当前编辑比对，监听回调里读这个 ref 拿最新值。
+  const settingsRef = useRef<SettingsResult | null>(null);
+  settingsRef.current = settings;
+  const [weixinStatus, setWeixinStatus] = useState<WeixinConnectStatusResult | null>(null);
+  const [weixinQr, setWeixinQr] = useState<WeixinQrResult | null>(null);
+  const [localSessions, setLocalSessions] = useState<LocalSessionsResult | null>(null);
+  const [liveContextEntries, setLiveContextEntries] = useState<CodexContextEntries | null>(null);
+  const [logs, setLogs] = useState<LogsResult | null>(null);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsResult | null>(null);
+  const [watcher, setWatcher] = useState<WatcherResult | null>(null);
+  // 皮肤界面已移到 Codex 里；管理器只留网页一键换肤确认和「恢复默认皮肤」急救入口。
+  const [update, setUpdate] = useState<UpdateResult | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  /** 正在看的拓展页面（route === "extension" 时）。 */
+  const [extensionPageKey, setExtensionPageKey] = useState<string | null>(null);
+  /** 被拓展顶替、但用户点了「查看内置页面」的路由。 */
+  const [builtinPagesShown, setBuiltinPagesShown] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+  const [updatePrompt, setUpdatePrompt] = useState<UpdateResult | null>(null);
+  const updateNotifications = useRef(new UpdateNotifications());
+  const updateCheckPending = useRef<{ manual: boolean } | null>(null);
+  const updateInstallPending = useRef(false);
+  // 更新提醒偏好以已保存的设置为准；草稿里的开关等自动保存落盘后才生效。
+  useEffect(() => {
+    if (settings) updateNotifications.current.setPreferences(updatePreferencesFrom(settings.settings));
+  }, [settings]);
+  const [updateDownload, setUpdateDownload] = useState<UpdateDownloadState | null>(null);
+  const updateDownloadPending = useRef<string | null>(null);
+  /** 正在进行的后台下载：点「安装」时先等它下完，不再并行下第二份（两份同时写同一个文件会坏）。 */
+  const updateDownloadPromise = useRef<Promise<void> | null>(null);
+  const [updateInstallProgress, setUpdateInstallProgress] = useState<TaskProgress>({
+    active: false,
+    percent: 0,
+    message: t("尚未运行安装包更新。"),
+  });
+  const [scriptMarket, setScriptMarket] = useState<ScriptMarketResult | null>(null);
+  const [launchForm, setLaunchForm] = useState({
+    appPath: "",
+    debugPort: "9229",
+    helperPort: "57321",
+  });
+  const prevLaunchStatusRef = useRef<string | null>(null);
+  const overviewRequestSequence = useRef(0);
+  const launchPendingRef = useRef(false);
+  const [launchPending, setLaunchPending] = useState(false);
+  const [settingsForm, setSettingsForm] = useState<BackendSettings>({ ...defaultSettings });
+  // 左侧 Agent 切换栏的数据源。后端是唯一事实来源，不落 localStorage —— 多窗口
+  // 同时开着时才不会各说各话。
+  const [toolEntries, setToolEntries] = useState<ToolEntry[]>([]);
+  const [activeTool, setActiveTool] = useState<ToolId>("codex");
+  useEffect(() => {
+    if (!globalNavigationRoutes.includes(route)) lastAgentRoute.set(activeTool, route);
+  }, [route, activeTool]);
+  const [autoTakeover, setAutoTakeoverState] = useState<AutoTakeoverResult | null>(null);
+  const settingsDirty = useMemo(
+    () => Boolean(settings && !backendSettingsEqual(settingsForm, settings.settings)),
+    [settings, settingsForm],
+  );
+
+  /// 保存撞上 settings_revision_conflict（后台 token 刷新等抢先写盘）时自动恢复：
+  /// 拉最新设置，把本次提交的编辑 rebase 上去、合并外部轮换的登录 token 后重试一次；
+  /// 再次冲突或读取失败返回 null，由调用方按原逻辑抛错、保留草稿。
+  const retrySaveSettingsAfterConflict = async <T,>(
+    args: Record<string, unknown> | undefined,
+    snapshot: BackendSettings | undefined,
+  ): Promise<T | null> => {
+    const previous = settingsRef.current?.settings;
+    if (!snapshot || !previous) return null;
+    let latest: SettingsResult;
+    try {
+      latest = await invoke<SettingsResult>("load_settings");
+    } catch {
+      return null;
+    }
+    if (!latest || !isSuccessStatus(latest.status)) return null;
+    const base = normalizeSettings(previous);
+    const fresh = normalizeSettings(latest.settings);
+    const merged = rebaseSettingsEdits(normalizeSettings(snapshot), base, fresh);
+    try {
+      const retried = await invoke<T>("save_settings", {
+        ...args,
+        settings: merged,
+        expectedRevision: merged.revision || "",
+      });
+      const response = retried as { message?: string };
+      if (response?.message?.includes("settings_revision_conflict")) return null;
+      return retried;
+    } catch {
+      return null;
+    }
+  };
+
+  const call = <T,>(command: string, args?: Record<string, unknown>) => {
+    const snapshot = args?.settings as BackendSettings | undefined;
+    return invoke<T>(command, command === "save_settings"
+      ? { ...args, expectedRevision: snapshot?.revision || "" }
+      : args).then(async (result) => {
+        const response = result as { message?: string };
+        if (command === "save_settings" && response?.message?.includes("settings_revision_conflict")) {
+          const recovered = await retrySaveSettingsAfterConflict<T>(args, snapshot);
+          if (recovered !== null) return recovered;
+          // 所有保存调用都保留当前草稿，不能把失败响应当成新表单回填。
+          throw new Error(response.message);
+        }
+        return result;
+      });
+  };
+
+  const logDiagnostic = (event: string, detail: Record<string, unknown> = {}) => {
+    void invoke("write_diagnostic_event", { event, detail }).catch(() => {});
+  };
+
+  const run = async <T,>(task: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await task();
+    } catch (error) {
+      showNotice(t("调用失败"), stringifyError(error), "failed");
+      return null;
+    }
+  };
+
+  const refreshTools = async (silent = true) => {
+    const result = await run(() => call<ToolsResult>("list_tools"));
+    if (result) {
+      setToolEntries(result.tools ?? []);
+      setActiveTool(visibleActiveTool(result.activeTool));
+      if (!silent) showResultNotice(t("工具列表"), result, { silentSuccess: true });
+    }
+    return result;
+  };
+
+  /// 切换侧栏聚焦的工具。纯 UI 状态：写回 settings.json 的 `activeTool`，
+  /// 不触发任何供应商配置写入 —— 切工具 ≠ 切供应商。
+  /// 传了 `destination` 就在切换成功后直接落到那一页（侧栏点 Agent 或它的子页面时用）。
+  const switchTool = async (toolId: ToolId, destination?: Route) => {
+    if (toolId === activeTool) {
+      if (destination) await navigate(destination, { fromSwitch: true });
+      // 通用页面占据整个右侧，点击当前 Agent 也要能回到它的工作区。
+      else if (globalNavigationRoutes.includes(route)) await navigate(agentEntryRoute(toolId), { fromSwitch: true });
+      return;
+    }
+    const target = toolEntries.find((tool) => tool.id === toolId);
+    if (target && !target.switchable) {
+      showNotice(t("该工具暂不可切换"), tf("{0} 的供应商配置还没接入，切过去只会显示空列表。", [target.name]), "failed");
+      return;
+    }
+    setActiveTool(toolId);
+    const next = { ...settingsForm, activeTool: toolId };
+    setSettingsForm(next);
+    // 供应商页是跟着工具走的，切工具后如果当前页不属于新工具就跳到它自己的页。
+    // 设置页也只属于 Codex，同样按这条规则跳走。
+    const currentRoute = routes.find((candidate) => candidate.id === route);
+    if (!pageVisibleForTool(currentRoute, toolId)) {
+      setRoute(agentHomeRoute[toolId] ?? "userScripts");
+    }
+    const result = await run(() => call<SettingsResult>("save_settings", { settings: next }));
+    if (result) {
+      setSettings(result);
+      setSettingsForm(normalizeSettings(result.settings));
+      // 先保存 Agent 选择，再离开通用页；失败时保留原页面与布局。
+      if (destination) await navigate(destination, { fromSwitch: true });
+      else if (globalNavigationRoutes.includes(route)) await navigate(agentEntryRoute(toolId), { fromSwitch: true });
+    } else {
+      // 写盘失败就回滚 UI，别让侧栏显示一个没保存的状态。
+      setActiveTool(activeTool);
+      void refreshSettings(true);
+    }
+  };
+
+  const refreshOverview = async (silent = false) => {
+    const requestSequence = ++overviewRequestSequence.current;
+    const result = await run(() => call<OverviewResult>("load_overview"));
+    if (result && requestSequence === overviewRequestSequence.current) {
+      // 崩溃检测：进程从运行状态变为停止/失败 → 弹出通知
+      const prev = prevLaunchStatusRef.current;
+      const current = result.latest_launch?.status;
+      // 用户在侧栏点了「停止」不算意外停止。
+      const stoppedByUser = result.latest_launch?.phase === "user_stopped";
+      if (prev && prev === "running" && current && !stoppedByUser && (current === "stopped" || current === "failed" || current === "crashed")) {
+        showNotice(t("Codex 意外停止"), tf("进程状态：{0}。是否要重新启动？", [current]), "failed");
+      }
+      prevLaunchStatusRef.current = current ?? null;
+      setOverview(result);
+      if (!silent) showResultNotice(t("概览已检查"), result, { silentSuccess: true });
+    }
+  };
+
+  const refreshSettings = async (silent = false) => {
+    const result = await run(() => call<SettingsResult>("load_settings"));
+    if (result) {
+      setSettings(result);
+      const normalized = normalizeSettings(result.settings);
+      setSettingsForm(normalized);
+      // 侧栏聚焦的工具以后端存的为准，避免刷新后跳回 codex。
+      setActiveTool(visibleActiveTool(normalized.activeTool));
+      setLaunchForm((current) => ({
+        ...current,
+        appPath: current.appPath || result.settings.codexAppPath || "",
+      }));
+      if (!silent) showResultNotice(t("设置已加载"), result, { silentSuccess: true });
+      return normalized;
+    }
+    return null;
+  };
+
+  const refreshWeixinStatus = async (silent = false) => {
+    const result = await run(() => call<WeixinConnectStatusResult>("weixin_connect_status"));
+    if (result) {
+      setWeixinStatus(result);
+      if (!silent) showResultNotice(t("微信连接"), result, { silentSuccess: true });
+    }
+    return result;
+  };
+
+  /// force 只在「刷新列表」时为 true：后端跳过清单缓存重新下载；其余时候用缓存。
+  const refreshScriptMarket = async (silent = false, preserveRuntime = false, force = false) => {
+    const result = await run(() => call<ScriptMarketResult>("refresh_script_market", { force }));
+    if (result) {
+      setScriptMarket(result);
+      setSettings((current) => (current ? {
+        ...current,
+        user_scripts: preserveRuntime ? current.user_scripts : result.user_scripts,
+      } : current));
+      if (!silent || !isSuccessStatus(result.status)) showResultNotice(t("拓展"), result, { silentSuccess: true });
+    }
+  };
+
+  const refreshUserScriptInventory = async () => {
+    const result = await run(() => call<SettingsResult>("refresh_user_script_inventory"));
+    if (result) {
+      // 这份清单带页面运行状态（Codex 没开时就是实打实的「未加载」）：整份替换，不沿用旧状态。
+      setSettingsWithRuntime(result);
+      setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
+    }
+    return result;
+  };
+
+  const reloadUserScripts = async (silent = false) => {
+    const result = await run(() => call<SettingsResult>("reload_user_scripts"));
+    if (result) {
+      // 热重载的结果就是最新的运行状态（失败时是「未加载」/「状态待确认」）：整份替换。
+      setSettingsWithRuntime(result);
+      setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
+      showResultNotice(t("本地拓展"), result, { silentSuccess: silent });
+    }
+    return result?.status;
+  };
+
+  const installMarketScript = async (id: string) => {
+    const result = await run(() => call<ScriptMarketResult>("install_market_script", { id }));
+    if (result) {
+      setScriptMarket(result);
+      setSettings((current) => (current ? { ...current, user_scripts: result.user_scripts } : current));
+      showResultNotice(t("拓展"), result);
+    }
+  };
+
+  const setUserScriptsEnabled = async (enabled: boolean) => {
+    const result = await run(() => call<SettingsResult>("set_user_scripts_enabled", { enabled }));
+    if (!result) return;
+    setSettings(result);
+    setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
+    showResultNotice(t("本地拓展"), result);
+    if (isSuccessStatus(result.status)) await reloadUserScripts();
+  };
+
+  const setUserScriptsSkipNextStart = async (skip: boolean) => {
+    const result = await run(() => call<SettingsResult>("set_user_scripts_skip_next_start", { skip }));
+    if (!result) return;
+    setSettings(result);
+    setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
+    showResultNotice(t("本地拓展"), result);
+  };
+
+  /// 保存拓展配置后热重载，页面侧的 ctx.config 才会读到新值。
+  /// merge：拓展自己的面板保存（codexPlusManager.config.set），只覆盖给出的项；设置表单提交整份，照旧整份替换。
+  const setExtensionConfig = async (key: string, values: Record<string, unknown>, options: { silent?: boolean; merge?: boolean } = {}) => {
+    const result = await run(() => call<SettingsResult>("set_extension_config", { key, values, merge: options.merge === true }));
+    if (!result) return false;
+    setSettings(result);
+    // 自动保存（Agent 桌宠页）成功时不弹提示，失败照常提示。
+    showResultNotice(t("本地拓展"), result, { silentSuccess: options.silent === true });
+    if (!isSuccessStatus(result.status)) return false;
+    // 拓展用 ctx.onConfigUpdate 接住新配置时原地生效，不必整体热重载。
+    const live = await call<string>("update_extension_config_live", { key }).catch(() => "reload");
+    if (live !== "applied") await reloadUserScripts(options.silent === true);
+    return true;
+  };
+
+  /// 拓展管理器面板里的 codexPlusManager.toast()：用拓展名作标题的普通提示。
+  const showExtensionNotice = (title: string, message: string) => showNotice(title, message, "ok");
+
+  /// 启停单个拓展后热重载，Codex 页面才会真的装上 / 卸下它（与整体开关、保存配置一致）。
+  const setUserScriptEnabled = async (key: string, enabled: boolean) => {
+    const result = await run(() => call<SettingsResult>("set_user_script_enabled", { key, enabled }));
+    if (result) {
+      setSettings(result);
+      setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
+      if (isSuccessStatus(result.status)) {
+        const reloadStatus = await reloadUserScripts();
+        if (reloadStatus !== "warning") await refreshUserScriptInventory();
+      } else {
+        showResultNotice(t("本地拓展"), result);
+        await refreshUserScriptInventory();
+      }
+    }
+  };
+
+  const deleteUserScript = async (key: string) => {
+    const script = settings?.user_scripts?.scripts?.find((item) => item.key === key);
+    const name = script?.name || key;
+    const isPackage = script?.kind === "package";
+    const question = isPackage
+      ? tf("卸载拓展“{0}”？整个拓展文件夹会移进废纸篓，需要时可以从废纸篓找回。", [name])
+      : tf("删除脚本“{0}”？此操作会移除本地脚本文件。", [name]);
+    if (!(await appConfirm(question, { title: isPackage ? t("卸载拓展") : t("删除脚本"), confirmText: isPackage ? t("卸载") : t("删除"), danger: true }))) return;
+    const result = await run(() => call<SettingsResult>("delete_user_script", { key }));
+    if (result) {
+      setSettings(result);
+      setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
+      showResultNotice(t("本地拓展"), result);
+      await refreshUserScriptInventory();
+    }
+  };
+
+  /** 会话页的搜索词和归档筛选；导航、删除后的刷新沿用最近一次的条件。 */
+  const localSessionFilter = useRef<LocalSessionFilter>({ query: "", archived: false });
+  const refreshLocalSessions = async (silent = false, offset = 0, filter?: LocalSessionFilter): Promise<LocalSessionsResult | null> => {
+    if (filter) localSessionFilter.current = filter;
+    const { query, archived } = localSessionFilter.current;
+    const result = await run(() =>
+      call<LocalSessionsResult>("list_local_sessions", {
+        request: { offset, limit: 50, query, archived },
+      }),
+    );
+    if (result) {
+      // 期间又换了筛选条件：这次结果已经过时，交给后发的请求。
+      if (localSessionFilter.current.query !== query || localSessionFilter.current.archived !== archived) return result;
+      if (!result.sessions.length && result.offset > 0) {
+        return refreshLocalSessions(silent, Math.max(0, result.offset - result.limit));
+      }
+      setLocalSessions(result);
+      if (!silent || !isSuccessStatus(result.status)) showResultNotice(t("会话管理"), result, { silentSuccess: true });
+    }
+    return result;
+  };
+
+  const refreshLiveContextEntries = async (silent = false) => {
+    const result = await run(() => call<LiveContextEntriesResult>("read_live_context_entries"));
+    if (result) {
+      setLiveContextEntries(result.entries);
+      if (!silent || !isSuccessStatus(result.status)) showResultNotice(t("MCP&插件"), result, { silentSuccess: true });
+    }
+    return result;
+  };
+
+  const refreshLogs = async (silent = false) => {
+    const result = await run(() => call<LogsResult>("read_latest_logs", { request: { lines: 240 } }));
+    if (result) {
+      setLogs(result);
+      if (!silent) showResultNotice(t("日志已刷新"), result, { silentSuccess: true });
+    }
+  };
+
+  const clearLogs = async () => {
+    const result = await run(() => call<LogsResult>("clear_logs"));
+    if (result) {
+      setLogs(result);
+      showResultNotice(t("日志清理"), result, { silentSuccess: false });
+    }
+  };
+
+  const refreshDiagnostics = async (silent = false) => {
+    const result = await run(() => call<DiagnosticsResult>("copy_diagnostics"));
+    if (result) {
+      setDiagnostics(result);
+      if (!silent) showResultNotice(t("诊断已生成"), result, { silentSuccess: true });
+    }
+  };
+
+  const refreshWatcher = async (silent = false) => {
+    const result = await run(() => call<WatcherResult>("load_watcher_state"));
+    if (result) {
+      setWatcher(result);
+      if (!silent) showResultNotice(t("Watcher 状态"), result, { silentSuccess: true });
+    }
+  };
+
+  /**
+   * 读取自动接管状态。总开关关闭时不探测：守护线程本来就不工作，
+   * 读到的只会是「未运行」，徒增一次 IPC。
+   * `enabled` 由刚保存开关的调用方传入：那时闭包里的 settings 还是旧值（关），
+   * 照旧值判断会把刚打开的状态清空，状态行一直显示「未运行」。
+   */
+  const refreshAutoTakeover = async (silent = false, enabled = settings?.settings.codexAppAutoTakeover) => {
+    if (enabled === false) {
+      setAutoTakeoverState(null);
+      return;
+    }
+    const result = await run(() => call<AutoTakeoverResult>("load_auto_takeover_state"));
+    if (result) {
+      setAutoTakeoverState(result);
+      if (!silent) showResultNotice(t("自动接管状态"), result, { silentSuccess: true });
+    }
+  };
+
+  /** 开关必须走既有设置保存链路，才能在设置文件里持久化并被守护线程读到。 */
+  const setAutoTakeover = async (enabled: boolean) => {
+    if (!settings) return;
+    const saved = await saveSettingsValue({ ...settings.settings, codexAppAutoTakeover: enabled }, false);
+    if (!saved) return;
+    setSettings((current) => (current ? { ...current, settings: saved } : current));
+    if (enabled) {
+      await refreshAutoTakeover(true, true);
+    } else {
+      setAutoTakeoverState(null);
+    }
+  };
+
+  const runAutoTakeoverCommand = async (command: string) => {
+    const result = await run(() => call<AutoTakeoverResult>(command));
+    if (result) {
+      setAutoTakeoverState(result);
+      showResultNotice(t("自动接管"), result, { silentSuccess: false });
+    }
+  };
+
+  // 首页和设置页都显示接管状态：开着时轮询，接管、跳过、出错都能马上看到（原先只在进页面时读一次）。
+  // 首页的「codex-max 没开机自启」提示要用到 watcher，进首页时顺带读一次。
+  const autoTakeoverOn = Boolean(settings?.settings.codexAppAutoTakeover);
+  const autoTakeoverVisible = route === "home" || route === "agentSettings";
+  const autoTakeoverPolling = autoTakeoverVisible && autoTakeoverOn;
+  // 关掉开关或离开页面后，还在路上的那一轮结果不再写回（关开关时状态已清空）。
+  const autoTakeoverPollingRef = useRef(autoTakeoverPolling);
+  autoTakeoverPollingRef.current = autoTakeoverPolling;
+  // 状态没变时沿用旧对象，免得每 3 秒整个 App 重渲染；窗口不可见时暂停。
+  usePolling(async () => {
+    const result = await invoke<AutoTakeoverResult>("load_auto_takeover_state");
+    if (autoTakeoverPollingRef.current) setAutoTakeoverState((previous) => keepIfSame(previous, result));
+  }, 3000, { enabled: autoTakeoverPolling });
+  useEffect(() => {
+    if (route !== "home" || !autoTakeoverOn) return;
+    let cancelled = false;
+    void invoke<WatcherResult>("load_watcher_state").then((result) => { if (!cancelled) setWatcher(result); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [autoTakeoverOn, route]);
+
+  /** `fromSwitch`：switchTool 切完 Agent 后落页时传；那时闭包里的 activeTool 还是旧的，不能再按它判断归属。 */
+  const navigate = async (target: RouteTarget, { fromSwitch = false }: { fromSwitch?: boolean } = {}) => {
+    // 旧 id 在这里换成现在的页面：关于 → 设置并滚到版本与更新。
+    if (target === "about") setSettingsFocus("app-settings-update");
+    // 旧的「概览」（托盘、拓展深链还可能传进来）去掉了：回到当前 Agent 上次停的页面或落脚页。
+    const next = target === "overview" ? agentEntryRoute(activeTool) : resolveRouteAlias<Route>(target);
+    // 万物皆拓展按 Agent 拆开了：从首页、引导、Codex 插件页跳过去时切到它所属的 Agent，侧栏和页签才对得上。
+    if (next === "userScripts" && !fromSwitch && activeTool !== "codex") {
+      await switchTool("codex", next);
+      return;
+    }
+    setRoute(next);
+    await loadRouteData(next);
+  };
+
+  /** 进页面时读它要的数据：互不依赖的一起发出，页面用不到的不读。 */
+  const loadRouteData = async (next: Route) => {
+    const loads: Promise<unknown>[] = [];
+    const needsSettings: Route[] = ["weixin", "settings", "agentSettings", "enhance", "userScripts", "pluginMarket"];
+    if (needsSettings.includes(next)) loads.push(refreshSettings(true));
+    switch (next) {
+      case "settings":
+        loads.push(refreshOverview(true));
+        break;
+      case "pluginMarket":
+        // 「本机配置」页签列 config.toml 里的插件条目。
+        loads.push(refreshLiveContextEntries(true));
+        break;
+      case "weixin":
+        // 微信页从最近的会话里挑，读第一页。
+        loads.push(refreshWeixinStatus(true), refreshLocalSessions(true));
+        break;
+      case "userScripts":
+        loads.push((async () => {
+          // 市场和本地清单一起读；清单是最新的本地状态，两个都回来后以它为准。
+          const [, inventory] = await Promise.all([refreshScriptMarket(true), refreshUserScriptInventory()]);
+          if (inventory) {
+            setSettingsWithRuntime(inventory);
+            setScriptMarket((current) => syncMarketInstalledState(current, inventory.user_scripts));
+          }
+        })());
+        break;
+      case "home":
+        break;
+      case "agentSettings":
+        loads.push(refreshOverview(true), refreshWatcher(true), refreshAutoTakeover(true));
+        break;
+      default:
+        break;
+    }
+    await Promise.all(loads);
+  };
+  const consumePendingManagerNavigation = async (): Promise<boolean> => {
+    try {
+      const navigation = await invoke<ManagerNavigationIntent | null>("consume_pending_manager_navigation");
+      if (!navigation) return false;
+      const destination = managerNavigationDestination(navigation);
+      if (destination.route === "enhance" || destination.route === "pluginMarket" || destination.route === "weixin") {
+        setActiveTool("codex");
+      }
+      await navigate(destination.route);
+      return true;
+    } catch (error) {
+      logDiagnostic("manager.navigation_failed", { error: stringifyError(error) });
+    }
+    return false;
+  };
+
+  const consumeNavigationRef = useRef(consumePendingManagerNavigation);
+  consumeNavigationRef.current = consumePendingManagerNavigation;
+
+  /** 启动 Codex；返回是否确认启动成功（托盘面板据此决定要不要把主窗口叫出来看提示）。 */
+  const launch = async (): Promise<boolean> => {
+    if (launchPendingRef.current) return false;
+    launchPendingRef.current = true;
+    setLaunchPending(true);
+    try {
+      const result = await launchCommand("launch_codex_plus");
+      if (!result) return false;
+      if (!isSuccessStatus(result.status)) {
+        showNotice(t("启动任务"), result.message, result.status);
+        return false;
+      }
+      showNotice(t("启动任务"), t("正在等待 Codex 启动结果…"), "accepted");
+      const completion = await waitForLaunchCompletion(result.launchStartedAtMs);
+      showLaunchCompletionNotice(t("启动任务"), completion, result.launchStartedAtMs);
+      return Boolean(
+        completion
+        && resolveLaunchStatus(completion.latest_launch, result.launchStartedAtMs ?? 0) === "success",
+      );
+    } finally {
+      launchPendingRef.current = false;
+      setLaunchPending(false);
+    }
+  };
+
+  const restart = async () => {
+    if (launchPendingRef.current) return false;
+    launchPendingRef.current = true;
+    setLaunchPending(true);
+    try {
+      const result = await launchCommand("restart_codex_plus");
+      if (!result) return false;
+      if (!isSuccessStatus(result.status)) {
+        showNotice(t("重启 Codex"), result.message, result.status);
+        return false;
+      }
+      showNotice(t("重启 Codex"), t("正在等待 Codex 重新启动…"), "accepted");
+      const completion = await waitForLaunchCompletion(result.launchStartedAtMs);
+      showLaunchCompletionNotice(t("重启 Codex"), completion, result.launchStartedAtMs);
+      const succeeded = Boolean(
+        completion
+        && resolveLaunchStatus(completion.latest_launch, result.launchStartedAtMs ?? 0) === "success",
+      );
+      return succeeded;
+    } finally {
+      launchPendingRef.current = false;
+      setLaunchPending(false);
+    }
+  };
+
+  /** 侧栏 Codex 行的「停止」：结束主 Codex，和重启共用停止流程。 */
+  const stopCodex = async (): Promise<boolean> => {
+    if (launchPendingRef.current) return false;
+    launchPendingRef.current = true;
+    setLaunchPending(true);
+    try {
+      const result = await launchCommand("stop_codex_plus");
+      if (result) showNotice(t("停止 Codex"), result.message, result.status);
+      await refreshOverview(true);
+      return Boolean(result && isSuccessStatus(result.status));
+    } finally {
+      launchPendingRef.current = false;
+      setLaunchPending(false);
+    }
+  };
+
+  const launchCommand = async (command: "launch_codex_plus" | "restart_codex_plus" | "stop_codex_plus") => {
+    const result = await run(() =>
+      call<LaunchCommandResult>(command, {
+        request: {
+          appPath: launchForm.appPath,
+          debugPort: numberOrDefault(launchForm.debugPort, 9229),
+          helperPort: numberOrDefault(launchForm.helperPort, 57321),
+        },
+      }),
+    );
+    return result;
+  };
+
+  const waitForLaunchCompletion = async (requestStartedAtMs?: number) => {
+    if (!requestStartedAtMs) {
+      await refreshOverview(true);
+      return null;
+    }
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      const result = await run(() => call<OverviewResult>("load_overview"));
+      if (result) {
+        setOverview(result);
+        const resolution = resolveLaunchStatus(result.latest_launch, requestStartedAtMs);
+        if (resolution === "success" || resolution === "failed") return result;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 400));
+    }
+    await refreshOverview(true);
+    return null;
+  };
+
+  const showLaunchCompletionNotice = (title: string, result: OverviewResult | null, requestedAt?: number) => {
+    const notice = launchCompletionNotice(result?.latest_launch ?? null, requestedAt ?? 0);
+    showNotice(title, t(notice.message), notice.status);
+  };
+
+  const repairShortcuts = async () => {
+    const result = await run(() => call<InstallResult>("repair_shortcuts"));
+    if (result) {
+      showNotice(t("快捷方式修复"), result.message, result.status);
+      await refreshOverview(true);
+    }
+  };
+
+  const setWatcherEnabled = async (enabled: boolean) => {
+    const result = await run(() => call<WatcherResult>("set_watcher_enabled", { enabled }));
+    if (result) {
+      setWatcher(result);
+      showNotice(t("开机打开 codex-max"), result.message, result.status);
+    }
+  };
+
+  const setWatcherStartMinimized = async (minimized: boolean) => {
+    const result = await run(() => call<WatcherResult>("set_watcher_start_minimized", { minimized }));
+    if (result) {
+      setWatcher(result);
+      showNotice(t("开机启动自动最小化"), result.message, result.status);
+    }
+  };
+
+  const setWatcherStartCodex = async (startCodex: boolean) => {
+    const result = await run(() => call<WatcherResult>("set_watcher_start_codex", { startCodex }));
+    if (result) {
+      setWatcher(result);
+      showNotice(t("登录时自动启动 Codex"), result.message, result.status);
+    }
+  };
+
+  const setWatcherStartCodexOnOpen = async (enabled: boolean) => {
+    const result = await run(() => call<WatcherResult>("set_watcher_start_codex_on_open", { enabled }));
+    if (result) {
+      setWatcher(result);
+      showNotice(t("打开 codex-max 时自动启动 Codex"), result.message, result.status);
+    }
+  };
+
+  // 启动时的后台检查早于设置加载：先单独读一次更新偏好，避免漏掉「跳过此版本」和「关闭自动检查」。
+  const ensureUpdatePreferences = async () => {
+    try {
+      const result = await call<SettingsResult>("load_settings");
+      if (!updateNotifications.current.preferencesLoaded) updateNotifications.current.setPreferences(updatePreferencesFrom(result.settings));
+    } catch {
+      // 读不到设置时按默认（自动检查、不跳过）继续，不打扰用户。
+    }
+  };
+
+  const checkUpdate = async (silent = false) => {
+    if (silent) {
+      if (!updateNotifications.current.preferencesLoaded) await ensureUpdatePreferences();
+      // 关闭「启动时自动检查更新」后，启动与定时的后台检查都不再联网；手动检查不受影响。
+      if (!updateNotifications.current.autoCheckEnabled()) return;
+    }
+    if (updateInstallPending.current) return;
+    if (updateCheckPending.current) {
+      // 手动检查复用正在进行的后台请求，但仍按用户主动检查显示结果。
+      if (!silent) updateCheckPending.current.manual = true;
+      return;
+    }
+    const request = { manual: !silent };
+    updateCheckPending.current = request;
+    try {
+      const result = await call<UpdateResult>("check_update");
+      // 后台检查失败时保留上次可用的安装包，手动检查仍显示错误。
+      if (request.manual || result.status !== "failed") setUpdate(result);
+      if (result.status !== "failed") void downloadUpdateInBackground(result);
+      // 后台检查到新版本不弹窗：安装包在后台下载，侧栏底部卡片提示「已下载 · 点击安装」，点了再弹窗。
+      // 只有用户主动点「检查更新」才直接弹窗。
+      if (!request.manual) return;
+      if (updateNotifications.current.shouldPrompt(result, true)) {
+        setUpdatePrompt(result);
+      } else {
+        showNotice(t("GitHub Release 检查"), result.message, result.status);
+      }
+    } catch (error) {
+      if (request.manual) showNotice(t("GitHub Release 检查"), stringifyError(error), "failed");
+    } finally {
+      updateCheckPending.current = null;
+    }
+  };
+
+  const closeUpdatePrompt = () => {
+    if (updatePrompt?.latestVersion) updateNotifications.current.dismiss(updatePrompt.latestVersion);
+    setUpdatePrompt(null);
+  };
+
+  // 「跳过此版本」：本次会话立即生效，并只把这一个键写进 settings.json；
+  // 写完只合并该键和版本号，别处没保存的草稿保持不动。
+  const skipUpdateVersion = async (version: string) => {
+    updateNotifications.current.skipVersion(version);
+    setUpdatePrompt(null);
+    try {
+      const result = await call<SettingsResult>("skip_update_version", { version });
+      if (!isSuccessStatus(result.status)) {
+        showNotice(t("跳过此版本"), result.message, "failed");
+        return;
+      }
+      const fresh = normalizeSettings(result.settings);
+      setSettings(result);
+      setSettingsForm((current) => ({ ...current, updateSkippedVersion: fresh.updateSkippedVersion, revision: fresh.revision }));
+    } catch (error) {
+      showNotice(t("跳过此版本"), stringifyError(error), "failed");
+    }
+  };
+
+  const releaseOf = (selected: UpdateResult | null | undefined) =>
+    selected?.latestVersion && selected.assetName && selected.assetUrl
+      ? {
+          version: selected.latestVersion,
+          url: "",
+          body: selected.releaseSummary ?? "",
+          asset_name: selected.assetName,
+          asset_url: selected.assetUrl,
+        }
+      : null;
+
+  /**
+   * 「有可用更新时自动下载」：检查到新版本就在后台把安装包下好，只下载、不安装；
+   * 用户点「安装」时 perform_update 直接用下好的安装包。失败不打扰用户，点「安装」时会重新下载。
+   */
+  const downloadUpdateInBackground = async (result: UpdateResult) => {
+    const release = releaseOf(result);
+    if (!result.updateAvailable || !release) return;
+    if (result.downloaded) {
+      setUpdateDownload({ version: release.version, state: "ready", percent: 100 });
+      return;
+    }
+    if (!updateNotifications.current.preferencesLoaded) await ensureUpdatePreferences();
+    if (!updateNotifications.current.autoDownloadEnabled()) return;
+    if (updateDownloadPending.current === release.version || updateInstallPending.current) return;
+    updateDownloadPending.current = release.version;
+    setUpdateDownload({ version: release.version, state: "downloading", percent: null });
+    let finish = () => {};
+    updateDownloadPromise.current = new Promise<void>((resolve) => { finish = resolve; });
+    let unlisten: (() => void) | null = null;
+    try {
+      unlisten = await listen<UpdateProgressEvent>("update-download-progress", (event) => {
+        const progress = event.payload;
+        setUpdateDownload({ version: release.version, state: "downloading", percent: progress.stage === "downloading" ? progress.percent ?? null : 100 });
+      });
+      const downloaded = await call<UpdateResult>("download_update", { release });
+      if (isSuccessStatus(downloaded.status)) {
+        setUpdateDownload({ version: release.version, state: "ready", percent: 100 });
+        setUpdate((current) => (current?.latestVersion === release.version ? { ...current, downloaded: true } : current));
+      } else {
+        setUpdateDownload({ version: release.version, state: "failed", percent: null, message: downloaded.message });
+      }
+    } catch (error) {
+      setUpdateDownload({ version: release.version, state: "failed", percent: null, message: stringifyError(error) });
+    } finally {
+      updateDownloadPending.current = null;
+      updateDownloadPromise.current = null;
+      finish();
+      unlisten?.();
+    }
+  };
+
+  const performUpdate = async (selectedUpdate = update) => {
+    if (updateInstallPending.current) return;
+    const release = releaseOf(selectedUpdate);
+    if (!release) {
+      showNotice(t("更新安装"), t("请先检查更新并选择可下载的 Release asset。"), "failed");
+      return;
+    }
+    updateInstallPending.current = true;
+    setUpdateInstallProgress({
+      active: true,
+      percent: 0,
+      indeterminate: true,
+      message: updateDownloadPromise.current ? t("正在等后台下载完成…") : t("正在准备下载安装包…"),
+    });
+    // 后台还在下这个版本：等它下完，perform_update 会直接用下好的安装包。
+    if (updateDownloadPromise.current) await updateDownloadPromise.current;
+    const fallbackTimer = window.setTimeout(() => {
+      setUpdateInstallProgress((current) =>
+        current.active && current.indeterminate
+          ? { ...current, message: t("更新包仍在处理中，请保持窗口打开；完成后会自动更新状态。") }
+          : current,
+      );
+    }, 15_000);
+    let unlisten: (() => void) | null = null;
+    try {
+      unlisten = await listen<UpdateProgressEvent>("update-progress", (event) => {
+        const progress = event.payload;
+        const message =
+          progress.stage === "downloading"
+            ? t("正在下载安装包…")
+            : progress.stage === "writing"
+              ? t("正在写入安装包并准备安装…")
+              : t("正在启动安装器…");
+        setUpdateInstallProgress({
+          active: true,
+          percent: progress.stage === "downloading" ? (progress.percent ?? 0) : 0,
+          indeterminate: progress.stage !== "downloading" || progress.percent == null,
+          message,
+        });
+      });
+      const result = await run(() => call<UpdateResult>("perform_update", { release }));
+      if (result) {
+        setUpdate({ ...selectedUpdate!, ...result });
+        setUpdateInstallProgress({
+          active: false,
+          percent: result.progress ?? 100,
+          indeterminate: false,
+          message: result.message,
+          failed: result.status === "failed",
+        });
+        showNotice(t("更新安装"), result.message, result.status);
+      } else {
+        setUpdateInstallProgress({
+          active: false,
+          percent: 100,
+          indeterminate: false,
+          message: t("安装包更新失败，请查看错误提示后重试。"),
+          failed: true,
+        });
+      }
+    } catch (error) {
+      const message = stringifyError(error);
+      setUpdateInstallProgress({ active: false, percent: 0, indeterminate: false, message, failed: true });
+      showNotice(t("更新安装"), message, "failed");
+    } finally {
+      updateInstallPending.current = false;
+      window.clearTimeout(fallbackTimer);
+      unlisten?.();
+    }
+  };
+
+  const saveSettings = async () => {
+    const next = normalizeSettings(settingsForm);
+    const result = await run(() => call<SettingsResult>("save_settings", { settings: next }));
+    if (result) {
+      if (isSuccessStatus(result.status)) {
+        setSettings(result);
+        setSettingsForm(normalizeSettings(result.settings));
+      }
+      showNotice(t("设置保存"), route === "weixin" && result.status === "ok"
+        ? t("已保存，下一条微信消息生效。")
+        : result.message, result.status);
+    }
+  };
+
+  const saveSettingsValue = async (next: BackendSettings, silent = true) => {
+    const normalized = normalizeSettings(next);
+    const result = await run(() => call<SettingsResult>("save_settings", { settings: normalized }));
+    if (result && isSuccessStatus(result.status)) {
+      const saved = normalizeSettings(result.settings);
+      setSettings(result);
+      setSettingsForm(saved);
+      if (!silent) showNotice(t("设置保存"), result.message, result.status);
+      return saved;
+    }
+    if (result) showNotice(t("设置保存"), result.message, result.status);
+    // 保留草稿供用户重载后合并，不能拿最新版本号自动重试旧快照。
+    return null;
+  };
+
+  /// 自动保存：不弹成功提示；校验不过就不保存，把原因交给页面显示，避免输入到一半就弹窗。
+  ///
+  /// 保存期间用户又改了表单时，保留新草稿、只同步版本号（否则下一次保存会撞版本冲突），
+  /// 草稿仍是「有修改」，由页面下一轮再存。
+  const autoSaveSettings = async (snapshot: BackendSettings): Promise<AutoSaveOutcome> => {
+    const normalized = normalizeSettings(snapshot);
+    try {
+      const result = await call<SettingsResult>("save_settings", { settings: normalized });
+      if (!isSuccessStatus(result.status)) return { status: "failed", message: result.message };
+      const saved = normalizeSettings(result.settings);
+      setSettings(result);
+      setSettingsForm((current) => (backendSettingsEqual(current, snapshot) ? saved : { ...current, revision: saved.revision }));
+      return { status: "saved" };
+    } catch (error) {
+      return { status: "failed", message: stringifyError(error) };
+    }
+  };
+
+  const beginWeixinQrLogin = async () => {
+    const result = await run(() => call<WeixinQrResult>("weixin_connect_qr_start", {
+      baseUrl: settingsForm.weixinConnectBaseUrl,
+      routeTag: settingsForm.weixinConnectRouteTag,
+    }));
+    if (!result) return;
+    setWeixinQr(result);
+    showResultNotice(t("微信扫码登录"), result, { silentSuccess: true });
+  };
+
+  const startWeixinConnect = async () => {
+    const saved = await saveSettingsValue(settingsForm, true);
+    if (!saved) return;
+    const result = await run(() => call<WeixinConnectStatusResult>("weixin_connect_start"));
+    if (!result) return;
+    setWeixinStatus(result);
+    showResultNotice(t("微信连接"), result);
+    await refreshSettings(true);
+  };
+
+  const stopWeixinConnect = async () => {
+    const result = await run(() => call<WeixinConnectStatusResult>("weixin_connect_stop"));
+    if (!result) return;
+    setWeixinStatus(result);
+    showResultNotice(t("微信连接"), result);
+    await refreshSettings(true);
+  };
+
+  const chooseWeixinPath = async (kind: "workDir" | "codexPath") => {
+    try {
+      const selected = await open({
+        directory: kind === "workDir",
+        multiple: false,
+        title: kind === "workDir" ? t("选择微信连接工作目录") : t("选择 Codex CLI"),
+      });
+      if (typeof selected !== "string" || !selected.trim()) return;
+      if (kind === "codexPath") {
+        await saveSettingsValue({ ...settingsForm, weixinConnectCodexPath: selected.trim() }, false);
+      } else {
+        setSettingsForm((current) => ({ ...current, weixinConnectWorkDir: selected.trim() }));
+      }
+    } catch (error) {
+      showNotice(t("微信连接"), stringifyError(error), "failed");
+    }
+  };
+
+  const useDesktopCodexCli = async () => {
+    const result = await run(() => call<DesktopCodexCliResult>("find_desktop_codex_cli"));
+    if (!result) return;
+    const path = result.path?.trim();
+    if (isSuccessStatus(result.status) && path) {
+      const saved = await saveSettingsValue({ ...settingsForm, weixinConnectCodexPath: path }, false);
+      if (!saved) return;
+    }
+    showResultNotice(t("Codex CLI 路径"), result);
+  };
+
+  const resetSettings = async () => {
+    const result = await run(() => call<SettingsResult>("reset_settings"));
+    if (result) {
+      setSettings(result);
+      setSettingsForm(normalizeSettings(result.settings));
+      showNotice(t("设置重置"), result.message, result.status);
+    }
+  };
+
+  const exportSettings = async () => {
+    try {
+      const selected = await saveDialog({
+        title: t("导出 codex-max 配置"),
+        defaultPath: "codex-max-settings.json",
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (!selected) return;
+      const result = await run(() => call<CommandResult<{ path: string }>>("export_settings", {
+        path: selected,
+        settings: normalizeSettings(settingsForm),
+      }));
+      if (result) showNotice(t("导出 codex-max 配置"), result.message, result.status);
+    } catch (error) {
+      showNotice(t("导出 codex-max 配置"), stringifyError(error), "failed");
+    }
+  };
+
+  const importSettings = async () => {
+    try {
+      const selected = await open({
+        title: t("导入 codex-max 配置"),
+        multiple: false,
+        directory: false,
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (typeof selected !== "string" || !selected.trim()) return;
+      const result = await run(() => call<SettingsResult>("preview_import_settings", { path: selected }));
+      if (!result || !isSuccessStatus(result.status)) {
+        if (result) showNotice(t("导入 codex-max 配置"), result.message, result.status);
+        return;
+      }
+      setSettings(settings ?? result);
+      setSettingsForm(normalizeSettings(result.settings));
+      showNotice(t("导入 codex-max 配置"), result.message, "ok");
+    } catch (error) {
+      showNotice(t("导入 codex-max 配置"), stringifyError(error), "failed");
+    }
+  };
+
+  const chooseSettingsPath = async () => {
+    try {
+      const selected = await saveDialog({
+        title: t("选择配置文件路径"),
+        defaultPath: "settings.json",
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (!selected) return;
+      const result = await run(() => call<SettingsResult>("set_settings_path", { path: selected }));
+      if (result) {
+        if (isSuccessStatus(result.status)) {
+          setSettings(result);
+          setSettingsForm(normalizeSettings(result.settings));
+        }
+        showNotice(t("配置文件路径"), result.message, result.status);
+      }
+    } catch (error) {
+      showNotice(t("配置文件路径"), stringifyError(error), "failed");
+    }
+  };
+
+  const resetSettingsPath = async () => {
+    const result = await run(() => call<SettingsResult>("reset_settings_path"));
+    if (result) {
+      if (isSuccessStatus(result.status)) {
+        setSettings(result);
+        setSettingsForm(normalizeSettings(result.settings));
+      }
+      showNotice(t("配置文件路径"), result.message, result.status);
+    }
+  };
+
+  /** 「Codex 插件」页本机配置的编辑 / 删除：直接改 live config.toml。tomlBody 为 null 表示删除。返回是否成功。 */
+  const applyContextEntry = async (kind: "plugin", id: string, tomlBody: string | null) => {
+    const result = await run(() => call<AppliedContextEntryResult>("apply_context_entry", { request: { kind, id, tomlBody } }));
+    if (!result) return false;
+    if (result.liveEntries) setLiveContextEntries(result.liveEntries);
+    if (!isSuccessStatus(result.status)) showResultNotice(t("MCP&插件"), result);
+    return isSuccessStatus(result.status);
+  };
+
+  const copyText = async (text: string, message: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (error) {
+      showNotice(t("复制失败"), stringifyError(error), "failed");
+    }
+  };
+
+  const openExternalUrl = async (url: string) => {
+    const result = await run(() => call<CommandResult<Record<string, unknown>>>("open_external_url", { url }));
+    if (result) {
+      showResultNotice(t("打开链接"), result, { silentSuccess: true });
+    }
+  };
+
+  const showNotice = (title: string, message: string, status?: Status, action?: NoticeAction) => {
+    setNotice({ title, message: t(message), status, action });
+  };
+
+  const showResultNotice = (
+    title: string,
+    result: Pick<CommandResult<unknown>, "message" | "status">,
+    options: { silentSuccess?: boolean } = {},
+  ) => {
+    if (options.silentSuccess && isSuccessStatus(result.status)) return;
+    showNotice(title, result.message, result.status);
+  };
+
+  // 主窗口仍隐藏时按轻量模式释放（窗口可见、开关关掉时后端不做任何事）。
+  const releaseMainWindowWhenHidden = () => void invoke("main_window_release_when_hidden").catch(() => {});
+
+  useEffect(() => {
+    // 工具栏只依赖本地配置，不能排在广告等网络请求之后。
+    // 切换语言会重载窗口，串行等待会让三个 Agent 图标长时间消失。
+    void refreshTools(true);
+    // 本地加载互不依赖，一起发出。
+    const settingsLoad = refreshSettings(true);
+    const localLoads = Promise.all([
+      settingsLoad,
+      refreshOverview(true),
+    ]);
+    void (async () => {
+      const startup = await run(() => call<StartupResult>("startup_options"));
+      const handledNavigation = await consumePendingManagerNavigation();
+      if (!handledNavigation && startup?.showUpdate) {
+        setSettingsFocus("app-settings-update");
+        setRoute("settings");
+        void checkUpdate(false);
+      } else {
+        void checkUpdate(true);
+      }
+      await localLoads;
+      // 登录启动时窗口是隐藏的：启动流程走完后按轻量模式释放（#2677）。
+      releaseMainWindowWhenHidden();
+    })();
+    // 只在挂载时跑一次。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    // 长期开着管理器也能发现更新；后台检查失败不打扰当前操作。
+    const timer = window.setInterval(() => void checkUpdate(true), UPDATE_CHECK_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // 主题卡片的「更多操作」是原生 details 弹层：原生不会因为点了别处就收起，
+  // 会出现多个菜单同时展开。这里统一做外点收起（details 的开关是 DOM 瞬态，不经 React 状态）。
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest("[data-popover-menu]")) return;
+      document.querySelectorAll<HTMLDetailsElement>("details[data-popover-menu][open]").forEach((node) => {
+        node.open = false;
+      });
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    let stopListening: (() => void) | undefined;
+    void listen(MANAGER_NAVIGATION_EVENT, () => {
+      if (disposed) return;
+      void consumeNavigationRef.current();
+    }).then((unlisten) => {
+      if (disposed) {
+        unlisten();
+      } else {
+        stopListening = unlisten;
+      }
+    });
+    return () => {
+      disposed = true;
+      stopListening?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (getLanguage() === "en") {
+      void invoke("update_tray_labels", {
+        showLabel: "Show window",
+        quitLabel: "Quit",
+        windowTitle: "codex-max",
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!weixinQr || !["", "wait", "scaned"].includes(weixinQr.qrStatus)) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const result = await call<WeixinQrResult>("weixin_connect_qr_status");
+        if (cancelled) return;
+        setWeixinQr(result);
+        if (result.qrStatus === "confirmed") {
+          await refreshSettings(true);
+          await refreshWeixinStatus(true);
+          showNotice(t("微信扫码登录"), result.message, result.status);
+          return;
+        }
+        if (!isSuccessStatus(result.status) || result.qrStatus === "expired") {
+          showResultNotice(t("微信扫码登录"), result);
+          return;
+        }
+        timer = window.setTimeout(poll, 1_000);
+      } catch (error) {
+        if (!cancelled) showNotice(t("微信扫码登录"), stringifyError(error), "failed");
+      }
+    };
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [weixinQr?.qrStatus, weixinQr?.qrContent]);
+
+  // 微信页轮询连接状态：静默读，失败不弹提示（等下一轮），状态没变不重渲染。
+  usePolling(async () => {
+    const result = await invoke<WeixinConnectStatusResult>("weixin_connect_status");
+    setWeixinStatus((previous) => keepIfSame(previous, result));
+  }, 2_000, { enabled: route === "weixin", immediate: false });
+
+  useEffect(() => watchSystemTheme(setSystemDark), []);
+
+  useEffect(() => {
+    applyResolvedTheme(theme);
+  }, [theme]);
+
+  useEffect(() => {
+    storeThemePreference(themePreference);
+  }, [themePreference]);
+
+  useEffect(() => {
+    // 来回切窗口时每次聚焦都会触发：5 秒内只刷新一次概览。
+    let lastRefreshAt = 0;
+    const refresh = () => {
+      const now = Date.now();
+      if (now - lastRefreshAt < FOCUS_REFRESH_MIN_INTERVAL_MS) return;
+      lastRefreshAt = now;
+      void refreshOverview(true);
+    };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
+
+  // 在 Codex 设置页改了开关：
+  // 重新读取并把尚未保存的编辑叠上去，免得用旧设置整份写回或撞上 revision 冲突。
+  useEffect(() => {
+    let disposed = false;
+    let stopListening: (() => void) | undefined;
+    const syncExternalSettings = async () => {
+      let result: SettingsResult;
+      try {
+        result = await call<SettingsResult>("load_settings");
+      } catch {
+        return;
+      }
+      if (disposed || !isSuccessStatus(result.status)) return;
+      const previous = settingsRef.current?.settings;
+      const latest = normalizeSettings(result.settings);
+      setSettings(result);
+      setSettingsForm((current) => (previous
+        ? rebaseSettingsEdits(normalizeSettings(current), normalizeSettings(previous), latest)
+        : latest));
+    };
+    void listen("codex-plus-settings-changed", () => {
+      if (!disposed) void syncExternalSettings();
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else stopListening = unlisten;
+    });
+    return () => {
+      disposed = true;
+      stopListening?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    let stopListening: (() => void) | undefined;
+    void listen("runtime-health-changed", () => {
+      if (!disposed) void refreshOverview(true);
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else {
+        stopListening = unlisten;
+        // 先订阅再读取，覆盖后台恢复早于监听安装完成的情况。
+        void refreshOverview(true);
+      }
+    });
+    return () => {
+      disposed = true;
+      stopListening?.();
+    };
+  }, []);
+
+  const saveCodexAppPath = async (appPath: string) => {
+    const next = { ...settingsForm, codexAppPath: appPath };
+    const result = await run(() => call<SettingsResult>("save_settings", { settings: next }));
+    if (result) {
+      setSettings(result);
+      const normalized = normalizeSettings(result.settings);
+      setSettingsForm(normalized);
+      setLaunchForm((current) => ({ ...current, appPath: normalized.codexAppPath }));
+      await refreshOverview(true);
+    }
+    return result;
+  };
+
+  // 页面拿到的操作：方法引用整个生命周期不变、调用时总读最新 state（以前是依赖列表很长的 useMemo，
+  // 漏了 relaySwitching 等值，切换供应商期间按钮仍可点）；会变的数据单独列出，变了才换新对象。
+  const actionCallbacks = useStableCallbacks({
+      refreshCurrent: () => navigate(route),
+      launch,
+      restart,
+      stopCodex,
+      repairShortcuts,
+      checkUpdate,
+      performUpdate,
+      saveSettings,
+      saveSettingsValue,
+      autoSaveSettings,
+      previewSettingsForm: (next: BackendSettings) => setSettingsForm(normalizeSettings(next)),
+      refreshSettings,
+      resetSettings,
+      exportSettings,
+      importSettings,
+      chooseSettingsPath,
+      resetSettingsPath,
+      chooseCodexAppPath: async (mode: "folder" | "file") => {
+        let selected: unknown;
+        try {
+          selected = await open(
+            mode === "folder"
+              ? { directory: true, multiple: false, title: t("选择 Codex 应用目录") }
+              : {
+                  directory: false,
+                  multiple: false,
+                  title: t("选择 Codex.exe 或 Codex.app"),
+                  filters: [{ name: t("Codex 应用"), extensions: ["exe", "app"] }],
+                },
+          );
+        } catch (error) {
+          // Surface plugin failures (e.g. missing capability permission) so the
+          // buttons no longer appear unresponsive — see #345.
+          const message = error instanceof Error ? error.message : String(error);
+          showNotice(t("Codex 应用路径"), tf("打开选择器失败：{0}", [message]), "failed");
+          return;
+        }
+        if (typeof selected === "string" && selected.trim()) {
+          const result = await saveCodexAppPath(selected.trim());
+          if (result) {
+            showNotice(t("Codex 应用路径"), t("应用路径已保存，之后启动会自动复用。"), result.status);
+          }
+        }
+      },
+      clearCodexAppPath: async () => {
+        const next = { ...settingsForm, codexAppPath: "" };
+        const result = await run(() => call<SettingsResult>("save_settings", { settings: next }));
+        if (result) {
+          setSettings(result);
+          setSettingsForm(normalizeSettings(result.settings));
+          setLaunchForm((current) => ({ ...current, appPath: "" }));
+          showNotice(t("Codex 应用路径"), t("已清除保存路径，后续启动会回到自动探测。"), result.status);
+          await refreshOverview(true);
+        }
+      },
+      saveManualCodexAppPath: async () => {
+        const appPath = launchForm.appPath.trim();
+        if (!appPath) {
+          showNotice(t("Codex 应用路径"), t("请先填写或选择应用路径。"), "failed");
+          return;
+        }
+        const result = await saveCodexAppPath(appPath);
+        if (result) {
+          showNotice(t("Codex 应用路径"), t("应用路径已保存，之后启动会自动复用。"), result.status);
+        }
+      },
+      refreshLiveContextEntries,
+      refreshScriptMarket,
+      refreshUserScriptInventory,
+      reloadUserScripts: async () => { await reloadUserScripts(); },
+      installMarketScript,
+      setUserScriptsEnabled,
+      setUserScriptsSkipNextStart,
+      setUserScriptEnabled,
+      setExtensionConfig,
+      // 定义在下面（依赖拓展页面列表）：包一层，调用时才取。
+      navigateFromExtension: (target: string) => navigateFromExtension(target),
+      showExtensionNotice,
+      deleteUserScript,
+      refreshLocalSessions,
+      openExternalUrl,
+      applyContextEntry,
+      refreshLogs,
+      clearLogs,
+      refreshDiagnostics,
+      showMessage: async (title: string, message: string, status?: Status) => showNotice(title, message, status),
+      copyLogs: () => copyText(logs?.text ?? "", t("日志已复制。")),
+      copyDiagnostics: () => copyText(diagnostics?.report ?? "", t("诊断报告已复制。")),
+      goLogs: () => { setSettingsFocus("app-settings-logs"); return navigate("settings"); },
+      checkHealth: async () => {
+        await Promise.all([refreshOverview(true), refreshWatcher(true)]);
+        showNotice(t("检查完成"), t("已刷新 Codex 应用、入口和 Watcher 状态。"), "ok");
+      },
+      setWatcherEnabled,
+      setWatcherStartMinimized,
+      setWatcherStartCodex,
+      setWatcherStartCodexOnOpen,
+      setAutoTakeover,
+      refreshAutoTakeover: () => refreshAutoTakeover(false),
+      takeOverNow: () => runAutoTakeoverCommand("take_over_codex_now"),
+      pauseAutoTakeover: () => runAutoTakeoverCommand("pause_auto_takeover_for_instance"),
+      toggleTheme: () => setThemePreference(toggledThemePreference(theme)),
+      setThemePreference,
+  });
+  const actions: Actions = actionCallbacks;
+  // 拓展贡献的管理器页面：侧栏入口与对内置页面的顶替（见 extension-manager-pages.ts）。
+  const extensionPages = useMemo(() => managerExtensionPages(settings?.user_scripts), [settings?.user_scripts]);
+  const pageOverrides = useMemo(() => managerPageOverrides(extensionPages), [extensionPages]);
+  // 两个拓展顶替同一页时先声明的生效：后者在本地拓展行上提示「顶替未生效」。
+  const pageOverrideConflicts = useMemo(() => managerPageOverrideConflicts(extensionPages), [extensionPages]);
+  const openExtensionPage = (key: string) => {
+    setExtensionPageKey(key);
+    void navigate("extension");
+  };
+  /** 拓展页面里 codexPlusManager.navigate(target)：内置页面的路由 id，或 ext:<拓展 key>。 */
+  const navigateFromExtension = (target: string): boolean => {
+    if (target.startsWith("ext:")) {
+      const key = target.slice(4);
+      if (!extensionPages.some((page) => page.key === key)) return false;
+      openExtensionPage(key);
+      return true;
+    }
+    // 旧 id（about、maintenance…）照样接受，由 navigate 换成现在的页面。
+    const next = isRouteAlias(target) ? target : isKnownRoute(target) ? target : null;
+    if (!next || next === "extension") return false;
+    void navigate(next);
+    return true;
+  };
+  useEffect(() => {
+    if (settingsFocus) setSettingsSections(settingsSectionsFor(settingsFocus));
+  }, [settingsFocus]);
+  // 「日志与诊断」分类显示时才读日志和诊断报告（诊断在后端还要再读一遍概览）。
+  const settingsLogsShown = route === "settings" && settingsSections.includes("app-settings-logs");
+  useEffect(() => {
+    if (!settingsLogsShown) return;
+    void refreshLogs(true);
+    void refreshDiagnostics(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsLogsShown]);
+  useEffect(() => {
+    if (!settingsModeRoutes.has(route)) lastMainRoute.current = route;
+  }, [route]);
+  const activeExtensionPage = route === "extension" ? extensionPages.find((page) => page.key === extensionPageKey) ?? null : null;
+  const overridingPage = route !== "extension" && !builtinPagesShown.has(route) ? pageOverrides[route] ?? null : null;
+  const shownExtensionPage = activeExtensionPage ?? overridingPage;
+  const renderExtensionPage = (page: ManagerExtensionPage) => {
+    const script = settings?.user_scripts?.scripts?.find((item) => item.key === page.key);
+    return (
+      <ExtensionManagerPanel
+        key={page.key}
+        scriptKey={page.key}
+        config={script?.package?.config ?? {}}
+        onSaveConfig={(values) => actions.setExtensionConfig(page.key, values, { merge: true })}
+        onToast={(message) => actions.showExtensionNotice(page.title, message)}
+        dataSources={page.data}
+        onNavigate={navigateFromExtension}
+        fullPage
+      />
+    );
+  };
+  // 被顶替的页面：上方说明由哪个拓展提供，可以切回内置页面；切回后也能再换回拓展页面。
+  const extensionPageView = shownExtensionPage ? (
+    <div className="extension-page-host">
+      {overridingPage ? (
+        <div className="extension-page-banner">
+          <span>{tf("此页由拓展「{0}」提供", [overridingPage.title])}</span>
+          <Button size="sm" variant="ghost" onClick={() => setBuiltinPagesShown((current) => new Set(current).add(route))}>{t("查看内置页面")}</Button>
+        </div>
+      ) : null}
+      {renderExtensionPage(shownExtensionPage)}
+    </div>
+  ) : route === "extension" ? (
+    <div className="empty">{t("这个拓展页面已经停用或不存在。")}</div>
+  ) : null;
+  const restorableOverride = route !== "extension" && builtinPagesShown.has(route) ? pageOverrides[route] ?? null : null;
+  const codexAppRunning = overview?.runtime_health?.codex_app?.status === "running";
+  // Codex 可能在它自己的窗口里被退出，既不经过 codex-max 也不触发窗口聚焦（#2778）。
+  // 窗口可见时每 5 秒只查一次进程是否还在，和当前显示不一致再完整刷新概览。
+  useEffect(() => {
+    let disposed = false;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void invoke<boolean | null>("codex_app_running")
+        .then((running) => {
+          if (!disposed && typeof running === "boolean" && running !== codexAppRunning) void refreshOverview(true);
+        })
+        .catch(() => undefined);
+    }, codexRunningPollMs);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [codexAppRunning]);
+  // 「启动 / 重启 Codex」：Codex 页面的顶栏按钮和侧栏播放键共用一份状态，都走 actions.launch / actions.restart。
+  const codexToolEntry = toolEntries.find((entry) => entry.id === "codex");
+  const codexLaunch: CodexLaunchState = {
+    running: codexAppRunning,
+    busy: launchPending,
+    unavailableReason: overview?.codex_app?.status === "missing"
+      ? t("没有找到 Codex 应用，请先安装 Codex")
+      : codexToolEntry && !codexToolEntry.switchable
+        ? t("Codex 暂未接入，无法从这里启动")
+        : null,
+    onLaunch: () => void actions.launch(),
+    onRestart: () => void actions.restart(),
+  };
+  // 侧栏 Codex 行和「Agent 接入」里的 Codex 行共用这一份运行时对象：两边都是启动 / 停止同一个进程。
+  const codexRun = {
+    running: codexAppRunning,
+    unattached: Boolean(overview?.runtime_health?.codex_unattached),
+    busy: launchPending,
+    unavailableReason: codexLaunch.unavailableReason,
+    onStart: codexLaunch.onLaunch,
+    onStop: () => void actions.stopCodex(),
+    onRestart: () => void actions.restart(),
+  };
+  // Codex 专属页面提供启动入口。
+  const onCodexPage = routeTool(route) === "codex";
+  // 「Codex 插件」页「本机配置」：config.toml 里的 [plugins.*] 条目（原来在 MCP 页的「管理插件配置」里）。
+  const pluginConfigEntries = useMemo(
+    () => (liveContextEntries ? contextEntriesByKind(liveContextEntries, "plugin") : []),
+    [liveContextEntries],
+  );
+  // 停在不属于当前 Agent 的页面上：回到当前 Agent 的落脚页。
+  useEffect(() => {
+    const currentRoute = routes.find((candidate) => candidate.id === route);
+    if (currentRoute?.tools && !pageVisibleForTool(currentRoute, activeTool)) void navigate(agentHomeRoute[activeTool] ?? "userScripts");
+    // navigate 每次渲染都是新函数，只在页面或 Agent 变化时检查。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route, activeTool]);
+
+  // ⌘K：页面、各 Agent 的页面和常用操作。非当前 Agent 的页面会先切到那个 Agent。
+  const paletteCommands: PaletteCommand[] = [];
+  const routeCommand = (routeId: Route, group: string, run: () => void, keywords = ""): PaletteCommand | null => {
+    const item = routes.find((candidate) => candidate.id === routeId);
+    if (!item) return null;
+    if (item.tools && !pageVisibleForTool(item, activeTool)) return null;
+    const Icon = item.icon;
+    return { id: `${group}:${routeId}`, group, label: item.label, keywords: `${routeId} ${keywords}`, icon: <Icon className="h-4 w-4" />, run };
+  };
+  const pushCommand = (command: PaletteCommand | null) => { if (command) paletteCommands.push(command); };
+  pushCommand(routeCommand("home", t("全局管理"), () => void navigate("home"), "home"));
+  for (const tool of toolEntries.filter((entry) => entry.switchable)) {
+    agentRoutes(tool.id).forEach((routeId) => pushCommand(routeCommand(routeId, tool.name, () => void switchTool(tool.id, routeId), tool.id)));
+  }
+  // 设置的各个分类（含缓存清理、Computer Use 等设置模式里的页面）都能搜到：「更新」「日志」「配置体检」……
+  // 网关设置已在「网关」一组里，不重复列。
+  const paletteRoutes = new Set(paletteCommands.map((command) => command.id.slice(command.id.indexOf(":") + 1)));
+  for (const entry of settingsNavEntries(toolEntries.some((tool) => tool.id === "codex" && tool.switchable))) {
+    if (entry.route !== "settings" && paletteRoutes.has(entry.route)) continue;
+    const Icon = entry.icon;
+    paletteCommands.push({
+      id: `settings:${entry.key}`,
+      group: t("设置"),
+      label: entry.label,
+      keywords: `settings ${entry.route} ${entry.key} ${entry.keywords ?? ""}`,
+      icon: <Icon className="h-4 w-4" />,
+      run: () => {
+        if (entry.sections) setSettingsSections(entry.sections);
+        void navigate(entry.route);
+      },
+    });
+  }
+  extensionPages.filter((page) => page.nav).forEach((page) => paletteCommands.push({
+    id: `extension:${page.key}`,
+    group: t("拓展"),
+    label: page.title,
+    keywords: `extension ${page.key}`,
+    icon: <AppWindow className="h-4 w-4" />,
+    run: () => openExtensionPage(page.key),
+  }));
+  paletteCommands.push(
+    {
+      id: "action:codex",
+      group: t("操作"),
+      label: codexAppRunning ? t("重启 Codex") : t("启动 Codex"),
+      keywords: "codex restart launch",
+      icon: <Rocket className="h-4 w-4" />,
+      run: () => void (codexAppRunning ? actions.restart() : actions.launch()),
+    },
+    { id: "action:theme", group: t("操作"), label: theme === "dark" ? t("切换到浅色") : t("切换到深色"), keywords: "theme", icon: theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />, run: actions.toggleTheme },
+    { id: "action:language", group: t("操作"), label: getLanguage() === "en" ? t("切换到中文") : t("切换到英文"), keywords: "language", icon: <Languages className="h-4 w-4" />, run: () => void toggleLanguage() },
+  );
+
+  // 标题：Agent 自己的页面用 Agent 名字（页面在下面的胶囊里），设置模式用分类名，其余用页面名。
+  const settingsEntries = settingsNavEntries(true);
+  const settingsEntryKey = settingsModeRoutes.has(route) ? activeSettingsEntry(settingsEntries, route, settingsSections) : null;
+  const pageTitle = route === "extension"
+    ? activeExtensionPage?.title ?? t("拓展页面")
+    : settingsEntryKey
+      ? settingsEntries.find((entry) => entry.key === settingsEntryKey)?.label ?? routeTitle(route)
+      : routeTitle(route);
+
+  return (
+    <div className={`shell ${theme}`}>
+      <AppSidebar
+        tools={toolEntries}
+        activeTool={activeTool}
+        route={route}
+        theme={theme}
+        version={overview?.current_version ?? update?.currentVersion ?? ""}
+        onOpenAgent={(toolId, destination) => void switchTool(toolId, destination ?? agentEntryRoute(toolId))}
+        onNavigate={(next) => void navigate(next)}
+        extensionPages={extensionPages}
+        activeExtensionKey={route === "extension" ? extensionPageKey : null}
+        onOpenExtensionPage={openExtensionPage}
+        onToggleTheme={actions.toggleTheme}
+        onOpenPalette={() => setPaletteOpen(true)}
+        pendingUpdateVersion={update?.latestVersion && updateNotifications.current.shouldRemind(update) ? update.latestVersion : null}
+        pendingUpdateReady={Boolean(update?.updateAvailable && update.latestVersion && (update.downloaded || (updateDownload?.version === update.latestVersion && updateDownload.state === "ready")))}
+        pendingUpdateProgress={update?.latestVersion && updateDownload?.version === update.latestVersion && updateDownload.state === "downloading" ? (updateDownload.percent ?? -1) : null}
+        onOpenUpdate={() => { if (update) setUpdatePrompt(update); }}
+        settingsSections={settingsSections}
+        onOpenSettings={(next, sections) => {
+          if (sections) setSettingsSections(sections);
+          // 设置页里切分类只换显示的卡片，不再整页重读；各分类的数据在显示时读（见下方 effect）。
+          if (next !== route) void navigate(next);
+        }}
+        onExitSettings={() => void navigate(lastMainRoute.current)}
+        codexRun={codexRun}
+      />
+      <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} open={paletteOpen} />
+      <main className="workspace">
+        {/* 「请求」页的铺满布局（页签下面的日志卡占满剩余高度、整页不滚动）只给内置页面：拓展页面照普通页面排。
+            切回内置页面时页签下面多一条「使用拓展页面」横幅，has-override-banner 给它单独留一行。 */}
+        <section
+          className={`screen ${restorableOverride ? "has-override-banner" : ""}`.trim()}
+          data-settings-mode={settingsModeRoutes.has(route) ? "true" : undefined}
+          key={route}
+          // 滚动后给吸顶的标题行加一条分隔线（macOS 无标题栏时标题行吸顶）；直接改 DOM 属性，不触发重渲染。
+          onScroll={(event) => event.currentTarget.toggleAttribute("data-scrolled", event.currentTarget.scrollTop > 4)}
+        >
+          {/* macOS 没有系统标题栏时，这一行就是标题栏：空白处可拖动窗口、双击缩放（按钮不受影响）。 */}
+          <header className="cx-page-head" data-tauri-drag-region="deep">
+            <div className="cx-page-title">
+              <h1 title={route === "extension" ? undefined : routeSubtitle(route)}>{pageTitle}</h1>
+            </div>
+            <div className="topbar-actions">
+              {/* data-topbar-actions：页面级操作的挂载点（TopbarActions / PageHeader）。 */}
+              <div className="topbar-page-actions" data-topbar-actions />
+              {/* 「启动 / 重启 Codex」：只在 Codex 的页面里放在标题右侧（#2744 / #2745）；
+                  其它页面靠侧栏 Codex 行常驻的播放键启动，停止也在那里。 */}
+              {onCodexPage ? <CodexLaunchButton className="topbar-codex-launch" size="sm" state={codexLaunch} /> : null}
+            </div>
+          </header>
+          {/* Agent 的页面在侧栏里它那一行下面。 */}
+          {/* 「用量」「本地服务」的页签条和上面的胶囊一样放在页面内容之外：其中一页被拓展顶替时页签条照常显示，
+              同组的其它页还能直接切过去；「此页由拓展提供 / 查看内置页面」的横幅跟着页面，在页签条下面。 */}
+          {restorableOverride ? (
+            <div className="extension-page-banner">
+              <span>{tf("拓展「{0}」提供了这一页的替代页面", [restorableOverride.title])}</span>
+              <Button size="sm" variant="ghost" onClick={() => setBuiltinPagesShown((current) => { const next = new Set(current); next.delete(route); return next; })}>{t("使用拓展页面")}</Button>
+            </div>
+          ) : null}
+          {/* 按需加载的页面在这里等代码到位；不常用的页面才走这里，常用页不受影响。 */}
+          {/* 某一页渲染出错时只兜住这一页：侧栏和其它页照常能用，换页自动恢复。 */}
+          <PageErrorBoundary resetKey={route}>
+          <Suspense fallback={<PageFallback />}>
+          {extensionPageView ?? (<>
+          {route === "weixin" ? (
+            <WeixinConnectScreen
+              form={settingsForm}
+              status={weixinStatus}
+              qr={weixinQr}
+              sessions={localSessions?.sessions ?? []}
+              onFormChange={setSettingsForm}
+              autoSave={<SettingsAutoSave dirty={settingsDirty} form={settingsForm} actions={actions} />}
+              onQrLogin={() => void beginWeixinQrLogin()}
+              onStart={() => void startWeixinConnect()}
+              onStop={() => void stopWeixinConnect()}
+              onChooseWorkDir={() => void chooseWeixinPath("workDir")}
+              onChooseCodexPath={() => void chooseWeixinPath("codexPath")}
+              onUseDesktopCodexCli={() => void useDesktopCodexCli()}
+              onOpenQr={(url) => void openExternalUrl(url)}
+              onCopyQr={(url) => void copyText(url, t("微信登录链接已复制。"))}
+            />
+          ) : null}
+          {route === "enhance" ? (
+            <EnhanceScreen
+              dirty={settingsDirty}
+              form={settingsForm}
+              onFormChange={setSettingsForm}
+              settings={settings}
+              launchPending={launchPending}
+              actions={actions}
+            />
+          ) : null}
+          {route === "userScripts" ? <UserScriptsScreen settings={settings} market={scriptMarket} onOpenRescue={() => void navigate("enhance")} onOpenPluginMarket={() => void switchTool("codex", "pluginMarket")} actions={actions} managerPages={extensionPages} managerPageConflicts={pageOverrideConflicts} /> : null}
+          {route === "pluginMarket" ? (
+            <PluginMarketScreen
+              configEntries={pluginConfigEntries}
+              onInstalledChanged={() => void actions.refreshLiveContextEntries()}
+              onOpenExtensions={() => void navigate("userScripts")}
+              onSaveConfig={(id, body) => actions.applyContextEntry("plugin", id, body)}
+            />
+          ) : null}
+          {route === "home" ? (
+            <HomeScreen
+              actions={actions}
+              tools={toolEntries}
+              codexRunning={codexAppRunning}
+              launchPending={launchPending}
+              onLaunchCodex={() => void (codexAppRunning ? restart() : launch())}
+              onNavigate={(next) => void navigate(next)}
+              onOpenAgent={(agent, destination) => void switchTool(agent, destination ?? agentEntryRoute(agent))}
+              autoTakeover={autoTakeover}
+              autoTakeoverOn={settings ? autoTakeoverOn : null}
+              watcherEnabled={watcher ? Boolean(watcher.enabled) : null}
+            />
+          ) : null}
+          {route === "agentCache" ? <AgentCachePanel /> : null}
+          {route === "agentCollaboration" ? <AgentCollaborationPage /> : null}
+          {route === "remoteControl" ? <RemoteControlPage /> : null}
+          {route === "agentSettings" ? (
+            // 设置与安装维护合在一页：左侧分类目录，右侧限宽列表。
+            <div className="settings-page codex-settings-page">
+              <div className="sectioned-body">
+                {/* 常用的在上：应用与入口、开机启动、自动接管；额外启动参数和手动启动收进最后的「高级」。 */}
+                <MaintenanceScreen
+                  overview={overview}
+                  launchPending={launchPending}
+                  watcher={watcher}
+                  autoTakeover={autoTakeover}
+                  settings={settings}
+                  launchForm={launchForm}
+                  onLaunchFormChange={setLaunchForm}
+                  actions={actions}
+                  advanced={(
+                    <AgentSettingsScreen
+                      dirty={settingsDirty}
+                      form={settingsForm}
+                      onFormChange={setSettingsForm}
+                      actions={actions}
+                    />
+                  )}
+                />
+              </div>
+            </div>
+          ) : null}
+          {route === "settings" ? (
+            // 设置与关于合在一页：左侧分类目录，右侧限宽。
+            <div className="settings-page app-settings-page">
+              {/* 一个分类一页：只渲染侧栏选中分类的卡片，日志、诊断、配置体检也只在显示时才读。 */}
+              <div className="sectioned-body">
+                <AppSettingsFocus focus={settingsFocus} onDone={() => setSettingsFocus(null)} />
+                <GlobalSettingsScreen
+                  sections={settingsSections}
+                  dirty={settingsDirty}
+                  form={settingsForm}
+                  onFormChange={setSettingsForm}
+                  settings={settings}
+                  theme={theme}
+                  themePreference={themePreference}
+                  actions={actions}
+                  onOpenAgentSettings={() => void (async () => {
+                    if (activeTool !== "codex") await switchTool("codex");
+                    await navigate("agentSettings");
+                  })()}
+                />
+                <AboutScreen
+                  sections={settingsSections}
+                  form={settingsForm}
+                  onFormChange={setSettingsForm}
+                  overview={overview}
+                  update={update}
+                  updateDownload={updateDownload}
+                  updateInstallProgress={updateInstallProgress}
+                  logs={logs}
+                  diagnostics={diagnostics}
+                  actions={actions}
+                />
+              </div>
+            </div>
+          ) : null}
+          </>)}
+          </Suspense>
+          </PageErrorBoundary>
+        </section>
+      </main>
+      {updatePrompt ? (
+        <UpdateDialog
+          update={updatePrompt}
+          downloaded={Boolean(updatePrompt.downloaded || (updateDownload?.version === updatePrompt.latestVersion && updateDownload?.state === "ready"))}
+          progress={updateInstallProgress}
+          onClose={closeUpdatePrompt}
+          onSkipVersion={() => {
+            if (updatePrompt.latestVersion) void skipUpdateVersion(updatePrompt.latestVersion);
+          }}
+          onMuteToday={() => {
+            updateNotifications.current.muteToday();
+            setUpdatePrompt(null);
+          }}
+          onUpdate={() => void performUpdate(updatePrompt)}
+          onOpenUrl={(url) => void openExternalUrl(url)}
+        />
+      ) : null}
+      {notice ? (
+        <NoticeDialog
+          key={`${notice.title}-${notice.message}-${notice.status ?? ""}`}
+          notice={notice}
+          onClose={() => setNotice(null)}
+        />
+      ) : null}
+      <AppDialogHost />
+    </div>
+  );
+}
+
+/** 某张设置卡片所在的分类（深链「滚到版本与更新」之类）。 */
+function settingsSectionsFor(sectionId: string): string[] {
+  const entry = settingsNavEntries(true).find((candidate) => candidate.sections?.includes(sectionId));
+  return entry?.sections ?? ["app-settings-general"];
+}
+
+function backendSettingsEqual(left: BackendSettings, right: BackendSettings): boolean {
+  const { revision: _leftRevision, ...leftValues } = normalizeSettings(left);
+  const { revision: _rightRevision, ...rightValues } = normalizeSettings(right);
+  return JSON.stringify(leftValues) === JSON.stringify(rightValues);
+}
+
+function numberOrDefault(value: string, fallback: number) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+/** 截图 / 预览用的 `?previewRoute=`（可以是旧 id）。 */
+function initialPreviewRoute(): string | null {
+  if (typeof window === "undefined") return null;
+  return new URLSearchParams(window.location.search).get("previewRoute");
+}
+
+/** 启动落在首页；`?previewRoute=` 指定页面（旧 id 换成现在的页面），要看更新时落在设置页。 */
+function loadInitialRoute(): Route {
+  if (typeof window === "undefined") return "home";
+  const params = new URLSearchParams(window.location.search);
+  const previewRoute = initialPreviewRoute();
+  const previewTarget = previewRoute ? resolveRouteAlias<string>(previewRoute) : null;
+  if (previewTarget && isKnownRoute(previewTarget)) {
+    return previewTarget;
+  }
+  if (params.get("showUpdate") === "1" || window.location.hash === "#about") {
+    return "settings";
+  }
+  return "home";
+}
+
+/** 「关于」已经并进「设置」：启动时要看更新，就滚到版本与更新。 */
+function initialSettingsFocus(): string | null {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  return params.get("showUpdate") === "1" || window.location.hash === "#about" || initialPreviewRoute() === "about" ? "app-settings-update" : null;
+}

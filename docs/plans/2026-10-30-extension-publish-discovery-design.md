@@ -3,13 +3,13 @@
 日期：2026-10-30
 状态：D1 已实施（社区栏收录与安装），D2~D4 为规划
 相关：`2026-10-30-codexpp-extension-system-design.md`（拓展体系，本文是其中 P4「拓展市场支持拓展包」的展开）、
-`crates/codex-plus-core/src/script_market.rs`（现有拓展市场）、`crates/codex-plus-core/src/user_scripts.rs`（拓展包加载）
+`crates/codex-max-core/src/script_market.rs`（现有拓展市场）、`crates/codex-max-core/src/user_scripts.rs`（拓展包加载）
 
 ---
 
 ## 一、目标
 
-作者在管理器里点一下，就能把本地拓展包发布到自己的 GitHub 仓库，并自动被所有 Codex++ 用户的「拓展市场」看到；
+作者在管理器里点一下，就能把本地拓展包发布到自己的 GitHub 仓库，并自动被所有 codex-max 用户的「拓展市场」看到；
 用户能按版本安装、更新，并在安装前看清它要哪些权限。
 
 不需要我们审核每一次提交，也不需要我们托管任何服务。
@@ -107,7 +107,7 @@ GitHub 未登录时搜索 API 每分钟 10 次、普通 API 每小时 60 次，�
 列表阶段就隐藏：
 
 - `codexpp.json` 缺 `id` / `version`，或 `id` 不合规则；
-- `engines.codexpp` 高于本机 `EXTENSION_API_VERSION` 的不隐藏，排到最后并显示「需要更新 Codex++」，不能安装；
+- `engines.codexpp` 高于本机 `EXTENSION_API_VERSION` 的不隐藏，排到最后并显示「需要更新 codex-max」，不能安装；
 - 在精选清单的 `blocked` 列表里（见第九节）。
 
 ## 七、安装与更新
@@ -146,10 +146,10 @@ GitHub 未登录时搜索 API 每分钟 10 次、普通 API 每小时 60 次，�
 | `hooks` | 每个事件与匹配条件；可拦截或改写 Codex 的工具调用 |
 | `gateway.request` / `gateway.response` | 可读取并改写发往模型的完整请求与模型回复 |
 | `tools` | 模型可调用的工具名与描述 |
-| `routes` | 每条可调用的 Codex++ 本地路由 |
+| `routes` | 每条可调用的 codex-max 本地路由 |
 | `renderer` | 在 Codex 页面里运行脚本 |
 
-社区栏的条目在确认框顶部固定显示：「未经 Codex++ 审核，作者可以在新版本里加入任意代码。只安装你信任的作者的拓展。」
+社区栏的条目在确认框顶部固定显示：「未经 codex-max 审核，作者可以在新版本里加入任意代码。只安装你信任的作者的拓展。」
 
 ## 九、下架
 
@@ -163,7 +163,7 @@ GitHub 未登录时搜索 API 每分钟 10 次、普通 API 每小时 60 次，�
 - 管理器「本地拓展」里，拓展包卡片上的「发布到 GitHub」按钮；已发布过的显示「发布新版本」。
 - 不提供发布入口：单文件脚本（先转成拓展包）、内置拓展、dsh 导入生成的配套包（目录里有 `dsh-bridge.json` 标记）。
 - 鉴权完全交给 `gh`：先跑 `gh auth status`。没装或没登录时，给出安装与 `gh auth login` 的指引，以及手动发布的步骤（第十二节）。
-  Codex++ 不读、不存 token，也不修改用户的全局 git 配置。
+  codex-max 不读、不存 token，也不修改用户的全局 git 配置。
 
 ### 10.2 发布前检查
 
@@ -300,7 +300,7 @@ GitHub 未登录时搜索 API 每分钟 10 次、普通 API 每小时 60 次，�
 
 ## 十四、D1 实施记录
 
-- 代码：`crates/codex-plus-core/src/extension_discovery.rs`（搜索、缓存、版本解析、下载、解包、安装），
+- 代码：`crates/codex-max-core/src/extension_discovery.rs`（搜索、缓存、版本解析、下载、解包、安装），
   管理器 `src-tauri/src/extension_community_commands.rs`（`extension_community_request`：list / prepare / install / discard / setEnabled）、
   `src/CommunityExtensionsPanel.tsx`（「拓展 → 社区拓展」分栏）。
 - 与上文的出入：

@@ -14,6 +14,6 @@
 回归覆盖深分页、跨库去重、WAL 提交、数据库替换、缓存期限、部分失败及文件句柄释放：
 
 ```sh
-cargo test -p codex-plus-data storage::session_paging
-cargo test -p codex-plus-manager --lib list_local_sessions
+cargo test -p codex-max-data storage::session_paging
+cargo test -p codex-max-manager --lib list_local_sessions
 ```

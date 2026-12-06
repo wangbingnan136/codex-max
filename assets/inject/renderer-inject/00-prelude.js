@@ -46,7 +46,7 @@
   const codexPlusSidebarNavId = "codex-plus-sidebar-nav";
   const codexPlusPageClass = "codex-plus-page-overlay";
   // 新版 Codex 在最左侧多出一条导航图标栏（navigation rail）。
-  // 两个入口分别挂进去：Codex++ 主页和任务面板。
+  // 两个入口分别挂进去：codex-max 主页和任务面板。
   const codexPlusRailNavId = "codex-plus-rail-nav";
   // 「任务面板」：记下要做什么、看清每件事到了哪一步（47-task-board-page.js）。
   const codexPlusRailTasksId = "codex-plus-rail-tasks";
@@ -117,7 +117,7 @@
     conversationViewFooter: "[data-thread-scroll-footer]",
   };
 
-  // #3036 / #3078：经 Codex++ 启动后新建对话报「Maximum call stack size exceeded」。页面里的异常不进日志，
+  // #3036 / #3078：经 codex-max 启动后新建对话报「Maximum call stack size exceeded」。页面里的异常不进日志，
   // 定位不到是哪一段在递归。这里只做记录：发往 app-server 的几处包装捕获到栈溢出时，把栈的前几十行写进
   // codex-plus.log（renderer stack_overflow），然后原样抛出；返回值、this 和原函数上的标记属性都不变。
   const codexPlusStackOverflowSeen = window.__codexPlusStackOverflowSeen || (window.__codexPlusStackOverflowSeen = new Set());

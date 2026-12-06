@@ -18,8 +18,8 @@
 | `run-p5.mjs` | 端到端回归，12 项（桌面镜像：JPEG 画面帧、点击聚焦、中文整段输入、退格、Cmd+A、换行、非法输入被拒、只读设备被拒、局域网 wss） |
 | `poc-headless-*.mjs` | 后台执行的协议实测：新建并跑一轮、接管已有会话 + 插话 + 中断 + 放锁、通知结构 |
 
-P1 的正式实现在 `crates/codex-plus-core/src/remote_control/`，网页在
-`crates/codex-plus-core/assets/remote-control/index.html`。
+P1 的正式实现在 `crates/codex-max-core/src/remote_control/`，网页在
+`crates/codex-max-core/assets/remote-control/index.html`。
 
 入口在 **Codex 左侧图标栏的「远程控制」**（`assets/inject/renderer-inject/45-remote-control-page.js`，
 经 bridge 路由 `/remote-control` 调管理器的同一份分发）；管理器侧栏「工具 → 远程控制」保留，两边状态一致。
@@ -99,7 +99,7 @@ Codex 每次升级后跑一遍：任何一项失败说明 IPC 协议或页面消
 TOKEN=$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')
 # 4. 在隔离实例上单独起远程桥（不经管理器，端口与令牌自定）
 P1_HOME=$P0/home P1_APP="$APP" P1_CDP_PORT=9333 P1_PORT=57399 P1_TOKEN=$TOKEN \
-  cargo run -p codex-plus-core --example remote_control_serve &
+  cargo run -p codex-max-core --example remote_control_serve &
 # 5. 回归
 P1_PORT=57399 P1_TOKEN=$TOKEN P1_WORK=$P0/work node run-p1.mjs
 # 浏览器手动验证：http://127.0.0.1:57399/#token=$TOKEN
@@ -114,7 +114,7 @@ P1_PORT=57399 P1_TOKEN=$TOKEN P1_WORK=$P0/work node run-p1.mjs
 mkdir -p $P0/rc-state
 P1_HOME=$P0/home P1_APP="$APP" P1_CDP_PORT=9333 P1_PORT=57399 P1_TOKEN=$TOKEN \
 P1_LAN_PORT=57398 P1_STATE=$P0/rc-state/remote-control.json P1_PAIR_ROLES=view,full \
-  cargo run -p codex-plus-core --example remote_control_serve &
+  cargo run -p codex-max-core --example remote_control_serve &
 # 证书自签：关掉 Node 默认校验，脚本自己按状态文件核对指纹
 NODE_TLS_REJECT_UNAUTHORIZED=0 P1_PORT=57399 P1_TOKEN=$TOKEN P2_LAN_PORT=57398 \
   P2_DIR=$P0/rc-state P1_WORK=$P0/work node run-p2.mjs
@@ -125,6 +125,6 @@ NODE_TLS_REJECT_UNAUTHORIZED=0 P1_PORT=57399 P1_TOKEN=$TOKEN P2_LAN_PORT=57398 \
 ## 已知限制
 
 - 只在 macOS 上验证过。Windows 的 IPC 是命名管道 `\\.\pipe\codex-ipc`，`defaultSocketPath()` 已按此返回，未实测。
-- 让桌面打开会话这一步在这里用 CDP 发页面消息；正式实现由 Codex++ 的注入脚本发同一条消息。
+- 让桌面打开会话这一步在这里用 CDP 发页面消息；正式实现由 codex-max 的注入脚本发同一条消息。
 - 文件改动审批（`thread-follower-file-approval-decision`）、权限请求审批、MCP 表单回答已在协议里确认存在，
   假上游还没有触发它们的场景。

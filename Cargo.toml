@@ -1,17 +1,17 @@
 [workspace]
 resolver = "2"
 members = [
-  "crates/codex-plus-core",
-  "crates/codex-plus-data",
-  "apps/codex-plus-launcher",
-  "apps/codex-plus-manager/src-tauri",
+  "crates/codex-max-core",
+  "crates/codex-max-data",
+  "apps/codex-max-launcher",
+  "apps/codex-max-manager/src-tauri",
 ]
 
 [workspace.package]
 version = "2.9.7"
 edition = "2024"
 license = "AGPL-3.0-only"
-repository = "https://github.com/BigPizzaV3/CodexPlusPlus"
+repository = "https://github.com/wangbingnan136/codex-max"
 
 [workspace.dependencies]
 aes-gcm = "0.10"

@@ -274,7 +274,7 @@
         if (typeof config.model === "string" && config.model && config.model !== seed.model) {
           result.model = config.model;
         } else if (typeof config.provider === "string" && config.provider && config.provider !== provider && base) {
-          // 只换了供应商：沿用 Codex++ 的「供应商/模型」写法拼回去。
+          // 只换了供应商：沿用 codex-max 的「供应商/模型」写法拼回去。
           result.model = `${config.provider}/${base}`;
         }
         if (typeof config.reasoningEffort === "string" && config.reasoningEffort !== seed.reasoningEffort) {
@@ -367,7 +367,7 @@
     const entry = { ordinal, handler, at: now };
     if (handler.answer) {
       // 拒绝理由会原样出现在对端的 reject 里，用它认回包，不依赖序号。
-      entry.marker = `Codex++ answers ${expr[3][0]} itself (#${++codexPlusRpcAnswers.seq})`;
+      entry.marker = `codex-max answers ${expr[3][0]} itself (#${++codexPlusRpcAnswers.seq})`;
       entry.outcome = Promise.resolve().then(handler.answer).then((result) => ({ result }), (error) => ({ error }));
       tracker.markers.set(entry.marker, entry);
       codexPlusRpcAnswers.frames.set(frame, entry.marker);
@@ -575,7 +575,7 @@
         new Promise((resolve) => {
           timer = setTimeout(() => {
             timedOut = true;
-            controller.abort(new Error("Codex++ 拓展中间件超时"));
+            controller.abort(new Error("codex-max 拓展中间件超时"));
             resolve(null);
           }, codexPlusRpcMiddlewareTimeoutMs);
         }),

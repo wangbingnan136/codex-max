@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Codex++ Arch Linux / pacman 包构建脚本（Arch、Manjaro、CachyOS 等 Arch 系发行版）
+# codex-max Arch Linux / pacman 包构建脚本（Arch、Manjaro、CachyOS 等 Arch 系发行版）
 # Usage: bash scripts/installer/linux/build-pacman.sh [--package-only|--frontend-only|--rust-only|--deps-only] [--epoch N] [--pkgrel N] [VERSION]
 #       或分步执行下面的各个函数
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
-PROJECT_DIR="$REPO_DIR/apps/codex-plus-manager"
+PROJECT_DIR="$REPO_DIR/apps/codex-max-manager"
 # 构建中间产物与 .deb 脚本共用 .linux-build，彼此不冲突
 BUILD_DIR="$REPO_DIR/.linux-build"
 PKGBUILD_DIR="$BUILD_DIR/pacman"
 OUT_DIR="$REPO_DIR/dist/linux"
-PACKAGE_NAME="codex-plus-plus"
+PACKAGE_NAME="codex-max"
 MAINTAINER="BigPizzaV3 <1727732@qq.com>"
 ACTION="all"
 VERSION=""
@@ -88,7 +88,7 @@ PNPM_BIN="${PNPM_BIN:-$(command -v pnpm || true)}"
 # JSCore 由 webkit2gtk-4.1 带入；z3 不在 Cargo.lock 里，不再声明。
 DEPENDS=(glib2 gtk3 webkit2gtk-4.1 libsoup3 openssl sqlite dbus alsa-lib libayatana-appindicator gcc-libs)
 
-echo "=== Codex++ Arch Linux (pacman) 构建 ==="
+echo "=== codex-max Arch Linux (pacman) 构建 ==="
 echo "版本: $FULL_VER"
 echo "架构: $ARCH"
 echo "仓库: $REPO_DIR"
@@ -126,7 +126,7 @@ build_frontend() {
 build_rust() {
     echo ">>> 构建 Rust 二进制..."
     export PATH="$HOME/.cargo/bin:$PATH"
-    ( cd "$REPO_DIR" && cargo build --release -p codex-plus-manager )
+    ( cd "$REPO_DIR" && cargo build --release -p codex-max-manager )
     echo ">>> Rust 构建完成"
 }
 
@@ -137,7 +137,7 @@ generate_pkgbuild() {
     rm -rf "$PKGBUILD_DIR/src" "$PKGBUILD_DIR/pkg"
     rm -f "$PKGBUILD_DIR/${PACKAGE_NAME}"-*.pkg.tar.*
 
-    cat > "$PKGBUILD_DIR/codex-plus-plus.install" <<'EOF'
+    cat > "$PKGBUILD_DIR/codex-max.install" <<'EOF'
 post_install() {
     command -v gtk-update-icon-cache >/dev/null && \
         gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
@@ -160,9 +160,9 @@ EOF
 pkgname=${PACKAGE_NAME}
 ${epoch_line}pkgver=${VERSION}
 pkgrel=${PKGREL}
-pkgdesc="Codex++ 用于配置并启动 OpenAI Codex / ChatGPT 桌面应用"
+pkgdesc="codex-max 用于配置并启动 OpenAI Codex / ChatGPT 桌面应用"
 arch=('${ARCH}')
-url="https://github.com/BigPizzaV3/CodexPlusPlus"
+url="https://github.com/wangbingnan136/codex-max"
 license=('AGPL-3.0-only')
 depends=($(printf "'%s' " "${DEPENDS[@]}"))
 install=${PACKAGE_NAME}.install
@@ -170,35 +170,34 @@ install=${PACKAGE_NAME}.install
 options=('!strip' '!debug')
 
 package() {
-    install -Dm755 "${REPO_DIR}/target/release/codex-plus-plus" "\$pkgdir/usr/bin/codex-plus-plus"
+    install -Dm755 "${REPO_DIR}/target/release/codex-max" "\$pkgdir/usr/bin/codex-max"
 
-    # 前端产物随包安装，目录布局与 .deb 保持一致（/usr/lib/codex-plus-plus/dist）
-    install -d "\$pkgdir/usr/lib/codex-plus-plus"
-    cp -r "${PROJECT_DIR}/dist" "\$pkgdir/usr/lib/codex-plus-plus/dist"
+    # 前端产物随包安装，目录布局与 .deb 保持一致（/usr/lib/codex-max/dist）
+    install -d "\$pkgdir/usr/lib/codex-max"
+    cp -r "${PROJECT_DIR}/dist" "\$pkgdir/usr/lib/codex-max/dist"
 
     install -Dm644 "${PROJECT_DIR}/src-tauri/icons/icon.png" \
-        "\$pkgdir/usr/share/icons/hicolor/512x512/apps/codex-plus-plus.png"
+        "\$pkgdir/usr/share/icons/hicolor/512x512/apps/codex-max.png"
 
-    install -Dm644 "${PKGBUILD_DIR}/codex-plus-plus.desktop" \
-        "\$pkgdir/usr/share/applications/codex-plus-plus.desktop"
+    install -Dm644 "${PKGBUILD_DIR}/codex-max.desktop" \
+        "\$pkgdir/usr/share/applications/codex-max.desktop"
 
-    install -Dm644 "${REPO_DIR}/LICENSE" "\$pkgdir/usr/share/licenses/codex-plus-plus/LICENSE"
-    install -Dm644 "${REPO_DIR}/README.md" "\$pkgdir/usr/share/doc/codex-plus-plus/README.md"
-    install -Dm644 "${REPO_DIR}/CHANGELOG.md" "\$pkgdir/usr/share/doc/codex-plus-plus/CHANGELOG.md"
+    install -Dm644 "${REPO_DIR}/LICENSE" "\$pkgdir/usr/share/licenses/codex-max/LICENSE"
+    install -Dm644 "${REPO_DIR}/README.md" "\$pkgdir/usr/share/doc/codex-max/README.md"
+    install -Dm644 "${REPO_DIR}/CHANGELOG.md" "\$pkgdir/usr/share/doc/codex-max/CHANGELOG.md"
 }
 EOF
 
-    cat > "$PKGBUILD_DIR/codex-plus-plus.desktop" <<'EOF'
+    cat > "$PKGBUILD_DIR/codex-max.desktop" <<'EOF'
 [Desktop Entry]
-Name=Codex++
+Name=codex-max
 Comment=Configure and launch the official Codex desktop app
-Exec=codex-plus-plus %u
-Icon=codex-plus-plus
+Exec=codex-max %u
+Icon=codex-max
 Type=Application
 Categories=Development;Utility;
 Terminal=false
 StartupNotify=true
-MimeType=x-scheme-handler/codexplusplus;x-scheme-handler/dreamskin;
 EOF
 }
 
@@ -207,10 +206,10 @@ package_pacman() {
     echo ">>> 打包 pacman 包..."
     require_makepkg
 
-    local binary="$REPO_DIR/target/release/codex-plus-plus"
+    local binary="$REPO_DIR/target/release/codex-max"
     local frontend="$PROJECT_DIR/dist/index.html"
     if [ ! -x "$binary" ]; then
-        echo "error: $binary 不存在，先执行 cargo build --release -p codex-plus-manager（或去掉 --package-only）" >&2
+        echo "error: $binary 不存在，先执行 cargo build --release -p codex-max-manager（或去掉 --package-only）" >&2
         return 1
     fi
     if [ ! -f "$frontend" ]; then
@@ -252,12 +251,12 @@ verify_package() {
     # 文件清单：必须恰好一个可执行文件，且带桌面项与图标
     local files
     files="$(pacman -Qplq "$final")"
-    grep -qxF "/usr/bin/codex-plus-plus" <<<"$files"
-    grep -qxF "/usr/share/applications/codex-plus-plus.desktop" <<<"$files"
-    grep -qxF "/usr/share/icons/hicolor/512x512/apps/codex-plus-plus.png" <<<"$files"
-    grep -qxF "/usr/lib/codex-plus-plus/dist/index.html" <<<"$files"
-    if grep -qxF "/usr/bin/codex-plus-plus-manager" <<<"$files"; then
-        echo "error: 包里多出了 codex-plus-plus-manager" >&2
+    grep -qxF "/usr/bin/codex-max" <<<"$files"
+    grep -qxF "/usr/share/applications/codex-max.desktop" <<<"$files"
+    grep -qxF "/usr/share/icons/hicolor/512x512/apps/codex-max.png" <<<"$files"
+    grep -qxF "/usr/lib/codex-max/dist/index.html" <<<"$files"
+    if grep -qxF "/usr/bin/codex-max-manager" <<<"$files"; then
+        echo "error: 包里多出了 codex-max-manager" >&2
         return 1
     fi
 
@@ -267,7 +266,7 @@ verify_package() {
     bsdtar -xf "$final" -C "$extract"
     local ldd_log="$extract/ldd.log"
     # 非 ELF/静态二进制时 ldd 会失败，这里只关心它报告的未解析依赖
-    LC_ALL=C ldd "$extract/usr/bin/codex-plus-plus" >"$ldd_log" 2>&1 || true
+    LC_ALL=C ldd "$extract/usr/bin/codex-max" >"$ldd_log" 2>&1 || true
     if grep -q "not found" "$ldd_log"; then
         echo "error: 二进制存在未解析的动态库：" >&2
         grep "not found" "$ldd_log" >&2

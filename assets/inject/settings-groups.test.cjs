@@ -1,4 +1,4 @@
-// Codex++ 设置页分组导航（40-backend-settings.js「设置页分组导航」一段）的行为测试：
+// codex-max 设置页分组导航（40-backend-settings.js「设置页分组导航」一段）的行为测试：
 // 左栏列出哪些分组、默认选哪组、切换后右边只显示这一组并记住、记住的分组不在了落回第一组。
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -87,7 +87,7 @@ function harness({ stored = "", extMenu = false, sections = [] } = {}) {
       try { return { ok: true, value: fn() }; } catch (error) { return { ok: false, error: String(error?.message || error) }; }
     },
     closeCodexPlusPage: () => {},
-    // 左栏最上面「页面」一节（收进 Codex++ 入口的页面）：这段代码之外定义，这里给一项。
+    // 左栏最上面「页面」一节（收进 codex-max 入口的页面）：这段代码之外定义，这里给一项。
     codexPlusActiveEntry: () => "home",
     codexPlusFoldedPages: () => [{ entry: "provider", label: "供应商", icon: "<svg></svg>" }],
   });

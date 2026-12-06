@@ -1,0 +1,1056 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use async_trait::async_trait;
+use serde_json::{Value, json};
+
+use crate::models::{DeleteResult, DeleteStatus, ExportResult, ExportStatus, SessionRef};
+use crate::settings::{BackendSettings, SettingsStore};
+use crate::status::StatusStore;
+use crate::user_scripts::UserScriptManager;
+
+pub type UserScriptEvaluator = Arc<dyn Fn(&str, &str) -> anyhow::Result<Value> + Send + Sync>;
+pub type DevtoolsOpener = Arc<dyn Fn(&str) -> anyhow::Result<()> + Send + Sync>;
+
+#[derive(Clone)]
+pub struct BridgeContext {
+    settings: Arc<dyn BridgeSettingsService>,
+    runtime: Arc<dyn BridgeRuntimeService>,
+    data: Arc<dyn BridgeDataService>,
+}
+
+impl BridgeContext {
+    #[cfg(test)]
+    pub(crate) fn with_test_settings(store: SettingsStore, app_dir: PathBuf) -> Self {
+        Self::new(
+            Arc::new(CoreSettingsService { store, app_dir: Some(app_dir.clone()) }),
+            Arc::new(CoreRuntimeService::new(0, StatusStore::new(app_dir.join("status.json")))),
+            Arc::new(UnavailableDataService),
+        )
+    }
+
+    pub fn new(
+        settings: Arc<dyn BridgeSettingsService>,
+        runtime: Arc<dyn BridgeRuntimeService>,
+        data: Arc<dyn BridgeDataService>,
+    ) -> Self {
+        Self {
+            settings,
+            runtime,
+            data,
+        }
+    }
+
+    pub fn core(runtime: Arc<dyn BridgeRuntimeService>) -> Self {
+        Self::core_with_data(runtime, Arc::new(UnavailableDataService))
+    }
+
+    pub fn core_with_data(
+        runtime: Arc<dyn BridgeRuntimeService>,
+        data: Arc<dyn BridgeDataService>,
+    ) -> Self {
+        Self::new(Arc::new(CoreSettingsService::default()), runtime, data)
+    }
+
+    pub fn core_with_data_and_app_dir(
+        runtime: Arc<dyn BridgeRuntimeService>,
+        data: Arc<dyn BridgeDataService>,
+        app_dir: PathBuf,
+    ) -> Self {
+        Self::new(
+            Arc::new(CoreSettingsService::with_app_dir(app_dir)),
+            runtime,
+            data,
+        )
+    }
+}
+
+#[async_trait]
+pub trait BridgeSettingsService: Send + Sync {
+    async fn get_settings(&self) -> anyhow::Result<BackendSettings>;
+    async fn set_settings(&self, payload: Value) -> anyhow::Result<BackendSettings>;
+
+    async fn usage_history_enabled(&self) -> anyhow::Result<bool> {
+        Ok(self.get_settings().await?.usage_history_enabled)
+    }
+
+    fn codex_home_dir(&self) -> PathBuf {
+        crate::codex_home::default_codex_home_dir()
+    }
+
+    async fn codex_app_version(&self) -> anyhow::Result<String> {
+        Ok(String::new())
+    }
+
+}
+
+#[async_trait]
+pub trait BridgeRuntimeService: Send + Sync {
+    async fn user_script_inventory(&self) -> anyhow::Result<Value>;
+    async fn user_script_inventory_with_runtime_status(
+        &self,
+        _payload: Value,
+    ) -> anyhow::Result<Value> {
+        self.user_script_inventory().await
+    }
+    async fn set_user_scripts_enabled(&self, enabled: bool) -> anyhow::Result<Value>;
+    async fn set_user_script_enabled(&self, key: String, enabled: bool) -> anyhow::Result<Value>;
+    async fn delete_user_script(&self, key: String) -> anyhow::Result<Value>;
+    async fn reload_user_scripts(&self) -> anyhow::Result<Value>;
+    async fn load_user_scripts(&self) -> anyhow::Result<Value> {
+        self.user_script_inventory().await
+    }
+    /// 列出拓展可注入的 Codex 页面。默认关闭，具体 runtime 再接 CDP。
+    async fn cdp_targets(&self) -> anyhow::Result<Value> {
+        anyhow::bail!("CDP targets are unavailable")
+    }
+    /// 在指定 Codex 页面执行表达式。默认关闭。
+    async fn cdp_evaluate(&self, _payload: Value) -> anyhow::Result<Value> {
+        anyhow::bail!("CDP evaluate is unavailable")
+    }
+    /// 按需开启 app-server 客户端捕获（拓展的 codex/request 中间件需要）。默认不可用。
+    async fn request_app_server_client_capture(&self) -> anyhow::Result<Value> {
+        anyhow::bail!("app-server client capture is unavailable")
+    }
+    /// 拉市场清单，并合并本地已安装状态。
+    async fn script_market_list(&self) -> anyhow::Result<Value> {
+        anyhow::bail!("script market is unavailable")
+    }
+    /// 按 id 从市场安装脚本。
+    async fn script_market_install(&self, _payload: Value) -> anyhow::Result<Value> {
+        anyhow::bail!("script market is unavailable")
+    }
+    /// 精选 / 官方拓展包的安装步骤（prepare / install / discard）。
+    async fn script_market_package(&self, _action: &str, _payload: Value) -> anyhow::Result<Value> {
+        anyhow::bail!("script market is unavailable")
+    }
+    async fn open_devtools(&self) -> anyhow::Result<Value>;
+    async fn open_manager(&self, payload: Value) -> anyhow::Result<Value>;
+    async fn open_transient_manager(&self, payload: Value) -> anyhow::Result<Value> {
+        self.open_manager(payload).await
+    }
+    async fn backend_status(&self) -> anyhow::Result<Value>;
+    async fn codex_model_catalog(&self) -> anyhow::Result<Value>;
+}
+
+#[async_trait]
+pub trait BridgeDataService: Send + Sync {
+    async fn delete(&self, session: SessionRef) -> anyhow::Result<DeleteResult>;
+    async fn undo(&self, undo_token: String) -> anyhow::Result<DeleteResult>;
+    async fn export_markdown(&self, session: SessionRef) -> anyhow::Result<ExportResult>;
+    /// Codex 设置页「会话维护」：立即检查一次会话索引，补回可从 rollout 确认的缺失消息。
+    /// 和管理器「会话 → 修复会话索引」同一套实现；修复本身带文件锁，和启动时 / 定时的自动检查不会撞上。
+    async fn repair_session_index(&self) -> anyhow::Result<Value> {
+        Ok(json!({"status": "unavailable", "message": "会话索引修复暂不可用"}))
+    }
+    /// 最近一次会话索引修复报告（含历史轮次补载状态），没修过时 `report` 为 null。
+    async fn session_index_repair_report(&self) -> anyhow::Result<Value> {
+        Ok(json!({"status": "unavailable", "message": "会话索引修复报告暂不可用"}))
+    }
+    async fn thread_usage_history(&self, session: SessionRef) -> anyhow::Result<Value>;
+    /// Codex 输入框下方状态栏的轻量用量快照：只给最近的 token 事件，不返回全量历史。
+    /// 内置状态栏和拓展（路由白名单里的只读项）共用。
+    async fn thread_usage_live(&self, _session: SessionRef) -> anyhow::Result<Value> {
+        Ok(json!({"status": "unavailable", "message": "本机用量快照暂不可用", "events": []}))
+    }
+    /// 向本机拓展提供只读用量历史，与状态栏和 Gateway 计费分离。
+    async fn usage_history(&self, _query: Value) -> anyhow::Result<Value> {
+        Ok(json!({
+            "status": "unavailable",
+            "complete": false,
+            "message": "结构化用量历史服务未接入",
+        }))
+    }
+    /// 本机工具分类元数据，不读取原会话正文。
+    async fn usage_executions(&self, _query: Value) -> anyhow::Result<Value> {
+        Ok(json!({"status":"unavailable","complete":false}))
+    }
+    /// 独立消费者封存，不是原生账单或归属验证，不参与 usage_history。
+    async fn usage_archive(&self, _request: Value) -> anyhow::Result<Value> {
+        Ok(json!({"status":"unavailable","code":"archive-unavailable"}))
+    }
+    async fn usage_history_storage_info(&self) -> anyhow::Result<Value> {
+        Ok(json!({"status": "unavailable"}))
+    }
+    /// 关闭查询时释放本进程的只读缓存，默认实现兼容其他数据服务。
+    async fn clear_usage_history(&self) {}
+    async fn find_archived_thread_by_title(
+        &self,
+        title: String,
+    ) -> anyhow::Result<Option<SessionRef>>;
+}
+
+/// 拓展脚本在独立 Codex 页面（例如宠物 overlay）执行表达式。
+/// 只走 Runtime.evaluate，且必须指定 kind 或 target_id，避免误打到管理页。
+pub const EXTENSION_CDP_EXPRESSION_MAX_BYTES: usize = 256 * 1024;
+
+fn nonempty_payload_str<'a>(payload: &'a Value, key: &str) -> Option<&'a str> {
+    payload
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
+pub async fn evaluate_extension_cdp(debug_port: u16, payload: &Value) -> anyhow::Result<Value> {
+    let expression = nonempty_payload_str(payload, "expression")
+        .ok_or_else(|| anyhow::anyhow!("expression 不能为空"))?;
+    if expression.len() > EXTENSION_CDP_EXPRESSION_MAX_BYTES {
+        anyhow::bail!(
+            "expression 超过 {} 字节上限",
+            EXTENSION_CDP_EXPRESSION_MAX_BYTES
+        );
+    }
+    let target_id = nonempty_payload_str(payload, "target_id")
+        .or_else(|| nonempty_payload_str(payload, "targetId"));
+    let kind = nonempty_payload_str(payload, "kind");
+    let targets = crate::cdp::list_targets(debug_port).await?;
+    let selected = crate::cdp::select_extension_cdp_targets(&targets, target_id, kind)?;
+    let mut results = Vec::new();
+    for target in selected {
+        let websocket = target
+            .web_socket_debugger_url
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("CDP 页面没有 WebSocket URL"))?;
+        let result = match crate::bridge::evaluate_script_return_by_value(websocket, expression)
+            .await
+        {
+            Ok(response) => json!({
+                "id": target.id,
+                "ok": true,
+                "value": response.pointer("/result/result/value").cloned().unwrap_or(Value::Null),
+            }),
+            Err(error) => json!({
+                "id": target.id,
+                "ok": false,
+                "error": error.to_string(),
+            }),
+        };
+        results.push(result);
+    }
+    Ok(json!({ "status": "ok", "results": results }))
+}
+
+pub async fn handle_bridge_request(
+    ctx: BridgeContext,
+    path: &str,
+    payload: Value,
+) -> serde_json::Value {
+    let started = Instant::now();
+    let _ = crate::diagnostic_log::append_diagnostic_log(
+        "bridge.request",
+        json!({
+            "path": path,
+            "payload_keys": payload
+                .as_object()
+                .map(|object| object.keys().cloned().collect::<Vec<_>>())
+                .unwrap_or_default()
+        }),
+    );
+    let result = match path {
+        "/settings/get" => settings_value(&ctx, ctx.settings.get_settings().await).await,
+        "/settings/set" => {
+            let result = ctx.settings.set_settings(payload.clone()).await;
+            if let Ok(settings) = &result
+                && !settings.usage_history_enabled
+            {
+                ctx.data.clear_usage_history().await;
+            }
+            // Codex 设置页改了设置：通知管理器重新读取，两边开关保持一致。
+            if result.is_ok() {
+                crate::settings::notify_external_settings_change();
+            }
+            settings_value(&ctx, result).await
+        }
+        // 只读：设置项清单（标题、说明、分组等），注入页据此生成设置行。
+        "/settings/catalog" => crate::settings_catalog::enhancement_settings_catalog(),
+        "/settings/usage-history-storage" => ctx.data.usage_history_storage_info().await,
+        // Codex 页面里的「任务面板」（47-task-board-page.js）。不在拓展路由白名单里：能新建、改、删任务文件。
+        "/task-board" => {
+            let payload = payload.clone();
+            tokio::task::spawn_blocking(move || crate::task_board::bridge_route(&payload))
+                .await
+                .map_err(anyhow::Error::from)
+                .and_then(|result| result)
+        }
+        // 开放给拓展的设置只读子集：当前供应商的名称、模式、模型与上下文窗口。整份设置（/settings/get）仍不开放。
+        "/settings/public" => match ctx.settings.get_settings().await {
+            Ok(settings) => {
+                let codex_app_version = ctx.settings.codex_app_version().await.unwrap_or_default();
+                Ok(public_settings_value(&settings, codex_app_version))
+            }
+            Err(error) => Err(error),
+        },
+        "/user-scripts/list" => {
+            ctx.runtime
+                .user_script_inventory_with_runtime_status(payload.clone())
+                .await
+        }
+        "/user-scripts/set-enabled" => {
+            let enabled = payload
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            ctx.runtime.set_user_scripts_enabled(enabled).await
+        }
+        "/user-scripts/set-script-enabled" => {
+            let key = payload
+                .get("key")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let enabled = payload
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            ctx.runtime.set_user_script_enabled(key, enabled).await
+        }
+        "/user-scripts/delete" => {
+            let key = payload
+                .get("key")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            ctx.runtime.delete_user_script(key).await
+        }
+        "/user-scripts/load" => ctx.runtime.load_user_scripts().await,
+        "/user-scripts/reload" => match ctx.runtime.reload_user_scripts().await {
+            Err(error) if error.is::<crate::user_scripts::ReloadOutcomeUnknown>() => {
+                Ok(json!({ "status": "unknown", "message": error.to_string() }))
+            }
+            result => result,
+        },
+        "/cdp/targets" => ctx.runtime.cdp_targets().await,
+        "/cdp/evaluate" => ctx.runtime.cdp_evaluate(payload.clone()).await,
+        // 系统鼠标位置：拓展写「桌宠跟随鼠标」这类功能用（页面里拿不到窗口外的鼠标）。只读。
+        "/system/cursor-position" => crate::launcher::cursor_position()
+            .map(|(x, y)| json!({ "status": "ok", "x": x, "y": y })),
+        // codex-max 内部用：拓展要改写发往 app-server 的请求时补开客户端捕获。不进拓展路由白名单。
+        "/extensions/request-capture" => ctx.runtime.request_app_server_client_capture().await,
+        // 拓展常驻后台：页面侧 ctx.backend 用。进程由处理桥接的这个进程托管，与具体运行时无关。
+        "/extensions/backend/call" => crate::extension_backend::route_call(&payload).await,
+        "/extensions/backend/events" => crate::extension_backend::route_events(&payload).await,
+        "/extensions/backend/stop" => crate::extension_backend::route_stop(&payload).await,
+        "/extensions/services/call" => crate::extension_backend::route_service_call(&payload).await,
+        "/extensions/history" => {
+            let payload = payload.clone();
+            tokio::task::spawn_blocking(move || crate::extension_history::route(&payload))
+                .await
+                .map_err(anyhow::Error::from)
+                .and_then(|result| result)
+        }
+        "/devtools/open" => ctx.runtime.open_devtools().await,
+        "/manager/open" => ctx.runtime.open_manager(payload.clone()).await,
+        "/manager/open-transient" => ctx.runtime.open_transient_manager(payload.clone()).await,
+        "/backend/status" => {
+            let status = ctx.runtime.backend_status().await;
+            let settings = ctx.settings.get_settings().await;
+            let home = ctx.settings.codex_home_dir();
+            tokio::task::spawn_blocking(move || backend_status_value(status, settings, &home))
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(std::convert::identity)
+        }
+        "/codex-model-catalog" | "/codex-config-model" => ctx.runtime.codex_model_catalog().await,
+        // 开放给拓展的模型目录：只给模型列表与每模型元数据（含上下文窗口），去掉来源地址、config 路径。
+        "/model-catalog/public" => ctx.runtime.codex_model_catalog().await.map(public_model_catalog_value),
+        "/diagnostics/log" => diagnostic_log_value(payload.clone()),
+        "/script-market/list" => ctx.runtime.script_market_list().await,
+        "/script-market/install" => ctx.runtime.script_market_install(payload.clone()).await,
+        // 精选 / 官方拓展包：prepare（下载校验、返回权限）→ install（用户确认后放进拓展目录）/ discard。
+        "/script-market/package/prepare" => ctx.runtime.script_market_package("prepare", payload.clone()).await,
+        "/script-market/package/install" => ctx.runtime.script_market_package("install", payload.clone()).await,
+        "/script-market/package/discard" => ctx.runtime.script_market_package("discard", payload.clone()).await,
+        "/delete" => {
+            let session = session_from_payload(&payload);
+            match session.require_local_delete() {
+                Ok(()) => result_value(ctx.data.delete(session).await),
+                Err(error) => Err(error),
+            }
+        }
+        "/undo" => {
+            let undo_token = payload
+                .get("undo_token")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            result_value(ctx.data.undo(undo_token).await)
+        }
+        // 会话维护（Codex 设置页「会话」分组）：会改会话库，只给内置页面用，不在拓展白名单里。
+        "/session-index/repair" => ctx.data.repair_session_index().await,
+        "/session-index/report" => ctx.data.session_index_repair_report().await,
+        "/export-markdown" => result_value(
+            ctx.data
+                .export_markdown(session_from_payload(&payload))
+                .await,
+        ),
+        "/thread-usage-history" => {
+            ctx.data
+                .thread_usage_history(session_from_payload(&payload))
+                .await
+        }
+        "/thread-usage-live" => {
+            ctx.data
+                .thread_usage_live(session_from_payload(&payload))
+                .await
+        }
+        "/usage/archive" => match ctx.settings.get_settings().await {
+            Ok(settings) if settings.usage_history_enabled => {
+                ctx.data.usage_archive(payload.clone()).await
+            }
+            _ => Ok(json!({"status":"unavailable","enabled":false})),
+        },
+        "/usage/history" => match ctx.settings.usage_history_enabled().await {
+            Ok(true) => {
+                ctx.data.usage_history(payload.clone()).await
+            }
+            _ => {
+                ctx.data.clear_usage_history().await;
+                Ok(json!({
+                    "status": "unavailable",
+                    "enabled": false,
+                    "complete": false,
+                    "records": [],
+                    "message": "本机用量历史未开启或设置不可用",
+                }))
+            }
+        },
+        "/usage/executions" => match ctx.settings.usage_history_enabled().await {
+            Ok(true) => ctx.data.usage_executions(payload.clone()).await,
+            _ => {
+                ctx.data.clear_usage_history().await;
+                Ok(
+                    json!({"status":"unavailable","enabled":false,"complete":false,
+                    "message":"本机用量历史未开启或设置不可用"}),
+                )
+            }
+        },
+        "/archived-thread" => {
+            let title = payload
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            archived_thread_value(ctx.data.find_archived_thread_by_title(title).await)
+        }
+        "/side-chat/source" | "/side-chat/save" => {
+            let request = payload.clone();
+            let operation = if path == "/side-chat/source" {
+                crate::side_chat::source_snapshot
+            } else {
+                crate::side_chat::save
+            };
+            tokio::task::spawn_blocking(move || {
+                operation(&crate::codex_home::default_codex_home_dir(), &request)
+            })
+            .await
+            .unwrap_or_else(|error| Err(anyhow::anyhow!(error.to_string())))
+        }
+        "/request-log/recent" => {
+            // 只读：最近已完成的模型请求（与托盘「实时请求」同一份 request-log.jsonl），
+            // 开放给拓展做请求提示这类功能。进行中的请求只在代理进程内存里，这里不返回，
+            // 需要的话走 /proxy-status。
+            let limit = payload
+                .get("limit")
+                .and_then(Value::as_u64)
+                .unwrap_or(20)
+                .clamp(1, 100) as usize;
+            tokio::task::spawn_blocking(move || {
+                crate::request_log::read_recent_request_logs_at(
+                    &crate::request_log::request_log_path(),
+                    limit,
+                )
+            })
+            .await
+            .map_err(|error| anyhow::anyhow!(error.to_string()))
+            .and_then(|result| result.map_err(|error| anyhow::anyhow!(error.to_string())))
+            .map(|entries| json!({ "status": "ok", "entries": entries }))
+        }
+        "/proxy-status" => {
+            // 代理进程的实时请求状态只存在管理器内存里；桥接进程通过本地 helper
+            // 的只读路由取一份快照，供 Codex 页面里的状态条轮询。
+            let client = reqwest::Client::new();
+            match client
+                .post("http://127.0.0.1:57321/proxy-status")
+                .json(&serde_json::json!({}))
+                .timeout(std::time::Duration::from_secs(2))
+                .send()
+                .await
+            {
+                Ok(response) => response
+                    .json::<Value>()
+                    .await
+                    .map_err(|error| anyhow::anyhow!(error.to_string())),
+                Err(error) => Ok(serde_json::json!({
+                    "status": "failed",
+                    "message": error.to_string()
+                })),
+            }
+        }
+        _ => {
+            let _ = crate::diagnostic_log::append_diagnostic_log(
+                "bridge.unknown_path",
+                json!({
+                    "path": path
+                }),
+            );
+            return json!({
+                "status": "failed",
+                "session_id": "",
+                "message": "Unknown bridge path"
+            });
+        }
+    };
+
+    let response = result.unwrap_or_else(|error| failed_from_error(&payload, error));
+    let _ = crate::diagnostic_log::append_diagnostic_log(
+        "bridge.response",
+        json!({
+            "path": path,
+            "elapsed_ms": started.elapsed().as_millis() as u64,
+            "status": response.get("status").and_then(Value::as_str).unwrap_or("")
+        }),
+    );
+    response
+}
+
+#[derive(Default)]
+pub struct CoreSettingsService {
+    store: SettingsStore,
+    app_dir: Option<PathBuf>,
+}
+
+impl CoreSettingsService {
+    fn with_app_dir(app_dir: PathBuf) -> Self {
+        Self {
+            store: SettingsStore::default(),
+            app_dir: Some(app_dir),
+        }
+    }
+}
+
+#[async_trait]
+impl BridgeSettingsService for CoreSettingsService {
+    async fn get_settings(&self) -> anyhow::Result<BackendSettings> {
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || store.load()).await?
+    }
+
+    async fn usage_history_enabled(&self) -> anyhow::Result<bool> {
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || store.usage_history_enabled()).await?
+    }
+
+    async fn set_settings(&self, payload: Value) -> anyhow::Result<BackendSettings> {
+        self.store.update(payload)
+    }
+
+    async fn codex_app_version(&self) -> anyhow::Result<String> {
+        if let Some(app_dir) = self.app_dir.as_deref() {
+            return Ok(crate::app_paths::codex_app_version(app_dir).unwrap_or_default());
+        }
+        let settings = self.store.load().unwrap_or_default();
+        let app_dir = crate::app_paths::resolve_codex_app_dir_with_saved(
+            None,
+            Some(settings.codex_app_path.as_str()),
+        );
+        Ok(app_dir
+            .as_deref()
+            .and_then(crate::app_paths::codex_app_version)
+            .unwrap_or_default())
+    }
+}
+
+#[derive(Clone)]
+pub struct CoreRuntimeService {
+    debug_port: u16,
+    status_store: StatusStore,
+    user_scripts: Option<UserScriptManager>,
+    websocket_url: Option<String>,
+    user_script_evaluator: Option<UserScriptEvaluator>,
+    devtools_opener: Option<DevtoolsOpener>,
+    devtools_target_id: Option<String>,
+}
+
+impl CoreRuntimeService {
+    pub fn new(debug_port: u16, status_store: StatusStore) -> Self {
+        Self {
+            debug_port,
+            status_store,
+            user_scripts: None,
+            websocket_url: None,
+            user_script_evaluator: None,
+            devtools_opener: None,
+            devtools_target_id: None,
+        }
+    }
+
+    pub fn with_user_scripts(mut self, user_scripts: UserScriptManager) -> Self {
+        self.user_scripts = Some(user_scripts);
+        self
+    }
+
+    pub fn with_websocket_url(mut self, websocket_url: impl Into<String>) -> Self {
+        self.websocket_url = Some(websocket_url.into());
+        self
+    }
+
+    pub fn with_user_script_evaluator(mut self, evaluator: UserScriptEvaluator) -> Self {
+        self.user_script_evaluator = Some(evaluator);
+        self
+    }
+
+    pub fn with_devtools_opener(mut self, opener: DevtoolsOpener) -> Self {
+        self.devtools_opener = Some(opener);
+        self
+    }
+
+    pub fn with_devtools_target_id(mut self, target_id: impl Into<String>) -> Self {
+        self.devtools_target_id = Some(target_id.into());
+        self
+    }
+}
+
+#[async_trait]
+impl BridgeRuntimeService for CoreRuntimeService {
+    async fn user_script_inventory(&self) -> anyhow::Result<Value> {
+        match &self.user_scripts {
+            Some(user_scripts) => user_scripts.inventory(),
+            None => Ok(empty_user_script_inventory()),
+        }
+    }
+
+    async fn set_user_scripts_enabled(&self, enabled: bool) -> anyhow::Result<Value> {
+        match &self.user_scripts {
+            Some(user_scripts) => {
+                user_scripts.set_global_enabled(enabled)?;
+                user_scripts.inventory()
+            }
+            None => {
+                let mut inventory = empty_user_script_inventory();
+                inventory["enabled"] = json!(enabled);
+                Ok(inventory)
+            }
+        }
+    }
+
+    async fn set_user_script_enabled(&self, key: String, enabled: bool) -> anyhow::Result<Value> {
+        match &self.user_scripts {
+            Some(user_scripts) => {
+                let result = user_scripts.set_script_enabled(&key, enabled);
+                // 与管理器一致：拓展带的钩子 / Codex 资产跟着启停写回 Codex 配置。
+                crate::extension_hooks::sync_default(user_scripts);
+                result?;
+                user_scripts.inventory()
+            }
+            None => Ok(empty_user_script_inventory()),
+        }
+    }
+
+    async fn delete_user_script(&self, key: String) -> anyhow::Result<Value> {
+        match &self.user_scripts {
+            Some(user_scripts) => {
+                let result = user_scripts.delete_user_script(&key);
+                crate::extension_hooks::sync_default(user_scripts);
+                result?;
+                user_scripts.inventory()
+            }
+            None => Ok(empty_user_script_inventory()),
+        }
+    }
+
+    async fn load_user_scripts(&self) -> anyhow::Result<Value> {
+        if let (Some(user_scripts), Some(websocket_url), Some(evaluator)) = (
+            &self.user_scripts,
+            self.websocket_url.as_deref(),
+            &self.user_script_evaluator,
+        ) {
+            evaluator(websocket_url, &user_scripts.build_initial_bundle()?)?;
+        } else {
+            anyhow::bail!("Codex 页面尚未连接");
+        }
+        self.user_script_inventory().await
+    }
+
+    async fn script_market_list(&self) -> anyhow::Result<Value> {
+        let Some(user_scripts) = &self.user_scripts else {
+            anyhow::bail!("用户脚本目录不可用");
+        };
+        crate::script_market::list_market_scripts(user_scripts).await
+    }
+
+    async fn script_market_install(&self, payload: Value) -> anyhow::Result<Value> {
+        let Some(user_scripts) = &self.user_scripts else {
+            anyhow::bail!("用户脚本目录不可用");
+        };
+        let id = payload
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default();
+        if id.is_empty() {
+            anyhow::bail!("脚本 id 不能为空");
+        }
+        crate::script_market::install_market_script_by_id(user_scripts, id).await
+    }
+
+    async fn script_market_package(&self, action: &str, payload: Value) -> anyhow::Result<Value> {
+        let Some(user_scripts) = &self.user_scripts else {
+            anyhow::bail!("用户脚本目录不可用");
+        };
+        crate::script_market::market_package_request(user_scripts, action, &payload).await
+    }
+
+    async fn reload_user_scripts(&self) -> anyhow::Result<Value> {
+        if let (Some(user_scripts), Some(websocket_url), Some(evaluator)) = (
+            &self.user_scripts,
+            self.websocket_url.as_deref(),
+            &self.user_script_evaluator,
+        ) {
+            let bundle = user_scripts.build_reload_bundle()?;
+            evaluator(websocket_url, &bundle)?;
+        } else {
+            anyhow::bail!("Codex 页面尚未连接");
+        }
+        self.user_script_inventory().await
+    }
+
+    async fn cdp_targets(&self) -> anyhow::Result<Value> {
+        crate::cdp::list_extension_cdp_targets(self.debug_port).await
+    }
+
+    async fn cdp_evaluate(&self, payload: Value) -> anyhow::Result<Value> {
+        evaluate_extension_cdp(self.debug_port, &payload).await
+    }
+
+    async fn request_app_server_client_capture(&self) -> anyhow::Result<Value> {
+        let websocket_url = self
+            .websocket_url
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("Codex 页面尚未连接"))?;
+        let started = crate::bridge::request_app_server_client_capture(websocket_url);
+        Ok(json!({ "status": "ok", "started": started }))
+    }
+
+    async fn open_devtools(&self) -> anyhow::Result<Value> {
+        let target_id = self
+            .devtools_target_id
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("No DevTools target configured"))?;
+        let url = devtools_url(self.debug_port, target_id);
+        if let Some(opener) = &self.devtools_opener {
+            opener(&url)?;
+        }
+        Ok(json!({
+            "status": "ok",
+            "target_id": target_id,
+            "url": url
+        }))
+    }
+
+    async fn open_manager(&self, payload: Value) -> anyhow::Result<Value> {
+        let navigation =
+            crate::manager_navigation::save_pending_manager_navigation_from_payload(&payload)?;
+        let target = crate::install::open_or_activate_manager().map_err(|error| {
+            crate::manager_navigation::rollback_pending_manager_navigation_after_launch_failure(
+                navigation.as_ref(),
+                error,
+            )
+        })?;
+        Ok(json!({
+            "status": "ok",
+            "path": target,
+            "navigation": navigation
+        }))
+    }
+
+    async fn open_transient_manager(&self, payload: Value) -> anyhow::Result<Value> {
+        let navigation =
+            crate::manager_navigation::save_pending_manager_navigation_from_payload(&payload)?;
+        let target = crate::install::spawn_companion(
+            crate::install::MANAGER_BINARY,
+            ["--transient"],
+        )
+        .map_err(|error| {
+            crate::manager_navigation::rollback_pending_manager_navigation_after_launch_failure(
+                navigation.as_ref(),
+                error,
+            )
+        })?;
+        Ok(json!({
+            "status": "ok",
+            "path": target,
+            "navigation": navigation
+        }))
+    }
+
+    async fn backend_status(&self) -> anyhow::Result<Value> {
+        let _ = self.status_store.load_latest();
+        let _ = crate::diagnostic_log::append_diagnostic_log(
+            "bridge.backend_status_ok",
+            json!({
+                "debug_port": self.debug_port,
+                "version": crate::version::VERSION
+            }),
+        );
+        Ok(json!({"status": "ok", "message": "后端已连接", "version": crate::version::VERSION}))
+    }
+
+    async fn codex_model_catalog(&self) -> anyhow::Result<Value> {
+        Ok(crate::model_catalog::read_codex_model_catalog().await)
+    }
+
+}
+
+struct UnavailableDataService;
+
+#[async_trait]
+impl BridgeDataService for UnavailableDataService {
+    async fn delete(&self, session: SessionRef) -> anyhow::Result<DeleteResult> {
+        Ok(DeleteResult {
+            status: DeleteStatus::Failed,
+            session_id: session.session_id,
+            message: "Delete service is not wired in core launcher hooks".to_string(),
+            undo_token: None,
+            backup_path: None,
+        })
+    }
+
+    async fn undo(&self, undo_token: String) -> anyhow::Result<DeleteResult> {
+        Ok(DeleteResult {
+            status: DeleteStatus::Failed,
+            session_id: String::new(),
+            message: "Undo service is not wired in core launcher hooks".to_string(),
+            undo_token: Some(undo_token),
+            backup_path: None,
+        })
+    }
+
+    async fn export_markdown(&self, session: SessionRef) -> anyhow::Result<ExportResult> {
+        Ok(ExportResult {
+            status: ExportStatus::Failed,
+            session_id: session.session_id,
+            message: "Markdown export service is not wired in core launcher hooks".to_string(),
+            filename: None,
+            markdown: None,
+        })
+    }
+
+    async fn thread_usage_history(&self, session: SessionRef) -> anyhow::Result<Value> {
+        Ok(json!({
+            "status": "failed",
+            "session_id": session.session_id,
+            "message": "Thread usage history service is not wired in core launcher hooks",
+            "history": []
+        }))
+    }
+
+    async fn find_archived_thread_by_title(
+        &self,
+        _title: String,
+    ) -> anyhow::Result<Option<SessionRef>> {
+        Ok(None)
+    }
+}
+
+fn settings_payload_value(settings: BackendSettings, codex_app_version: String) -> anyhow::Result<Value> {
+    let mut value = serde_json::to_value(settings)?;
+    if let Some(object) = value.as_object_mut() {
+        object.insert(
+            "weixinDesktopSync".to_string(),
+            serde_json::to_value(crate::connect::desktop_sync::pending())?,
+        );
+        object.insert(
+            "codexAppVersion".to_string(),
+            Value::String(codex_app_version),
+        );
+    }
+    Ok(value)
+}
+
+/// `/settings/public`：拓展可读的设置子集。
+fn public_settings_value(settings: &BackendSettings, codex_app_version: String) -> Value {
+    json!({
+        "status": "ok",
+        "codexPlusVersion": crate::version::VERSION,
+        "codexAppVersion": codex_app_version,
+        "enhancementsEnabled": settings.enhancements_enabled,
+    })
+}
+
+/// `/model-catalog/public` 保留的字段。`sources`（带供应商地址）、`path`（本机 config 路径）、`responses_api` 不给拓展。
+const PUBLIC_MODEL_CATALOG_KEYS: &[&str] = &[
+    "status",
+    "message",
+    "service_tier",
+    "model",
+    "model_provider",
+    "codex_model_provider",
+    "provider_name",
+    "default_model",
+    "models",
+    "modelMetadata",
+];
+
+fn public_model_catalog_value(catalog: Value) -> Value {
+    let mut public = serde_json::Map::new();
+    if let Some(object) = catalog.as_object() {
+        for key in PUBLIC_MODEL_CATALOG_KEYS {
+            if let Some(value) = object.get(*key) {
+                public.insert((*key).to_string(), value.clone());
+            }
+        }
+    }
+    Value::Object(public)
+}
+
+async fn settings_value(
+    ctx: &BridgeContext,
+    result: anyhow::Result<BackendSettings>,
+) -> anyhow::Result<Value> {
+    let settings = result?;
+    let codex_app_version = ctx.settings.codex_app_version().await.unwrap_or_default();
+    settings_payload_value(settings, codex_app_version)
+}
+
+fn backend_status_value(
+    status: anyhow::Result<Value>,
+    settings: anyhow::Result<BackendSettings>,
+    home: &std::path::Path,
+) -> anyhow::Result<Value> {
+    let mut status = status?;
+    if let Some(object) = status.as_object_mut() {
+        let settings = settings.ok();
+        // 设置快照的版本。前端 5 秒一次的心跳靠它判断设置有没有变：没变就不用再拉一次整份
+        // /settings/get（166 KB 的 JSON，编解码开销全落在渲染进程主线程上）。
+        let revision = settings
+            .as_ref()
+            .map(|settings| settings.settings_revision.clone())
+            .unwrap_or_default();
+        object.insert("settingsRevision".to_string(), Value::from(revision));
+        match crate::connect::desktop_sync::revision(home) {
+            Ok(Some(revision)) => {
+                object.insert("weixinDesktopSyncRevision".to_string(), Value::from(revision));
+            }
+            Ok(None) => {}
+            Err(error) => {
+                let _ = crate::diagnostic_log::append_diagnostic_log(
+                    "weixin.desktop_sync_revision_failed",
+                    json!({"error": error.to_string()}),
+                );
+            }
+        }
+    }
+    Ok(status)
+}
+
+fn result_value<T>(result: anyhow::Result<T>) -> anyhow::Result<Value>
+where
+    T: serde::Serialize,
+{
+    Ok(serde_json::to_value(result?)?)
+}
+
+/// 在后台开始下载本地 SenseVoice 模型，立即返回当前状态（phase 记为 downloading）。
+/// 结果（ready / failed 与原因）写进 `local_model_status()`，由页面轮询读取；
+/// 已经在下载时后台那次会因为拿不到锁直接返回，不影响正在进行的下载。
+
+/// Codex 设置页保存全局听写热键：校验后交给管理器保存并重新注册。
+
+fn diagnostic_log_value(payload: Value) -> anyhow::Result<Value> {
+    let event = payload
+        .get("event")
+        .and_then(Value::as_str)
+        .map(sanitize_diagnostic_event)
+        .unwrap_or_else(|| "event".to_string());
+    crate::diagnostic_log::append_diagnostic_log(&format!("renderer.{event}"), payload)?;
+    Ok(json!({
+        "status": "ok",
+        "message": "日志已记录"
+    }))
+}
+
+fn sanitize_diagnostic_event(event: &str) -> String {
+    let sanitized = event
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>();
+    if sanitized.is_empty() {
+        "event".to_string()
+    } else {
+        sanitized
+    }
+}
+
+fn archived_thread_value(result: anyhow::Result<Option<SessionRef>>) -> anyhow::Result<Value> {
+    Ok(match result? {
+        Some(session) => json!({"session_id": session.session_id, "title": session.title}),
+        None => json!({"session_id": "", "title": ""}),
+    })
+}
+
+fn failed_from_error(payload: &Value, error: anyhow::Error) -> Value {
+    json!({
+        "status": "failed",
+        "session_id": payload
+            .get("session_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        "message": error.to_string()
+    })
+}
+
+fn session_from_payload(payload: &Value) -> SessionRef {
+    let parse_host = |value: &Value| {
+        value
+            .as_str()
+            .map(str::trim)
+            .filter(|host| !host.is_empty())
+            .map(ToString::to_string)
+    };
+    // 双名称不一致同样属于未知来源，不能通过优先读取某个字段放宽归属。
+    let host_id = match (payload.get("host_id"), payload.get("hostId")) {
+        (Some(left), Some(right)) => {
+            let left = parse_host(left);
+            let right = parse_host(right);
+            if left == right { left } else { None }
+        }
+        (Some(value), None) | (None, Some(value)) => parse_host(value),
+        _ => None,
+    };
+    SessionRef {
+        session_id: payload
+            .get("session_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        title: payload
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        host_id,
+    }
+}
+
+pub fn devtools_url(debug_port: u16, target_id: &str) -> String {
+    format!(
+        "http://127.0.0.1:{debug_port}/devtools/inspector.html?ws=127.0.0.1:{debug_port}/devtools/page/{target_id}"
+    )
+}
+
+fn empty_user_script_inventory() -> Value {
+    json!({
+        "enabled": true,
+        "scripts": []
+    })
+}
+
+

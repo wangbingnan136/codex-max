@@ -82,13 +82,13 @@ jobs:
           state=$(gh release view "$RELEASE_TAG" --json isDraft -q .isDraft 2>/dev/null || echo missing)
           case "$state" in
             missing)
-              gh release create "$RELEASE_TAG" --draft --verify-tag --title "Codex++ $RELEASE_TAG" --notes-file notes.md
+              gh release create "$RELEASE_TAG" --draft --verify-tag --title "codex-max $RELEASE_TAG" --notes-file notes.md
               echo "is_draft=true" >> "$GITHUB_OUTPUT"
               ;;
             true)
               # 事先手动建好的草稿：推 tag 时以 CHANGELOG 为准刷新说明；补跑时保留手改过的说明。
               if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-                gh release edit "$RELEASE_TAG" --tag "$RELEASE_TAG" --verify-tag --title "Codex++ $RELEASE_TAG" --notes-file notes.md
+                gh release edit "$RELEASE_TAG" --tag "$RELEASE_TAG" --verify-tag --title "codex-max $RELEASE_TAG" --notes-file notes.md
               fi
               echo "is_draft=true" >> "$GITHUB_OUTPUT"
               ;;
@@ -163,11 +163,11 @@ jobs:
           if (-not $makensis) { throw "NSIS 安装失败或编译器不可用，停止发布构建。" }
 
       - name: Install frontend dependencies
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm ci
 
       - name: Build frontend
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm run vite:build
 
       - name: Build application
@@ -177,7 +177,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/windows/app | Out-Null
-          Copy-Item target/release/codex-plus-plus.exe dist/windows/app/
+          Copy-Item target/release/codex-max.exe dist/windows/app/
           if ((Get-ChildItem dist/windows/app -Filter *.exe).Count -ne 1) { throw "Windows 安装包必须只有一个应用程序。" }
 
       - name: Build Windows zip asset
@@ -185,7 +185,7 @@ jobs:
         run: |
           $version = ($env:RELEASE_TAG).TrimStart("v", "V")
           New-Item -ItemType Directory -Force dist/windows | Out-Null
-          Compress-Archive -Path dist/windows/app/* -DestinationPath "dist/windows/CodexPlusPlus-$version-windows-${{ matrix.windows_arch }}.zip" -Force
+          Compress-Archive -Path dist/windows/app/* -DestinationPath "dist/windows/codex-max-$version-windows-${{ matrix.windows_arch }}.zip" -Force
 
       - name: Build Windows installer
         shell: pwsh
@@ -208,7 +208,7 @@ jobs:
           try {
             # 版本资源只收 X.X.X.X：去掉预发布后缀；手动在分支上跑（版本是分支名）时用 0.0.0.0。
             $viVersion = if ($version -match '^(\d+)\.(\d+)\.(\d+)') { "$($Matches[1]).$($Matches[2]).$($Matches[3]).0" } else { "0.0.0.0" }
-            & $makensis "/INPUTCHARSET" "UTF8" "/DVERSION=$version" "/DVI_VERSION=$viVersion" "/DARCH=${{ matrix.windows_arch }}" CodexPlusPlus.nsi
+            & $makensis "/INPUTCHARSET" "UTF8" "/DVERSION=$version" "/DVI_VERSION=$viVersion" "/DARCH=${{ matrix.windows_arch }}" codex-max.nsi
             if ($LASTEXITCODE -ne 0) { throw "NSIS 打包失败，退出码 $LASTEXITCODE" }
           } finally {
             Pop-Location
@@ -258,12 +258,12 @@ jobs:
           save-if: false
 
       - name: Install frontend dependencies
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm ci
 
       # 统一应用会把前端 dist 嵌进二进制，所以每个架构都要先构建前端。
       - name: Build frontend
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm run vite:build
 
       - name: Build ${{ matrix.target }}
@@ -274,8 +274,8 @@ jobs:
         with:
           name: macos-bin-${{ matrix.target }}
           path: |
-            target/${{ matrix.target }}/release/codex-plus-plus
-            target/${{ matrix.target }}/release/codex-plus-legacy-shim
+            target/${{ matrix.target }}/release/codex-max
+            target/${{ matrix.target }}/release/codex-max-legacy-shim
           if-no-files-found: error
           retention-days: 1
 
@@ -343,7 +343,7 @@ jobs:
           echo "$APPLE_API_KEY_P8" | base64 --decode > "$KEY_PATH"
           chmod 600 "$KEY_PATH"
 
-          xcrun notarytool store-credentials "codexplusplus-notary" \
+          xcrun notarytool store-credentials "codexmax-notary" \
             --key "$KEY_PATH" \
             --key-id "$APPLE_API_KEY_ID" \
             --issuer "$APPLE_API_ISSUER_ID"
@@ -364,12 +364,12 @@ jobs:
 
       - name: Restore executable bits
         # artifact 打包会丢掉可执行位，build-universal.sh 会检查 -x。
-        run: chmod +x target/*-apple-darwin/release/codex-plus-plus target/*-apple-darwin/release/codex-plus-legacy-shim
+        run: chmod +x target/*-apple-darwin/release/codex-max target/*-apple-darwin/release/codex-max-legacy-shim
 
       - name: Build universal macOS DMG
         env:
           MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
-          MACOS_NOTARY_PROFILE: codexplusplus-notary
+          MACOS_NOTARY_PROFILE: codexmax-notary
           # 两个架构已由 macos-build 并行编好，这里只 lipo 合并、签名、公证、打 DMG。
           UNIVERSAL_SKIP_BUILD: "1"
         run: |
@@ -394,17 +394,17 @@ jobs:
           apps=(dist/macos/stage/*.app)
           test "${#apps[@]}" = "2"
           test -f "dist/macos/stage/.hidden"
-          grep -qx "Codex++ 管理工具.app" "dist/macos/stage/.hidden"
-          for app in "dist/macos/stage/Codex++.app" "dist/macos/stage/Codex++ 管理工具.app"; do
+          grep -qx "codex-max 管理工具.app" "dist/macos/stage/.hidden"
+          for app in "dist/macos/stage/codex-max.app" "dist/macos/stage/codex-max 管理工具.app"; do
             test -f "$app/Contents/Info.plist"
             test -f "$app/Contents/PkgInfo"
             test -x "$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
             if [[ "$app" == *"管理工具.app" ]]; then
-              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = "com.bigpizzav3.codexplusplus.manager"
-              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")" = "CodexPlusPlusManager"
+              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = "com.codexmax.app.manager"
+              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")" = "codex-max-manager"
             else
-              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = "com.bigpizzav3.codexplusplus"
-              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")" = "CodexPlusPlus"
+              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = "com.codexmax.app"
+              test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")" = "codex-max"
             fi
             test "$(/usr/libexec/PlistBuddy -c 'Print :CodexPlusUnifiedApp' "$app/Contents/Info.plist")" = "true"
             plutil -lint "$app/Contents/Info.plist" >/dev/null
@@ -492,15 +492,15 @@ jobs:
           fi
 
       - name: Install frontend dependencies
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm ci
 
       - name: Build frontend
-        working-directory: apps/codex-plus-manager
+        working-directory: apps/codex-max-manager
         run: npm run vite:build
 
       - name: Build application
-        run: cargo build --release -p codex-plus-manager
+        run: cargo build --release -p codex-max-manager
 
       - name: Build DEB
         shell: bash
@@ -516,17 +516,17 @@ jobs:
           deb_file="$(find dist/linux -maxdepth 1 -name "*.deb" -print -quit)"
           test -n "$deb_file"
           version="${RELEASE_TAG#[vV]}"
-          test "$(dpkg-deb -f "$deb_file" Package)" = "codex-plus-plus"
+          test "$(dpkg-deb -f "$deb_file" Package)" = "codex-max"
           test "$(dpkg-deb -f "$deb_file" Version)" = "$version"
-          dpkg-deb -c "$deb_file" | grep -F "./usr/bin/codex-plus-plus"
+          dpkg-deb -c "$deb_file" | grep -F "./usr/bin/codex-max"
           sudo apt-get install -y "./$deb_file"
-          test -x /usr/bin/codex-plus-plus
-          dpkg -V codex-plus-plus
-          ldd /usr/bin/codex-plus-plus | tee /tmp/codex-plus-plus-ldd.log
-          ! grep -q "not found" /tmp/codex-plus-plus-ldd.log
-          # 统一成 CodexPlusPlus-<版本>-linux-amd64.deb：SHA256SUMS 按 CodexPlusPlus-* 收录，应用内更新按 .deb + amd64 识别。
+          test -x /usr/bin/codex-max
+          dpkg -V codex-max
+          ldd /usr/bin/codex-max | tee /tmp/codex-max-ldd.log
+          ! grep -q "not found" /tmp/codex-max-ldd.log
+          # 统一成 codex-max-<版本>-linux-amd64.deb：SHA256SUMS 按 codex-max-* 收录，应用内更新按 .deb + amd64 识别。
           mkdir -p dist/release
-          cp "$deb_file" "dist/release/CodexPlusPlus-${version}-linux-amd64.deb"
+          cp "$deb_file" "dist/release/codex-max-${version}-linux-amd64.deb"
 
       - name: Upload Linux DEB
         shell: bash
@@ -595,9 +595,9 @@ jobs:
           version="${RELEASE_VERSION#[vV]}"
           pkg_file="$(find dist/linux -maxdepth 1 -name '*.pkg.tar.zst' -print -quit)"
           test -n "$pkg_file"
-          # 统一成 CodexPlusPlus-<版本>-linux-<arch>.pkg.tar.zst：SHA256SUMS 按 CodexPlusPlus-* 收录。
+          # 统一成 codex-max-<版本>-linux-<arch>.pkg.tar.zst：SHA256SUMS 按 codex-max-* 收录。
           mkdir -p dist/release
-          cp "$pkg_file" "dist/release/CodexPlusPlus-${version}-linux-x86_64.pkg.tar.zst"
+          cp "$pkg_file" "dist/release/codex-max-${version}-linux-x86_64.pkg.tar.zst"
           ls -l dist/release
 
       - name: Install and verify package
@@ -608,10 +608,10 @@ jobs:
           pkg_file="$(find dist/linux -maxdepth 1 -name '*.pkg.tar.zst' -print -quit)"
           test -n "$pkg_file"
           pacman -U --noconfirm "$pkg_file"
-          test -x /usr/bin/codex-plus-plus
-          test -f /usr/lib/codex-plus-plus/dist/index.html
-          ldd /usr/bin/codex-plus-plus | tee /tmp/codex-plus-plus-ldd.log
-          ! grep -q "not found" /tmp/codex-plus-plus-ldd.log
+          test -x /usr/bin/codex-max
+          test -f /usr/lib/codex-max/dist/index.html
+          ldd /usr/bin/codex-max | tee /tmp/codex-max-ldd.log
+          ! grep -q "not found" /tmp/codex-max-ldd.log
 
       - name: Upload pacman package
         shell: bash
@@ -643,8 +643,8 @@ jobs:
         run: |
           set -euo pipefail
           # 按 Release 上现有的全部安装包重算，单平台补跑后也是完整清单。
-          gh release download "$TAG" --repo "$REPO" --pattern 'CodexPlusPlus-*' --dir assets --clobber
-          (cd assets && sha256sum CodexPlusPlus-* | sort -k2 > ../SHA256SUMS.txt)
+          gh release download "$TAG" --repo "$REPO" --pattern 'codex-max-*' --dir assets --clobber
+          (cd assets && sha256sum codex-max-* | sort -k2 > ../SHA256SUMS.txt)
           cat SHA256SUMS.txt
           gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$REPO"
 
@@ -664,9 +664,9 @@ jobs:
           const tag = release.tagName || process.env.TAG;
           const version = tag.replace(/^v/i, "");
           const required = [
-            "CodexPlusPlus-" + version + "-windows-x64-setup.exe",
-            "CodexPlusPlus-" + version + "-windows-x64.zip",
-            "CodexPlusPlus-" + version + "-macos-universal.dmg"
+            "codex-max-" + version + "-windows-x64-setup.exe",
+            "codex-max-" + version + "-windows-x64.zip",
+            "codex-max-" + version + "-macos-universal.dmg"
           ];
           for (const name of required) {
             if (!(release.assets || []).some((asset) => asset.name === name && asset.size > 0)) {

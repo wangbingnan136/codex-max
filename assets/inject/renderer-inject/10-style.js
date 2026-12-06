@@ -411,7 +411,7 @@
       .codex-plus-service-status[data-tone="error"] { color: var(--codex-plus-danger, #dc2626); }
 
       /*
-       * 新版导航图标栏里的 Codex++ / 任务面板入口：原生按钮只放图标，
+       * 新版导航图标栏里的 codex-max / 任务面板入口：原生按钮只放图标，
        * 这里对齐它的尺寸。
        *
        * 用 [data-codex-plus-rail] 而不是逐个列 id——早先按 id 写，加第三个入口时
@@ -1038,7 +1038,7 @@
       .codex-plus-backend-label[data-status="failed"] { color: var(--codex-plus-danger); }
       .codex-plus-backend-label[data-status="degraded"] { color: var(--codex-plus-warning); }
 
-      /* Codex++ 设置主页：对齐原生设置页，保持其它页面与弹窗的布局独立。 */
+      /* codex-max 设置主页：对齐原生设置页，保持其它页面与弹窗的布局独立。 */
       .${codexPlusPageClass} .codex-plus-modal-content[data-codex-plus-active-tab="home"] {
         background: var(--codex-plus-settings-page-bg, var(--codex-plus-bg-primary)) !important;
       }

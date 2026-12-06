@@ -52,7 +52,7 @@ async function cdpEval(expression) {
   return value;
 }
 
-/** 让桌面打开会话：正式实现由 Codex++ 的注入脚本发同一条页面消息。 */
+/** 让桌面打开会话：正式实现由 codex-max 的注入脚本发同一条页面消息。 */
 const openInDesktop = (threadId) =>
   cdpEval(`window.dispatchEvent(new MessageEvent("message", { data: { type: "navigate-to-route", path: "/local/${threadId}" } })); document.title`);
 

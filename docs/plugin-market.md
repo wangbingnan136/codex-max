@@ -67,9 +67,9 @@ Codex 26.1117 的插件请求只走 MessagePort RPC（capnweb 帧 `["push", ["pi
 
 ## 代码与维护
 
-- `crates/codex-plus-core/src/plugin_market.rs`：索引、分包下载、安装和原生协议适配。
+- `crates/codex-max-core/src/plugin_market.rs`：索引、分包下载、安装和原生协议适配。
 - `assets/inject/renderer-inject/62-plugin-market-adapter.js`：原生页面请求拦截与响应合并。
-- `apps/codex-plus-manager/src/PluginMarketScreen.tsx`：管理页面。
+- `apps/codex-max-manager/src/PluginMarketScreen.tsx`：管理页面。
 - `scripts/build-plugin-market-index.mjs`：从缓存仓库的已提交文件生成轻量索引。
 
 索引生成示例：
@@ -85,16 +85,16 @@ node scripts/build-plugin-market-index.mjs /path/to/CodexPlusPlusFullPluginCache
 ## 验证
 
 ```sh
-cargo test -p codex-plus-core plugin_market::tests --lib
+cargo test -p codex-max-core plugin_market::tests --lib
 node --test assets/inject/plugin-market-adapter.test.cjs
-node --test apps/codex-plus-manager/src/plugin-market-model.test.ts
+node --test apps/codex-max-manager/src/plugin-market-model.test.ts
 node scripts/assemble-renderer-inject.mjs --check
 ```
 
 显式联网测试在临时 Codex home 中安装两个样本，不修改用户的 Codex 配置，也不调用原生授权流程：
 
 ```sh
-cargo test -p codex-plus-core --test all plugin_market_live:: -- --ignored --nocapture
+cargo test -p codex-max-core --test all plugin_market_live:: -- --ignored --nocapture
 ```
 
 2026-10-08 验证：公开和完整索引读取成功，分别安装 Google Drive 和 Life Sciences Databases；原生 `skills/list` 加载 49 个 Skills、0 个错误。原生客户端、两类消息协议、超时恢复、远程主机隔离和插件身份去重复均有行为测试。当前运行的旧版本需要重新构建管理工具和启动器后重启，才能加载新增后端和注入代码。

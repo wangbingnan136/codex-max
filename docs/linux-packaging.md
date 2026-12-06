@@ -30,26 +30,26 @@ sudo apt-get install -y build-essential curl git pkg-config libssl-dev \
   libsqlite3-dev libdbus-1-dev libglib2.0-dev libgtk-3-dev \
   libayatana-appindicator3-dev libjavascriptcoregtk-4.1-dev \
   libwebkit2gtk-4.1-dev libsoup-3.0-dev libz3-dev
-cd apps/codex-plus-manager
+cd apps/codex-max-manager
 npm ci
 npm run vite:build
 cd ../..
-cargo build --release -p codex-plus-manager
+cargo build --release -p codex-max-manager
 bash scripts/installer/linux/build-deb.sh --package-only
 ```
 
 The script reads the default version from
-`apps/codex-plus-manager/package.json` using its absolute path, independent
+`apps/codex-max-manager/package.json` using its absolute path, independent
 of the calling directory. To supply a release version explicitly, pass it
 after `--package-only`.
 
 ```bash
-sudo apt install ./dist/linux/codex-plus-plus_*.deb
-dpkg -V codex-plus-plus
-ldd /usr/bin/codex-plus-plus
+sudo apt install ./dist/linux/codex-max_*.deb
+dpkg -V codex-max
+ldd /usr/bin/codex-max
 ```
 
-The package contains exactly one executable, `/usr/bin/codex-plus-plus`.
+The package contains exactly one executable, `/usr/bin/codex-max`.
 The PR build workflow verifies Linux release compilation and `.deb` package generation via the `linux-deb` job in `.github/workflows/pr-build.yml`; the `linux-pacman` job there verifies the Arch package when the workflow is dispatched manually.
 
 The CI build and package installation check is not a substitute for a manual GUI launch
@@ -67,30 +67,30 @@ bash scripts/installer/linux/build-pacman.sh --deps-only
 # 构建前端 + release 二进制，并用 makepkg 打包
 bash scripts/installer/linux/build-pacman.sh [VERSION] [--epoch N] [--pkgrel N]
 
-# 只打包：复用已有的前端产物和 target/release/codex-plus-plus
+# 只打包：复用已有的前端产物和 target/release/codex-max
 bash scripts/installer/linux/build-pacman.sh --package-only
 ```
 
-The output is `dist/linux/codex-plus-plus-<epoch>:<pkgver>-<pkgrel>-<arch>.pkg.tar.zst` (default `epoch=1`, `pkgrel=1`, matching or superseding the outdated AUR `1:1.2.47-2` package under `vercmp` so `yay`/`paru` will not downgrade it):
+The output is `dist/linux/codex-max-<epoch>:<pkgver>-<pkgrel>-<arch>.pkg.tar.zst` (default `epoch=1`, `pkgrel=1`, matching or superseding the outdated AUR `1:1.2.47-2` package under `vercmp` so `yay`/`paru` will not downgrade it):
 
 ```bash
-sudo pacman -U dist/linux/codex-plus-plus-*.pkg.tar.zst
-pacman -Q codex-plus-plus
-pacman -Rns codex-plus-plus
+sudo pacman -U dist/linux/codex-max-*.pkg.tar.zst
+pacman -Q codex-max
+pacman -Rns codex-max
 ```
 
 Like the `.deb` script, it reads the default version from
-`apps/codex-plus-manager/package.json` using its absolute path (so the calling
+`apps/codex-max-manager/package.json` using its absolute path (so the calling
 directory does not matter) and accepts an explicitly supplied version. Arch's
 `pkgver` may not contain `-`, `:`, `/` or whitespace, so a version such as
 `2.9.0-beta.1` is packaged as `2.9.0_beta.1` and the script warns about the rewrite.
 `--epoch N` overrides the package epoch (default `1`) and `--pkgrel N` overrides the package revision (default `1`).
 
-The package ships the same layout as the `.deb`: `/usr/bin/codex-plus-plus`, the
-frontend build under `/usr/lib/codex-plus-plus/dist`, the desktop entry
-`/usr/share/applications/codex-plus-plus.desktop`, a 512x512 hicolor icon, the
-license under `/usr/share/licenses/codex-plus-plus/`, and README/CHANGELOG under
-`/usr/share/doc/codex-plus-plus/`. Runtime dependencies are written into `.PKGINFO`
+The package ships the same layout as the `.deb`: `/usr/bin/codex-max`, the
+frontend build under `/usr/lib/codex-max/dist`, the desktop entry
+`/usr/share/applications/codex-max.desktop`, a 512x512 hicolor icon, the
+license under `/usr/share/licenses/codex-max/`, and README/CHANGELOG under
+`/usr/share/doc/codex-max/`. Runtime dependencies are written into `.PKGINFO`
 (`webkit2gtk-4.1`, `gtk3`, `libsoup3`, `openssl`, `sqlite`, `dbus`, `alsa-lib`,
 `libayatana-appindicator`, `gcc-libs`); Arch has no separate `javascriptcoregtk`
 package because JSCore comes with `webkit2gtk-4.1`, and `z3` is not a build
@@ -104,7 +104,7 @@ install the package itself; installation stays an explicit `pacman -U` step.
 The `linux-pacman` jobs build the package in an official `archlinux:latest` container
 (the same `build-pacman.sh` as local builds, run as a non-root user because `makepkg`
 refuses root, with Rust dependency caching and a 45-minute timeout) and publish
-`CodexPlusPlus-<version>-linux-x86_64.pkg.tar.zst` to the Release in `release-assets.yml`.
+`codex-max-<version>-linux-x86_64.pkg.tar.zst` to the Release in `release-assets.yml`.
 Pull requests and pushes to `main` do not build it; manually dispatching `pr-build.yml`
 does and uploads it as a build artifact. Like the `.deb`, a failed pacman build does not
 block a Release: rerun the missing platform with

@@ -1,53 +1,51 @@
-# codex-max
+<div align="center">
+  <img src="assets/images/codex-max.png" width="80" height="80" alt="codex-max">
+  <h1>codex-max</h1>
+  <p>在 Codex 桌面端看用量、调用插件、整理会话，在配套管理器里照看 SSH 主机。</p>
+  <p><strong>简体中文</strong> · <a href="README_EN.md">English</a> · <a href="CHANGELOG.md">v0.0.1 更新说明</a> · <a href="site/index.html">宣传页源码</a></p>
+</div>
 
-给 OpenAI Codex 桌面应用用的精简增强器：一个小管理器窗口 + 注入到 Codex 里的少量增强。
+## 第一次打开
 
-由 [Codex++](https://github.com/BigPizzaV3/CodexPlusPlus)（AGPL-3.0）精简而来。供应商、模型和登录都不归这里管：
-codex-max 不写 `~/.codex/config.toml` 和 `auth.json`，Codex 用你自己（例如 magpie）配好的配置。
+1. 先安装官方 Codex 桌面端，用自己的账号或现有模型配置完成一次对话。
+2. 有仓库访问权限的成员可在首版发布后，从 [GitHub Releases](https://github.com/wangbingnan136/codex-max/releases) 选择对应系统的附件。macOS 使用通用 DMG，把 codex-max 拖入「应用程序」。Windows 选择与处理器架构匹配的安装程序。Linux 软件包要求见 [Linux 安装说明](docs/linux-packaging.md)。
+3. 打开 codex-max，在管理器中点「启动 Codex」。如果官方客户端已经单独运行，先等当前任务结束，再点「重启并挂载」。
+4. 回到 Codex。想看用量，先在 codex-max 设置的拓展权限中允许「本机用量历史」，再点左侧「用量统计」。想用插件，在右侧新标签页点「插件」，选中技能后可以先检查草稿，再发送。
 
-## 保留的功能
+## 能用它做什么
 
-管理器窗口：
+| 想做的事 | 入口与结果 |
+| --- | --- |
+| 知道 Token 花在哪 | 用量统计按日期、供应商和模型列出输入、输出与缓存。金额按可编辑单价估算，页面显示有多少 Token 有价格可算。[统计口径](docs/usage-and-plugin-panels.md) |
+| 用上已安装的插件 | 右侧插件面板支持搜索、检查技能和添加草稿，保留输入框里已有的内容。[插件侧栏](docs/usage-and-plugin-panels.md#插件侧栏) |
+| 留下有用的会话 | 导出 Markdown、保存旁支，或回到先前轮次继续。长会话可分批补载历史。[轮次回退](docs/turn-rewind.md) · [历史补载](docs/history-turn-recovery.md) |
+| 照看远程机器 | 管理器里查看 SSH 主机的 GPU、内存和磁盘，选择本机 Skill 同步到远端。开启连接守护后，同一主机连续三次连接失败会暂停自动重连。[恢复连接](docs/ssh-connection-guard.md) |
+| 调整工作区 | 在内置拓展里设置配色、壁纸、内存守护、缓存热度和后续建议。管理器还提供日志、诊断和启动急救。 |
 
-- 启动 / 停止 / 重启并挂载 Codex，开机自启、自动接管官方 Codex、额外启动参数
-- 启动急救：增强总开关、本地拓展总开关、下次启动跳过拓展
-- 万物皆拓展：精选、社区、本地、我发布的、发布到 GitHub、在对话里造拓展（MCP）
-- Codex 插件：浏览、安装、更新官方插件目录
-- 微信连接、远程控制（含钉钉 / 飞书通知）
-- 设置：通用、配置文件导入导出、版本与更新、日志与诊断、关于、Codex 设置、缓存清理、Agent 协作
-- 服务器：Codex 保存的 SSH 主机的在线状态、GPU、内存、磁盘；单向同步 Skill；删除不再用的服务器（文件进废纸篓）
-- ⌘K 命令面板
+如果此前装过版本号为 2.9.7 的本地开发构建，首次切到 0.0.1 需手动安装。私有仓库的附件需要 GitHub 访问权限，应用内更新器使用匿名请求，请登录 GitHub 后手动下载。
 
-Codex 里面：
+## 从源码运行检查
 
-- codex-max 设置页、任务面板
-- [用量统计与插件侧栏](docs/usage-and-plugin-panels.md)：查看 Token 趋势、缓存、请求与单价估算；在右侧查看并使用官方、自定义已安装插件
-- 会话：删除与撤销、Markdown 导出、会话行按钮、轮次回退、旁支保存、历史轮次补载与会话索引修复、
-  切换对话保留位置、对话居中宽度、会话 ID 角标、模型繁忙自动重试、启动画面卡死自救、微信会话同步
-- 随附拓展：用量状态栏（含缓存热度与趁热压缩）、内存守护、后续建议、配色主题
-- [SSH 连接守护](docs/ssh-connection-guard.md)：同一远程主机连续 3 次连接失败后暂停自动连接，可在原生 SSH 设置中手动恢复
-- `window.codexPlus` 拓展接口，见 [EXTENSIONS.md](EXTENSIONS.md)
+需要 Node.js 22.13+、npm、支持 Rust 2024 edition 的稳定工具链，以及本机的 Tauri 系统构建依赖。以下命令从仓库根目录运行。
 
-## 开发
-
-```bash
-cd apps/codex-max-manager
-npm ci
-npm run vite:build
-cd ../..
-cargo build --release -p codex-max-manager
-node scripts/relaunch-local.mjs   # 构建、替换 dist/local-build/codex-max.app 并启动
+```sh
+npm ci --prefix apps/codex-max-manager
+npm run check --prefix apps/codex-max-manager
+npm test --prefix apps/codex-max-manager
+npm run vite:build --prefix apps/codex-max-manager
+node scripts/assemble-renderer-inject.mjs --check
+node scripts/release-meta.mjs check v0.0.1
+cargo test --locked --workspace --exclude codex-max-data
+cargo test --locked -p codex-max-data -- --test-threads=1
+cargo build --locked --release -p codex-max-manager
 ```
 
-测试：
+本地预览宣传页，直接打开 `site/index.html`，或在仓库根目录运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory site`。本地拓展 API 见 [EXTENSIONS.md](EXTENSIONS.md)。
 
-```bash
-cd apps/codex-max-manager && npx tsc --noEmit -p tsconfig.json && npm test
-cargo test --workspace
-```
+## 来源与致谢
 
-改了 `assets/inject/renderer-inject/*.js` 分片后，运行 `node scripts/assemble-renderer-inject.mjs` 重新生成注入产物。
+感谢 **Codex++**。codex-max 从它的桌面管理器、启动挂载和拓展系统精简而来，沿用 AGPL-3.0-only 许可。[Codex++ 源项目](https://github.com/BigPizzaV3/CodexPlusPlus)
 
-## 许可
+感谢 **agy-max**。内存守护、缓存热度、后续建议、配色主题、服务器面板和 Skill 同步沿用了它的工作，也参考了它组织项目首页的方式。[agy-max 源项目](https://github.com/wangbingnan136/agy-max)
 
-AGPL-3.0-only，见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+codex-max 是独立维护的社区项目。许可和第三方声明见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

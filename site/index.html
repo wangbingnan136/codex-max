@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="codex-max 是 OpenAI Codex 桌面应用的社区增强器，提供本机用量统计、会话操作、SSH 服务器管理和右侧插件栏。">
+  <title>codex-max · Codex 桌面增强器</title>
+  <link rel="icon" href="images/codex-max.png" type="image/png">
+  <link rel="alternate" hreflang="en" href="en.html">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="index.html" aria-label="codex-max 首页">
+        <img src="images/codex-max.png" width="34" height="34" alt="">
+        codex-max
+      </a>
+      <nav class="main-nav" aria-label="页面导航">
+        <a href="#features">功能</a>
+        <a href="#install">安装</a>
+        <a href="#credits">致谢</a>
+      </nav>
+      <div class="header-actions">
+        <a class="language" href="en.html" hreflang="en" lang="en">English</a>
+        <a class="header-download" href="#install">首版说明</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap hero-inner">
+        <div class="hero-copy">
+          <h1 id="hero-title"><span>Codex 桌面端</span><span>用起来更顺手</span></h1>
+          <p class="hero-lead">在对话旁查 Token 用量，把已安装的技能加进草稿；打开管理器，就能查看 SSH 主机资源。</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#install">了解首版 <span aria-hidden="true">↗</span></a>
+            <a class="button button-secondary" href="#features">浏览功能</a>
+          </div>
+          <p class="requirement">v0.0.1 发布候选 · 适用于 OpenAI Codex 桌面端</p>
+        </div>
+        <div class="app-art" aria-hidden="true">
+          <img src="images/codex-max.png" width="300" height="300" alt="">
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap features" id="features" aria-labelledby="features-title">
+      <h2 id="features-title">主要功能</h2>
+      <div class="feature-grid">
+        <article>
+          <h3>用量统计</h3>
+          <p>允许读取本机用量历史后，可在 Codex 里查看 Token 用量、缓存命中和近期请求，并按模型单价估算费用。</p>
+        </article>
+        <article>
+          <h3>会话操作</h3>
+          <p>把会话导出为 Markdown，回退到之前的轮次，另存旁支，或撤销误删的会话。</p>
+        </article>
+        <article>
+          <h3>SSH 服务器</h3>
+          <p>在管理器查看 Codex 已保存主机的在线状态、GPU、内存和磁盘，将本机 Skill 单向同步到远端。</p>
+        </article>
+        <article>
+          <h3>右侧插件栏</h3>
+          <p>在 Codex 右侧栏浏览已安装的插件与技能，点一下就能把引用放进聊天草稿，由你发送。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="wrap install" id="install" aria-labelledby="install-title">
+      <div class="install-inner">
+        <div>
+          <h2 id="install-title">如何获取首版</h2>
+          <p>有仓库访问权限的用户可在发布后下载适合系统的安装包。打开 codex-max 管理器，用它启动 Codex 并加载增强。Codex 继续使用你已有的登录、模型和供应商配置。</p>
+        </div>
+        <a class="button button-primary" href="https://github.com/wangbingnan136/codex-max/releases">成员发布页 <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" id="credits">
+    <div class="wrap footer-inner">
+      <p><strong>开源致谢</strong>　基于 <a href="https://github.com/BigPizzaV3/CodexPlusPlus">Codex++</a>。感谢 <a href="https://github.com/wangbingnan136/agy-max">wangbingnan136/agy-max</a> 的拓展和页面设计。</p>
+      <a href="https://github.com/wangbingnan136/codex-max">私有仓库 · AGPL-3.0</a>
+    </div>
+  </footer>
+</body>
+</html>

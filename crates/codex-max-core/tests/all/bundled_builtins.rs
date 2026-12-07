@@ -57,7 +57,9 @@ fn file_format_is_only_accepted_on_string_fields() {
 
 // ---- 用量状态栏：也从内置拓展改成了官方拓展包 ----
 
-use codex_max_core::bundled_extensions::{USAGE_STATUSLINE_KEY, usage_statusline_files};
+use codex_max_core::bundled_extensions::{
+    COLOR_THEMES_KEY, MEMORY_GUARD_KEY, REPLY_SUGGESTIONS_KEY, USAGE_STATUSLINE_KEY, usage_statusline_files,
+};
 
 #[test]
 fn status_bar_packages_are_valid_and_only_use_public_interfaces() {
@@ -154,4 +156,25 @@ fn replacing_a_retired_builtin_id_makes_the_bundled_package_yield() {
     let bundled = script(&manager, USAGE_STATUSLINE_KEY);
     assert_eq!(bundled["enabled"], true);
     assert!(bundled["replacedBy"].is_null());
+}
+
+#[test]
+fn new_bundled_packages_are_valid_and_enabled_once_by_default() {
+    let temp = tempfile::tempdir().unwrap();
+    let manager = ready(temp.path());
+    for key in [MEMORY_GUARD_KEY, REPLY_SUGGESTIONS_KEY, COLOR_THEMES_KEY] {
+        let item = script(&manager, key);
+        assert_eq!(item["error"], "", "{item}");
+        assert_eq!(item["source"], "bundled");
+    }
+
+    manager.migrate_bundled_builtins(&BackendSettings::default()).unwrap();
+    for key in [MEMORY_GUARD_KEY, REPLY_SUGGESTIONS_KEY, COLOR_THEMES_KEY] {
+        assert_eq!(script(&manager, key)["enabled"], true, "{key}");
+    }
+
+    // 迁移只做一次：用户手动停用后，下一次启动不会被改回来。
+    manager.set_script_enabled(COLOR_THEMES_KEY, false).unwrap();
+    manager.migrate_bundled_builtins(&BackendSettings::default()).unwrap();
+    assert_eq!(script(&manager, COLOR_THEMES_KEY)["enabled"], false);
 }

@@ -6,6 +6,7 @@ pub mod install;
 mod lightweight;
 mod remote_control_commands;
 mod runtime_health;
+mod server_commands;
 mod shutdown_watchdog;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -248,6 +249,10 @@ pub fn run() {
             commands::clear_logs,
             commands::scan_agent_cache,
             commands::clean_agent_cache,
+            server_commands::load_server_panel,
+            server_commands::set_server_hidden,
+            server_commands::compare_server_skills,
+            server_commands::sync_server_skills,
             commands::copy_diagnostics,
             commands::export_settings,
             commands::preview_import_settings,

@@ -153,6 +153,9 @@ pub struct BackendSettings {
     /// UI 顶栏当前聚焦的工具。只影响管理器的展示，不影响 Codex 的启动配置。
     #[serde(rename = "activeTool", default)]
     pub active_tool: ToolId,
+    /// 「服务器」页里被隐藏的 SSH 主机（按 Codex 的 hostId 记录）。只是展示偏好。
+    #[serde(rename = "hiddenServers", default)]
+    pub hidden_servers: Vec<String>,
 }
 
 impl Default for BackendSettings {
@@ -199,6 +202,7 @@ impl Default for BackendSettings {
             weixin_connect_default_mode: default_weixin_connect_mode(),
             weixin_connect_push_to_weixin: false,
             active_tool: ToolId::Codex,
+            hidden_servers: Vec::new(),
         }
     }
 }

@@ -1,11 +1,19 @@
   // 用量状态栏拓展的入口：拓展启用时开始观察输入框、轮询本会话的 token 事件，停用 / 热重载时摘掉状态栏。
   // 状态栏放进公开插槽 composer.below 给的容器；取数走清单里声明的 /thread-usage-live 与 /request-log/recent。
-  // 解码速度来自请求日志；缓存和上下文仍来自 rollout 尾部。
-  // 算好的读数作为服务 codexpp.usage 提供：cached(threadId?) → { speed, decodeSpeed, outputThroughput, cache, context, stale, modelContextWindow } | null。
-  codexPlus.extension((ctx) => {
+  // 解码速度来自请求日志；缓存和上下文仍来自 rollout 尾部。缓存热度与「趁热压缩」用 rollout 的最后请求时间，
+  // 压缩经内置的 sessions 服务（app-server 的 thread/compact/start）。
+  // 算好的读数作为服务 codexpp.usage 提供：cached(threadId?) → { speed, decodeSpeed, outputThroughput, cache, context, stale, modelContextWindow, lastRequestAt, contextTokens } | null。
+  codexPlus.extension({ inject: ["sessions"], apply: (ctx) => {
     codexPlusUsageHost.call = (route, payload) => ctx.call(route, payload);
     codexPlusUsageHost.diagnose = (event, detail) => ctx.call("/diagnostics/log", { event, detail: detail || {} }).catch(() => {});
     codexPlusUsageHost.legacySessionId = () => codexPlus.currentSession().id;
+    codexPlusUsageHost.cacheTtlMinutes = () => {
+      const value = Number(ctx.config?.cacheTtlMinutes);
+      return Number.isFinite(value) && value > 0 ? value : 15;
+    };
+    codexPlusUsageHost.ask = (question) => ctx.ask(question);
+    codexPlusUsageHost.compact = (threadId) => ctx.sessions.compact(threadId);
+    codexPlusUsageHost.toast = (message, options) => ctx.toast(message, options);
 
     ctx.registerSlot({
       slot: "composer.below",
@@ -41,4 +49,4 @@
     ctx.provide("codexpp.usage", Object.freeze({
       cached: (threadId) => codexPlusUsageSnapshot(codexPlusUsageState.cache.get(String(threadId || codexPlus.currentSessionId()))),
     }));
-  });
+  }, });

@@ -1,0 +1,72 @@
+// 内存守护：胶囊变色的阈值与「持续 30 秒」判定。
+// 进程采样与分组在 Rust 的 memory.rs 里测；这里只守页面侧的状态机。
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import ts from "typescript";
+
+const packageDir = path.resolve(import.meta.dirname, "../../../assets/extensions/memory-guard");
+const source = readFileSync(path.join(packageDir, "guard.js"), "utf8");
+const shard = ts.createSourceFile("guard.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+
+function declaration(name: string): string {
+  for (const statement of shard.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return statement.getText(shard);
+    if (ts.isVariableStatement(statement)) {
+      const hit = statement.declarationList.declarations.some(
+        (item) => ts.isIdentifier(item.name) && item.name.text === name,
+      );
+      if (hit) return statement.getText(shard);
+    }
+  }
+  assert.fail(`分片里找不到 ${name}`);
+}
+
+type Level = "ok" | "warn" | "danger";
+type Config = {
+  cpuYellowPercent?: number;
+  cpuRedPercent?: number;
+  memoryYellowMb?: number;
+  memoryRedMb?: number;
+  sustainSeconds?: number;
+};
+
+const sandboxSource = [
+  declaration("codexPlusMemoryState"),
+  declaration("codexPlusMemoryConfigNumber"),
+  declaration("codexPlusMemoryLevel"),
+  "return { level: codexPlusMemoryLevel };",
+].join("\n");
+
+function sandbox(config: Config) {
+  return new Function("codexPlusMemoryHost", sandboxSource)({ config: () => config }) as {
+    level: (sample: unknown, now: number) => Level;
+  };
+}
+
+function sample(cpu: number, memoryMb: number) {
+  return { status: "ok", pageCpuPercent: cpu, memoryBytes: memoryMb * 1024 * 1024 };
+}
+
+test("CPU 要连续超阈值满 30 秒才变黄 / 变红，掉下来重新计时", () => {
+  const ui = sandbox({});
+  const now = 1_000;
+  assert.equal(ui.level(sample(60, 100), now), "ok", "第一次超阈值只开始计时");
+  assert.equal(ui.level(sample(60, 100), now + 29_000), "ok", "未满 30 秒不变色");
+  assert.equal(ui.level(sample(60, 100), now + 30_000), "warn");
+  assert.equal(ui.level(sample(90, 100), now + 31_000), "warn", "红色阈值刚开始计时");
+  assert.equal(ui.level(sample(90, 100), now + 61_000), "danger");
+  assert.equal(ui.level(sample(10, 100), now + 62_000), "ok", "CPU 掉下来后不再保持黄色");
+  assert.equal(ui.level(sample(60, 100), now + 63_000), "ok", "重新从 0 计时");
+});
+
+test("内存阈值即时生效，不需要持续；CPU 与内存任一满足就取更高等级", () => {
+  const ui = sandbox({});
+  assert.equal(ui.level(sample(0, 2048), 0), "warn");
+  assert.equal(ui.level(sample(0, 4096), 0), "danger");
+  assert.equal(ui.level(sample(0, 1024), 0), "ok");
+  assert.equal(ui.level({ status: "failed" }, 0), "ok", "没有采样时按普通色显示");
+  const custom = sandbox({ cpuYellowPercent: 10, memoryYellowMb: 100 });
+  assert.equal(custom.level(sample(0, 100), 0), "warn", "阈值来自拓展配置");
+});

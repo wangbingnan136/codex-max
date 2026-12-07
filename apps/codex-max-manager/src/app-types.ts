@@ -99,6 +99,8 @@ export type BackendSettings = {
   weixinConnectPushToWeixin: boolean;
   /** 侧栏当前聚焦的工具。只影响管理器的展示，不影响 Codex 的启动配置。 */
   activeTool?: string;
+  /** 「服务器」页里隐藏的 SSH 主机（Codex hostId）；只是展示偏好。 */
+  hiddenServers?: string[];
 };
 
 export type ToolEntry = {

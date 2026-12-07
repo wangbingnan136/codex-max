@@ -109,6 +109,10 @@ pub trait BridgeRuntimeService: Send + Sync {
     async fn cdp_evaluate(&self, _payload: Value) -> anyhow::Result<Value> {
         anyhow::bail!("CDP evaluate is unavailable")
     }
+    /// 让 Codex 页面 garbage-collect 并返回回收量。默认关闭。
+    async fn memory_reclaim(&self) -> anyhow::Result<Value> {
+        anyhow::bail!("内存回收暂不可用")
+    }
     /// 按需开启 app-server 客户端捕获（拓展的 codex/request 中间件需要）。默认不可用。
     async fn request_app_server_client_capture(&self) -> anyhow::Result<Value> {
         anyhow::bail!("app-server client capture is unavailable")
@@ -311,6 +315,12 @@ pub async fn handle_bridge_request(
         },
         "/cdp/targets" => ctx.runtime.cdp_targets().await,
         "/cdp/evaluate" => ctx.runtime.cdp_evaluate(payload.clone()).await,
+        // 内存守护：进程采样只读本机 ps；回收只让页面做一次 JS GC，不结束进程。
+        "/memory/stats" => tokio::task::spawn_blocking(crate::memory::stats)
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(std::convert::identity),
+        "/memory/reclaim" => ctx.runtime.memory_reclaim().await,
         // 系统鼠标位置：拓展写「桌宠跟随鼠标」这类功能用（页面里拿不到窗口外的鼠标）。只读。
         "/system/cursor-position" => crate::launcher::cursor_position()
             .map(|(x, y)| json!({ "status": "ok", "x": x, "y": y })),
@@ -653,6 +663,10 @@ impl BridgeRuntimeService for CoreRuntimeService {
 
     async fn cdp_evaluate(&self, payload: Value) -> anyhow::Result<Value> {
         evaluate_extension_cdp(self.debug_port, &payload).await
+    }
+
+    async fn memory_reclaim(&self) -> anyhow::Result<Value> {
+        crate::memory::reclaim(self.debug_port).await
     }
 
     async fn request_app_server_client_capture(&self) -> anyhow::Result<Value> {

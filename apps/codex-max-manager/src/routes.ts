@@ -6,6 +6,7 @@ import {
   FileCode2,
   Smartphone,
   ScanLine,
+  Server,
   Settings,
   Store,
   Trash2,
@@ -19,7 +20,7 @@ import { t } from "@/i18n";
 /** 左侧 Agent 切换栏的工具标识。后端 `list_tools` 返回同名字符串。 */
 export type ToolId = string;
 
-export type Route = "home" | "weixin" | "enhance" | "userScripts" | "pluginMarket" | "agentCache" | "agentCollaboration" | "remoteControl" | "settings" | "agentSettings" | "extension";
+export type Route = "home" | "weixin" | "enhance" | "userScripts" | "pluginMarket" | "agentCache" | "agentCollaboration" | "servers" | "remoteControl" | "settings" | "agentSettings" | "extension";
 /** 进来的路由可以是旧 id（见 route-aliases.ts），由 `navigate` 换成现在的页面。 */
 export type RouteTarget = Route | RouteAlias;
 export const isKnownRoute = (target: string): target is Route => routes.some((item) => item.id === target);
@@ -46,6 +47,8 @@ export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: 
   { id: "agentCache", get label() { return t("AI Agent 缓存清理"); }, icon: Trash2 },
   // 跨客户端协作属于应用级能力，各工具下共用同一组任务。
   { id: "agentCollaboration", get label() { return t("Agent 协作"); }, icon: GitBranch },
+  // 服务器面板：只读查看 Codex 保存的 SSH 主机状态，并把本机 Skill 同步过去。
+  { id: "servers", get label() { return t("服务器"); }, icon: Server },
   // 远程控制：在浏览器或手机上操控 Codex 的会话。和「微信连接」同是「在手机上用 Codex」，挂在侧栏 Codex 下面、紧跟微信连接。
   { id: "remoteControl", get label() { return t("远程控制"); }, icon: Smartphone, tool: "codex" },
   // 和侧栏底部齿轮同名；页面标题按选中的分类显示（通用、配置文件…）。
@@ -74,7 +77,7 @@ export const lastAgentRoute = new Map<string, Route>();
 /**
  * 与具体 Agent 无关的应用级页面：工具、关于、整体设置。打开它们时侧栏里没有 Agent 处于选中态。
  */
-export const globalNavigationRoutes: Route[] = ["home", "extension", "agentCollaboration", "agentCache", "settings"];
+export const globalNavigationRoutes: Route[] = ["home", "extension", "agentCollaboration", "agentCache", "servers", "settings"];
 /** 每个 Agent 在侧栏里的落脚页：点 Agent 名字先到这里。 */
 export const agentHomeRoute: Record<string, Route> = {
   codex: "userScripts",
@@ -84,7 +87,7 @@ export const visibleActiveTool = (_toolId: string | null | undefined) => "codex"
 export const agentEntryRoute = (toolId: ToolId) => agentTarget(agentRoutes(toolId), lastAgentRoute.get(toolId), agentHomeRoute[toolId] ?? "userScripts");
 
 /** 进入设置模式的路由：侧栏切成设置目录。 */
-export const settingsModeRoutes = new Set<Route>(["settings", "agentSettings", "agentCache", "agentCollaboration"]);
+export const settingsModeRoutes = new Set<Route>(["settings", "agentSettings", "agentCache", "agentCollaboration", "servers"]);
 export function routeTitle(route: Route) {
   return routes.find((item) => item.id === route)?.label ?? t("首页");
 }
@@ -99,6 +102,7 @@ export function routeSubtitle(route: Route) {
     pluginMarket: t("Codex 官方插件目录：检索插件，按需下载并安装到 Codex"),
     agentCache: t("扫描 Codex、Claude 与 codex-max 的已知缓存目录，由你选择清理项目。"),
     agentCollaboration: t("连接 Codex、DeepSeek Harness、Claude Code 与 Google Antigravity，派发任务并查看结果。"),
+    servers: t("查看 Codex 里的 SSH 服务器状态，并把本机 Skill 同步过去。"),
     remoteControl: t("在浏览器里查看和操控 Codex 桌面的会话：发消息、停止、审批命令、回答提问"),
     settings: t("主题、配置文件、版本更新与日志诊断，不随 Agent 变化"),
     agentSettings: t("当前 Agent 的专属设置"),

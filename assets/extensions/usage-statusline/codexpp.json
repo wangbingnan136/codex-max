@@ -1,10 +1,20 @@
 {
   "id": "usage-statusline",
   "name": "用量状态栏",
-  "version": "1.1.0",
-  "description": "在输入框下方显示解码速度、首 token 延迟、缓存命中率和上下文占用，并在已完成消息旁显示该轮最后一次模型调用的 token 用量。数据来自本机 Codex 会话与请求记录，不改变请求内容。",
+  "version": "1.2.0",
+  "description": "在输入框下方显示解码速度、首 token 延迟、缓存命中率、缓存热度和上下文占用，并在已完成消息旁显示该轮最后一次模型调用的 token 用量。上下文到 100k tokens 后可在缓存还热时一键压缩。数据来自本机 Codex 会话与请求记录，不改变请求内容。",
   "engines": { "codexpp": 1 },
   "renderer": ["statusline.js", "main.js"],
+  "config": {
+    "cacheTtlMinutes": {
+      "type": "number",
+      "title": "缓存 TTL（分钟）",
+      "description": "距上次请求多久后缓存算冷；低于 2/3 为热，超过 TTL 为已冷",
+      "default": 15,
+      "min": 1,
+      "max": 240
+    }
+  },
   "permissions": {
     "routes": ["/thread-usage-live", "/thread-usage-history", "/request-log/recent", "/diagnostics/log"]
   }

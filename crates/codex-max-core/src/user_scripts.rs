@@ -282,6 +282,14 @@ impl UserScriptManager {
     pub fn migrate_bundled_builtins(&self, settings: &crate::settings::BackendSettings) -> anyhow::Result<()> {
         let (config, enabled) = crate::bundled_extensions::usage_statusline_migration(settings);
         self.migrate_bundled(crate::bundled_extensions::USAGE_STATUSLINE_KEY, config, enabled)?;
+        // 新增的官方拓展包没有旧设置可迁移，默认开（配色主题默认选项不改颜色）；用户停用后不会被改回来。
+        for key in [
+            crate::bundled_extensions::MEMORY_GUARD_KEY,
+            crate::bundled_extensions::REPLY_SUGGESTIONS_KEY,
+            crate::bundled_extensions::COLOR_THEMES_KEY,
+        ] {
+            self.migrate_bundled(key, Map::new(), true)?;
+        }
         Ok(())
     }
 

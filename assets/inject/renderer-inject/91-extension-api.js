@@ -54,6 +54,9 @@
     "/request-log/recent",
     // 只读：当前会话最近的 token 事件（读 rollout 尾部，可秒级轮询），与内置用量状态栏同源。
     "/thread-usage-live",
+    // 内存守护：本机进程采样只读；回收只让 Codex 页面做一次 JS 垃圾回收，不结束进程。
+    "/memory/stats",
+    "/memory/reclaim",
     // 只读：codex-max 版本与连接状态。
     "/backend/status",
     // 只读：设置的公开子集（codex-max 与 Codex 版本、增强总开关），不含整份设置。

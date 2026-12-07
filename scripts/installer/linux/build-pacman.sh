@@ -183,6 +183,7 @@ package() {
         "\$pkgdir/usr/share/applications/codex-max.desktop"
 
     install -Dm644 "${REPO_DIR}/LICENSE" "\$pkgdir/usr/share/licenses/codex-max/LICENSE"
+    install -Dm644 "${REPO_DIR}/THIRD_PARTY_NOTICES.md" "\$pkgdir/usr/share/licenses/codex-max/THIRD_PARTY_NOTICES.md"
     install -Dm644 "${REPO_DIR}/README.md" "\$pkgdir/usr/share/doc/codex-max/README.md"
     install -Dm644 "${REPO_DIR}/CHANGELOG.md" "\$pkgdir/usr/share/doc/codex-max/CHANGELOG.md"
 }

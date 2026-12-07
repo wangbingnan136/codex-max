@@ -213,6 +213,8 @@ Section "Install"
     Abort
   main_binary_removed:
   File "${ROOT}\dist\windows\app\codex-max.exe"
+  File "${ROOT}\LICENSE"
+  File "${ROOT}\THIRD_PARTY_NOTICES.md"
 
   ; 只迁移确实存在的桌面入口，用户删掉的入口在升级时仍不补建（issue #2376）。
   StrCpy $HadDesktopEntry 0
@@ -280,6 +282,8 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\codex-max\codex-max 绠＄悊宸ュ叿.lnk"
   RMDir "$SMPROGRAMS\codex-max"
 
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
   Delete "$INSTDIR\codex-max.exe"
   Delete "$INSTDIR\codex-max-manager.exe"
   Delete "$INSTDIR\codex-max.exe.*.old"

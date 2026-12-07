@@ -158,7 +158,7 @@ EOF
     # ── 复制文档 ──
     cp "$REPO_DIR/README.md"      "$stage/share/doc/${PACKAGE_NAME}/"
     cp "$REPO_DIR/CHANGELOG.md"   "$stage/share/doc/${PACKAGE_NAME}/"
-    cp "$REPO_DIR/LICENSE"        "$stage/share/doc/${PACKAGE_NAME}/"
+    cp "$REPO_DIR/LICENSE" "$REPO_DIR/THIRD_PARTY_NOTICES.md" "$stage/share/doc/${PACKAGE_NAME}/"
 
     # ── control 文件 ──
     local installed_size
@@ -173,13 +173,9 @@ Maintainer: wangbingnan136 <wangbingnan136@users.noreply.github.com>
 Installed-Size: ${installed_size}
 Depends: libc6 (>= 2.34), libgcc-s1 (>= 4.2), libstdc++6 (>= 13), libdbus-1-3, libglib2.0-0t64, libgtk-3-0t64, libwebkit2gtk-4.1-0, libsoup-3.0-0, libjavascriptcoregtk-4.1-0, libssl3t64 (>= 3.0.0), libz3-4, libatspi2.0-0t64, libasound2t64
 Recommends: codex
-Description: codex-max configures and launches OpenAI Codex / ChatGPT desktop apps.
- It provides provider switching, protocol conversion, session management and UI enhancements
- via Chromium DevTools Protocol and a local helper service, without modifying the official
- app.asar or writing patches to the installation directory.
- .
- Includes one application, codex-max, for provider and model configuration,
- sessions, enhancements and launching the official desktop app from its window.
+Description: Desktop companion for OpenAI Codex
+ Review local token usage, add installed skills to a chat draft, and export
+ conversations. The companion manager can launch Codex and monitor SSH hosts.
 EOF
 
     # ── postinst 脚本 ──

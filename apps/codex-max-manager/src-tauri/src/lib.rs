@@ -251,6 +251,8 @@ pub fn run() {
             commands::clean_agent_cache,
             server_commands::load_server_panel,
             server_commands::set_server_hidden,
+            server_commands::preview_server_removal,
+            server_commands::delete_servers,
             server_commands::compare_server_skills,
             server_commands::sync_server_skills,
             commands::copy_diagnostics,

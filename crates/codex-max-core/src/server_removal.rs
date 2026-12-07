@@ -1,0 +1,1018 @@
+//! 删除服务器时清理本机痕迹：Codex 保存的连接、隧道 LaunchAgent、ssh 配置与密钥文件。
+//!
+//! 所有删除都先移到 `~/.Trash`，不做永久删除；Codex 正在运行时它会把全局状态从内存
+//! 写回，连接条目改为「下次启动前」再删（见 `apply_pending_server_removals`）。
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result, bail};
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::server_panel::RemoteConnection;
+
+const GLOBAL_STATE_FILE: &str = ".codex-global-state.json";
+const GLOBAL_STATE_BACKUP_PREFIX: &str = ".codex-global-state.json.backup-";
+const CONNECTIONS_KEY: &str = "codex-managed-remote-connections";
+const ANALYTICS_KEY: &str = "remote-connection-analytics-id-by-host-id";
+
+/// 别名会被用于文件匹配；不允许路径分隔、`..`、空白和开头的 `-`。
+pub fn validate_alias(alias: &str) -> Result<()> {
+    let alias = alias.trim();
+    if alias.is_empty() {
+        bail!("服务器别名为空");
+    }
+    if alias.contains(['/', '\\']) {
+        bail!("服务器别名不能包含路径分隔符：{alias}");
+    }
+    if alias.contains("..") || alias.starts_with('-') {
+        bail!("服务器别名不合法：{alias}");
+    }
+    if alias.chars().any(char::is_whitespace) || alias.chars().any(char::is_control) {
+        bail!("服务器别名不能包含空白或控制字符：{alias}");
+    }
+    Ok(())
+}
+
+/// `codex2autodl-<alias>-proxy-<port>.<ext>` → `(alias, port)`；别名按整段精确比较。
+pub fn parse_codex2autodl_artifact(name: &str) -> Option<(String, u16)> {
+    let rest = name.strip_prefix("codex2autodl-")?;
+    let (stem, extension) = rest.rsplit_once('.')?;
+    if extension.is_empty() {
+        return None;
+    }
+    let (alias, port) = stem.rsplit_once("-proxy-")?;
+    if alias.is_empty() || port.is_empty() || !port.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    Some((alias.to_string(), port.parse().ok()?))
+}
+
+fn directive(line: &str) -> Option<(&str, &str)> {
+    let trimmed = line.trim_end_matches(['\r', '\n']).trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return None;
+    }
+    trimmed.split_once(|character: char| character.is_whitespace())
+}
+
+fn block_start(line: &str) -> Option<&str> {
+    let (keyword, _) = directive(line)?;
+    (keyword.eq_ignore_ascii_case("host") || keyword.eq_ignore_ascii_case("match"))
+        .then_some(keyword)
+}
+
+fn host_tokens(line: &str) -> Option<Vec<String>> {
+    let (keyword, rest) = directive(line)?;
+    if !keyword.eq_ignore_ascii_case("host") {
+        return None;
+    }
+    Some(
+        rest.split_whitespace()
+            .filter(|token| !token.starts_with('#'))
+            .map(str::to_string)
+            .collect(),
+    )
+}
+
+fn directive_value(line: &str, keyword: &str) -> Option<String> {
+    let (line_keyword, rest) = directive(line)?;
+    if !line_keyword.eq_ignore_ascii_case(keyword) {
+        return None;
+    }
+    let value = rest.trim().trim_matches(['"', '\'']);
+    (!value.is_empty()).then(|| value.to_string())
+}
+
+fn rewrite_host_line(original: &str, tokens: &[&str]) -> String {
+    let ending = if original.ends_with("\r\n") {
+        "\r\n"
+    } else if original.ends_with('\n') {
+        "\n"
+    } else {
+        ""
+    };
+    let body = original.trim_end_matches('\n').trim_end_matches('\r');
+    let indent = &body[..body.len() - body.trim_start().len()];
+    format!("{indent}Host {}{ending}", tokens.join(" "))
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SshConfigRewrite {
+    pub updated: String,
+    pub removed_host_blocks: usize,
+    pub removed_host_tokens: usize,
+    /// 被整段删除的 Host 块里出现的 IdentityFile 值（原样，可能带 `~`）。
+    pub removed_identity_files: Vec<String>,
+}
+
+/// 删除所有 Host 行精确等于该别名的块；多主机行只摘掉别名本身。
+/// HostName / Port 等块内其它行随整块一起消失。
+pub fn remove_ssh_config_alias(contents: &str, alias: &str) -> SshConfigRewrite {
+    let lines: Vec<&str> = contents.split_inclusive('\n').collect();
+    let starts: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| block_start(line).map(|_| index))
+        .collect();
+    let mut removed = vec![false; lines.len()];
+    let mut replacements = std::collections::HashMap::new();
+    let mut removed_host_blocks = 0;
+    let mut removed_host_tokens = 0;
+    let mut removed_identity_files = Vec::new();
+    for (position, &start) in starts.iter().enumerate() {
+        let end = starts.get(position + 1).copied().unwrap_or(lines.len());
+        let Some(tokens) = host_tokens(lines[start]) else {
+            continue;
+        };
+        if !tokens.iter().any(|token| token == alias) {
+            continue;
+        }
+        if tokens.len() == 1 {
+            for line in &lines[start..end] {
+                if let Some(identity) = directive_value(line, "identityfile") {
+                    removed_identity_files.push(identity);
+                }
+            }
+            for slot in &mut removed[start..end] {
+                *slot = true;
+            }
+            removed_host_blocks += 1;
+        } else {
+            let remaining: Vec<&str> = tokens
+                .iter()
+                .filter(|token| token.as_str() != alias)
+                .map(String::as_str)
+                .collect();
+            replacements.insert(start, rewrite_host_line(lines[start], &remaining));
+            removed_host_tokens += 1;
+        }
+    }
+    let mut updated = String::with_capacity(contents.len());
+    for (index, line) in lines.iter().enumerate() {
+        if removed[index] {
+            continue;
+        }
+        match replacements.get(&index) {
+            Some(replacement) => updated.push_str(replacement),
+            None => updated.push_str(line),
+        }
+    }
+    SshConfigRewrite {
+        updated,
+        removed_host_blocks,
+        removed_host_tokens,
+        removed_identity_files,
+    }
+}
+
+/// 从 ssh config 的 Host 块里读 HostName；没有时返回 None。
+pub fn ssh_config_hostname(contents: &str, alias: &str) -> Option<String> {
+    let mut active = false;
+    for line in contents.lines() {
+        if let Some(tokens) = host_tokens(line) {
+            active = tokens.len() == 1 && tokens[0] == alias;
+            continue;
+        }
+        if block_start(line).is_some() {
+            active = false;
+            continue;
+        }
+        if active && let Some(hostname) = directive_value(line, "hostname") {
+            return Some(hostname);
+        }
+    }
+    None
+}
+
+fn expand_home(value: &str, home: &Path) -> String {
+    if value == "~" {
+        return home.to_string_lossy().into_owned();
+    }
+    if let Some(rest) = value.strip_prefix("~/") {
+        return home.join(rest).to_string_lossy().into_owned();
+    }
+    value.to_string()
+}
+
+/// 删除后的配置里，是否还有别的 Host 引用同一个 IdentityFile。
+pub fn identity_file_still_referenced(contents: &str, identity: &str, home: &Path) -> bool {
+    let target = expand_home(identity, home);
+    contents
+        .lines()
+        .filter_map(|line| directive_value(line, "identityfile"))
+        .any(|value| expand_home(&value, home) == target)
+}
+
+/// 删除 known_hosts 里该主机的行（`hostname` 与任意 `[hostname]:port`）；哈希条目跳过。
+pub fn remove_known_hosts_host(
+    contents: &str,
+    hostname: &str,
+    port: Option<u16>,
+) -> (String, usize) {
+    let mut updated = String::with_capacity(contents.len());
+    let mut removed = 0;
+    let bracketed = format!("[{hostname}]:");
+    for line in contents.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\r', '\n']);
+        if body.is_empty() || body.trim_start().starts_with('#') || body.starts_with('|') {
+            updated.push_str(line);
+            continue;
+        }
+        let end = body.find(char::is_whitespace).unwrap_or(body.len());
+        let token = &body[..end];
+        let matches = token.split(',').any(|candidate| {
+            candidate == hostname
+                || candidate == format!("[{hostname}]:{}", port.unwrap_or(0))
+                || (port.is_none() && candidate.starts_with(&bracketed))
+                || candidate.starts_with(&bracketed)
+        });
+        if !matches {
+            updated.push_str(line);
+            continue;
+        }
+        let remaining: Vec<&str> = token
+            .split(',')
+            .filter(|candidate| !candidate.starts_with(&bracketed) && *candidate != hostname)
+            .collect();
+        if remaining.is_empty() {
+            removed += 1;
+        } else {
+            updated.push_str(&remaining.join(","));
+            updated.push_str(&body[end..]);
+            if line.ends_with('\n') {
+                updated.push('\n');
+            }
+            removed += 1;
+        }
+    }
+    (updated, removed)
+}
+
+/// 从全局状态里去掉连接条目和它的 analytics 键；返回是否有改动。
+pub fn remove_host_from_global_state(state: &mut Value, host_id: &str) -> bool {
+    let mut changed = false;
+    if let Some(connections) = state.get_mut(CONNECTIONS_KEY).and_then(Value::as_array_mut) {
+        let before = connections.len();
+        connections.retain(|entry| entry.get("hostId").and_then(Value::as_str) != Some(host_id));
+        changed |= connections.len() != before;
+    }
+    if let Some(analytics) = state.get_mut(ANALYTICS_KEY).and_then(Value::as_object_mut) {
+        changed |= analytics.remove(host_id).is_some();
+    }
+    changed
+}
+
+pub fn default_trash_dir() -> PathBuf {
+    crate::user_dirs::BaseDirs::new()
+        .map(|dirs| dirs.home_dir().join(".Trash"))
+        .unwrap_or_else(|| PathBuf::from(".Trash"))
+}
+
+fn now_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+}
+
+fn unique_trash_path(trash_dir: &Path, name: &str) -> PathBuf {
+    let base = format!("{name}-{}", now_ms());
+    let mut candidate = trash_dir.join(&base);
+    let mut suffix = 1;
+    while candidate.exists() {
+        candidate = trash_dir.join(format!("{base}-{suffix}"));
+        suffix += 1;
+    }
+    candidate
+}
+
+/// 先复制一份到废纸篓（用于配置文件的原件备份），再由调用方原子写入新内容。
+pub fn copy_to_trash(path: &Path, trash_dir: &Path) -> Result<PathBuf> {
+    fs::create_dir_all(trash_dir)
+        .with_context(|| format!("创建废纸篓 {} 失败", trash_dir.display()))?;
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "backup".to_string());
+    let target = unique_trash_path(trash_dir, &file_name);
+    fs::copy(path, &target).with_context(|| format!("备份 {} 到废纸篓失败", path.display()))?;
+    Ok(target)
+}
+
+/// 移到废纸篓，永不永久删除。目标与废纸篓在同一卷（家目录内）。
+pub fn move_to_trash(path: &Path, trash_dir: &Path) -> Result<PathBuf> {
+    fs::create_dir_all(trash_dir)
+        .with_context(|| format!("创建废纸篓 {} 失败", trash_dir.display()))?;
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "item".to_string());
+    let target = unique_trash_path(trash_dir, &file_name);
+    fs::rename(path, &target).with_context(|| format!("移动 {} 到废纸篓失败", path.display()))?;
+    Ok(target)
+}
+
+/// 删除（或延迟删除）全局状态里的连接；备份原件到废纸篓后原子写入。
+pub fn apply_connection_removals(
+    codex_home: &Path,
+    host_ids: &[String],
+    trash_dir: &Path,
+) -> Result<usize> {
+    let path = codex_home.join(GLOBAL_STATE_FILE);
+    let contents = match fs::read_to_string(&path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error).with_context(|| format!("读取 {} 失败", path.display())),
+    };
+    let mut state: Value = serde_json::from_str(&contents)
+        .with_context(|| format!("{} 不是有效 JSON", path.display()))?;
+    if !state.is_object() {
+        bail!("{} 顶层不是 JSON 对象", path.display());
+    }
+    let mut removed = 0;
+    for host_id in host_ids {
+        if remove_host_from_global_state(&mut state, host_id) {
+            removed += 1;
+        }
+    }
+    if removed == 0 {
+        return Ok(0);
+    }
+    copy_to_trash(&path, trash_dir)?;
+    crate::settings::atomic_write(&path, serde_json::to_string_pretty(&state)?.as_bytes())?;
+    Ok(removed)
+}
+
+/// Codex 下次启动前应用延迟删除；由启动链路在拉起 Codex 之前调用。
+pub fn apply_pending_server_removals(codex_home: &Path, host_ids: &[String]) -> Result<()> {
+    if host_ids.is_empty() {
+        return Ok(());
+    }
+    apply_connection_removals(codex_home, host_ids, &default_trash_dir())?;
+    Ok(())
+}
+
+/// 从 codex-max 设置里清掉已经应用的延迟删除项。
+pub fn clear_pending_removals(applied: &[String]) -> Result<()> {
+    let store = crate::settings::SettingsStore::default();
+    let mut settings = store.load()?;
+    let before = settings.pending_removed_servers.len();
+    settings
+        .pending_removed_servers
+        .retain(|host_id| !applied.contains(host_id));
+    if settings.pending_removed_servers.len() != before {
+        store.save(&settings)?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+pub struct RemovalContext {
+    pub home: PathBuf,
+    pub codex_home: PathBuf,
+    pub trash_dir: PathBuf,
+    pub launch_agents_dir: PathBuf,
+}
+
+impl RemovalContext {
+    pub fn for_current_user() -> Result<Self> {
+        let home = crate::user_dirs::BaseDirs::new()
+            .map(|dirs| dirs.home_dir().to_path_buf())
+            .ok_or_else(|| anyhow::anyhow!("找不到用户家目录"))?;
+        Ok(Self {
+            codex_home: crate::codex_home::default_codex_home_dir(),
+            trash_dir: home.join(".Trash"),
+            launch_agents_dir: home.join("Library").join("LaunchAgents"),
+            home,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AliasArtifacts {
+    pub ssh_config_path: PathBuf,
+    pub ssh_config: Option<SshConfigRewrite>,
+    pub known_hosts_path: PathBuf,
+    pub known_hosts_updated: Option<String>,
+    pub known_hosts_removed: usize,
+    pub identities: Vec<String>,
+    pub launch_agents: Vec<PathBuf>,
+    pub ssh_files: Vec<PathBuf>,
+    pub backups: Vec<PathBuf>,
+}
+
+/// `.codex-global-state.json.backup-<alias>-<timestamp>`；别名可能带 `-`，
+/// 因此从末尾的纯数字时间戳切分，`nas` 不会误吃 `nas-final-version` 的备份。
+/// shortcut: 只认纯数字时间戳后缀；若来源改用非数字后缀，这里要跟着放宽。
+fn is_alias_backup(name: &str, alias: &str) -> bool {
+    let Some(rest) = name.strip_prefix(GLOBAL_STATE_BACKUP_PREFIX) else {
+        return false;
+    };
+    let Some((found, timestamp)) = rest.rsplit_once('-') else {
+        return false;
+    };
+    found == alias && !timestamp.is_empty() && timestamp.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn read_optional(path: &Path) -> Option<String> {
+    fs::read_to_string(path).ok()
+}
+
+fn list_dir(path: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(path) else {
+        return Vec::new();
+    };
+    entries.flatten().map(|entry| entry.path()).collect()
+}
+
+/// 只读扫描某别名的本机痕迹，供确认框和执行共用。
+pub fn scan_alias_artifacts(
+    context: &RemovalContext,
+    alias: &str,
+    hostname: Option<&str>,
+    ssh_port: Option<u16>,
+) -> Result<AliasArtifacts> {
+    validate_alias(alias)?;
+    let config_path = context.home.join(".ssh").join("config");
+    let config = read_optional(&config_path);
+    let rewrite = config
+        .as_deref()
+        .map(|contents| remove_ssh_config_alias(contents, alias));
+    let hostname = hostname
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            config
+                .as_deref()
+                .and_then(|contents| ssh_config_hostname(contents, alias))
+        })
+        .unwrap_or_else(|| alias.to_string());
+    let known_hosts_path = context.home.join(".ssh").join("known_hosts");
+    let (known_hosts_updated, known_hosts_removed) = match read_optional(&known_hosts_path) {
+        Some(contents) => {
+            let (updated, removed) = remove_known_hosts_host(&contents, &hostname, ssh_port);
+            (Some(updated), removed)
+        }
+        None => (None, 0),
+    };
+    let identities = rewrite
+        .as_ref()
+        .map(|rewrite| rewrite.removed_identity_files.clone())
+        .unwrap_or_default();
+    let launch_agents = list_dir(&context.launch_agents_dir)
+        .into_iter()
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .and_then(parse_codex2autodl_artifact)
+                .is_some_and(|(found, _)| found == alias)
+        })
+        .collect();
+    let ssh_files = list_dir(&context.home.join(".ssh"))
+        .into_iter()
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .and_then(parse_codex2autodl_artifact)
+                .is_some_and(|(found, _)| found == alias)
+        })
+        .collect();
+    let backups = list_dir(&context.codex_home)
+        .into_iter()
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| is_alias_backup(name, alias))
+        })
+        .collect();
+    Ok(AliasArtifacts {
+        ssh_config_path: config_path,
+        ssh_config: rewrite,
+        known_hosts_path,
+        known_hosts_updated,
+        known_hosts_removed,
+        identities,
+        launch_agents,
+        ssh_files,
+        backups,
+    })
+}
+
+fn bootout_launch_agent(plist: &Path) {
+    #[cfg(target_os = "macos")]
+    {
+        let Ok(uid) = Command::new("id").arg("-u").output() else {
+            return;
+        };
+        let uid = String::from_utf8_lossy(&uid.stdout).trim().to_string();
+        if uid.is_empty() {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        let _ = Command::new("launchctl")
+            .arg("bootout")
+            .arg(format!("gui/{uid}"))
+            .arg(plist)
+            .status();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = plist;
+}
+
+/// 执行扫描到的清理：配置文件先备份再原子写入，其余文件移入废纸篓。
+pub fn execute_alias_removal(
+    context: &RemovalContext,
+    artifacts: &AliasArtifacts,
+) -> Result<Vec<String>> {
+    let mut moved = Vec::new();
+    if let Some(rewrite) = &artifacts.ssh_config {
+        if rewrite.removed_host_blocks > 0 || rewrite.removed_host_tokens > 0 {
+            copy_to_trash(&artifacts.ssh_config_path, &context.trash_dir)?;
+            crate::settings::atomic_write(&artifacts.ssh_config_path, rewrite.updated.as_bytes())?;
+            moved.push(artifacts.ssh_config_path.to_string_lossy().into_owned());
+        }
+        let mut seen = HashSet::new();
+        for identity in &rewrite.removed_identity_files {
+            if !seen.insert(identity.clone())
+                || identity_file_still_referenced(&rewrite.updated, identity, &context.home)
+            {
+                continue;
+            }
+            let path = PathBuf::from(expand_home(identity, &context.home));
+            for candidate in [
+                path.clone(),
+                PathBuf::from(format!("{}.pub", path.display())),
+            ] {
+                if candidate.exists() {
+                    moved.push(
+                        move_to_trash(&candidate, &context.trash_dir)?
+                            .to_string_lossy()
+                            .into_owned(),
+                    );
+                }
+            }
+        }
+    }
+    if artifacts.known_hosts_removed > 0
+        && let Some(updated) = &artifacts.known_hosts_updated
+    {
+        copy_to_trash(&artifacts.known_hosts_path, &context.trash_dir)?;
+        crate::settings::atomic_write(&artifacts.known_hosts_path, updated.as_bytes())?;
+        moved.push(artifacts.known_hosts_path.to_string_lossy().into_owned());
+    }
+    for plist in &artifacts.launch_agents {
+        bootout_launch_agent(plist);
+        moved.push(
+            move_to_trash(plist, &context.trash_dir)?
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
+    for path in artifacts.ssh_files.iter().chain(artifacts.backups.iter()) {
+        if path.exists() {
+            moved.push(
+                move_to_trash(path, &context.trash_dir)?
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+        }
+    }
+    Ok(moved)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemovalItem {
+    pub label: String,
+    pub path: String,
+    /// Codex 正在运行：连接条目要等它关闭/重启后才删除。
+    pub pending: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostRemovalPlan {
+    pub host_id: String,
+    pub alias: String,
+    pub display_name: String,
+    pub items: Vec<RemovalItem>,
+}
+
+pub fn plan_host_removal(
+    context: &RemovalContext,
+    connection: &RemoteConnection,
+    codex_running: bool,
+) -> Result<HostRemovalPlan> {
+    let alias = connection.alias.as_deref().unwrap_or_default().trim();
+    let display_name = connection
+        .display_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(alias)
+        .to_string();
+    let mut items = vec![RemovalItem {
+        label: if codex_running {
+            "Codex 保存的远程连接（关闭/重启 Codex 后生效）".to_string()
+        } else {
+            "Codex 保存的远程连接".to_string()
+        },
+        path: context
+            .codex_home
+            .join(GLOBAL_STATE_FILE)
+            .to_string_lossy()
+            .into_owned(),
+        pending: codex_running,
+    }];
+    if !alias.is_empty() {
+        let artifacts = scan_alias_artifacts(
+            context,
+            alias,
+            connection.hostname.as_deref(),
+            connection.ssh_port,
+        )?;
+        if let Some(rewrite) = &artifacts.ssh_config {
+            if rewrite.removed_host_blocks > 0 {
+                items.push(RemovalItem {
+                    label: format!(
+                        "~/.ssh/config 中 Host {alias} 的 {} 段配置",
+                        rewrite.removed_host_blocks
+                    ),
+                    path: artifacts.ssh_config_path.to_string_lossy().into_owned(),
+                    pending: false,
+                });
+            }
+            if rewrite.removed_host_tokens > 0 {
+                items.push(RemovalItem {
+                    label: format!("~/.ssh/config 多主机行里的别名 {alias}"),
+                    path: artifacts.ssh_config_path.to_string_lossy().into_owned(),
+                    pending: false,
+                });
+            }
+            let mut seen = HashSet::new();
+            for identity in &rewrite.removed_identity_files {
+                if !seen.insert(identity.clone())
+                    || identity_file_still_referenced(&rewrite.updated, identity, &context.home)
+                {
+                    continue;
+                }
+                items.push(RemovalItem {
+                    label: "不再被其他 Host 引用的密钥".to_string(),
+                    path: expand_home(identity, &context.home),
+                    pending: false,
+                });
+            }
+        }
+        if artifacts.known_hosts_removed > 0 {
+            items.push(RemovalItem {
+                label: format!(
+                    "~/.ssh/known_hosts 中 {} 行主机记录",
+                    artifacts.known_hosts_removed
+                ),
+                path: artifacts.known_hosts_path.to_string_lossy().into_owned(),
+                pending: false,
+            });
+        }
+        for plist in &artifacts.launch_agents {
+            items.push(RemovalItem {
+                label: "隧道守护 LaunchAgent（先 bootout 再移入废纸篓）".to_string(),
+                path: plist.to_string_lossy().into_owned(),
+                pending: false,
+            });
+        }
+        for path in artifacts.ssh_files.iter().chain(artifacts.backups.iter()) {
+            items.push(RemovalItem {
+                label: "隧道/备份文件".to_string(),
+                path: path.to_string_lossy().into_owned(),
+                pending: false,
+            });
+        }
+    }
+    Ok(HostRemovalPlan {
+        host_id: connection.host_id.clone(),
+        alias: alias.to_string(),
+        display_name,
+        items,
+    })
+}
+
+/// 执行一台主机的清理；Codex 运行时不碰全局状态（由调用方记入延迟删除）。
+pub fn execute_host_removal(
+    context: &RemovalContext,
+    connection: &RemoteConnection,
+    codex_running: bool,
+) -> Result<Vec<String>> {
+    let alias = connection.alias.as_deref().unwrap_or_default().trim();
+    let mut moved = Vec::new();
+    if !alias.is_empty() {
+        let artifacts = scan_alias_artifacts(
+            context,
+            alias,
+            connection.hostname.as_deref(),
+            connection.ssh_port,
+        )?;
+        moved.extend(execute_alias_removal(context, &artifacts)?);
+    }
+    if !codex_running {
+        let removed = apply_connection_removals(
+            &context.codex_home,
+            std::slice::from_ref(&connection.host_id),
+            &context.trash_dir,
+        )?;
+        if removed > 0 {
+            moved.push(
+                context
+                    .codex_home
+                    .join(GLOBAL_STATE_FILE)
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+        }
+    }
+    Ok(moved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_unsafe_aliases() {
+        for alias in ["nas", "nas-final-version", "中文"] {
+            validate_alias(alias).unwrap_or_else(|error| panic!("{alias} 应通过：{error}"));
+        }
+        for alias in ["", "a/b", "a\\b", "..", "a..b", "-flag", "a b", "a\tb"] {
+            assert!(validate_alias(alias).is_err(), "{alias:?} 应被拒绝");
+        }
+    }
+
+    #[test]
+    fn matches_codex2autodl_filenames_exactly() {
+        assert_eq!(
+            parse_codex2autodl_artifact("codex2autodl-nas-proxy-18890.plist"),
+            Some(("nas".to_string(), 18890))
+        );
+        assert_eq!(
+            parse_codex2autodl_artifact("codex2autodl-nas-final-version-proxy-3425.log"),
+            Some(("nas-final-version".to_string(), 3425))
+        );
+        assert_eq!(
+            parse_codex2autodl_artifact("codex2autodl-nas-proxy-18890.sock"),
+            Some(("nas".to_string(), 18890))
+        );
+        for name in [
+            "codex2autodl-nas-prox-18890.plist",
+            "codex2autodl--proxy-18890.plist",
+            "codex2autodl-nas-proxy-.plist",
+            "codex2autodl-nas-proxy-abc.plist",
+            "xcodex2autodl-nas-proxy-18890.plist",
+            "codex2autodl-nas-proxy-18890",
+        ] {
+            assert!(
+                parse_codex2autodl_artifact(name).is_none(),
+                "{name} 不应匹配"
+            );
+        }
+    }
+
+    #[test]
+    fn removes_all_exact_host_blocks_and_keeps_lookalikes() {
+        let config = "\
+Host nas
+  HostName 10.0.0.2
+  User alice
+  IdentityFile ~/.ssh/id_nas
+
+Host nas-final-version
+  HostName 10.0.0.3
+
+Host nas
+  HostName 10.0.0.4
+  IdentityFile ~/.ssh/id_nas_clone
+
+Host alpha nas beta
+  HostName 10.0.0.5
+
+Host other
+  HostName 10.0.0.6
+";
+        let rewrite = remove_ssh_config_alias(config, "nas");
+        assert_eq!(rewrite.removed_host_blocks, 2);
+        assert_eq!(rewrite.removed_host_tokens, 1);
+        assert!(!rewrite.updated.contains("Host nas\n"));
+        assert!(!rewrite.updated.contains("Host nas "));
+        assert!(!rewrite.updated.contains("Host alpha nas beta"));
+        assert!(rewrite.updated.contains("Host nas-final-version\n"));
+        assert!(rewrite.updated.contains("Host alpha beta\n"));
+        assert!(rewrite.updated.contains("Host other\n"));
+        assert_eq!(
+            rewrite.removed_identity_files,
+            vec!["~/.ssh/id_nas", "~/.ssh/id_nas_clone"]
+        );
+    }
+
+    #[test]
+    fn removes_alias_from_multi_pattern_line_only() {
+        let config = "Host alpha nas beta\n  HostName 1.2.3.4\n\nHost nas\n  HostName 5.6.7.8\n";
+        let rewrite = remove_ssh_config_alias(config, "nas");
+        assert_eq!(rewrite.removed_host_blocks, 1);
+        assert_eq!(rewrite.removed_host_tokens, 1);
+        assert!(rewrite.updated.contains("Host alpha beta\n"));
+        assert!(!rewrite.updated.contains("Host nas\n"));
+    }
+
+    #[test]
+    fn matches_case_insensitive_host_keyword() {
+        let config = "host nas\n  HostName 1.2.3.4\n\nHost other\n  HostName 5.6.7.8\n";
+        let rewrite = remove_ssh_config_alias(config, "nas");
+        assert_eq!(rewrite.removed_host_blocks, 1);
+        assert!(!rewrite.updated.contains("HostName 1.2.3.4"));
+        assert!(rewrite.updated.contains("Host other"));
+    }
+
+    #[test]
+    fn reads_hostname_from_block() {
+        let config = "Host nas\n  HostName nas.example.com\n  IdentityFile ~/.ssh/id\n\nHost other\n  HostName other.example.com\n";
+        assert_eq!(
+            ssh_config_hostname(config, "nas").as_deref(),
+            Some("nas.example.com")
+        );
+        assert_eq!(ssh_config_hostname(config, "missing"), None);
+    }
+
+    #[test]
+    fn keeps_identity_file_referenced_by_another_host() {
+        let config = "Host shared\n  IdentityFile ~/.ssh/id_shared\n";
+        assert!(identity_file_still_referenced(
+            config,
+            "~/.ssh/id_shared",
+            Path::new("/Users/demo")
+        ));
+        assert!(!identity_file_still_referenced(
+            config,
+            "~/.ssh/id_other",
+            Path::new("/Users/demo")
+        ));
+        assert!(identity_file_still_referenced(
+            config,
+            "/Users/demo/.ssh/id_shared",
+            Path::new("/Users/demo")
+        ));
+    }
+
+    #[test]
+    fn removes_known_hosts_lines_but_keeps_hashed_and_others() {
+        let contents = "\
+10.0.0.2 KEY AAAA
+[10.0.0.2]:2222 KEY BBBB
+10.0.0.20 KEY CCCC
+|1|hash|hash KEY DDDD
+# comment
+";
+        let (updated, removed) = remove_known_hosts_host(contents, "10.0.0.2", Some(2222));
+        assert_eq!(removed, 2);
+        assert!(!updated.contains("10.0.0.2 KEY AAAA"));
+        assert!(!updated.contains("[10.0.0.2]:2222"));
+        assert!(updated.contains("10.0.0.20"));
+        assert!(updated.contains("|1|hash|hash"));
+        assert!(updated.contains("# comment"));
+    }
+
+    #[test]
+    fn removes_connection_and_analytics_only_for_the_host() {
+        let mut state = serde_json::json!({
+            "codex-managed-remote-connections": [
+                {"hostId": "remote-ssh-discovered:nas", "alias": "nas"},
+                {"hostId": "remote-ssh-discovered:other", "alias": "other"}
+            ],
+            "remote-connection-analytics-id-by-host-id": {
+                "remote-ssh-discovered:nas": "id-1",
+                "remote-ssh-discovered:other": "id-2"
+            }
+        });
+        assert!(remove_host_from_global_state(
+            &mut state,
+            "remote-ssh-discovered:nas"
+        ));
+        let connections = state["codex-managed-remote-connections"]
+            .as_array()
+            .unwrap();
+        assert_eq!(connections.len(), 1);
+        assert_eq!(connections[0]["hostId"], "remote-ssh-discovered:other");
+        let analytics = state["remote-connection-analytics-id-by-host-id"]
+            .as_object()
+            .unwrap();
+        assert!(!analytics.contains_key("remote-ssh-discovered:nas"));
+        assert_eq!(analytics["remote-ssh-discovered:other"], "id-2");
+        assert!(!remove_host_from_global_state(
+            &mut state,
+            "remote-ssh-discovered:missing"
+        ));
+    }
+
+    #[test]
+    fn apply_connection_removals_backs_up_to_trash() {
+        let temp = tempfile::tempdir().unwrap();
+        let codex_home = temp.path().join("codex");
+        let trash = temp.path().join("Trash");
+        fs::create_dir_all(&codex_home).unwrap();
+        let state_path = codex_home.join(GLOBAL_STATE_FILE);
+        fs::write(
+            &state_path,
+            r#"{"codex-managed-remote-connections":[{"hostId":"host-a"}],"remote-connection-analytics-id-by-host-id":{"host-a":"x"},"keep":true}"#,
+        )
+        .unwrap();
+        let removed =
+            apply_connection_removals(&codex_home, &["host-a".to_string()], &trash).unwrap();
+        assert_eq!(removed, 1);
+        let state: Value = serde_json::from_str(&fs::read_to_string(&state_path).unwrap()).unwrap();
+        assert!(
+            state["codex-managed-remote-connections"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(state.get("keep").is_some());
+        assert!(
+            !state["remote-connection-analytics-id-by-host-id"]
+                .as_object()
+                .unwrap()
+                .contains_key("host-a")
+        );
+        let backups: Vec<_> = fs::read_dir(&trash).unwrap().flatten().collect();
+        assert_eq!(backups.len(), 1);
+        assert!(
+            backups[0]
+                .file_name()
+                .to_string_lossy()
+                .starts_with(GLOBAL_STATE_FILE)
+        );
+    }
+
+    #[test]
+    fn scan_ignores_lookalike_alias_files_and_finds_exact_ones() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        fs::create_dir_all(home.join(".ssh")).unwrap();
+        fs::create_dir_all(home.join("Library/LaunchAgents")).unwrap();
+        fs::create_dir_all(home.join("codex")).unwrap();
+        for name in [
+            "codex2autodl-nas-proxy-18890.plist",
+            "codex2autodl-nas-proxy-18890.log",
+            "codex2autodl-nas-final-version-proxy-18890.plist",
+        ] {
+            fs::write(home.join("Library/LaunchAgents").join(name), b"x").unwrap();
+        }
+        for name in [
+            "codex2autodl-nas-proxy-18890.sh",
+            "codex2autodl-nas-final-version-proxy-18890.sh",
+        ] {
+            fs::write(home.join(".ssh").join(name), b"x").unwrap();
+        }
+        fs::write(
+            home.join("codex")
+                .join(".codex-global-state.json.backup-nas-1700"),
+            b"x",
+        )
+        .unwrap();
+        fs::write(
+            home.join("codex")
+                .join(".codex-global-state.json.backup-nas-final-version-1700"),
+            b"x",
+        )
+        .unwrap();
+        let context = RemovalContext {
+            home: home.to_path_buf(),
+            codex_home: home.join("codex"),
+            trash_dir: home.join("Trash"),
+            launch_agents_dir: home.join("Library/LaunchAgents"),
+        };
+        let artifacts = scan_alias_artifacts(&context, "nas", None, None).unwrap();
+        // plist 与同前缀的 .log 都属于 nas，但 nas-final-version 的文件必须排除。
+        assert_eq!(artifacts.launch_agents.len(), 2);
+        assert!(
+            artifacts
+                .launch_agents
+                .iter()
+                .all(|path| !path.to_string_lossy().contains("final-version"))
+        );
+        assert_eq!(artifacts.ssh_files.len(), 1);
+        assert!(
+            artifacts.ssh_files[0]
+                .to_string_lossy()
+                .ends_with("codex2autodl-nas-proxy-18890.sh")
+        );
+        assert_eq!(artifacts.backups.len(), 1);
+        assert!(
+            artifacts.backups[0]
+                .to_string_lossy()
+                .ends_with(".backup-nas-1700")
+        );
+    }
+}

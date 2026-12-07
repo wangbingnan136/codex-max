@@ -1,0 +1,1319 @@
+{
+  "collected_at": "2026-12-07T04:55:48.669862+00:00",
+  "window": [
+    "2026-09-07",
+    "2026-12-07"
+  ],
+  "selection": "目的抽样；无故障率/全站频率估计",
+  "issues": [
+    {
+      "number": 44542,
+      "title": "Codex desktop chat history repeatedly rolls back and recent messages disappear after app update",
+      "html_url": "https://github.com/openai/codex/issues/44542",
+      "created_at": "2026-09-10T14:10:30Z",
+      "updated_at": "2026-09-12T16:08:35Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 4,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/44542/reactions",
+        "total_count": 7,
+        "+1": 7,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "历史",
+      "surface": "App/Windows",
+      "evidence_strength": "强",
+      "assessment": "近期消息重复回退，文件修改仍在；源记录与界面需分开核对",
+      "comments_read": 4,
+      "status_comments": []
+    },
+    {
+      "number": 44035,
+      "title": "[Windows App 26.901.6511.0] Recent chat history disappears; read_thread stays stale while rollout retains newer messages",
+      "html_url": "https://github.com/openai/codex/issues/44035",
+      "created_at": "2026-09-09T03:40:55Z",
+      "updated_at": "2026-11-16T18:45:27Z",
+      "closed_at": "2026-11-16T18:45:27Z",
+      "state": "closed",
+      "state_reason": "duplicate",
+      "comments": 12,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/44035/reactions",
+        "total_count": 5,
+        "+1": 5,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "历史",
+      "surface": "App/Windows",
+      "evidence_strength": "强",
+      "assessment": "rollout较新而read_thread旧；duplicate关闭不能当已修复",
+      "comments_read": 12,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/44035#issuecomment-5606738821",
+          "created_at": "2026-09-09T18:25:06Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/44035#issuecomment-5641852262",
+          "created_at": "2026-09-11T23:36:28Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/44035#issuecomment-6881069243",
+          "created_at": "2026-11-14T16:58:21Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 64716,
+      "title": "[Windows][WSL] Five existing projects show \"No chats\" after Desktop storage-path split; history recovered by sqlite_home override Codex app version",
+      "html_url": "https://github.com/openai/codex/issues/64716",
+      "created_at": "2026-11-30T10:56:04Z",
+      "updated_at": "2026-12-03T16:14:05Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 4,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/64716/reactions",
+        "total_count": 0,
+        "+1": 0,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "历史",
+      "surface": "App/Windows/WSL",
+      "evidence_strength": "强",
+      "assessment": "历史与当前SQLite路径不同，私有副本恢复有记录；共享override不是通用修复",
+      "comments_read": 4,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/64716#issuecomment-7319776507",
+          "created_at": "2026-12-01T17:44:29Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/64716#issuecomment-7324920401",
+          "created_at": "2026-12-01T20:34:35Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 64838,
+      "title": "Codex desktop fails to create or resume conversations: elastic token budget mismatch (126000 vs 128000)",
+      "html_url": "https://github.com/openai/codex/issues/64838",
+      "created_at": "2026-12-01T00:37:12Z",
+      "updated_at": "2026-12-02T01:59:11Z",
+      "closed_at": "2026-12-01T17:10:08Z",
+      "state": "closed",
+      "state_reason": "completed",
+      "comments": 51,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/64838/reactions",
+        "total_count": 26,
+        "+1": 26,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "版本",
+      "surface": "App",
+      "evidence_strength": "强",
+      "assessment": "126000/128000配置预算回归；后续用户报告上游恢复后旧workaround反而报130000，必须有撤销路径",
+      "comments_read": 51,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/64838#issuecomment-7299219228",
+          "created_at": "2026-12-01T03:00:19Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/64838#issuecomment-7299408154",
+          "created_at": "2026-12-01T03:10:32Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/64838#issuecomment-7299683960",
+          "created_at": "2026-12-01T03:25:06Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/64838#issuecomment-7299697057",
+          "created_at": "2026-12-01T03:25:53Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/64838#issuecomment-7299810028",
+          "created_at": "2026-12-01T03:32:20Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/64838#issuecomment-7300133215",
+          "created_at": "2026-12-01T03:51:26Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/64838#issuecomment-7302490647",
+          "created_at": "2026-12-01T06:06:37Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/64838#issuecomment-7332333648",
+          "created_at": "2026-12-02T01:59:11Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 50063,
+      "title": "ChatGPT desktop 26.928: opening one long local chat repeatedly pegs renderer CPU and freezes the UI",
+      "html_url": "https://github.com/openai/codex/issues/50063",
+      "created_at": "2026-10-01T18:18:51Z",
+      "updated_at": "2026-11-27T07:05:02Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 2,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/50063/reactions",
+        "total_count": 2,
+        "+1": 2,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "性能",
+      "surface": "App/macOS",
+      "evidence_strength": "强",
+      "assessment": "长聊天打开时分页响应密集、renderer占满核心；不等于模型推理慢",
+      "comments_read": 2,
+      "status_comments": []
+    },
+    {
+      "number": 52431,
+      "title": "[Linux Desktop][26.1002.52244] Renderer V8 OOM around 3.3 GB with long-context chats, followed by @parcel/watcher abort",
+      "html_url": "https://github.com/openai/codex/issues/52431",
+      "created_at": "2026-10-09T06:34:39Z",
+      "updated_at": "2026-10-09T12:08:06Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 1,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/52431/reactions",
+        "total_count": 2,
+        "+1": 1,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 1,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "性能",
+      "surface": "App/Linux",
+      "evidence_strength": "强",
+      "assessment": "旧构建有V8 OOM与watcher异常；更新后尚未复测，不能证明现版本仍存在",
+      "comments_read": 1,
+      "status_comments": []
+    },
+    {
+      "number": 52555,
+      "title": "Severe performance degradation in long-running Codex chats (14.5x slower, unaffected by compaction)",
+      "html_url": "https://github.com/openai/codex/issues/52555",
+      "created_at": "2026-10-09T12:18:00Z",
+      "updated_at": "2026-11-19T17:57:34Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 2,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/52555/reactions",
+        "total_count": 7,
+        "+1": 7,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "性能",
+      "surface": "App/Windows",
+      "evidence_strength": "强",
+      "assessment": "同一无工具提示的TTFT对照2.924s/42.330s；仅此环境，不作普遍倍率",
+      "comments_read": 2,
+      "status_comments": []
+    },
+    {
+      "number": 53309,
+      "title": "Historical reasoning double-counted in 0.162.0-alpha.17.2, causing premature auto-compaction",
+      "html_url": "https://github.com/openai/codex/issues/53309",
+      "created_at": "2026-10-12T08:05:02Z",
+      "updated_at": "2026-11-27T01:36:29Z",
+      "closed_at": "2026-10-21T21:17:33Z",
+      "state": "closed",
+      "state_reason": "completed",
+      "comments": 16,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/53309/reactions",
+        "total_count": 8,
+        "+1": 8,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "压缩",
+      "surface": "CLI/App",
+      "evidence_strength": "强",
+      "assessment": "历史推理重复计数导致提早压缩；closed/completed，需核对目标版本",
+      "comments_read": 16,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/53309#issuecomment-6138195491",
+          "created_at": "2026-10-13T04:24:22Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/53309#issuecomment-6261528570",
+          "created_at": "2026-10-19T06:55:41Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 57608,
+      "title": "Automatic compaction loses active task: continuation receives environment-only user context despite preserved rollout",
+      "html_url": "https://github.com/openai/codex/issues/57608",
+      "created_at": "2026-10-28T00:51:45Z",
+      "updated_at": "2026-11-16T20:46:49Z",
+      "closed_at": "2026-10-31T16:44:29Z",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "comments": 17,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/57608/reactions",
+        "total_count": 5,
+        "+1": 5,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "压缩",
+      "surface": "CLI/IDE来源会话",
+      "evidence_strength": "强",
+      "assessment": "压缩后replacement_history无实质任务；源rollout仍在；not_planned不是已修",
+      "comments_read": 17,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/57608#issuecomment-6461482971",
+          "created_at": "2026-10-28T05:31:31Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/57608#issuecomment-6467180791",
+          "created_at": "2026-10-28T10:57:05Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/57608#issuecomment-6474394454",
+          "created_at": "2026-10-28T16:18:38Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 45472,
+      "title": "[Windows][Codex App][Work] Remote context compaction fails at ~84% with \"idle timeout waiting for SSE\" even when Responses WebSocket is healthy",
+      "html_url": "https://github.com/openai/codex/issues/45472",
+      "created_at": "2026-09-14T17:08:52Z",
+      "updated_at": "2026-10-10T07:43:47Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": "reopened",
+      "comments": 5,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/45472/reactions",
+        "total_count": 4,
+        "+1": 4,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "压缩",
+      "surface": "App/Windows/Work",
+      "evidence_strength": "强",
+      "assessment": "远程压缩SSE idle timeout，即便Responses WebSocket健康；Work相邻路径，不概括全部Codex",
+      "comments_read": 5,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/45472#issuecomment-6095239636",
+          "created_at": "2026-10-10T07:43:47Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 46816,
+      "title": "Codex Desktop consumes entire 5-hour allowance in ~20 min — 6.4M input tokens / 69 model requests from ~5 user messages",
+      "html_url": "https://github.com/openai/codex/issues/46816",
+      "created_at": "2026-09-20T14:49:23Z",
+      "updated_at": "2026-11-07T07:43:26Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 2,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/46816/reactions",
+        "total_count": 4,
+        "+1": 4,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "用量",
+      "surface": "App/macOS",
+      "evidence_strength": "强",
+      "assessment": "5条用户输入触发69模型请求，输入640万多数缓存；账单错误未证实",
+      "comments_read": 2,
+      "status_comments": []
+    },
+    {
+      "number": 47615,
+      "title": "Codex VS Code extension: `/status` shows `Rate limit: Unavailable` while CLI shows limits",
+      "html_url": "https://github.com/openai/codex/issues/47615",
+      "created_at": "2026-09-23T18:35:14Z",
+      "updated_at": "2026-09-24T08:16:37Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 2,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/47615/reactions",
+        "total_count": 14,
+        "+1": 14,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "用量",
+      "surface": "IDE/CLI",
+      "evidence_strength": "强",
+      "assessment": "同账户IDE额度Unavailable但CLI可见；支持表面差异诊断",
+      "comments_read": 2,
+      "status_comments": []
+    },
+    {
+      "number": 57656,
+      "title": "Usage limit indicator disappeared from the sidebar after updating Codex App",
+      "html_url": "https://github.com/openai/codex/issues/57656",
+      "created_at": "2026-10-28T06:03:52Z",
+      "updated_at": "2026-11-04T01:58:40Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 11,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/57656/reactions",
+        "total_count": 21,
+        "+1": 20,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 1,
+        "eyes": 0
+      },
+      "theme": "用量",
+      "surface": "App",
+      "evidence_strength": "中",
+      "assessment": "升级后侧栏用量消失，21反应11评论；不代表官方完全没有用量界面",
+      "comments_read": 11,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/57656#issuecomment-6596715554",
+          "created_at": "2026-11-03T06:05:30Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 58530,
+      "title": "December 2026 usage limits: preserve access to ChatGPT High and Codex/Work on Plus",
+      "html_url": "https://github.com/openai/codex/issues/58530",
+      "created_at": "2026-10-31T10:17:51Z",
+      "updated_at": "2026-12-06T20:01:49Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 102,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/58530/reactions",
+        "total_count": 173,
+        "+1": 130,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 43,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "用量政策",
+      "surface": "跨界面",
+      "evidence_strength": "中",
+      "assessment": "高互动额度诉求；扩展不能改变订阅政策，不能据此判定BUG",
+      "comments_read": 102,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/58530#issuecomment-6580499428",
+          "created_at": "2026-11-02T15:05:33Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/58530#issuecomment-7160748837",
+          "created_at": "2026-11-25T11:12:57Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/58530#issuecomment-7184616306",
+          "created_at": "2026-11-26T06:37:33Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/58530#issuecomment-7360754841",
+          "created_at": "2026-12-02T22:29:02Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 59931,
+      "title": "Windows Desktop does not auto-connect an enabled SSH host after restart",
+      "html_url": "https://github.com/openai/codex/issues/59931",
+      "created_at": "2026-11-06T15:44:55Z",
+      "updated_at": "2026-11-13T00:03:22Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 14,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/59931/reactions",
+        "total_count": 8,
+        "+1": 8,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "SSH",
+      "surface": "App/Windows",
+      "evidence_strength": "强",
+      "assessment": "保存自动连接但启动未连接，手动切换恢复；不是已证明的认证失败",
+      "comments_read": 14,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/59931#issuecomment-6702426887",
+          "created_at": "2026-11-07T04:47:15Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/59931#issuecomment-6704979539",
+          "created_at": "2026-11-07T09:19:40Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/59931#issuecomment-6720466160",
+          "created_at": "2026-11-08T10:40:23Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/59931#issuecomment-6763878731",
+          "created_at": "2026-11-10T09:31:53Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/59931#issuecomment-6764351908",
+          "created_at": "2026-11-10T09:56:04Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/59931#issuecomment-6781768095",
+          "created_at": "2026-11-10T23:06:31Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 49731,
+      "title": "Windows app with \"Run agent in WSL\": every command fails with \"Failed to create unified exec process: No such file or directory\" (arg0 helper dir deleted by Windows exec-server)",
+      "html_url": "https://github.com/openai/codex/issues/49731",
+      "created_at": "2026-09-30T20:14:25Z",
+      "updated_at": "2026-10-16T06:54:29Z",
+      "closed_at": "2026-10-12T15:37:22Z",
+      "state": "closed",
+      "state_reason": "completed",
+      "comments": 47,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/49731/reactions",
+        "total_count": 27,
+        "+1": 27,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "WSL",
+      "surface": "App/WSL",
+      "evidence_strength": "强",
+      "assessment": "缺失sandbox helper导致命令不能启动；关闭后仍有用户续报，不能一概已修",
+      "comments_read": 47,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/49731#issuecomment-6076185409",
+          "created_at": "2026-10-09T07:07:03Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/49731#issuecomment-6094961236",
+          "created_at": "2026-10-10T07:07:43Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/49731#issuecomment-6100089583",
+          "created_at": "2026-10-10T17:11:31Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/49731#issuecomment-6105018300",
+          "created_at": "2026-10-11T03:27:38Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/49731#issuecomment-6105107878",
+          "created_at": "2026-10-11T03:40:49Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/49731#issuecomment-6108014651",
+          "created_at": "2026-10-11T10:20:20Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/49731#issuecomment-6162090655",
+          "created_at": "2026-10-14T06:08:35Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/49731#issuecomment-6209898555",
+          "created_at": "2026-10-16T06:54:29Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 57026,
+      "title": "[IDE/Remote-SSH] 30s renderer_ready_timeout: quadratic preload scan + 3,203 eager assets; measured failures after mitigation",
+      "html_url": "https://github.com/openai/codex/issues/57026",
+      "created_at": "2026-10-26T05:07:26Z",
+      "updated_at": "2026-11-10T06:36:04Z",
+      "closed_at": "2026-11-10T06:36:04Z",
+      "state": "closed",
+      "state_reason": "duplicate",
+      "comments": 11,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/57026/reactions",
+        "total_count": 5,
+        "+1": 5,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "SSH性能",
+      "surface": "IDE/Remote-SSH",
+      "evidence_strength": "强",
+      "assessment": "renderer_ready_timeout及预加载测量；duplicate状态",
+      "comments_read": 11,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/57026#issuecomment-6408714241",
+          "created_at": "2026-10-26T05:09:29Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/57026#issuecomment-6435667725",
+          "created_at": "2026-10-27T06:49:53Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/57026#issuecomment-6452059119",
+          "created_at": "2026-10-27T19:52:46Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/57026#issuecomment-6544309052",
+          "created_at": "2026-10-31T13:57:42Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/57026#issuecomment-6559986788",
+          "created_at": "2026-11-01T15:28:46Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/57026#issuecomment-6693544407",
+          "created_at": "2026-11-06T19:29:07Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/57026#issuecomment-6760827249",
+          "created_at": "2026-11-10T06:36:02Z",
+          "author_association": "CONTRIBUTOR"
+        }
+      ]
+    },
+    {
+      "number": 49532,
+      "title": "Put the Branch selection BACK in codex app",
+      "html_url": "https://github.com/openai/codex/issues/49532",
+      "created_at": "2026-09-30T08:22:22Z",
+      "updated_at": "2026-10-19T12:33:48Z",
+      "closed_at": "2026-10-07T18:47:07Z",
+      "state": "closed",
+      "state_reason": "completed",
+      "comments": 64,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/49532/reactions",
+        "total_count": 101,
+        "+1": 101,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "工作树",
+      "surface": "App",
+      "evidence_strength": "中",
+      "assessment": "分支选择撤下引发高互动；已关闭且当前官方文档有选择入口",
+      "comments_read": 64,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/49532#issuecomment-5947887819",
+          "created_at": "2026-10-02T08:06:31Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/49532#issuecomment-5952491172",
+          "created_at": "2026-10-02T12:37:51Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/49532#issuecomment-5968850419",
+          "created_at": "2026-10-03T11:46:17Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/49532#issuecomment-5973286218",
+          "created_at": "2026-10-03T20:40:54Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/49532#issuecomment-5973310429",
+          "created_at": "2026-10-03T20:44:01Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/49532#issuecomment-5986103173",
+          "created_at": "2026-10-05T00:33:36Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/49532#issuecomment-6023936860",
+          "created_at": "2026-10-06T19:31:46Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/49532#issuecomment-6055060309",
+          "created_at": "2026-10-08T07:37:14Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 48367,
+      "title": "[Windows][26.924.20706] Archive fails before the thread/archive RPC with \"Could not determine the account for worktree cleanup.\" when no ChatGPT account is signed in (custom provider)",
+      "html_url": "https://github.com/openai/codex/issues/48367",
+      "created_at": "2026-09-26T06:28:39Z",
+      "updated_at": "2026-11-06T07:58:39Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 20,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/48367/reactions",
+        "total_count": 14,
+        "+1": 14,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "归档",
+      "surface": "App/Windows/自定义供应商",
+      "evidence_strength": "强",
+      "assessment": "未登录ChatGPT时归档在RPC前失败；可用性与认证前提需明确",
+      "comments_read": 20,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/48367#issuecomment-5852715098",
+          "created_at": "2026-09-27T04:46:00Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/48367#issuecomment-5853058764",
+          "created_at": "2026-09-27T05:38:11Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/48367#issuecomment-5872699293",
+          "created_at": "2026-09-28T15:04:59Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/48367#issuecomment-5887722778",
+          "created_at": "2026-09-29T09:45:29Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/48367#issuecomment-5887749832",
+          "created_at": "2026-09-29T09:47:15Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/48367#issuecomment-5906099947",
+          "created_at": "2026-09-30T07:11:40Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/48367#issuecomment-5909924893",
+          "created_at": "2026-09-30T11:06:45Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/48367#issuecomment-5914509763",
+          "created_at": "2026-09-30T15:34:38Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 48930,
+      "title": "[macOS Desktop 26.917.71314] Thread stuck waitingOnApproval with approval controls and composer missing",
+      "html_url": "https://github.com/openai/codex/issues/48930",
+      "created_at": "2026-09-28T09:14:24Z",
+      "updated_at": "2026-11-13T12:41:49Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 12,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/48930/reactions",
+        "total_count": 1,
+        "+1": 1,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "审批",
+      "surface": "App/macOS",
+      "evidence_strength": "强",
+      "assessment": "waitingOnApproval但无按钮/输入框；具体待批请求身份尚未知，不能自动批准",
+      "comments_read": 12,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/48930#issuecomment-6313886559",
+          "created_at": "2026-10-21T10:35:45Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/48930#issuecomment-6460810290",
+          "created_at": "2026-10-28T04:39:21Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/48930#issuecomment-6468456747",
+          "created_at": "2026-10-28T12:02:16Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/48930#issuecomment-6845499822",
+          "created_at": "2026-11-13T06:00:58Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 43803,
+      "title": "request_user_input_async question card is auto-dismissed when the turn's final message renders, leaving the question unanswerable",
+      "html_url": "https://github.com/openai/codex/issues/43803",
+      "created_at": "2026-09-08T11:52:41Z",
+      "updated_at": "2026-12-06T02:19:04Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 23,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/43803/reactions",
+        "total_count": 16,
+        "+1": 16,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "异步提问",
+      "surface": "App/macOS",
+      "evidence_strength": "强",
+      "assessment": "final出现后提问卡片消失，报告3/3；日志仍有问题内容",
+      "comments_read": 23,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/43803#issuecomment-5691164330",
+          "created_at": "2026-09-16T02:34:32Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/43803#issuecomment-5795646159",
+          "created_at": "2026-09-23T13:23:45Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/43803#issuecomment-5861611662",
+          "created_at": "2026-09-28T01:14:58Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/43803#issuecomment-5931312953",
+          "created_at": "2026-10-01T12:20:58Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/43803#issuecomment-5952463023",
+          "created_at": "2026-10-02T12:36:09Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/43803#issuecomment-6038548007",
+          "created_at": "2026-10-07T13:05:34Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/43803#issuecomment-6428795301",
+          "created_at": "2026-10-26T22:25:57Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/43803#issuecomment-7449627176",
+          "created_at": "2026-12-06T02:01:35Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 44781,
+      "title": "[Codex Desktop] Editing and resending a queued message triggers \"App-server queued follow-up no longer exists\"",
+      "html_url": "https://github.com/openai/codex/issues/44781",
+      "created_at": "2026-09-11T09:12:46Z",
+      "updated_at": "2026-11-16T18:45:07Z",
+      "closed_at": "2026-11-16T18:45:07Z",
+      "state": "closed",
+      "state_reason": "completed",
+      "comments": 49,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/44781/reactions",
+        "total_count": 54,
+        "+1": 54,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "消息队列",
+      "surface": "App",
+      "evidence_strength": "强",
+      "assessment": "编辑重发后queue id不再存在；有已发送但UI报错的评论，盲目重试可能重复",
+      "comments_read": 49,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/44781#issuecomment-5643801204",
+          "created_at": "2026-09-12T05:32:04Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/44781#issuecomment-5645017552",
+          "created_at": "2026-09-12T09:29:14Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/44781#issuecomment-5666644873",
+          "created_at": "2026-09-14T15:44:42Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/44781#issuecomment-5667673999",
+          "created_at": "2026-09-14T17:02:32Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/44781#issuecomment-5667815021",
+          "created_at": "2026-09-14T17:13:46Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/44781#issuecomment-5694775147",
+          "created_at": "2026-09-16T08:54:59Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 47865,
+      "title": "CLI: Approval prompt blocks chat scrolling and Ctrl+T transcript access",
+      "html_url": "https://github.com/openai/codex/issues/47865",
+      "created_at": "2026-09-24T15:41:32Z",
+      "updated_at": "2026-11-09T03:15:20Z",
+      "closed_at": "2026-11-09T03:15:20Z",
+      "state": "closed",
+      "state_reason": "duplicate",
+      "comments": 8,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/47865/reactions",
+        "total_count": 13,
+        "+1": 13,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "审批",
+      "surface": "CLI",
+      "evidence_strength": "中",
+      "assessment": "审批挡住滚动与transcript查看；duplicate关闭",
+      "comments_read": 8,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/47865#issuecomment-5871232097",
+          "created_at": "2026-09-28T13:49:49Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/47865#issuecomment-5890021053",
+          "created_at": "2026-09-29T12:11:02Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/openai/codex/issues/47865#issuecomment-5966773382",
+          "created_at": "2026-10-03T07:28:49Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 53873,
+      "title": "[Linux][Dots] Global AGENTS.md absent from fresh task startup context while CLI loads it",
+      "html_url": "https://github.com/openai/codex/issues/53873",
+      "created_at": "2026-10-14T05:38:15Z",
+      "updated_at": "2026-10-14T18:31:09Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 1,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/53873/reactions",
+        "total_count": 1,
+        "+1": 1,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "指令",
+      "surface": "Linux/Dots与CLI对照",
+      "evidence_strength": "强",
+      "assessment": "dot创建任务未携带全局AGENTS，CLI有；不是所有启动路径都受影响",
+      "comments_read": 1,
+      "status_comments": []
+    },
+    {
+      "number": 51505,
+      "title": "[macOS / ChatGPT Work] Agent follows outdated local Project instructions after web update",
+      "html_url": "https://github.com/openai/codex/issues/51505",
+      "created_at": "2026-10-06T23:07:59Z",
+      "updated_at": "2026-10-07T08:30:00Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 0,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/51505/reactions",
+        "total_count": 2,
+        "+1": 2,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "指令镜像",
+      "surface": "ChatGPT Work，相邻非核心",
+      "evidence_strength": "强",
+      "assessment": "网页改Project指令但本地镜像旧；只作相邻机制提示，不算原生Codex独立复现",
+      "comments_read": 0,
+      "status_comments": []
+    },
+    {
+      "number": 44308,
+      "title": "Agent Plugin MCP tools are silently hidden after the global schema budget is exhausted",
+      "html_url": "https://github.com/openai/codex/issues/44308",
+      "created_at": "2026-09-09T21:34:27Z",
+      "updated_at": "2026-11-04T18:07:04Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 5,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/44308/reactions",
+        "total_count": 14,
+        "+1": 10,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 2,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 2
+      },
+      "theme": "MCP",
+      "surface": "App",
+      "evidence_strength": "强",
+      "assessment": "MCP初始化成功但部分工具未进入模型清单；报告版本有schema预算，当前限额另验",
+      "comments_read": 5,
+      "status_comments": []
+    },
+    {
+      "number": 57093,
+      "title": "Desktop: MCP sign-in never surfaces for plugin servers; skill dependency install starts OAuth but never shows the URL",
+      "html_url": "https://github.com/openai/codex/issues/57093",
+      "created_at": "2026-10-26T12:21:46Z",
+      "updated_at": "2026-11-13T12:40:31Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 5,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/57093/reactions",
+        "total_count": 14,
+        "+1": 14,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "MCP认证",
+      "surface": "App/macOS",
+      "evidence_strength": "强",
+      "assessment": "依赖安装启动OAuth但URL未显示；需要区分配置成功与认证成功",
+      "comments_read": 5,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/57093#issuecomment-6733661988",
+          "created_at": "2026-11-09T06:19:34Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 55488,
+      "title": "[CLI 0.163.0][macOS] Resuming a thread in a new process re-appends the full skills listing (remote-curated plugin skills missing on resume)",
+      "html_url": "https://github.com/openai/codex/issues/55488",
+      "created_at": "2026-10-20T07:08:04Z",
+      "updated_at": "2026-10-20T10:55:46Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 1,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/55488/reactions",
+        "total_count": 0,
+        "+1": 0,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "Skills",
+      "surface": "CLI/app-server",
+      "evidence_strength": "强",
+      "assessment": "新进程resume缺远程curated skills并重复附全量列表；约22k字符是报告值",
+      "comments_read": 1,
+      "status_comments": []
+    },
+    {
+      "number": 52266,
+      "title": "[Codex Cloud] does not discover project/repository skills from .agents/skills as documented",
+      "html_url": "https://github.com/openai/codex/issues/52266",
+      "created_at": "2026-10-08T20:31:09Z",
+      "updated_at": "2026-11-13T04:30:05Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 4,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/52266/reactions",
+        "total_count": 7,
+        "+1": 7,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "Skills",
+      "surface": "Cloud",
+      "evidence_strength": "强",
+      "assessment": "仓库存在可读skill但自动发现清单空；桌面增强只能诊断/交接，不能保证修云端",
+      "comments_read": 4,
+      "status_comments": [
+        {
+          "html_url": "https://github.com/openai/codex/issues/52266#issuecomment-6350174199",
+          "created_at": "2026-10-22T20:07:01Z",
+          "author_association": "NONE"
+        }
+      ]
+    },
+    {
+      "number": 49995,
+      "title": "Windows: automatic worktree cleanup deletes external repository .git through directory junction",
+      "html_url": "https://github.com/openai/codex/issues/49995",
+      "created_at": "2026-10-01T15:00:01Z",
+      "updated_at": "2026-10-01T15:01:05Z",
+      "closed_at": null,
+      "state": "open",
+      "state_reason": null,
+      "comments": 0,
+      "reactions": {
+        "url": "https://api.github.com/repos/openai/codex/issues/49995/reactions",
+        "total_count": 0,
+        "+1": 0,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "theme": "工作树数据保护",
+      "surface": "App/Windows",
+      "evidence_strength": "强",
+      "assessment": "自动清理遍历junction，外部Git元数据被删；有合成复现，不能推断用户禁用清理被忽略",
+      "comments_read": 0,
+      "status_comments": []
+    }
+  ]
+}

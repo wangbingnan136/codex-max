@@ -75,6 +75,22 @@ fn builtins_with_a_setting_use_that_setting_as_their_switch() {
 }
 
 #[test]
+fn ssh_connection_guard_uses_the_builtin_toggle_without_changing_ssh_settings() {
+    let temp = tempfile::tempdir().unwrap();
+    let manager = manager(temp.path());
+    let initial = builtin(&manager, "ssh-connection-guard");
+    assert_eq!(initial["enabled"], true);
+    assert_eq!(initial["group"], "connections");
+    assert_eq!(initial["setting"], Value::Null);
+    assert_eq!(initial["masterGated"], true);
+    manager.set_script_enabled("builtin:ssh-connection-guard", false).unwrap();
+    assert_eq!(builtin(&manager, "ssh-connection-guard")["enabled"], false);
+    manager.set_script_enabled("builtin:ssh-connection-guard", true).unwrap();
+    assert_eq!(builtin(&manager, "ssh-connection-guard")["enabled"], true);
+    assert!(!temp.path().join("settings.json").exists());
+}
+
+#[test]
 fn stale_disable_flags_for_setting_backed_builtins_are_ignored_and_cleared() {
     let temp = tempfile::tempdir().unwrap();
     // 旧版本把会话删除记成停用。

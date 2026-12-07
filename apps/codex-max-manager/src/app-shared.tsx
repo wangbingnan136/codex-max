@@ -34,7 +34,7 @@ export const defaultSettings: BackendSettings = {
   enhancementsEnabled: true,
   codexAppSessionDelete: true,
   codexAppSessionDeleteSkipConfirm: false,
-  codexAppSideChatSave: false,
+  codexAppSideChatSave: true,
   codexAppMarkdownExport: true,
   codexAppUsageStatusLine: true,
   usageHistoryEnabled: false,

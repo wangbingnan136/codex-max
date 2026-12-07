@@ -77,6 +77,213 @@
         animation: codex-plus-side-chat-save-spin .8s linear infinite;
       }
       @keyframes codex-plus-side-chat-save-spin { to { transform: rotate(360deg); } }
+      /* 侧边对话父子口袋卡片：不搬动 Codex React 节点，在父行宿主容器内叠加折叠箭头与子对话列表，配色随当前主题变量自适应。 */
+      :root {
+        --codex-side-pocket-radius: var(--codex-plus-control-radius, 10px);
+        --codex-side-pocket-border: color-mix(in srgb, var(--codex-plus-border) 84%, var(--codex-plus-text) 16%);
+        --codex-side-pocket-active-border: color-mix(in srgb, var(--codex-plus-switch-on) 52%, var(--codex-plus-border));
+        --codex-side-pocket-divider: color-mix(in srgb, var(--codex-plus-border) 78%, transparent);
+        --codex-side-pocket-head-bg: color-mix(in srgb, var(--codex-plus-text) 5%, var(--codex-plus-bg-elevated));
+        --codex-side-pocket-head-active-bg: color-mix(in srgb, var(--codex-plus-switch-on) 12%, var(--codex-plus-bg-elevated));
+        --codex-side-pocket-body-bg: color-mix(in srgb, var(--codex-plus-bg-elevated) 72%, var(--codex-plus-bg-secondary));
+        --codex-side-pocket-child-hover: var(--codex-plus-bg-hover);
+        --codex-side-pocket-child-selected: color-mix(in srgb, var(--codex-plus-switch-on) 13%, transparent);
+      }
+      [data-codex-side-chat-parent="true"] {
+        position: relative !important;
+        padding-left: 18px !important;
+        box-sizing: border-box;
+      }
+      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="false"] {
+        margin-top: 3px;
+        margin-bottom: 3px;
+      }
+      .codex-side-chat-fold-btn {
+        position: absolute;
+        left: 0;
+        top: 6px;
+        z-index: 6;
+        width: 18px;
+        height: 18px;
+        padding: 0;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--codex-plus-text-tertiary);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        pointer-events: auto;
+        opacity: .68;
+        transition: opacity .14s ease, background-color .14s ease, color .14s ease;
+        -webkit-app-region: no-drag;
+      }
+      [data-codex-side-chat-parent="true"]:hover .codex-side-chat-fold-btn,
+      .codex-side-chat-fold-btn[data-folded="true"] {
+        opacity: .92;
+      }
+      .codex-side-chat-fold-btn:hover,
+      .codex-side-chat-fold-btn:focus-visible {
+        opacity: 1 !important;
+        color: var(--codex-plus-text);
+        background: var(--codex-plus-bg-hover);
+        outline: none;
+      }
+      .codex-side-chat-fold-chev {
+        width: 12px;
+        height: 12px;
+        flex-shrink: 0;
+        transition: transform .15s cubic-bezier(.22, 1, .36, 1);
+      }
+      .codex-side-chat-fold-btn[data-folded="true"] .codex-side-chat-fold-chev {
+        transform: rotate(-90deg);
+      }
+      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="false"] > [data-app-action-sidebar-thread-id] {
+        border: 1px solid var(--codex-side-pocket-border) !important;
+        border-bottom: 1px solid var(--codex-side-pocket-divider) !important;
+        border-radius: var(--codex-side-pocket-radius) var(--codex-side-pocket-radius) 0 0 !important;
+        background-color: var(--codex-side-pocket-head-bg) !important;
+        box-sizing: border-box !important;
+      }
+      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="false"][data-codex-side-chat-active="true"] > [data-app-action-sidebar-thread-id] {
+        border-color: var(--codex-side-pocket-active-border) !important;
+        border-bottom-color: var(--codex-side-pocket-divider) !important;
+      }
+      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="false"] > [data-app-action-sidebar-thread-id]:is([data-app-action-sidebar-thread-selected="true"], [aria-current="page"]) {
+        background-color: var(--codex-side-pocket-head-active-bg) !important;
+        border-color: var(--codex-side-pocket-active-border) !important;
+        border-bottom-color: var(--codex-side-pocket-divider) !important;
+      }
+      .codex-side-chat-pocket {
+        display: flex;
+        flex-direction: column;
+        border: 1px solid var(--codex-side-pocket-border);
+        border-top: 0;
+        border-radius: 0 0 var(--codex-side-pocket-radius) var(--codex-side-pocket-radius);
+        background-color: var(--codex-side-pocket-body-bg);
+        overflow: hidden;
+        box-sizing: border-box;
+        pointer-events: auto;
+      }
+      [data-codex-side-chat-parent="true"][data-codex-side-chat-active="true"] > .codex-side-chat-pocket {
+        border-color: var(--codex-side-pocket-active-border);
+      }
+      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="true"] > .codex-side-chat-pocket {
+        display: none !important;
+      }
+      .codex-side-chat-child-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 28px;
+        padding: 3px 8px 3px 16px;
+        border: 0;
+        background: transparent;
+        color: var(--codex-plus-text-secondary);
+        font: inherit;
+        font-size: 12.5px;
+        line-height: 18px;
+        cursor: pointer;
+        user-select: none;
+        box-sizing: border-box;
+        transition: background-color .12s ease, color .12s ease;
+        -webkit-app-region: no-drag;
+      }
+      .codex-side-chat-child-row + .codex-side-chat-child-row {
+        border-top: 1px solid color-mix(in srgb, var(--codex-side-pocket-divider) 55%, transparent);
+      }
+      .codex-side-chat-child-row:hover,
+      .codex-side-chat-child-row:focus-visible {
+        background-color: var(--codex-side-pocket-child-hover);
+        color: var(--codex-plus-text);
+        outline: none;
+      }
+      .codex-side-chat-child-row[data-selected="true"] {
+        background-color: var(--codex-side-pocket-child-selected);
+        color: var(--codex-plus-text);
+        font-weight: 500;
+      }
+      .codex-side-chat-child-arrow {
+        flex: 0 0 auto;
+        color: var(--codex-plus-text-tertiary);
+        font-size: 12px;
+        line-height: 1;
+        margin-top: -1px;
+      }
+      .codex-side-chat-child-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        text-align: left;
+      }
+      .codex-side-chat-child-meta {
+        flex: 0 0 auto;
+        font-size: 11.5px;
+        color: var(--codex-plus-text-tertiary);
+        font-variant-numeric: tabular-nums;
+        margin-inline-start: 4px;
+        white-space: nowrap;
+      }
+      .codex-side-chat-child-running {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--codex-plus-switch-on);
+        animation: codex-side-chat-pulse 1.2s ease-in-out infinite;
+      }
+      @keyframes codex-side-chat-pulse {
+        0%, 100% { opacity: .4; transform: scale(.88); }
+        50% { opacity: 1; transform: scale(1.06); }
+      }
+      .codex-side-chat-child-actions {
+        display: none;
+        align-items: center;
+        gap: 2px;
+        flex: 0 0 auto;
+        margin-inline-start: 4px;
+      }
+      .codex-side-chat-child-row:hover .codex-side-chat-child-meta,
+      .codex-side-chat-child-row:focus-within .codex-side-chat-child-meta {
+        display: none;
+      }
+      .codex-side-chat-child-row:hover .codex-side-chat-child-actions,
+      .codex-side-chat-child-row:focus-within .codex-side-chat-child-actions {
+        display: inline-flex;
+      }
+      .codex-side-chat-child-action {
+        width: 20px;
+        height: 20px;
+        padding: 0;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--codex-plus-text-tertiary);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: background-color .12s ease, color .12s ease;
+      }
+      .codex-side-chat-child-action:hover,
+      .codex-side-chat-child-action:focus-visible {
+        background: color-mix(in srgb, var(--codex-plus-text) 9%, transparent);
+        color: var(--codex-plus-text);
+        outline: none;
+      }
+      .codex-side-chat-child-action[data-action="delete"]:hover,
+      .codex-side-chat-child-action[data-action="delete"]:focus-visible {
+        color: var(--codex-plus-danger);
+        background: var(--codex-plus-danger-bg);
+      }
+      .codex-side-chat-child-action svg {
+        width: 13px;
+        height: 13px;
+        display: block;
+      }
       .${actionButtonClass}:not([data-codex-native-style]):hover,
       .${actionButtonClass}:not([data-codex-native-style]):focus-visible,
       .${actionButtonClass}:not([data-codex-native-style])[aria-expanded="true"] {
@@ -1542,7 +1749,7 @@
     // 引用 prelude 常量会直接 ReferenceError。与 00-prelude.js 里
     // capacityAutoRetryDefaultMaxAttempts / capacityAutoRetryDefaultIntervalSeconds 的一致性
     // 由 capacity-auto-retry.test.ts 的防漂移用例守住。
-    return { sideChatSave: false, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, historyTurnRecovery: false, nativeMenuPlacement: true, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
+    return { sideChatSave: true, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, historyTurnRecovery: false, nativeMenuPlacement: true, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
   }
 
   const codexPlusBackendSettingMap = {

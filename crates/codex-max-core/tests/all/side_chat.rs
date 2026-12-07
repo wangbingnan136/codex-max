@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use codex_max_core::side_chat::{save, source_snapshot};
+use codex_max_core::side_chat::{save, source_snapshot, tree_route_at};
 use serde_json::{Value, json};
 
 const PARENT: &str = "11111111-1111-4111-8111-111111111111";
@@ -317,6 +317,144 @@ fn compacted_parent_calls_do_not_gain_orphaned_results() {
             .any(|r| r["payload"]["type"] == "function_call_output"
                 && r["payload"]["call_id"] == "discarded-call")
     );
+}
+
+#[test]
+fn allow_update_atomically_replaces_saved_rollout_and_accepts_thread_read_turn_id() {
+    let home = tempfile::tempdir().unwrap();
+    let mut input = fixture(home.path());
+    let first = save(home.path(), &input).unwrap();
+    let first_path = first["path"].as_str().unwrap().to_string();
+
+    // 追加第二轮（并验证 thread/read 风格的 `id` 字段也兼容），带 allow_update=true 原地更新。
+    input["allow_update"] = json!(true);
+    input["turns"].as_array_mut().unwrap().push(json!({
+        "id": "side-turn-2",
+        "status": "completed",
+        "items": [
+            {"id": "u2", "type": "userMessage", "content": [{"type": "text", "text": "Second question"}]},
+            {"id": "a2", "type": "agentMessage", "text": "Second answer", "phase": "final_answer"}
+        ]
+    }));
+    let updated = save(home.path(), &input).unwrap();
+    assert_eq!(updated["path"].as_str().unwrap(), first_path);
+    assert_eq!(updated["turn_count"], 2);
+    let rows = saved_rows(&updated);
+    assert!(rows.iter().any(|row| row.to_string().contains("Second question")));
+    assert!(rows.iter().any(|row| row.to_string().contains("Second answer")));
+    assert_eq!(
+        fs::read_dir(home.path().join("sessions/2026/10/21"))
+            .unwrap()
+            .count(),
+        1,
+        "多轮自动更新不产生重复 rollout 文件"
+    );
+}
+
+#[test]
+fn tree_store_persists_link_fold_detach_archive_remove_and_restore() {
+    let state_dir = tempfile::tempdir().unwrap();
+
+    // 初始空账本
+    let initial = tree_route_at(state_dir.path(), &json!({"action": "get"})).unwrap();
+    assert_eq!(initial["status"], "ok");
+    assert_eq!(initial["links"], json!({}));
+    assert_eq!(initial["foldedParents"], json!([]));
+
+    // 禁止自挂
+    assert!(
+        tree_route_at(
+            state_dir.path(),
+            &json!({"action": "link", "child_id": PARENT, "parent_id": PARENT})
+        )
+        .is_err()
+    );
+
+    // 登记子对话
+    let linked = tree_route_at(
+        state_dir.path(),
+        &json!({
+            "action": "link",
+            "child_id": SAVED,
+            "parent_id": PARENT,
+            "side_id": SIDE,
+            "title": "  部分数据，索引进度  \n 49/2321  ",
+            "created_at": 1000,
+            "updated_at": 2000
+        }),
+    )
+    .unwrap();
+    assert_eq!(linked["links"][SAVED]["parentId"], PARENT);
+    assert_eq!(linked["links"][SAVED]["sideId"], SIDE);
+    assert_eq!(linked["links"][SAVED]["title"], "部分数据，索引进度 49/2321");
+    assert_eq!(linked["links"][SAVED]["detached"], false);
+    assert_eq!(linked["links"][SAVED]["archived"], false);
+
+    // 更新元数据并保留原 createdAt
+    let updated = tree_route_at(
+        state_dir.path(),
+        &json!({"action": "update_meta", "child_id": SAVED, "title": "新标题", "updated_at": 3000}),
+    )
+    .unwrap();
+    assert_eq!(updated["links"][SAVED]["createdAt"], 1000);
+    assert_eq!(updated["links"][SAVED]["updatedAt"], 3000);
+    assert_eq!(updated["links"][SAVED]["title"], "新标题");
+
+    // 折叠与展开
+    let folded = tree_route_at(
+        state_dir.path(),
+        &json!({"action": "set_folded", "parent_id": PARENT, "folded": true}),
+    )
+    .unwrap();
+    assert_eq!(folded["foldedParents"], json!([PARENT]));
+
+    // 独立与归档
+    let detached = tree_route_at(
+        state_dir.path(),
+        &json!({"action": "detach", "child_id": SAVED}),
+    )
+    .unwrap();
+    assert_eq!(detached["links"][SAVED]["detached"], true);
+
+    let archived = tree_route_at(
+        state_dir.path(),
+        &json!({"action": "set_archived", "child_id": SAVED, "archived": true}),
+    )
+    .unwrap();
+    assert_eq!(archived["links"][SAVED]["archived"], true);
+
+    // 删除会清理关联与孤立的折叠状态
+    let removed = tree_route_at(
+        state_dir.path(),
+        &json!({"action": "remove", "child_id": SAVED}),
+    )
+    .unwrap();
+    assert!(removed["links"].get(SAVED).is_none());
+    assert_eq!(removed["foldedParents"], json!([]));
+
+    // 撤销恢复
+    let restored = tree_route_at(
+        state_dir.path(),
+        &json!({
+            "action": "restore",
+            "child_id": SAVED,
+            "parent_id": PARENT,
+            "side_id": SIDE,
+            "title": "新标题",
+            "created_at": 1000,
+            "updated_at": 3000,
+            "detached": false,
+            "archived": false
+        }),
+    )
+    .unwrap();
+    assert_eq!(restored["links"][SAVED]["parentId"], PARENT);
+    assert_eq!(restored["links"][SAVED]["title"], "新标题");
+
+    // 损坏 JSON 优雅兜底为空账本
+    fs::write(state_dir.path().join("side-chat-tree.json"), "{broken json").unwrap();
+    let recovered = tree_route_at(state_dir.path(), &json!({"action": "get"})).unwrap();
+    assert_eq!(recovered["links"], json!({}));
 }
 
 // 可选的原生兼容测试：只恢复合成历史，不发送 turn/start，也不使用真实用户目录。

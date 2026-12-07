@@ -25,6 +25,11 @@
       "managerTab": "general"
     },
     {
+      "id": "connections",
+      "title": "远程连接",
+      "description": "SSH 连接失败后的自动暂停。"
+    },
+    {
       "id": "ext-permissions",
       "title": "拓展权限",
       "description": "允许拓展读取的本机数据。默认都关闭，按需打开。"
@@ -70,8 +75,8 @@
       "builtin": "side-chat-save",
       "group": "chat",
       "control": "bool",
-      "title": "旁支保存",
-      "description": "在本地 Side Chat 标签页显示「保存」。回复结束后可保存为普通会话，包含创建旁支时的主历史。建议开启后新建旁支。",
+      "title": "侧边对话保存",
+      "description": "本地 Side Chat 回复结束后自动保存，并折叠收纳在主对话卡片下方；支持展开、独立为主对话、归档与删除。",
       "surfaces": [
         "codex"
       ]
@@ -197,6 +202,24 @@
     }
   ],
   "builtins": [
+    {
+      "id": "usage-dashboard",
+      "title": "用量统计",
+      "description": "按时间、供应商和模型查看本机 Token 趋势、缓存、请求日志与自定义单价估算",
+      "group": "appearance"
+    },
+    {
+      "id": "installed-plugins",
+      "title": "插件侧栏",
+      "description": "在 Codex 右侧查看官方与自定义已安装插件、技能和使用入口",
+      "group": "appearance"
+    },
+    {
+      "id": "ssh-connection-guard",
+      "title": "SSH 连接守护",
+      "description": "同一 SSH 主机连续 3 次连接失败后关闭其自动连接；成功连接后清零。可在 Codex 设置 → 连接 → SSH 中重新开启。",
+      "group": "connections"
+    },
     {
       "id": "session-title-hook",
       "title": "会话标题中间件",

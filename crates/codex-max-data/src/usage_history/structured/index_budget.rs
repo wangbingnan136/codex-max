@@ -942,11 +942,16 @@ mod tests {
     #[test]
     fn token_only_scan_does_not_index_tool_metadata() {
         let temp = tempfile::tempdir().unwrap();
+        let mut text = rollout(SESSION, 1..=1, true);
+        text.push_str(&format!("{}\n", serde_json::json!({"type":"response_item","payload":{
+            "type":"function_call_output","call_id":"large","output":"x".repeat(5 * 1024 * 1024)
+        }})));
+        text.push_str(&rollout(SESSION, 2..=2, true));
         let path = fixture(
             temp.path(),
             "token-only-tools",
             false,
-            &rollout(SESSION, 1..=2, true),
+            &text,
         );
         let mut state = FileState::default();
         let mut budget = Budget::new(std::iter::empty()).token_only();

@@ -20,9 +20,11 @@ codex-max 不写 `~/.codex/config.toml` 和 `auth.json`，Codex 用你自己（�
 Codex 里面：
 
 - codex-max 设置页、任务面板
+- [用量统计与插件侧栏](docs/usage-and-plugin-panels.md)：查看 Token 趋势、缓存、请求与单价估算；在右侧查看并使用官方、自定义已安装插件
 - 会话：删除与撤销、Markdown 导出、会话行按钮、轮次回退、旁支保存、历史轮次补载与会话索引修复、
   切换对话保留位置、对话居中宽度、会话 ID 角标、模型繁忙自动重试、启动画面卡死自救、微信会话同步
 - 随附拓展：用量状态栏
+- [SSH 连接守护](docs/ssh-connection-guard.md)：同一远程主机连续 3 次连接失败后暂停自动连接，可在原生 SSH 设置中手动恢复
 - `window.codexPlus` 拓展接口，见 [EXTENSIONS.md](EXTENSIONS.md)
 
 ## 开发

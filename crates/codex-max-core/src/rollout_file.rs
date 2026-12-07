@@ -62,6 +62,46 @@ pub(crate) fn write_rollout(
     Ok(path)
 }
 
+/// 原子写入并允许替换已有目标文件（用于自动保存同一旁支的后续轮次更新）。
+pub(crate) fn write_rollout_replacing(
+    directory: &Path,
+    filename: &str,
+    content: &str,
+) -> anyhow::Result<PathBuf> {
+    fs::create_dir_all(directory).context("创建会话目录失败")?;
+    let path = directory.join(filename);
+    if path.exists() && fs::read_to_string(&path).ok().as_deref() == Some(content) {
+        return Ok(path);
+    }
+    let temporary = directory.join(format!("{}.tmp", Uuid::new_v4()));
+    let result = (|| -> anyhow::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        file.write_all(content.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        replace_file_atomically(&temporary, &path)?;
+        Ok(())
+    })();
+    let _ = fs::remove_file(&temporary);
+    result.context("更新会话文件失败")?;
+    Ok(path)
+}
+
+fn replace_file_atomically(temporary: &Path, target: &Path) -> std::io::Result<()> {
+    match fs::rename(temporary, target) {
+        Ok(()) => Ok(()),
+        #[cfg(windows)]
+        Err(_) if target.exists() => {
+            fs::remove_file(target)?;
+            fs::rename(temporary, target)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 fn find_rollout(home: &Path, session_id: &str) -> Option<PathBuf> {
     for root in [home.join("sessions"), home.join("archived_sessions")] {
         if let Some(path) = find_rollout_in(&root, session_id) {

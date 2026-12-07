@@ -57,6 +57,32 @@ fn disabled_query_creates_no_index_or_cache() {
 }
 
 #[test]
+fn unfinished_scan_resumes_without_waiting_for_the_refresh_interval() {
+    let _serial = SERIAL.lock().unwrap();
+    let (_root, home, settings, options) = fixture();
+    let padding = json!({"type":"response_item","payload":{
+        "type":"function_call_output","call_id":"large","output":"x".repeat(5 * 1024 * 1024)
+    }});
+    fs::write(home.join("sessions/rollout-large.jsonl"), format!("{padding}\n")).unwrap();
+    let _ = query_with_settings(&home, &options, &json!({}), settings.clone());
+    let cache = homes().lock().unwrap()[&(home.clone(), false)].clone();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while cache.lock().unwrap().active {
+        assert!(Instant::now() < deadline, "first scan did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    {
+        let state = cache.lock().unwrap();
+        assert_eq!(state.snapshot.files, 1);
+        assert_eq!(state.snapshot.indexed, 0);
+        assert!(state.snapshot.bytes_read > 0);
+    }
+    let next = query_with_settings(&home, &options, &json!({}), settings);
+    clear(&home);
+    assert_eq!(next["scan"]["processing"], true, "pending bytes must resume on the next query");
+}
+
+#[test]
 fn execution_query_uses_the_same_permission_and_background_index() {
     let _serial = SERIAL.lock().unwrap();
     let (root, home, settings, options) = fixture();

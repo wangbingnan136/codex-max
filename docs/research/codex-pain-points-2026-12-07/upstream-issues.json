@@ -1,0 +1,406 @@
+{
+  "retrieved_at": "2026-12-07T04:34:14.123183+00:00",
+  "repository": "BigPizzaV3/CodexPlusPlus",
+  "issues": [
+    {
+      "number": 2173,
+      "title": "[Bug]: v1.3.0 下 API Key 模式调用 Chrome 插件失败：unsupported Codex auth method: apikey",
+      "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173",
+      "created_at": "2026-09-11T18:27:21Z",
+      "updated_at": "2026-10-03T03:50:29Z",
+      "state": "closed",
+      "state_reason": "completed",
+      "closed_at": "2026-10-03T03:50:29Z",
+      "comments": 16,
+      "reactions": {
+        "url": "https://api.github.com/repos/BigPizzaV3/CodexPlusPlus/issues/2173/reactions",
+        "total_count": 5,
+        "+1": 5,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "discussion": [
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5658422861",
+          "created_at": "2026-09-14T03:07:25Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5667286396",
+          "created_at": "2026-09-14T16:31:47Z",
+          "author_association": "CONTRIBUTOR"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5675828164",
+          "created_at": "2026-09-15T06:32:15Z",
+          "author_association": "OWNER"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5676496268",
+          "created_at": "2026-09-15T07:33:00Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5683427762",
+          "created_at": "2026-09-15T15:52:49Z",
+          "author_association": "CONTRIBUTOR"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5710819861",
+          "created_at": "2026-09-17T07:42:06Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5770774912",
+          "created_at": "2026-09-22T03:26:36Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5771090928",
+          "created_at": "2026-09-22T04:11:44Z",
+          "author_association": "CONTRIBUTOR"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5772334393",
+          "created_at": "2026-09-22T06:48:46Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5772485932",
+          "created_at": "2026-09-22T07:04:04Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5772893072",
+          "created_at": "2026-09-22T07:42:16Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5787351009",
+          "created_at": "2026-09-23T01:23:21Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5834910299",
+          "created_at": "2026-09-25T15:24:18Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5941971145",
+          "created_at": "2026-10-01T22:30:24Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5948954962",
+          "created_at": "2026-10-02T09:15:19Z",
+          "author_association": "CONTRIBUTOR"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2173#issuecomment-5965249673",
+          "created_at": "2026-10-03T03:50:28Z",
+          "author_association": "OWNER"
+        }
+      ]
+    },
+    {
+      "number": 2266,
+      "title": "[Bug]: codex输入框异常卡顿",
+      "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2266",
+      "created_at": "2026-09-21T08:26:51Z",
+      "updated_at": "2026-10-03T03:56:52Z",
+      "state": "closed",
+      "state_reason": "completed",
+      "closed_at": "2026-10-03T03:56:07Z",
+      "comments": 3,
+      "reactions": {
+        "url": "https://api.github.com/repos/BigPizzaV3/CodexPlusPlus/issues/2266/reactions",
+        "total_count": 3,
+        "+1": 3,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "discussion": [
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2266#issuecomment-5881810449",
+          "created_at": "2026-09-29T01:20:37Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2266#issuecomment-5965292772",
+          "created_at": "2026-10-03T03:56:06Z",
+          "author_association": "OWNER"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2266#issuecomment-5965298838",
+          "created_at": "2026-10-03T03:56:52Z",
+          "author_association": "OWNER"
+        }
+      ]
+    },
+    {
+      "number": 2323,
+      "title": "升级chatgpt后，别用codex++的主题皮肤，否则会看不到对话窗口！！！！",
+      "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2323",
+      "created_at": "2026-09-27T04:19:23Z",
+      "updated_at": "2026-09-30T05:40:16Z",
+      "state": "closed",
+      "state_reason": "completed",
+      "closed_at": "2026-09-30T05:39:52Z",
+      "comments": 9,
+      "reactions": {
+        "url": "https://api.github.com/repos/BigPizzaV3/CodexPlusPlus/issues/2323/reactions",
+        "total_count": 3,
+        "+1": 3,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "discussion": [
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2323#issuecomment-5852702826",
+          "created_at": "2026-09-27T04:43:40Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2323#issuecomment-5854426574",
+          "created_at": "2026-09-27T08:57:58Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2323#issuecomment-5856036687",
+          "created_at": "2026-09-27T12:55:17Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2323#issuecomment-5856063442",
+          "created_at": "2026-09-27T12:57:41Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2323#issuecomment-5862247534",
+          "created_at": "2026-09-28T02:33:21Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2323#issuecomment-5866397842",
+          "created_at": "2026-09-28T08:34:59Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2323#issuecomment-5867278971",
+          "created_at": "2026-09-28T09:34:15Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2323#issuecomment-5867503388",
+          "created_at": "2026-09-28T09:48:11Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2323#issuecomment-5904867101",
+          "created_at": "2026-09-30T05:40:16Z",
+          "author_association": "OWNER"
+        }
+      ]
+    },
+    {
+      "number": 2633,
+      "title": "[Bug]: 改改改个屁，改废了！codex进去要登录！",
+      "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2633",
+      "created_at": "2026-10-20T03:52:21Z",
+      "updated_at": "2026-10-25T10:07:17Z",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "closed_at": "2026-10-25T10:07:17Z",
+      "comments": 2,
+      "reactions": {
+        "url": "https://api.github.com/repos/BigPizzaV3/CodexPlusPlus/issues/2633/reactions",
+        "total_count": 4,
+        "+1": 4,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "discussion": [
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2633#issuecomment-6335818412",
+          "created_at": "2026-10-22T08:01:06Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2633#issuecomment-6396309474",
+          "created_at": "2026-10-25T10:07:09Z",
+          "author_association": "OWNER"
+        }
+      ]
+    },
+    {
+      "number": 2700,
+      "title": "[Bug]: 1.12.1 在 Windows Store Codex 26.1021 上“启动 Codex”无响应，9229 未连接",
+      "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700",
+      "created_at": "2026-10-26T01:25:47Z",
+      "updated_at": "2026-10-29T16:37:53Z",
+      "state": "closed",
+      "state_reason": "completed",
+      "closed_at": "2026-10-28T16:17:39Z",
+      "comments": 14,
+      "reactions": {
+        "url": "https://api.github.com/repos/BigPizzaV3/CodexPlusPlus/issues/2700/reactions",
+        "total_count": 3,
+        "+1": 0,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 3
+      },
+      "discussion": [
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700#issuecomment-6409298864",
+          "created_at": "2026-10-26T05:57:14Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700#issuecomment-6419390198",
+          "created_at": "2026-10-26T15:04:26Z",
+          "author_association": "OWNER"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700#issuecomment-6420777564",
+          "created_at": "2026-10-26T16:03:57Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700#issuecomment-6432837018",
+          "created_at": "2026-10-27T03:14:27Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700#issuecomment-6432971127",
+          "created_at": "2026-10-27T03:25:02Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700#issuecomment-6438677858",
+          "created_at": "2026-10-27T09:49:33Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700#issuecomment-6470748230",
+          "created_at": "2026-10-28T13:48:43Z",
+          "author_association": "OWNER"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700#issuecomment-6473881638",
+          "created_at": "2026-10-28T15:57:23Z",
+          "author_association": "OWNER"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700#issuecomment-6484978620",
+          "created_at": "2026-10-29T01:04:44Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700#issuecomment-6486192012",
+          "created_at": "2026-10-29T02:26:47Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700#issuecomment-6495886546",
+          "created_at": "2026-10-29T11:51:17Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700#issuecomment-6497712381",
+          "created_at": "2026-10-29T13:16:05Z",
+          "author_association": "OWNER"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700#issuecomment-6499617103",
+          "created_at": "2026-10-29T14:36:23Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2700#issuecomment-6502595304",
+          "created_at": "2026-10-29T16:37:53Z",
+          "author_association": "OWNER"
+        }
+      ]
+    },
+    {
+      "number": 2308,
+      "title": "[Bug]: Codex更新到26.924.20706后，显示“该进程没有程序包标识符”",
+      "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2308",
+      "created_at": "2026-09-26T07:08:16Z",
+      "updated_at": "2026-09-28T05:33:23Z",
+      "state": "closed",
+      "state_reason": "completed",
+      "closed_at": "2026-09-28T05:33:23Z",
+      "comments": 6,
+      "reactions": {
+        "url": "https://api.github.com/repos/BigPizzaV3/CodexPlusPlus/issues/2308/reactions",
+        "total_count": 2,
+        "+1": 2,
+        "-1": 0,
+        "laugh": 0,
+        "hooray": 0,
+        "confused": 0,
+        "heart": 0,
+        "rocket": 0,
+        "eyes": 0
+      },
+      "discussion": [
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2308#issuecomment-5845934179",
+          "created_at": "2026-09-26T11:36:05Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2308#issuecomment-5846068122",
+          "created_at": "2026-09-26T11:57:34Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2308#issuecomment-5857416008",
+          "created_at": "2026-09-27T15:54:13Z",
+          "author_association": "NONE"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2308#issuecomment-5863664979",
+          "created_at": "2026-09-28T04:49:53Z",
+          "author_association": "OWNER"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2308#issuecomment-5863970318",
+          "created_at": "2026-09-28T05:20:36Z",
+          "author_association": "OWNER"
+        },
+        {
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/issues/2308#issuecomment-5864091043",
+          "created_at": "2026-09-28T05:33:22Z",
+          "author_association": "OWNER"
+        }
+      ]
+    }
+  ]
+}

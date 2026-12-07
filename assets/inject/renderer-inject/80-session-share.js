@@ -520,13 +520,17 @@
           // 后端已确认删除 ref.session_id：即便行在请求期间被 React 换掉、读不到原始 id，
           // 也按规范 uuid 记下，侧栏重建出的同一会话照样隐藏（#2671）。
           hiddenRowIds = hideDeletedSessionRows(rawThreadId, ref.session_id);
+          globalThis.__codexPlusSideChatOnDeleted?.(ref.session_id);
           const refreshed = await refreshRecentConversationsForHost();
           // 新版 Codex 已没有重读列表的请求，缓存里仍留着这条会话，只能靠上面的隐藏兜底。
           if (!refreshed) sendCodexPlusDiagnostic("delete_session_list_refresh_unavailable", {});
         }
         showToast(navigationNotice || result.message || "删除成功", {
           undoToken: result.undo_token,
-          onUndone: () => unhideDeletedSessionRows(hiddenRowIds),
+          onUndone: () => {
+            unhideDeletedSessionRows(hiddenRowIds);
+            globalThis.__codexPlusSideChatOnUndone?.(ref.session_id);
+          },
         });
       } else {
         showToast(result.message || "删除失败", null);

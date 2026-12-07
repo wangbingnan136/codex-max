@@ -30,6 +30,8 @@
   function codexPlusBuiltinExtensionCatalog() {
     return [
       // 用量状态栏已改成随 codex-max 发布的官方拓展包 bundled:usage-statusline，不再是内置拓展。
+      { id: "usage-dashboard", name: "用量统计", apply: codexMaxUsageDashboardExtension },
+      { id: "installed-plugins", name: "插件侧栏", apply: codexMaxPluginsExtension },
       { id: "turn-rewind", name: "轮次回退", apply: codexPlusTurnRewindExtension },
       { id: "side-chat-save", name: "侧聊保存", apply: codexPlusSideChatSaveExtension },
       // 由 Rust 经 CDP 驱动，页面侧只登记；被顶替时 Rust 侧不再补载，顶替它的拓展订阅 codexpp/session-index-repaired 自己做。
@@ -42,6 +44,7 @@
       { id: "thread-scroll-restore", name: "滚动位置恢复", apply: codexPlusThreadScrollRestoreExtension },
       { id: "conversation-view", name: "对话宽度", apply: codexPlusConversationViewExtension },
       { id: "weixin-desktop-sync", name: "微信会话同步", apply: codexPlusWeixinDesktopSyncExtension },
+      { id: "ssh-connection-guard", name: "SSH 连接守护", apply: codexPlusSshConnectionGuardExtension },
     ];
   }
 

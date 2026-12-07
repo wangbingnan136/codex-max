@@ -1,0 +1,921 @@
+{
+  "assembled_at": "2026-12-07T04:55:48.669862+00:00",
+  "high_star_threshold": 1000,
+  "repositories": [
+    {
+      "observed_at": "2026-12-07T04:17:28+00:00",
+      "repo": {
+        "id": 1031912724,
+        "full_name": "farion1231/cc-switch",
+        "html_url": "https://github.com/farion1231/cc-switch",
+        "url": "https://api.github.com/repos/farion1231/cc-switch",
+        "description": "A cross-platform desktop All-in-One assistant for Claude Code, Codex, OpenCode,DeepSeek Harness and more. Only official website: ccswitch.io",
+        "stargazers_count": 159535,
+        "created_at": "2025-08-04T14:16:16Z",
+        "pushed_at": "2026-12-07T02:05:30Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 720,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "9bdb7973b77b57e09e49d8a6422cbdde05e0613a",
+        "committer_date": "2026-12-07T02:05:29Z",
+        "html_url": "https://github.com/farion1231/cc-switch/commit/9bdb7973b77b57e09e49d8a6422cbdde05e0613a",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/farion1231/cc-switch/blob/9bdb7973b77b57e09e49d8a6422cbdde05e0613a/README.md",
+        "latest_release": {
+          "tag_name": "v4.0.49",
+          "published_at": "2026-12-06T15:12:38Z",
+          "html_url": "https://github.com/farion1231/cc-switch/releases/tag/v4.0.49",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:30+00:00",
+      "repo": {
+        "id": 1139971460,
+        "full_name": "rtk-ai/rtk",
+        "html_url": "https://github.com/rtk-ai/rtk",
+        "url": "https://api.github.com/repos/rtk-ai/rtk",
+        "description": "CLI proxy that reduces LLM token consumption by 60-90% on common dev commands. Single Rust binary, zero dependencies",
+        "stargazers_count": 88983,
+        "created_at": "2026-01-22T16:54:16Z",
+        "pushed_at": "2026-12-06T19:28:54Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "develop",
+        "open_issues_count": 1749,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "Apache-2.0"
+        }
+      },
+      "evidence": {
+        "sha": "15bbde24ccd73d2c823edafad5037915133fed47",
+        "committer_date": "2026-12-06T19:11:54Z",
+        "html_url": "https://github.com/rtk-ai/rtk/commit/15bbde24ccd73d2c823edafad5037915133fed47",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/rtk-ai/rtk/blob/15bbde24ccd73d2c823edafad5037915133fed47/README.md",
+        "latest_release": {
+          "tag_name": "v1.3.0",
+          "published_at": "2026-11-30T08:01:25Z",
+          "html_url": "https://github.com/rtk-ai/rtk/releases/tag/v1.3.0",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:29+00:00",
+      "repo": {
+        "id": 955620917,
+        "full_name": "upstash/context7",
+        "html_url": "https://github.com/upstash/context7",
+        "url": "https://api.github.com/repos/upstash/context7",
+        "description": "Context7 Platform -- Up-to-date docs for AI agents",
+        "stargazers_count": 66004,
+        "created_at": "2025-03-26T23:40:39Z",
+        "pushed_at": "2026-12-06T11:09:02Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "master",
+        "open_issues_count": 89,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "1a77754d9e40ecf82849bd55bd5917dc2116cf1c",
+        "committer_date": "2026-12-06T11:07:55Z",
+        "html_url": "https://github.com/upstash/context7/commit/1a77754d9e40ecf82849bd55bd5917dc2116cf1c",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/upstash/context7/blob/1a77754d9e40ecf82849bd55bd5917dc2116cf1c/README.md",
+        "latest_release": {
+          "tag_name": "@upstash/context7-mcp@4.9.6",
+          "published_at": "2026-12-06T11:08:37Z",
+          "html_url": "https://github.com/upstash/context7/releases/tag/%40upstash/context7-mcp%404.9.6",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:30+00:00",
+      "repo": {
+        "id": 1148052330,
+        "full_name": "Yeachan-Heo/oh-my-codex",
+        "html_url": "https://github.com/Yeachan-Heo/oh-my-codex",
+        "url": "https://api.github.com/repos/Yeachan-Heo/oh-my-codex",
+        "description": "OmX - Oh My codeX: Your codex is not alone. Add hooks, agent teams, HUDs, and so much more.",
+        "stargazers_count": 33904,
+        "created_at": "2026-02-02T14:21:18Z",
+        "pushed_at": "2026-12-07T03:20:02Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 9,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "ef8107908f23c075e9f1d38c14a3a1a28c0b942e",
+        "committer_date": "2026-12-06T23:34:38Z",
+        "html_url": "https://github.com/Yeachan-Heo/oh-my-codex/commit/ef8107908f23c075e9f1d38c14a3a1a28c0b942e",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/Yeachan-Heo/oh-my-codex/blob/ef8107908f23c075e9f1d38c14a3a1a28c0b942e/README.md",
+        "latest_release": {
+          "tag_name": "v0.22.41",
+          "published_at": "2026-12-06T23:47:49Z",
+          "html_url": "https://github.com/Yeachan-Heo/oh-my-codex/releases/tag/v0.22.41",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:28+00:00",
+      "repo": {
+        "id": 1230751102,
+        "full_name": "BigPizzaV3/CodexPlusPlus",
+        "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus",
+        "url": "https://api.github.com/repos/BigPizzaV3/CodexPlusPlus",
+        "description": "An enhanced tool for CodexApp, striving to make Codex better to use and more comfortable 一个CodexApp的增强工具，努力让Codex和其他 AI Agent变得更好用更舒服",
+        "stargazers_count": 33550,
+        "created_at": "2026-05-06T09:32:49Z",
+        "pushed_at": "2026-12-06T18:39:14Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 58,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "AGPL-3.0"
+        }
+      },
+      "evidence": {
+        "sha": "11ff23536b1733caccf3da9bcdb0290a9819734f",
+        "committer_date": "2026-12-06T18:39:10Z",
+        "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/commit/11ff23536b1733caccf3da9bcdb0290a9819734f",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/BigPizzaV3/CodexPlusPlus/blob/11ff23536b1733caccf3da9bcdb0290a9819734f/README.md",
+        "latest_release": {
+          "tag_name": "v2.9.7",
+          "published_at": "2026-12-05T20:47:56Z",
+          "html_url": "https://github.com/BigPizzaV3/CodexPlusPlus/releases/tag/v2.9.7",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:29+00:00",
+      "repo": {
+        "id": 1002125012,
+        "full_name": "BloopAI/vibe-kanban",
+        "html_url": "https://github.com/BloopAI/vibe-kanban",
+        "url": "https://api.github.com/repos/BloopAI/vibe-kanban",
+        "description": "Get 10X more out of Claude Code, Codex or any coding agent",
+        "stargazers_count": 28925,
+        "created_at": "2025-06-14T19:10:21Z",
+        "pushed_at": "2026-12-05T10:39:54Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 471,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "Apache-2.0"
+        }
+      },
+      "evidence": {
+        "sha": "09576b3e6589abe3ee11d090fc1abd506bc39272",
+        "committer_date": "2026-12-05T10:39:51Z",
+        "html_url": "https://github.com/BloopAI/vibe-kanban/commit/09576b3e6589abe3ee11d090fc1abd506bc39272",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/BloopAI/vibe-kanban/blob/09576b3e6589abe3ee11d090fc1abd506bc39272/README.md",
+        "latest_release": {
+          "tag_name": "v0.1.48.1796459290",
+          "published_at": "2026-12-05T09:47:15Z",
+          "html_url": "https://github.com/BloopAI/vibe-kanban/releases/tag/v0.1.48.1796459290",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:28+00:00",
+      "repo": {
+        "id": 1021895365,
+        "full_name": "slopus/happy",
+        "html_url": "https://github.com/slopus/happy",
+        "url": "https://api.github.com/repos/slopus/happy",
+        "description": "Orchestrate Claude, Codex and Grok in one app. Open-source (MIT), reuses the subscriptions you already pay for.",
+        "stargazers_count": 24997,
+        "created_at": "2025-07-18T05:53:18Z",
+        "pushed_at": "2026-12-07T04:11:46Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 1138,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "f6972d87e165c07ad530544ddac50c2ccc4d65d0",
+        "committer_date": "2026-12-07T03:44:41Z",
+        "html_url": "https://github.com/slopus/happy/commit/f6972d87e165c07ad530544ddac50c2ccc4d65d0",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/slopus/happy/blob/f6972d87e165c07ad530544ddac50c2ccc4d65d0/README.md",
+        "latest_release": {
+          "tag_name": "cli-1.2.5",
+          "published_at": "2026-09-22T10:11:19Z",
+          "html_url": "https://github.com/slopus/happy/releases/tag/cli-1.2.5",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:28+00:00",
+      "repo": {
+        "id": 1097695258,
+        "full_name": "steipete/CodexBar",
+        "html_url": "https://github.com/steipete/CodexBar",
+        "url": "https://api.github.com/repos/steipete/CodexBar",
+        "description": "Show usage stats for OpenAI Codex and Claude Code, without having to login.",
+        "stargazers_count": 23615,
+        "created_at": "2025-11-16T17:00:44Z",
+        "pushed_at": "2026-12-06T06:36:13Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 161,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "fb5adb1a53ef4e30bb6e76405c470d92de2103ac",
+        "committer_date": "2026-12-06T06:35:32Z",
+        "html_url": "https://github.com/steipete/CodexBar/commit/fb5adb1a53ef4e30bb6e76405c470d92de2103ac",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/steipete/CodexBar/blob/fb5adb1a53ef4e30bb6e76405c470d92de2103ac/README.md",
+        "latest_release": {
+          "tag_name": "v0.85.0",
+          "published_at": "2026-11-21T17:35:10Z",
+          "html_url": "https://github.com/steipete/CodexBar/releases/tag/v0.85.0",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:28+00:00",
+      "repo": {
+        "id": 1004995740,
+        "full_name": "winfunc/opcode",
+        "html_url": "https://github.com/winfunc/opcode",
+        "url": "https://api.github.com/repos/winfunc/opcode",
+        "description": "A powerful GUI app and Toolkit for Claude Code - Create custom agents, manage interactive Claude Code sessions, run secure background agents, and more.",
+        "stargazers_count": 22488,
+        "created_at": "2025-06-19T13:53:26Z",
+        "pushed_at": "2026-11-06T14:23:42Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 335,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "AGPL-3.0"
+        }
+      },
+      "evidence": {
+        "sha": "c24004d3bbc910bd30b49d402daec254dac26ab2",
+        "committer_date": "2026-11-06T14:23:42Z",
+        "html_url": "https://github.com/winfunc/opcode/commit/c24004d3bbc910bd30b49d402daec254dac26ab2",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/winfunc/opcode/blob/c24004d3bbc910bd30b49d402daec254dac26ab2/README.md",
+        "latest_release": {
+          "tag_name": "v0.2.0",
+          "published_at": "2025-08-31T15:13:14Z",
+          "html_url": "https://github.com/winfunc/opcode/releases/tag/v0.2.0",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:28+00:00",
+      "repo": {
+        "id": 992755069,
+        "full_name": "ccusage/ccusage",
+        "html_url": "https://github.com/ccusage/ccusage",
+        "url": "https://api.github.com/repos/ccusage/ccusage",
+        "description": "npx ccusage",
+        "stargazers_count": 19766,
+        "created_at": "2025-05-29T16:56:50Z",
+        "pushed_at": "2026-12-07T02:48:39Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 19,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "2228f9519a6f7d84eb9caf95c75a656cdc2d0b64",
+        "committer_date": "2026-12-07T02:28:11Z",
+        "html_url": "https://github.com/ccusage/ccusage/commit/2228f9519a6f7d84eb9caf95c75a656cdc2d0b64",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/ccusage/ccusage/blob/2228f9519a6f7d84eb9caf95c75a656cdc2d0b64/README.md",
+        "latest_release": {
+          "tag_name": "v20.1.2",
+          "published_at": "2026-11-25T03:07:19Z",
+          "html_url": "https://github.com/ccusage/ccusage/releases/tag/v20.1.2",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:30+00:00",
+      "repo": {
+        "id": 1080370450,
+        "full_name": "ParadevAI/Paradev",
+        "html_url": "https://github.com/ParadevAI/Paradev",
+        "url": "https://api.github.com/repos/ParadevAI/Paradev",
+        "description": "Paradev is an open-source Codex App and Conductor alternative. Orchestrate an army coding agents in parallel with your own subscriptions.",
+        "stargazers_count": 17211,
+        "created_at": "2025-10-21T09:16:51Z",
+        "pushed_at": "2026-12-07T04:03:24Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 1343,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "3bc895819b3dcccfff7cb968d41cb76a1fa81419",
+        "committer_date": "2026-12-07T04:00:30Z",
+        "html_url": "https://github.com/ParadevAI/Paradev/commit/3bc895819b3dcccfff7cb968d41cb76a1fa81419",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/ParadevAI/Paradev/blob/3bc895819b3dcccfff7cb968d41cb76a1fa81419/README.md",
+        "latest_release": {
+          "tag_name": "desktop-v2.0.15",
+          "published_at": "2026-12-06T00:57:36Z",
+          "html_url": "https://github.com/ParadevAI/Paradev/releases/tag/desktop-v2.0.15",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:29+00:00",
+      "repo": {
+        "id": 1126841840,
+        "full_name": "entireio/cli",
+        "html_url": "https://github.com/entireio/cli",
+        "url": "https://api.github.com/repos/entireio/cli",
+        "description": "📜 Entire CLI hooks into your Git workflow to capture AI agent sessions as you work. Sessions are indexed alongside commits, creating a searchable record of how code was written in your repo.",
+        "stargazers_count": 5391,
+        "created_at": "2026-01-02T17:13:58Z",
+        "pushed_at": "2026-12-07T00:24:32Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 459,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "a1966955aaab05af2df4869d429de28570b76038",
+        "committer_date": "2026-12-04T17:18:49Z",
+        "html_url": "https://github.com/entireio/cli/commit/a1966955aaab05af2df4869d429de28570b76038",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/entireio/cli/blob/a1966955aaab05af2df4869d429de28570b76038/README.md",
+        "latest_release": {
+          "tag_name": "v0.13.6",
+          "published_at": "2026-12-02T17:03:32Z",
+          "html_url": "https://github.com/entireio/cli/releases/tag/v0.13.6",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:29+00:00",
+      "repo": {
+        "id": 1131238324,
+        "full_name": "agent-of-empires/agent-of-empires",
+        "html_url": "https://github.com/agent-of-empires/agent-of-empires",
+        "url": "https://api.github.com/repos/agent-of-empires/agent-of-empires",
+        "description": "Manage multiple Claude Code, OpenCode agents from either TUI or Web for easy access on mobile. Also supports Mistral Vibe, Codex CLI, Gemini CLI, Pi.dev, Copilot CLI, Factory Droid Coding.",
+        "stargazers_count": 5279,
+        "created_at": "2026-01-09T17:23:31Z",
+        "pushed_at": "2026-12-07T03:26:21Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 440,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "340b8daa1f509f2d338442ce2d6eb0a9066911ac",
+        "committer_date": "2026-12-06T19:15:13Z",
+        "html_url": "https://github.com/agent-of-empires/agent-of-empires/commit/340b8daa1f509f2d338442ce2d6eb0a9066911ac",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/agent-of-empires/agent-of-empires/blob/340b8daa1f509f2d338442ce2d6eb0a9066911ac/README.md",
+        "latest_release": {
+          "tag_name": "v1.27.0",
+          "published_at": "2026-12-05T19:51:41Z",
+          "html_url": "https://github.com/agent-of-empires/agent-of-empires/releases/tag/v1.27.0",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:29+00:00",
+      "repo": {
+        "id": 1132046564,
+        "full_name": "Dimillian/CodexMonitor",
+        "html_url": "https://github.com/Dimillian/CodexMonitor",
+        "url": "https://api.github.com/repos/Dimillian/CodexMonitor",
+        "description": "An app to monitor the (Codex) situation",
+        "stargazers_count": 4386,
+        "created_at": "2026-01-11T07:56:35Z",
+        "pushed_at": "2026-03-26T07:01:43Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 93,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "dd61b9abd37de5ded86e82b9fe8a83fd49d46fa5",
+        "committer_date": "2026-03-26T07:01:43Z",
+        "html_url": "https://github.com/Dimillian/CodexMonitor/commit/dd61b9abd37de5ded86e82b9fe8a83fd49d46fa5",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/Dimillian/CodexMonitor/blob/dd61b9abd37de5ded86e82b9fe8a83fd49d46fa5/README.md",
+        "latest_release": {
+          "tag_name": "v0.7.67",
+          "published_at": "2026-03-24T06:04:24Z",
+          "html_url": "https://github.com/Dimillian/CodexMonitor/releases/tag/v0.7.67",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:31+00:00",
+      "repo": {
+        "id": 1117388084,
+        "full_name": "happier-dev/happier",
+        "html_url": "https://github.com/happier-dev/happier",
+        "url": "https://api.github.com/repos/happier-dev/happier",
+        "description": "Web, Desktop & Mobile client and orchestrator for Codex, Claude Code, OpenCode, Pi, Cursor, Grok, Antigravity, Kimi, Augment Code, Qwen, fully end-to-end encrypted",
+        "stargazers_count": 2607,
+        "created_at": "2025-12-16T08:44:25Z",
+        "pushed_at": "2026-12-07T04:15:01Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "dev",
+        "open_issues_count": 354,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "8b2df2ce7f9ba571dea6c2797a99d7530f258490",
+        "committer_date": "2026-12-06T18:01:50Z",
+        "html_url": "https://github.com/happier-dev/happier/commit/8b2df2ce7f9ba571dea6c2797a99d7530f258490",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/happier-dev/happier/blob/8b2df2ce7f9ba571dea6c2797a99d7530f258490/README.md",
+        "latest_release": {
+          "tag_name": "ui-web-v0.2.27",
+          "published_at": "2026-12-02T00:16:00Z",
+          "html_url": "https://github.com/happier-dev/happier/releases/tag/ui-web-v0.2.27",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:31+00:00",
+      "repo": {
+        "id": 1109341946,
+        "full_name": "asheshgoplani/agent-deck",
+        "html_url": "https://github.com/asheshgoplani/agent-deck",
+        "url": "https://api.github.com/repos/asheshgoplani/agent-deck",
+        "description": "Terminal session manager for AI coding agents. One TUI for Claude, Gemini, OpenCode, Codex, and more.",
+        "stargazers_count": 1366,
+        "created_at": "2025-12-03T17:08:12Z",
+        "pushed_at": "2026-12-07T04:10:24Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 29,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "f357588144251023fb378cce952dd0d170a397e5",
+        "committer_date": "2026-12-07T04:10:23Z",
+        "html_url": "https://github.com/asheshgoplani/agent-deck/commit/f357588144251023fb378cce952dd0d170a397e5",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/asheshgoplani/agent-deck/blob/f357588144251023fb378cce952dd0d170a397e5/README.md",
+        "latest_release": {
+          "tag_name": "v1.16.44",
+          "published_at": "2026-12-06T20:47:47Z",
+          "html_url": "https://github.com/asheshgoplani/agent-deck/releases/tag/v1.16.44",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:18:49+00:00",
+      "repo": {
+        "id": 1100945668,
+        "full_name": "Dicklesworthstone/coding_agent_session_search",
+        "html_url": "https://github.com/Dicklesworthstone/coding_agent_session_search",
+        "url": "https://api.github.com/repos/Dicklesworthstone/coding_agent_session_search",
+        "description": "Unified TUI and CLI to index and search your local coding agent session history across 30+ providers (Codex, Claude Code, Gemini, Cursor, Aider, Copilot, and more) into one searchable timeline. Hybrid search plus robot/JSON output for agents.",
+        "stargazers_count": 1331,
+        "created_at": "2025-11-21T01:22:15Z",
+        "pushed_at": "2026-12-07T03:49:26Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 31,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "NOASSERTION"
+        }
+      },
+      "evidence": {
+        "sha": "b4af73f99409642e6b6c9d437b66a918b2c207bc",
+        "committer_date": "2026-12-07T03:49:17Z",
+        "html_url": "https://github.com/Dicklesworthstone/coding_agent_session_search/commit/b4af73f99409642e6b6c9d437b66a918b2c207bc",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/Dicklesworthstone/coding_agent_session_search/blob/b4af73f99409642e6b6c9d437b66a918b2c207bc/README.md",
+        "latest_release": {
+          "tag_name": "v0.11.0",
+          "published_at": "2026-11-05T06:59:40Z",
+          "html_url": "https://github.com/Dicklesworthstone/coding_agent_session_search/releases/tag/v0.11.0",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:31+00:00",
+      "repo": {
+        "id": 1060421643,
+        "full_name": "jazzyalex/agent-sessions",
+        "html_url": "https://github.com/jazzyalex/agent-sessions",
+        "url": "https://api.github.com/repos/jazzyalex/agent-sessions",
+        "description": "Local-first macOS app to browse, search, analyze, and resume supported AI coding-agent session history across Codex, Claude Code, OpenCode, Cursor Agent, Antigravity, Hermes, OpenClaw, Copilot CLI, and more.",
+        "stargazers_count": 967,
+        "created_at": "2025-09-19T22:15:22Z",
+        "pushed_at": "2026-12-04T05:22:59Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 5,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "387c34adef39852e24a9c9310427bc5987299b29",
+        "committer_date": "2026-12-04T05:22:57Z",
+        "html_url": "https://github.com/jazzyalex/agent-sessions/commit/387c34adef39852e24a9c9310427bc5987299b29",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/jazzyalex/agent-sessions/blob/387c34adef39852e24a9c9310427bc5987299b29/README.md",
+        "latest_release": {
+          "tag_name": "v8.0",
+          "published_at": "2026-12-04T04:28:26Z",
+          "html_url": "https://github.com/jazzyalex/agent-sessions/releases/tag/v8.0",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:30+00:00",
+      "repo": {
+        "id": 1196948954,
+        "full_name": "RoggeOhta/awesome-codex-cli",
+        "html_url": "https://github.com/RoggeOhta/awesome-codex-cli",
+        "url": "https://api.github.com/repos/RoggeOhta/awesome-codex-cli",
+        "description": "Curated list of 150+ tools, skills, subagents & plugins for OpenAI Codex CLI",
+        "stargazers_count": 598,
+        "created_at": "2026-03-31T07:31:19Z",
+        "pushed_at": "2026-09-06T12:00:35Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 605,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "CC0-1.0"
+        }
+      },
+      "evidence": {
+        "sha": "bd5d0fdfdeacce4300ac17137e0c08be61764c62",
+        "committer_date": "2026-09-06T12:00:33Z",
+        "html_url": "https://github.com/RoggeOhta/awesome-codex-cli/commit/bd5d0fdfdeacce4300ac17137e0c08be61764c62",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/RoggeOhta/awesome-codex-cli/blob/bd5d0fdfdeacce4300ac17137e0c08be61764c62/README.md",
+        "latest_release_error": "gh: Not Found (HTTP 404)"
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:31+00:00",
+      "repo": {
+        "id": 1130426505,
+        "full_name": "SakuraByteCore/codexmate",
+        "html_url": "https://github.com/SakuraByteCore/codexmate",
+        "url": "https://api.github.com/repos/SakuraByteCore/codexmate",
+        "description": "Find, browse, and export conversations across AI coding tools. A local-first CLI + Web dashboard for Codex, Claude Code, and more, with provider switching, skills, and task management.",
+        "stargazers_count": 357,
+        "created_at": "2026-01-08T13:44:49Z",
+        "pushed_at": "2026-12-05T01:13:09Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 0,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "Apache-2.0"
+        }
+      },
+      "evidence": {}
+    },
+    {
+      "observed_at": "2026-12-07T04:17:32+00:00",
+      "repo": {
+        "id": 1241754264,
+        "full_name": "douglasmonsky/codex-usage-tracker",
+        "html_url": "https://github.com/douglasmonsky/codex-usage-tracker",
+        "url": "https://api.github.com/repos/douglasmonsky/codex-usage-tracker",
+        "description": "Local-first MCP tools and dashboard for investigating Codex token usage, credits, costs, caching, and thread patterns.",
+        "stargazers_count": 197,
+        "created_at": "2026-05-17T19:20:06Z",
+        "pushed_at": "2026-10-14T17:01:27Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 13,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {}
+    },
+    {
+      "observed_at": "2026-12-07T04:17:31+00:00",
+      "repo": {
+        "id": 1234766431,
+        "full_name": "serein431/Codex-Mate",
+        "html_url": "https://github.com/serein431/Codex-Mate",
+        "url": "https://api.github.com/repos/serein431/Codex-Mate",
+        "description": "Local companion launcher and maintenance toolkit for the Codex desktop app.",
+        "stargazers_count": 150,
+        "created_at": "2026-05-10T16:04:21Z",
+        "pushed_at": "2026-06-29T04:38:49Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 1,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "50bc508382f2d9bfaf99e985569928c8974da387",
+        "committer_date": "2026-06-29T04:36:41Z",
+        "html_url": "https://github.com/serein431/Codex-Mate/commit/50bc508382f2d9bfaf99e985569928c8974da387",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/serein431/Codex-Mate/blob/50bc508382f2d9bfaf99e985569928c8974da387/README.md",
+        "latest_release": {
+          "tag_name": "v2.1.8",
+          "published_at": "2026-06-29T04:39:07Z",
+          "html_url": "https://github.com/serein431/Codex-Mate/releases/tag/v2.1.8",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:18:50+00:00",
+      "repo": {
+        "id": 1208941447,
+        "full_name": "MeXenon/codex-session-export",
+        "html_url": "https://github.com/MeXenon/codex-session-export",
+        "url": "https://api.github.com/repos/MeXenon/codex-session-export",
+        "description": "Codex session conversation chat export markdown interactive terminal tool.",
+        "stargazers_count": 129,
+        "created_at": "2026-04-12T23:58:27Z",
+        "pushed_at": "2026-11-17T22:15:40Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 0,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "Apache-2.0"
+        }
+      },
+      "evidence": {
+        "sha": "ce32dcb8e25181782455f29667c7771157ee903d",
+        "committer_date": "2026-11-17T22:15:25Z",
+        "html_url": "https://github.com/MeXenon/codex-session-export/commit/ce32dcb8e25181782455f29667c7771157ee903d",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/MeXenon/codex-session-export/blob/ce32dcb8e25181782455f29667c7771157ee903d/README.md",
+        "latest_release": {
+          "tag_name": "v2.7.0",
+          "published_at": "2026-11-17T22:16:04Z",
+          "html_url": "https://github.com/MeXenon/codex-session-export/releases/tag/v2.7.0",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:31+00:00",
+      "repo": {
+        "id": 1138088628,
+        "full_name": "HizTam/codex-history-viewer",
+        "html_url": "https://github.com/HizTam/codex-history-viewer",
+        "url": "https://api.github.com/repos/HizTam/codex-history-viewer",
+        "description": "A VS Code extension to browse, search, tag, and manage local session history from Codex CLI, Claude Code, and Antigravity. It includes import/export tools and lets you resume selected sessions directly in the corresponding editor extension.",
+        "stargazers_count": 49,
+        "created_at": "2026-01-20T08:23:51Z",
+        "pushed_at": "2026-12-02T05:46:32Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 0,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "0cc9c08e3f2dfc367d9c0531bd4b896fc3dd3756",
+        "committer_date": "2026-12-02T05:44:47Z",
+        "html_url": "https://github.com/HizTam/codex-history-viewer/commit/0cc9c08e3f2dfc367d9c0531bd4b896fc3dd3756",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/HizTam/codex-history-viewer/blob/0cc9c08e3f2dfc367d9c0531bd4b896fc3dd3756/README.md",
+        "latest_release": {
+          "tag_name": "3.0.2",
+          "published_at": "2026-12-02T05:51:23Z",
+          "html_url": "https://github.com/HizTam/codex-history-viewer/releases/tag/3.0.2",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:32+00:00",
+      "repo": {
+        "id": 1244486458,
+        "full_name": "lanchoxie/remote_codex",
+        "html_url": "https://github.com/lanchoxie/remote_codex",
+        "url": "https://api.github.com/repos/lanchoxie/remote_codex",
+        "description": "Mobile web UI and remote control plane for OpenAI Codex CLI sessions on PCs, servers, SSH and HPC hosts.",
+        "stargazers_count": 11,
+        "created_at": "2026-05-20T10:03:49Z",
+        "pushed_at": "2026-11-09T06:10:59Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 1,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {}
+    },
+    {
+      "observed_at": "2026-12-07T04:17:31+00:00",
+      "repo": {
+        "id": 1269123524,
+        "full_name": "Jacob-Tan666/Codex-History",
+        "html_url": "https://github.com/Jacob-Tan666/Codex-History",
+        "url": "https://api.github.com/repos/Jacob-Tan666/Codex-History",
+        "description": "Local OpenAI Codex history manager and Codex Skill with CLI and a visual dashboard for searching, exporting, archiving, and recovering sessions.",
+        "stargazers_count": 1,
+        "created_at": "2026-06-14T10:33:36Z",
+        "pushed_at": "2026-07-31T08:40:20Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 0,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {}
+    },
+    {
+      "observed_at": "2026-12-07T04:17:32+00:00",
+      "repo": {
+        "id": 1345642717,
+        "full_name": "wcf778/codex-checkpoint",
+        "html_url": "https://github.com/wcf778/codex-checkpoint",
+        "url": "https://api.github.com/repos/wcf778/codex-checkpoint",
+        "description": "Keep long Codex tasks recoverable across context compaction with incremental checkpoints, freshness-gated restore, and no extra model calls by default.",
+        "stargazers_count": 0,
+        "created_at": "2026-08-25T03:40:27Z",
+        "pushed_at": "2026-08-27T04:13:28Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 0,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "MIT"
+        }
+      },
+      "evidence": {
+        "sha": "162883999177bc9112cd75f648967eccdea2d768",
+        "committer_date": "2026-08-27T04:12:46Z",
+        "html_url": "https://github.com/wcf778/codex-checkpoint/commit/162883999177bc9112cd75f648967eccdea2d768",
+        "readme_path": "README.md",
+        "readme_url": "https://github.com/wcf778/codex-checkpoint/blob/162883999177bc9112cd75f648967eccdea2d768/README.md",
+        "latest_release": {
+          "tag_name": "v0.4.2",
+          "published_at": "2026-08-27T04:13:41Z",
+          "html_url": "https://github.com/wcf778/codex-checkpoint/releases/tag/v0.4.2",
+          "prerelease": false
+        }
+      }
+    },
+    {
+      "observed_at": "2026-12-07T04:17:28+00:00",
+      "repo": {
+        "id": 1485811397,
+        "full_name": "wangbingnan136/codex-max",
+        "html_url": "https://github.com/wangbingnan136/codex-max",
+        "url": "https://api.github.com/repos/wangbingnan136/codex-max",
+        "description": null,
+        "stargazers_count": 0,
+        "created_at": "2026-12-06T13:40:39Z",
+        "pushed_at": "2026-12-06T16:11:28Z",
+        "archived": false,
+        "disabled": false,
+        "fork": false,
+        "default_branch": "main",
+        "open_issues_count": 0,
+        "has_issues": true,
+        "license": {
+          "spdx_id": "AGPL-3.0"
+        }
+      },
+      "evidence": {}
+    }
+  ]
+}

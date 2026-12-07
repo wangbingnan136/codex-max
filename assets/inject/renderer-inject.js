@@ -499,6 +499,213 @@
         animation: codex-plus-side-chat-save-spin .8s linear infinite;
       }
       @keyframes codex-plus-side-chat-save-spin { to { transform: rotate(360deg); } }
+      /* 侧边对话父子口袋卡片：不搬动 Codex React 节点，在父行宿主容器内叠加折叠箭头与子对话列表，配色随当前主题变量自适应。 */
+      :root {
+        --codex-side-pocket-radius: var(--codex-plus-control-radius, 10px);
+        --codex-side-pocket-border: color-mix(in srgb, var(--codex-plus-border) 84%, var(--codex-plus-text) 16%);
+        --codex-side-pocket-active-border: color-mix(in srgb, var(--codex-plus-switch-on) 52%, var(--codex-plus-border));
+        --codex-side-pocket-divider: color-mix(in srgb, var(--codex-plus-border) 78%, transparent);
+        --codex-side-pocket-head-bg: color-mix(in srgb, var(--codex-plus-text) 5%, var(--codex-plus-bg-elevated));
+        --codex-side-pocket-head-active-bg: color-mix(in srgb, var(--codex-plus-switch-on) 12%, var(--codex-plus-bg-elevated));
+        --codex-side-pocket-body-bg: color-mix(in srgb, var(--codex-plus-bg-elevated) 72%, var(--codex-plus-bg-secondary));
+        --codex-side-pocket-child-hover: var(--codex-plus-bg-hover);
+        --codex-side-pocket-child-selected: color-mix(in srgb, var(--codex-plus-switch-on) 13%, transparent);
+      }
+      [data-codex-side-chat-parent="true"] {
+        position: relative !important;
+        padding-left: 18px !important;
+        box-sizing: border-box;
+      }
+      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="false"] {
+        margin-top: 3px;
+        margin-bottom: 3px;
+      }
+      .codex-side-chat-fold-btn {
+        position: absolute;
+        left: 0;
+        top: 6px;
+        z-index: 6;
+        width: 18px;
+        height: 18px;
+        padding: 0;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--codex-plus-text-tertiary);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        pointer-events: auto;
+        opacity: .68;
+        transition: opacity .14s ease, background-color .14s ease, color .14s ease;
+        -webkit-app-region: no-drag;
+      }
+      [data-codex-side-chat-parent="true"]:hover .codex-side-chat-fold-btn,
+      .codex-side-chat-fold-btn[data-folded="true"] {
+        opacity: .92;
+      }
+      .codex-side-chat-fold-btn:hover,
+      .codex-side-chat-fold-btn:focus-visible {
+        opacity: 1 !important;
+        color: var(--codex-plus-text);
+        background: var(--codex-plus-bg-hover);
+        outline: none;
+      }
+      .codex-side-chat-fold-chev {
+        width: 12px;
+        height: 12px;
+        flex-shrink: 0;
+        transition: transform .15s cubic-bezier(.22, 1, .36, 1);
+      }
+      .codex-side-chat-fold-btn[data-folded="true"] .codex-side-chat-fold-chev {
+        transform: rotate(-90deg);
+      }
+      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="false"] > [data-app-action-sidebar-thread-id] {
+        border: 1px solid var(--codex-side-pocket-border) !important;
+        border-bottom: 1px solid var(--codex-side-pocket-divider) !important;
+        border-radius: var(--codex-side-pocket-radius) var(--codex-side-pocket-radius) 0 0 !important;
+        background-color: var(--codex-side-pocket-head-bg) !important;
+        box-sizing: border-box !important;
+      }
+      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="false"][data-codex-side-chat-active="true"] > [data-app-action-sidebar-thread-id] {
+        border-color: var(--codex-side-pocket-active-border) !important;
+        border-bottom-color: var(--codex-side-pocket-divider) !important;
+      }
+      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="false"] > [data-app-action-sidebar-thread-id]:is([data-app-action-sidebar-thread-selected="true"], [aria-current="page"]) {
+        background-color: var(--codex-side-pocket-head-active-bg) !important;
+        border-color: var(--codex-side-pocket-active-border) !important;
+        border-bottom-color: var(--codex-side-pocket-divider) !important;
+      }
+      .codex-side-chat-pocket {
+        display: flex;
+        flex-direction: column;
+        border: 1px solid var(--codex-side-pocket-border);
+        border-top: 0;
+        border-radius: 0 0 var(--codex-side-pocket-radius) var(--codex-side-pocket-radius);
+        background-color: var(--codex-side-pocket-body-bg);
+        overflow: hidden;
+        box-sizing: border-box;
+        pointer-events: auto;
+      }
+      [data-codex-side-chat-parent="true"][data-codex-side-chat-active="true"] > .codex-side-chat-pocket {
+        border-color: var(--codex-side-pocket-active-border);
+      }
+      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="true"] > .codex-side-chat-pocket {
+        display: none !important;
+      }
+      .codex-side-chat-child-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 28px;
+        padding: 3px 8px 3px 16px;
+        border: 0;
+        background: transparent;
+        color: var(--codex-plus-text-secondary);
+        font: inherit;
+        font-size: 12.5px;
+        line-height: 18px;
+        cursor: pointer;
+        user-select: none;
+        box-sizing: border-box;
+        transition: background-color .12s ease, color .12s ease;
+        -webkit-app-region: no-drag;
+      }
+      .codex-side-chat-child-row + .codex-side-chat-child-row {
+        border-top: 1px solid color-mix(in srgb, var(--codex-side-pocket-divider) 55%, transparent);
+      }
+      .codex-side-chat-child-row:hover,
+      .codex-side-chat-child-row:focus-visible {
+        background-color: var(--codex-side-pocket-child-hover);
+        color: var(--codex-plus-text);
+        outline: none;
+      }
+      .codex-side-chat-child-row[data-selected="true"] {
+        background-color: var(--codex-side-pocket-child-selected);
+        color: var(--codex-plus-text);
+        font-weight: 500;
+      }
+      .codex-side-chat-child-arrow {
+        flex: 0 0 auto;
+        color: var(--codex-plus-text-tertiary);
+        font-size: 12px;
+        line-height: 1;
+        margin-top: -1px;
+      }
+      .codex-side-chat-child-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        text-align: left;
+      }
+      .codex-side-chat-child-meta {
+        flex: 0 0 auto;
+        font-size: 11.5px;
+        color: var(--codex-plus-text-tertiary);
+        font-variant-numeric: tabular-nums;
+        margin-inline-start: 4px;
+        white-space: nowrap;
+      }
+      .codex-side-chat-child-running {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--codex-plus-switch-on);
+        animation: codex-side-chat-pulse 1.2s ease-in-out infinite;
+      }
+      @keyframes codex-side-chat-pulse {
+        0%, 100% { opacity: .4; transform: scale(.88); }
+        50% { opacity: 1; transform: scale(1.06); }
+      }
+      .codex-side-chat-child-actions {
+        display: none;
+        align-items: center;
+        gap: 2px;
+        flex: 0 0 auto;
+        margin-inline-start: 4px;
+      }
+      .codex-side-chat-child-row:hover .codex-side-chat-child-meta,
+      .codex-side-chat-child-row:focus-within .codex-side-chat-child-meta {
+        display: none;
+      }
+      .codex-side-chat-child-row:hover .codex-side-chat-child-actions,
+      .codex-side-chat-child-row:focus-within .codex-side-chat-child-actions {
+        display: inline-flex;
+      }
+      .codex-side-chat-child-action {
+        width: 20px;
+        height: 20px;
+        padding: 0;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--codex-plus-text-tertiary);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: background-color .12s ease, color .12s ease;
+      }
+      .codex-side-chat-child-action:hover,
+      .codex-side-chat-child-action:focus-visible {
+        background: color-mix(in srgb, var(--codex-plus-text) 9%, transparent);
+        color: var(--codex-plus-text);
+        outline: none;
+      }
+      .codex-side-chat-child-action[data-action="delete"]:hover,
+      .codex-side-chat-child-action[data-action="delete"]:focus-visible {
+        color: var(--codex-plus-danger);
+        background: var(--codex-plus-danger-bg);
+      }
+      .codex-side-chat-child-action svg {
+        width: 13px;
+        height: 13px;
+        display: block;
+      }
       .${actionButtonClass}:not([data-codex-native-style]):hover,
       .${actionButtonClass}:not([data-codex-native-style]):focus-visible,
       .${actionButtonClass}:not([data-codex-native-style])[aria-expanded="true"] {
@@ -1964,7 +2171,7 @@
     // 引用 prelude 常量会直接 ReferenceError。与 00-prelude.js 里
     // capacityAutoRetryDefaultMaxAttempts / capacityAutoRetryDefaultIntervalSeconds 的一致性
     // 由 capacity-auto-retry.test.ts 的防漂移用例守住。
-    return { sideChatSave: false, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, historyTurnRecovery: false, nativeMenuPlacement: true, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
+    return { sideChatSave: true, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, historyTurnRecovery: false, nativeMenuPlacement: true, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
   }
 
   const codexPlusBackendSettingMap = {
@@ -6025,6 +6232,733 @@
     renderCodexPlusTaskBoard();
     void codexPlusTaskRun("list");
   }
+  // 两个按需打开的页面共用样式与只读原生请求；不启动常驻扫描或模型回合。
+  const codexMaxUi = {
+    text(zh, en) { return /^zh/i.test(document.documentElement.lang || navigator.language || "") ? zh : en; },
+    escape(value) { return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); },
+    number(value) { return Number.isFinite(value) ? new Intl.NumberFormat(navigator.language, { notation: "compact", maximumFractionDigits: 2 }).format(value) : "—"; },
+    button(label, action) { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.addEventListener("click", action); return b; },
+    style() {
+      const css = `
+        .cm-insights{--cm-bg:var(--codex-plus-settings-card-bg,var(--color-background-panel,var(--color-surface,#fff)));--cm-canvas:var(--codex-plus-settings-page-bg,var(--color-surface,transparent));--cm-soft:color-mix(in srgb,currentColor 4.5%,transparent);--cm-hover:color-mix(in srgb,currentColor 7.5%,transparent);--cm-muted:var(--codex-plus-text-secondary,var(--color-text-secondary,#66736e));--cm-faint:var(--codex-plus-text-tertiary,color-mix(in srgb,currentColor 48%,transparent));--cm-line:var(--codex-plus-settings-card-border,color-mix(in srgb,currentColor 11%,transparent));--cm-line-strong:color-mix(in srgb,currentColor 18%,transparent);--cm-accent:#0284c7;--cm-accent-2:#16a34a;--cm-accent-3:#7c3aed;--cm-ok:var(--codex-plus-success,#16a34a);--cm-warn:var(--codex-plus-warning,#d97706);--cm-err:var(--codex-plus-danger,#dc2626);color:var(--codex-plus-text,var(--color-text-primary,inherit));font-family:inherit;font-size:13px;line-height:1.5;min-width:0;container-type:inline-size}
+        .dark .cm-insights,[data-theme="dark"] .cm-insights{--cm-accent:#38bdf8;--cm-accent-2:#4ade80;--cm-accent-3:#a78bfa}
+        @media (prefers-color-scheme:dark){:root:not([data-theme="light"]):not(.light) .cm-insights{--cm-accent:#38bdf8;--cm-accent-2:#4ade80;--cm-accent-3:#a78bfa}}
+        .cm-insights,.cm-insights *{box-sizing:border-box}.cm-insights h2{font-size:21px;margin:0;font-weight:650}.cm-insights h3{font-size:14px;margin:0 0 12px}.cm-insights p{margin:8px 0;overflow-wrap:anywhere}
+        .cm-insights button,.cm-insights select,.cm-insights input{font:inherit;color:inherit;background:var(--cm-bg);border:1px solid var(--cm-line);border-radius:8px;padding:6px 10px;min-width:0}.cm-insights button{cursor:pointer}.cm-insights button:hover{background:var(--cm-hover)}.cm-insights button:disabled{opacity:.45;cursor:default}.cm-insights :focus-visible{outline:2px solid var(--cm-accent);outline-offset:2px}.cm-insights button[aria-selected=true]{background:color-mix(in srgb,var(--cm-accent) 13%,var(--cm-bg));border-color:var(--cm-accent)}
+        .cm-insights .cm-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}.cm-insights .cm-toolbar h2{flex:1}.cm-insights .cm-muted{color:var(--cm-muted);font-size:12px}.cm-insights .cm-card{border:1px solid var(--cm-line);border-radius:12px;padding:16px;background:var(--cm-bg);margin-bottom:14px}.cm-insights .cm-note{padding:10px 12px;border-left:3px solid var(--cm-warn);border-radius:0 8px 8px 0;background:color-mix(in srgb,var(--cm-warn) 9%,transparent);margin-bottom:12px;white-space:pre-wrap;font-size:12px}.cm-insights .cm-table{overflow:auto}.cm-insights table{border-collapse:collapse;width:100%;text-align:left;font-size:12px}.cm-insights th,.cm-insights td{padding:8px 9px;border-bottom:1px solid var(--cm-line);white-space:nowrap}.cm-insights td:first-child{white-space:normal;overflow-wrap:anywhere;max-width:320px}.cm-insights th{font-weight:550;color:var(--cm-muted)}
+        .cm-insights .cm-list{display:grid;gap:8px}.cm-insights .cm-plugin{text-align:left;width:100%;display:flex;align-items:center;gap:12px;padding:14px}.cm-insights .cm-plugin-icon{width:36px;height:36px;flex:none;display:grid;place-items:center;border-radius:10px;background:color-mix(in srgb,currentColor 6%,transparent);font-size:18px}.cm-insights .cm-plugin-copy{min-width:0;flex:1}.cm-insights .cm-plugin-copy strong{display:block}.cm-insights .cm-plugin-copy small{display:block;color:var(--cm-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cm-insights .cm-badge{font-size:11px;border:1px solid var(--cm-line);padding:2px 6px;border-radius:5px;white-space:nowrap}.cm-insights .cm-detail{white-space:pre-wrap;overflow-wrap:anywhere}.cm-insights .cm-actions{display:flex;flex-wrap:wrap;gap:8px}.cm-insights .cm-skill{padding:13px 0;border-bottom:1px solid var(--cm-line)}
+        [data-codex-max-plugin-host]>:not([data-codex-max-plugin-content]){display:none!important}.cm-plugin-native{position:absolute;inset:0;z-index:20;overflow:auto;padding:18px;background:var(--color-surface,#fff)}.cm-plugin-launcher{padding:6px 10px;display:flex;gap:8px;flex:none}
+        /* 用量统计：高密监控台（方案 D） */
+        .cm-usage{padding:16px 20px 28px;max-width:1460px;margin:0 auto;width:100%;position:relative}
+        .cm-usage .cmu-num{font-variant-numeric:tabular-nums}.cm-usage .cmu-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+        .cm-usage .cmu-topbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-radius:11px;background:var(--cm-bg);border:1px solid var(--cm-line);margin-bottom:12px}
+        .cm-usage .cmu-topbar-right{margin-left:auto;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+        .cm-usage .cmu-seg{display:inline-flex;padding:2px;border-radius:8px;background:var(--cm-soft);border:1px solid var(--cm-line);gap:2px}
+        .cm-usage .cmu-seg button{border:0;background:transparent;color:var(--cm-muted);padding:4px 9px;border-radius:6px;font-size:12px;font-weight:500}
+        .cm-usage .cmu-seg button:hover{color:inherit;background:transparent}.cm-usage .cmu-seg button[aria-selected=true]{background:var(--cm-bg);color:inherit;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+        .cm-usage .cmu-select{padding:5px 10px;font-size:12px;max-width:190px}.cm-usage .cmu-btn{padding:5px 10px;font-size:12px;font-weight:500}
+        .cm-usage .cmu-btn-primary{background:var(--cm-accent);border-color:transparent;color:#fff;font-weight:550;padding:6px 13px}.cm-usage .cmu-btn-primary:hover{filter:brightness(1.07);background:var(--cm-accent)}
+        .cm-usage .cmu-btn-ghost{border-color:transparent;background:transparent;color:var(--cm-accent);padding:3px 7px;font-size:12px}.cm-usage .cmu-btn-ghost:hover{background:var(--cm-soft)}
+        .cm-usage .cmu-pill{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;padding:3px 9px;border-radius:999px;white-space:nowrap;border:1px solid transparent;background:var(--cm-soft);color:var(--cm-muted)}
+        .cm-usage button.cmu-pill{cursor:pointer}.cm-usage button.cmu-pill:hover{filter:brightness(.96)}
+        .cm-usage .cmu-pill-ok{background:color-mix(in srgb,var(--cm-ok) 12%,transparent);color:var(--cm-ok)}.cm-usage .cmu-pill-warn{background:color-mix(in srgb,var(--cm-warn) 13%,transparent);color:var(--cm-warn)}.cm-usage .cmu-pill-err{background:color-mix(in srgb,var(--cm-err) 13%,transparent);color:var(--cm-err)}
+        .cm-usage .cmu-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+        .cm-usage .cmu-mini-prog{width:42px;height:4px;border-radius:99px;background:color-mix(in srgb,currentColor 20%,transparent);overflow:hidden;display:inline-block;vertical-align:middle}
+        .cm-usage .cmu-mini-prog>i{display:block;height:100%;background:currentColor;border-radius:99px}
+        .cm-usage .cmu-popover{background:var(--cm-bg);border:1px solid var(--cm-line);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+        .cm-usage .cmu-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:12px}
+        .cm-usage .cmu-kpi{background:var(--cm-bg);border:1px solid var(--cm-line);border-radius:10px;padding:11px 14px;min-width:0}
+        .cm-usage .cmu-kpi-k{font-size:11.5px;color:var(--cm-muted);display:flex;justify-content:space-between;align-items:center;gap:6px}
+        .cm-usage .cmu-kpi-v{font-size:23px;font-weight:700;letter-spacing:-.02em;line-height:1.25;margin:3px 0 2px;font-variant-numeric:tabular-nums}
+        .cm-usage .cmu-kpi-s{font-size:11px;color:var(--cm-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .cm-usage .cmu-spotlight{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 13px;border-radius:10px;background:color-mix(in srgb,var(--cm-accent) 10%,var(--cm-bg));border:1px solid color-mix(in srgb,var(--cm-accent) 30%,transparent);margin-bottom:12px;font-size:12px}
+        .cm-usage .cmu-bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px}
+        .cm-usage .cmu-panel{background:var(--cm-bg);border:1px solid var(--cm-line);border-radius:11px;padding:14px 16px;min-width:0}
+        .cm-usage .cmu-span-7{grid-column:span 7}.cm-usage .cmu-span-5{grid-column:span 5}.cm-usage .cmu-span-12{grid-column:span 12}
+        .cm-usage .cmu-panel-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:11px;flex-wrap:wrap}
+        .cm-usage .cmu-panel-h h3{margin:0;font-size:13px;font-weight:620}
+        .cm-usage .cmu-r{text-align:right}.cm-usage tr.cmu-row-sel td{background:color-mix(in srgb,var(--cm-accent) 10%,transparent)}
+        .cm-usage tbody tr[data-click]:hover td{background:var(--cm-soft);cursor:pointer}
+        .cm-usage .cmu-bar-track{height:3px;width:100%;max-width:120px;background:var(--cm-line);border-radius:99px;margin-top:4px;overflow:hidden}.cm-usage .cmu-bar-track>i{display:block;height:100%;background:var(--cm-accent);border-radius:99px}
+        .cm-usage .cmu-cal-layout{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
+        .cm-usage .cmu-cal-main{flex:1;min-width:220px;overflow-x:auto}
+        .cm-usage .cmu-cal-grid{display:flex;gap:6px;align-items:flex-start}
+        .cm-usage .cmu-cal-days{display:grid;grid-template-rows:repeat(7,13px);gap:3px;padding-top:17px;font-size:10px;color:var(--cm-faint);user-select:none}
+        .cm-usage .cmu-cal-days span{line-height:13px}
+        .cm-usage .cmu-cal-months{display:flex;gap:3px;height:14px;margin-bottom:3px;font-size:10px;color:var(--cm-faint)}
+        .cm-usage .cmu-cal-months span{width:13px;flex:none;white-space:nowrap;overflow:visible}
+        .cm-usage .cmu-cal-cols{display:flex;gap:3px}.cm-usage .cmu-cal-col{display:grid;grid-template-rows:repeat(7,13px);gap:3px}
+        .cm-usage .cmu-cell{width:13px;height:13px;border-radius:3px;border:1px solid transparent;cursor:pointer}
+        .cm-usage .cmu-cell.empty{opacity:0;pointer-events:none}
+        .cm-usage .cmu-cell.l0{background:var(--cm-soft);border-color:var(--cm-line)}
+        .cm-usage .cmu-cell.l1{background:color-mix(in srgb,var(--cm-accent) 24%,var(--cm-bg))}
+        .cm-usage .cmu-cell.l2{background:color-mix(in srgb,var(--cm-accent) 46%,var(--cm-bg))}
+        .cm-usage .cmu-cell.l3{background:color-mix(in srgb,var(--cm-accent) 72%,var(--cm-bg))}
+        .cm-usage .cmu-cell.l4{background:var(--cm-accent)}
+        .cm-usage .cmu-cell:hover,.cm-usage .cmu-cell.sel{border-color:currentColor;transform:scale(1.18)}
+        .cm-usage .cmu-cal-legend{display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--cm-faint);margin-top:8px}
+        .cm-usage .cmu-cal-legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+        .cm-usage .cmu-cal-side{width:136px;flex:none;display:flex;flex-direction:column;gap:8px;padding-left:12px;border-left:1px solid var(--cm-line)}
+        .cm-usage .cmu-stat-tile{background:var(--cm-soft);border-radius:8px;padding:8px 10px}
+        .cm-usage .cmu-stat-tile strong{display:block;font-size:15px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+        .cm-usage .cmu-hb{display:flex;gap:3px;height:24px;align-items:stretch;margin-bottom:10px}
+        .cm-usage .cmu-hb-bar{flex:1;min-width:3px;max-width:28px;border-radius:3px;cursor:pointer;opacity:.88;border:0;padding:0}
+        .cm-usage .cmu-hb-bar:hover,.cm-usage .cmu-hb-bar.sel{opacity:1;outline:1.5px solid currentColor}
+        .cm-usage .cmu-hb-ok{background:var(--cm-ok)}.cm-usage .cmu-hb-retry{background:var(--cm-warn)}.cm-usage .cmu-hb-err{background:var(--cm-err)}
+        .cm-usage .cmu-req-split{display:grid;grid-template-columns:1.15fr .85fr;gap:10px;align-items:start}
+        .cm-usage .cmu-req-list{max-height:190px;overflow:auto;border:1px solid var(--cm-line);border-radius:8px}
+        .cm-usage .cmu-req-detail{background:var(--cm-soft);border:1px solid var(--cm-line);border-radius:8px;padding:10px 12px;font-size:12px;min-height:190px}
+        .cm-usage .cmu-err-box{margin-top:7px;padding:8px 10px;border-radius:7px;background:color-mix(in srgb,var(--cm-err) 11%,transparent);color:var(--cm-err);font-size:11px;white-space:pre-wrap;word-break:break-word;max-height:120px;overflow:auto}
+        .cm-usage .cmu-drawer-mask{position:fixed;inset:0;z-index:2147482900;background:rgba(0,0,0,.32);display:flex;justify-content:flex-end}
+        .cm-usage .cmu-drawer{width:min(520px,96vw);height:100%;background:var(--cm-bg);border-left:1px solid var(--cm-line);padding:18px 20px;overflow-y:auto;box-shadow:-8px 0 28px rgba(0,0,0,.2)}
+        .cm-usage .cmu-price-in{width:76px;padding:4px 7px;text-align:right;font-size:12px}
+        .cm-usage .cmu-tip{position:fixed;z-index:2147482950;pointer-events:none;background:#161c19;color:#f3f7f5;padding:8px 11px;border-radius:8px;font-size:11.5px;line-height:1.5;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:250px;display:none}
+        .cm-usage .cmu-tip.show{display:block}.cm-usage .cmu-tip-row{display:flex;justify-content:space-between;gap:12px}
+        .cm-usage .cmu-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+        @container(max-width:980px){.cm-usage .cmu-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.cm-usage .cmu-span-7,.cm-usage .cmu-span-5{grid-column:span 12}.cm-usage .cmu-req-split{grid-template-columns:1fr}}
+        @container(max-width:560px){.cm-usage{padding:12px}.cm-usage .cmu-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cm-usage .cmu-kpi-v{font-size:19px}.cm-usage .cmu-cal-side{width:100%;flex-direction:row;border-left:0;border-top:1px solid var(--cm-line);padding:10px 0 0}.cm-usage .cmu-stat-tile{flex:1}.cm-usage .cmu-topbar-right{margin-left:0}}
+      `;
+      let style = document.getElementById("codex-max-insights-style");
+      if (style) { if (style.textContent !== css) style.textContent = css; return; }
+      style = document.createElement("style"); style.id = "codex-max-insights-style";
+      style.setAttribute("data-codex-plus-ext", "builtin:insights");
+      style.textContent = css;
+      document.head.appendChild(style);
+    },
+    async native(method, params = {}) {
+      let operation, client;
+      try {
+        const services = await codexHostServices();
+        operation = services.appServerManagers.open("local");
+        const connection = await operation;
+        client = connection?.manager;
+        if (connection?.status !== "ready" || !client || await client.getHostId() !== "local") throw Error("本机 Codex 尚未连接");
+        return await client.sendRequest(method, params);
+      } finally {
+        try { client?.[Symbol.dispose]?.(); } catch {}
+        try { operation?.[Symbol.dispose]?.(); } catch {}
+      }
+    },
+  };
+  function codexMaxUsageSummary(days, provider = "", model = "", prices = {}) {
+    const total = { input: 0, output: 0, cached: 0, cacheKnown: true, records: 0, estimatedCost: 0, pricedTokens: 0, models: [], days: [] };
+    const models = new Map();
+    for (const day of days || []) {
+      const daily = { date: day.date, input: 0, output: 0, cached: 0, cacheKnown: true, records: 0, cost: 0, items: [] };
+      // breakdowns已互斥划分；不能同时加days/models两层，避免重复计费。
+      const rows = Array.isArray(day.breakdowns) ? day.breakdowns : (day.models || []).map((row) => ({ ...row, provider: "" }));
+      for (const row of rows) {
+        if ((provider && row.provider !== provider) || (model && row.model !== model)) continue;
+        const usage = row.usage || {};
+        const input = Number(usage.inputTokens) || 0, output = Number(usage.outputTokens) || 0;
+        const cached = Number(usage.cachedInputTokens) || 0;
+        const known = usage.cachedKnown === true && cached <= input;
+        const count = Number(row.recordCount) || 0;
+        const key = JSON.stringify([row.provider || "", row.model || ""]);
+        const entry = models.get(key) || { key, provider: row.provider || "", model: row.model || "", input: 0, output: 0, cached: 0, cacheKnown: true, records: 0, cost: 0, pricedTokens: 0 };
+        let cost = 0, priced = 0;
+        const rate = prices[key];
+        if (known && rate && [rate.input, rate.cached, rate.output].every((v) => typeof v === "number" && Number.isFinite(v) && v >= 0)) {
+          cost = ((input - cached) * rate.input + cached * rate.cached + output * rate.output) / 1e6;
+          priced = input + output;
+        }
+        for (const target of [total, entry]) {
+          target.input += input; target.output += output; target.cached += cached;
+          target.cacheKnown &&= known; target.records += count; target.pricedTokens += priced;
+        }
+        total.estimatedCost += cost; entry.cost += cost; models.set(key, entry);
+        daily.input += input; daily.output += output; daily.cached += known ? cached : 0;
+        daily.cacheKnown &&= known; daily.records += count; daily.cost += cost;
+        daily.items.push({ provider: row.provider || "", model: row.model || "", input, output, cached: known ? cached : 0, records: count, cost });
+      }
+      total.days.push(daily);
+    }
+    total.models = [...models.values()].sort((a, b) => (b.input + b.output) - (a.input + a.output));
+    return total;
+  }
+
+  function codexMaxUsageDashboardExtension(ctx) {
+    const title = codexMaxUi.text("用量统计", "Usage analytics");
+    let cleanup = null, page = null;
+    const dispose = () => { cleanup?.(); cleanup = null; };
+    const sync = () => {
+      if (codexPlusBackendSettings.enhancementsEnabled === false) { dispose(); page?.(); page = null; }
+      else if (!page) page = ctx.registerPage({ title, icon: "▥", render: ({ container }) => { dispose(); cleanup = codexMaxRenderUsage(container, ctx); }, onCleanup: dispose }, { id: "usage-dashboard", navLabel: title });
+    };
+    ctx.on("settings/loaded", sync); ctx.on("settings/changed", sync);
+    ctx.effect(() => { sync(); return () => { dispose(); page?.(); page = null; }; });
+  }
+
+  function codexMaxUsageRequests(entries, period, provider, model, now = new Date()) {
+    const start = new Date(now); start.setHours(0, 0, 0, 0);
+    if (period === "week") start.setDate(start.getDate() - 6);
+    if (period === "month") start.setDate(1);
+    return entries.filter((r) => (period === "all" || r.timestampMs >= start.getTime()) && r.timestampMs <= now.getTime() && (!provider || r.relayId === provider) && (!model || r.model === model || r.upstreamModel === model));
+  }
+
+  function codexMaxRenderUsage(container, ctx) {
+    codexMaxUi.style();
+    const { escape: e, number: n, text: t } = codexMaxUi;
+    const root = document.createElement("div"); root.className = "cm-insights cm-usage";
+    container.appendChild(root);
+    let disposed = false, seq = 0, timer, data = null, requests = [], requestError = "";
+    let provider = "", model = "", chartMode = "stack", selectedDate = "", reqFilter = "all", selectedReqKey = "";
+    let drawerOpen = false, quotaOpen = false, quotaState = { kind: "loading", label: t("读取额度…", "Allowance…"), detail: t("正在读取官方额度…", "Reading official allowance…"), windows: [] };
+    let prices = ctx.storage.get("prices", {}) || {};
+    const cash = (v) => `$${v.toFixed(2)}`;
+    const fmtDateTime = (ms) => {
+      const d = new Date(ms); if (Number.isNaN(d.getTime())) return "—";
+      const pad = (x) => String(x).padStart(2, "0");
+      return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+    const fmtWin = (mins) => !Number.isFinite(mins) ? "" : mins >= 1440 && mins % 1440 === 0 ? `${mins / 1440}d` : `${mins / 60}h`;
+    const providerLabel = (id) => data?.providerNames?.[id] || id || t("未知", "Unknown");
+    const reqKey = (r, idx) => `${r.timestampMs || 0}:${r.statusCode || 0}:${r.model || ""}:${idx}`;
+
+    root.innerHTML = `<div class="cmu-topbar">
+        <div class="cmu-seg" role="group" aria-label="${t("时间范围", "Date range")}">${[["today", t("今天", "Today")], ["week", t("7天", "7d")], ["month", t("本月", "Month")], ["all", t("全部", "All")]].map(([k, l]) => `<button type="button" data-set-period="${k}" aria-selected="${k === "week"}">${l}</button>`).join("")}</div>
+        <input type="hidden" data-period value="week">
+        <select class="cmu-select" data-provider aria-label="${t("供应商", "Provider")}"></select>
+        <select class="cmu-select" data-model aria-label="${t("模型", "Model")}"></select>
+        <div class="cmu-topbar-right">
+          <button type="button" class="cmu-pill" data-quota aria-expanded="false">${t("读取额度…", "Allowance…")}</button>
+          <span class="cmu-pill" data-index-pill style="display:none"></span>
+          <button type="button" class="cmu-btn" data-open-rates>${t("配置单价", "Rates")}</button>
+          <button type="button" class="cmu-btn" data-refresh>${t("刷新", "Refresh")}</button>
+        </div>
+      </div>
+      <div data-quota-detail></div>
+      <div data-status role="status"></div>
+      <div data-body></div>
+      <div data-drawer></div>
+      <div class="cmu-tip" data-tip role="tooltip"></div>`;
+
+    const periodInput = root.querySelector("[data-period]");
+    const providerSel = root.querySelector("[data-provider]");
+    const modelSel = root.querySelector("[data-model]");
+    const quotaBtn = root.querySelector("[data-quota]");
+    const quotaDetail = root.querySelector("[data-quota-detail]");
+    const indexPill = root.querySelector("[data-index-pill]");
+    const status = root.querySelector("[data-status]");
+    const body = root.querySelector("[data-body]");
+    const drawerHost = root.querySelector("[data-drawer]");
+    const tip = root.querySelector("[data-tip]");
+    const optionList = (node, values, value, label) => { node.innerHTML = `<option value="">${e(label)}</option>` + values.map(([k, name]) => `<option value="${e(k)}">${e(name)}</option>`).join(""); node.value = value; };
+    optionList(providerSel, [], "", t("全部供应商", "All providers"));
+    optionList(modelSel, [], "", t("全部模型", "All models"));
+
+    const hideTip = () => { if (tip?.classList) tip.classList.remove("show"); };
+    const moveTip = (ev) => {
+      if (!tip?.style || typeof window === "undefined") return;
+      const pad = 12, w = tip.offsetWidth || 200, h = tip.offsetHeight || 72;
+      let x = ev.clientX + pad, y = ev.clientY - h / 2;
+      if (x + w > window.innerWidth - 10) x = ev.clientX - w - pad;
+      if (y < 8) y = 8;
+      if (y + h > window.innerHeight - 8) y = window.innerHeight - h - 8;
+      tip.style.left = `${x}px`; tip.style.top = `${y}px`;
+    };
+    const showTip = (ev, html) => { if (!tip?.classList) return; tip.innerHTML = html; tip.classList.add("show"); moveTip(ev); };
+
+    function renderQuota() {
+      if (!quotaBtn) return;
+      quotaBtn.className = `cmu-pill ${quotaState.kind === "ok" ? "cmu-pill-ok" : ""}`;
+      quotaBtn.innerHTML = `${quotaState.kind === "ok" ? '<span class="cmu-dot"></span>' : ""}${e(quotaState.label)}`;
+      quotaBtn.title = quotaState.detail;
+      quotaBtn.setAttribute?.("aria-expanded", String(quotaOpen));
+      if (!quotaDetail) return;
+      if (!quotaOpen) { quotaDetail.innerHTML = ""; return; }
+      if (quotaState.windows.length) {
+        quotaDetail.innerHTML = `<div class="cmu-popover"><div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><strong>${t("官方额度", "Official allowance")}</strong>${quotaState.windows.map((w) => {
+          const pct = Number.isFinite(w.usedPercent) ? Math.max(0, Math.min(100, w.usedPercent)) : null;
+          return `<span class="cmu-num">${e(w.name)}${Number.isFinite(w.windowDurationMins) ? ` ${fmtWin(w.windowDurationMins)}` : ""}: <strong>${pct === null ? "—" : `${pct.toFixed(1)}%`}</strong>${pct === null ? "" : ` <span class="cmu-mini-prog" style="color:var(--cm-accent)"><i style="width:${pct.toFixed(1)}%"></i></span>`}${w.resetsAt ? ` <span class="cm-muted">(${t("重置", "Resets")} ${e(fmtDateTime(w.resetsAt * 1000))})</span>` : ""}</span>`;
+        }).join("")}</div><button type="button" class="cmu-btn-ghost" data-close-quota>${t("收起", "Hide")}</button></div>`;
+      } else {
+        quotaDetail.innerHTML = `<div class="cmu-popover"><span class="cm-muted">${e(quotaState.detail)}</span><button type="button" class="cmu-btn-ghost" data-close-quota>${t("收起", "Hide")}</button></div>`;
+      }
+      quotaDetail.querySelector("[data-close-quota]")?.addEventListener("click", () => { quotaOpen = false; renderQuota(); });
+    }
+
+    function renderTrendSvg(days) {
+      if (!days.length) return `<p class="cm-muted" style="padding:28px 0;text-align:center">${t("此范围没有已确认的用量记录", "No confirmed usage in this range")}</p>`;
+      const W = 720, H = 216, padL = 50, padR = 12, padT = 14, padB = 26, plotW = W - padL - padR, plotH = H - padT - padB;
+      const totals = days.map((d) => d.input + d.output);
+      const maxVal = Math.max(1, ...totals);
+      const activeTotals = totals.filter((v) => v > 0);
+      const avgVal = activeTotals.length ? activeTotals.reduce((a, b) => a + b, 0) / activeTotals.length : 0;
+      let grid = "";
+      for (const frac of [0, 0.33, 0.66, 1]) {
+        const y = padT + plotH * (1 - frac);
+        grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--cm-line)"${frac ? ' stroke-dasharray="3 3"' : ""}/>`;
+        grid += `<text x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--cm-faint)" class="cmu-num">${frac ? e(n(maxVal * frac)) : "0"}</text>`;
+      }
+      const step = plotW / days.length, barW = Math.max(2, Math.min(34, step * 0.66)), labelEvery = days.length <= 8 ? 1 : Math.ceil(days.length / 7);
+      let bars = "", xLabels = "";
+      days.forEach((d, i) => {
+        const tot = d.input + d.output, cx = padL + step * (i + 0.5), x = cx - barW / 2, isSel = selectedDate === d.date;
+        if (isSel) bars += `<rect x="${(cx - step / 2).toFixed(1)}" y="${padT}" width="${step.toFixed(1)}" height="${plotH}" fill="color-mix(in srgb,var(--cm-accent) 13%,transparent)" rx="4"/>`;
+        if (tot > 0) {
+          if (chartMode === "stack") {
+            const cached = d.cacheKnown ? d.cached : 0, direct = Math.max(0, d.input - cached);
+            const hC = (cached / maxVal) * plotH, hD = (direct / maxVal) * plotH, hO = Math.max(1.5, (d.output / maxVal) * plotH);
+            const yC = padT + plotH - hC, yD = yC - hD, yO = Math.max(padT, yD - hO);
+            if (hC > 0.2) bars += `<rect x="${x.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${hC.toFixed(1)}" fill="var(--cm-accent-2)" opacity="${isSel ? 1 : 0.88}"/>`;
+            if (hD > 0.2) bars += `<rect x="${x.toFixed(1)}" y="${yD.toFixed(1)}" width="${barW.toFixed(1)}" height="${hD.toFixed(1)}" fill="var(--cm-accent)" opacity="${isSel ? 1 : 0.9}"/>`;
+            bars += `<rect x="${x.toFixed(1)}" y="${yO.toFixed(1)}" width="${barW.toFixed(1)}" height="${hO.toFixed(1)}" fill="var(--cm-accent-3)" rx="1.5"/>`;
+          } else {
+            const hT = Math.max(2, (tot / maxVal) * plotH);
+            bars += `<rect x="${x.toFixed(1)}" y="${(padT + plotH - hT).toFixed(1)}" width="${barW.toFixed(1)}" height="${hT.toFixed(1)}" fill="var(--cm-accent)" rx="2.5" opacity="${isSel ? 1 : 0.88}"/>`;
+          }
+        } else {
+          bars += `<rect x="${x.toFixed(1)}" y="${(padT + plotH - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" fill="var(--cm-line)" rx="1"/>`;
+        }
+        bars += `<rect data-chart-day="${e(d.date)}" x="${(cx - step / 2).toFixed(1)}" y="${padT}" width="${step.toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:pointer"/>`;
+        if (i % labelEvery === 0 || i === days.length - 1) {
+          xLabels += `<text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10.5" fill="${isSel ? "currentColor" : "var(--cm-faint)"}" font-weight="${isSel ? "600" : "400"}">${e(String(d.date || "").slice(5))}</text>`;
+        }
+      });
+      let avgLine = "";
+      if (avgVal > 0 && days.length > 1) {
+        const yA = padT + plotH - (avgVal / maxVal) * plotH;
+        const label = `${t("活跃日均", "Active avg")} ${n(avgVal)}`;
+        const pillW = Math.max(88, label.length * 8 + 16);
+        avgLine = `<line x1="${padL}" y1="${yA.toFixed(1)}" x2="${W - padR}" y2="${yA.toFixed(1)}" stroke="var(--cm-warn)" stroke-width="1.2" stroke-dasharray="4 4" opacity=".85"/>
+          <rect x="${(padL + 6).toFixed(1)}" y="${Math.max(2, yA - 19).toFixed(1)}" width="${pillW}" height="16" rx="4" fill="var(--cm-bg)" stroke="var(--cm-warn)" stroke-opacity=".5"/>
+          <text x="${(padL + 13).toFixed(1)}" y="${Math.max(13, yA - 7.5).toFixed(1)}" font-size="10" font-weight="600" fill="var(--cm-warn)">${e(label)}</text>`;
+      }
+      return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t("按日累计 Token，具体数值见下方明细表", "Daily totals, exact values in the table below")}" style="width:100%;height:auto;display:block;overflow:visible">${grid}${bars}${avgLine}${xLabels}</svg>`;
+    }
+
+    function renderCalendar(days, totalTokens) {
+      if (!days.length) return `<p class="cm-muted">${t("暂无日历记录", "No calendar data")}</p>`;
+      const byDate = new Map(days.map((d) => [d.date, d]));
+      const validDates = days.map((d) => d.date).filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s)).sort();
+      if (!validDates.length) return `<p class="cm-muted">${t("暂无日历记录", "No calendar data")}</p>`;
+      const toUtc = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+      const fmtUtc = (dt) => dt.toISOString().slice(0, 10);
+      const endDt = toUtc(validDates[validDates.length - 1]);
+      let startDt = toUtc(validDates[0]);
+      const maxSpanMs = 139 * 86400000;
+      let capped = false;
+      if (endDt - startDt > maxSpanMs) { startDt = new Date(endDt - maxSpanMs); capped = true; }
+      const calendarDays = [];
+      for (let cur = new Date(startDt); cur <= endDt; cur.setUTCDate(cur.getUTCDate() + 1)) {
+        const ds = fmtUtc(cur);
+        calendarDays.push(byDate.get(ds) || { date: ds, input: 0, output: 0, cached: 0, cacheKnown: true, records: 0, cost: 0, items: [] });
+      }
+      const maxVal = Math.max(1, ...calendarDays.map((d) => d.input + d.output));
+      const padStart = (startDt.getUTCDay() + 6) % 7;
+      const padded = Array(padStart).fill(null).concat(calendarDays);
+      const weeks = [];
+      for (let i = 0; i < padded.length; i += 7) weeks.push(padded.slice(i, i + 7));
+      let monthsHtml = "", lastM = "";
+      for (const w of weeks) {
+        const first = w.find(Boolean), m = first ? `${Number(first.date.slice(5, 7))}${t("月", "")}` : "";
+        monthsHtml += `<span>${m && m !== lastM ? e(m) : ""}</span>`;
+        if (m) lastM = m;
+      }
+      const colsHtml = weeks.map((w) => `<div class="cmu-cal-col">${Array.from({ length: 7 }, (_, r) => {
+        const d = w[r]; if (!d) return '<div class="cmu-cell empty"></div>';
+        const tot = d.input + d.output, ratio = tot / maxVal;
+        const lvl = tot === 0 ? 0 : ratio < 0.2 ? 1 : ratio < 0.45 ? 2 : ratio < 0.72 ? 3 : 4;
+        return `<div class="cmu-cell l${lvl}${selectedDate === d.date ? " sel" : ""}" data-heat-day="${e(d.date)}" tabindex="0" role="button" aria-label="${e(d.date)}: ${tot} Token"></div>`;
+      }).join("")}</div>`).join("");
+      const peak = days.reduce((b, d) => (d.input + d.output) > (b.input + b.output) ? d : b, { date: "—", input: 0, output: 0 });
+      const activeCount = days.filter((d) => d.records > 0 || (d.input + d.output) > 0).length;
+      const avgDay = activeCount ? totalTokens / activeCount : 0;
+      const wkLabels = [t("一", "M"), "", t("三", "W"), "", t("五", "F"), "", t("日", "S")];
+      return `<div class="cmu-cal-layout">
+        <div class="cmu-cal-main">
+          <div class="cmu-cal-grid">
+            <div class="cmu-cal-days">${wkLabels.map((l) => `<span>${l}</span>`).join("")}</div>
+            <div><div class="cmu-cal-months">${monthsHtml}</div><div class="cmu-cal-cols">${colsHtml}</div></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="cm-muted" style="font-size:11px;margin-top:8px">${capped ? t("近 20 周日历 · 点击格子查当日", "Last 20 weeks · click a day") : t("点击任意日期格子查看当日拆解", "Click any day for breakdown")}</span>
+            <div class="cmu-cal-legend"><span>${t("少", "Less")}</span><i class="cmu-cell l0" style="width:10px;height:10px"></i><i class="cmu-cell l1" style="width:10px;height:10px"></i><i class="cmu-cell l2" style="width:10px;height:10px"></i><i class="cmu-cell l3" style="width:10px;height:10px"></i><i class="cmu-cell l4" style="width:10px;height:10px"></i><span>${t("多", "More")}</span></div>
+          </div>
+        </div>
+        <div class="cmu-cal-side">
+          <div class="cmu-stat-tile"><span class="cm-muted" style="font-size:10.5px">${t("单日峰值", "Peak day")}</span><strong>${e(n(peak.input + peak.output))}</strong><span class="cm-muted cmu-num" style="font-size:10.5px">${e(peak.date)}</span></div>
+          <div class="cmu-stat-tile"><span class="cm-muted" style="font-size:10.5px">${t("活跃日均", "Active daily avg")}</span><strong>${e(n(avgDay))}</strong><span class="cm-muted" style="font-size:10.5px">${activeCount} ${t("天有记录", "active days")}</span></div>
+        </div>
+      </div>`;
+    }
+
+    function renderDrawer(summary) {
+      if (!drawerHost) return;
+      if (!drawerOpen || !data) { drawerHost.innerHTML = ""; return; }
+      const list = summary.models.length ? summary.models : codexMaxUsageSummary(data.days, "", "", prices).models;
+      drawerHost.innerHTML = `<div class="cmu-drawer-mask" data-close-drawer>
+        <div class="cmu-drawer" data-drawer-card>
+          <div class="cmu-panel-h"><h3>${t("自定义单价 · USD / 百万 Token", "Custom rates · USD / 1M tokens")}</h3><button type="button" class="cmu-btn-ghost" data-close-drawer>${t("关闭", "Close")}</button></div>
+          <p class="cm-muted" style="margin:0 0 12px">${t("按供应商与模型分别填写输入、缓存输入、输出单价。留空不估算，0 表示免费；仅保存在本机。", "Enter input, cached input and output rates per provider/model. Blank = unpriced; 0 = free. Stored locally.")}</p>
+          <form data-rates>
+            ${list.length ? `<div class="cm-table"><table><thead><tr><th>${t("模型 / 供应商", "Model / provider")}</th><th class="cmu-r">${t("输入", "Input")}</th><th class="cmu-r">${t("缓存", "Cached")}</th><th class="cmu-r">${t("输出", "Output")}</th></tr></thead><tbody>${list.map((m) => {
+              const r = prices[m.key] || {};
+              return `<tr data-price-key="${e(m.key)}"><td><strong>${e(m.model || t("未知模型", "Unknown model"))}</strong><br><small class="cm-muted">${e(providerLabel(m.provider))}</small></td>
+                <td class="cmu-r"><input class="cmu-price-in cmu-num" type="number" min="0" step="any" data-rate="input" placeholder="—" aria-label="${e(`${m.model} ${m.provider} input`)}" value="${e(r.input ?? "")}"></td>
+                <td class="cmu-r"><input class="cmu-price-in cmu-num" type="number" min="0" step="any" data-rate="cached" placeholder="—" aria-label="${e(`${m.model} ${m.provider} cached`)}" value="${e(r.cached ?? "")}"></td>
+                <td class="cmu-r"><input class="cmu-price-in cmu-num" type="number" min="0" step="any" data-rate="output" placeholder="—" aria-label="${e(`${m.model} ${m.provider} output`)}" value="${e(r.output ?? "")}"></td></tr>`;
+            }).join("")}</tbody></table></div>` : `<p class="cm-muted">${t("当前范围暂无模型记录", "No models in this range")}</p>`}
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:14px">
+              <button type="button" class="cmu-btn" data-clear-rates>${t("清空单价", "Clear rates")}</button>
+              <button type="submit" class="cmu-btn-primary">${t("保存并重算", "Save & recalculate")}</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+      drawerHost.querySelectorAll("[data-close-drawer]").forEach((el) => el.addEventListener("click", (ev) => { if (ev.target === el) { drawerOpen = false; renderDrawer(summary); } }));
+      drawerHost.querySelector("[data-clear-rates]")?.addEventListener("click", () => {
+        try { ctx.storage.set("prices", {}); prices = {}; draw(); } catch (err) { status.className = "cm-note"; status.textContent = String(err?.message || err); }
+      });
+      drawerHost.querySelector("[data-rates]")?.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        const next = { ...prices };
+        for (const row of drawerHost.querySelectorAll("[data-price-key]")) {
+          const rate = {};
+          for (const input of row.querySelectorAll("input[data-rate]")) rate[input.dataset.rate] = input.value === "" ? null : Number(input.value);
+          if (Object.values(rate).some((v) => v !== null && (!Number.isFinite(v) || v < 0))) return;
+          next[row.dataset.priceKey] = rate;
+        }
+        try { ctx.storage.set("prices", next); prices = next; drawerOpen = false; draw(); }
+        catch (err) { status.className = "cm-note"; status.textContent = String(err?.message || err); }
+      });
+    }
+
+    function draw() {
+      if (!data) return;
+      hideTip();
+      const summary = codexMaxUsageSummary(data.days, provider, model, prices);
+      const tokens = summary.input + summary.output;
+      const cache = summary.cacheKnown && summary.input ? `${(summary.cached / summary.input * 100).toFixed(1)}%` : t("未知", "Unknown");
+      const cost = summary.pricedTokens ? cash(summary.estimatedCost) : "—";
+      const pricedPct = tokens ? `${(summary.pricedTokens / tokens * 100).toFixed(1)}%` : "0%";
+      const reqRows = codexMaxUsageRequests(requests, periodInput.value, provider, model).map((r, idx) => ({ ...r, _k: reqKey(r, idx) }));
+      const okReqs = reqRows.filter((r) => r.success), errReqs = reqRows.filter((r) => !r.success);
+      const ttfts = okReqs.map((r) => r.firstTokenMs).filter(Number.isFinite).sort((a, b) => a - b);
+      const p50Ttft = ttfts.length ? `${(ttfts[Math.floor(ttfts.length / 2)] / 1000).toFixed(2)}s` : "—";
+      const filteredReqs = reqRows.filter((r) => reqFilter === "all" ? true : reqFilter === "err" ? !r.success : (Number(r.autoRetries) || 0) > 0);
+      const selReq = reqRows.find((r) => r._k === selectedReqKey) || errReqs[0] || reqRows[0] || null;
+      const maxModelTok = Math.max(1, ...summary.models.map((m) => m.input + m.output));
+      const selDay = selectedDate ? summary.days.find((d) => d.date === selectedDate) : null;
+
+      body.innerHTML = `<section class="cmu-kpis">
+          <div class="cmu-kpi"><div class="cmu-kpi-k"><span>${t("累计 Token", "Total tokens")}</span><span class="cmu-pill">${t("本机", "Local")}</span></div><div class="cmu-kpi-v">${e(n(tokens))}</div><div class="cmu-kpi-s cmu-num">${t("输入", "In")} ${e(n(summary.input))} · ${t("输出", "Out")} ${e(n(summary.output))}</div></div>
+          <div class="cmu-kpi"><div class="cmu-kpi-k"><span>${t("缓存命中率", "Cache hit")}</span>${summary.cacheKnown && summary.cached > 0 ? `<span style="color:var(--cm-ok);font-weight:600;font-size:11px">${t("节省", "Saved")}</span>` : ""}</div><div class="cmu-kpi-v" style="color:var(--cm-accent-2)">${e(cache)}</div><div class="cmu-kpi-s cmu-num">${summary.cacheKnown ? `${t("命中", "Hit")} ${e(n(summary.cached))}` : t("部分记录缺少缓存明细", "Cache breakdown unavailable")}</div></div>
+          <div class="cmu-kpi"><div class="cmu-kpi-k"><span>${t("有效记录", "Usage records")}</span></div><div class="cmu-kpi-v">${e(n(summary.records))}</div><div class="cmu-kpi-s">${t("有可核验 Token，非完整请求数", "Verified token records, not all requests")}</div></div>
+          <div class="cmu-kpi"><div class="cmu-kpi-k"><span>${t("样本健康度", "Sample health")}</span>${reqRows.length ? `<span class="cmu-pill ${errReqs.length ? "cmu-pill-err" : "cmu-pill-ok"}">${errReqs.length ? `${errReqs.length} ${t("失败", "failed")}` : t("稳定", "Healthy")}</span>` : `<span class="cmu-pill">${t("无样本", "None")}</span>`}</div><div class="cmu-kpi-v">${reqRows.length ? `${Math.round(okReqs.length / reqRows.length * 100)}%` : "—"}</div><div class="cmu-kpi-s cmu-num">${t("首字中位", "Median TTFT")} ${e(p50Ttft)} · ${reqRows.length} ${t("条样本", "samples")}</div></div>
+          <div class="cmu-kpi" data-open-rates style="cursor:pointer"><div class="cmu-kpi-k"><span>${t("估算费用", "Estimated cost")}</span><span style="color:var(--cm-accent);font-size:11.5px;font-weight:500">${t("编辑", "Edit")}</span></div><div class="cmu-kpi-v">${e(cost)}</div><div class="cmu-kpi-s">${e(pricedPct)} ${t("已定价 · 非订阅账单", "priced · not billing")}</div></div>
+        </section>
+        ${selDay ? `<div class="cmu-spotlight"><div><strong>${e(selDay.date)}</strong> <span class="cmu-num" style="margin-left:8px">${t("共", "Total")} ${e(n(selDay.input + selDay.output))} (${t("输入", "In")} ${e(n(selDay.input))} / ${t("缓存", "Cache")} ${selDay.cacheKnown && selDay.input ? `${(selDay.cached / selDay.input * 100).toFixed(1)}%` : "—"} / ${t("输出", "Out")} ${e(n(selDay.output))} / ${selDay.records} ${t("条", "rec")})</span></div><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${selDay.items.slice(0, 3).map((it) => `<span class="cmu-pill">${e(it.model || "?")} ${e(n(it.input + it.output))}</span>`).join("")}<button type="button" class="cmu-btn-ghost" data-clear-day>${t("取消选中", "Clear")}</button></div></div>` : ""}
+        <div class="cmu-bento">
+          <section class="cmu-panel cmu-span-7">
+            <div class="cmu-panel-h"><h3>${t("每日 Token 趋势与日均基线", "Daily token trend")}</h3><div class="cmu-seg"><button type="button" data-chart-mode="stack" aria-selected="${chartMode === "stack"}">${t("堆叠", "Stack")}</button><button type="button" data-chart-mode="total" aria-selected="${chartMode === "total"}">${t("总量", "Total")}</button></div></div>
+            ${renderTrendSvg(summary.days)}
+          </section>
+          <section class="cmu-panel cmu-span-5">
+            <div class="cmu-panel-h"><h3>${t("模型矩阵（点击联动筛选）", "Models (click to filter)")}</h3><button type="button" class="cmu-btn-ghost" data-open-rates>${t("单价设置", "Rates")}</button></div>
+            ${summary.models.length ? `<div class="cm-table" style="max-height:226px;overflow:auto"><table><thead><tr><th>${t("模型", "Model")}</th><th class="cmu-r">${t("用量", "Tokens")}</th><th class="cmu-r">${t("缓存", "Cache")}</th><th class="cmu-r">${t("估价", "Cost")}</th></tr></thead><tbody>${summary.models.map((m) => {
+              const tok = m.input + m.output, pct = Math.max(2, Math.round(tok / maxModelTok * 100));
+              const sel = model && model === m.model ? "cmu-row-sel" : "";
+              return `<tr class="${sel}" data-click data-toggle-model="${e(m.model)}"><td><div style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap"><strong>${e(m.model || t("未知模型", "Unknown"))}</strong><small class="cm-muted">${e(providerLabel(m.provider))}</small></div><div class="cmu-bar-track"><i style="width:${pct}%"></i></div></td><td class="cmu-r cmu-num">${e(n(tok))}</td><td class="cmu-r cmu-num">${m.cacheKnown && m.input ? `${(m.cached / m.input * 100).toFixed(0)}%` : "—"}</td><td class="cmu-r cmu-num">${m.pricedTokens ? e(cash(m.cost)) : "—"}</td></tr>`;
+            }).join("")}</tbody></table></div>` : `<p class="cm-muted">${t("此范围暂无模型记录", "No model usage in this range")}</p>`}
+          </section>
+          <section class="cmu-panel cmu-span-5">
+            <div class="cmu-panel-h"><h3>${t("活跃热力日历", "Activity heatmap")}</h3><span class="cm-muted">${summary.days.filter((d) => d.records > 0).length} / ${summary.days.length} ${t("天活跃", "active days")}</span></div>
+            ${renderCalendar(summary.days, tokens)}
+          </section>
+          <section class="cmu-panel cmu-span-7">
+            <div class="cmu-panel-h"><h3>${t("最近请求心电图与异常快检", "Recent requests & diagnostics")}</h3><div class="cmu-seg"><button type="button" data-req-filter="all" aria-selected="${reqFilter === "all"}">${t("全部", "All")}</button><button type="button" data-req-filter="err" aria-selected="${reqFilter === "err"}">${t("仅失败", "Failed")} ${errReqs.length}</button><button type="button" data-req-filter="retry" aria-selected="${reqFilter === "retry"}">${t("含重试", "Retried")}</button></div></div>
+            ${requestError ? `<p class="cm-note">${e(requestError)}</p>` : ""}
+            ${reqRows.length ? `<div class="cmu-hb">${reqRows.slice().reverse().map((r) => `<button type="button" class="cmu-hb-bar ${!r.success ? "cmu-hb-err" : (Number(r.autoRetries) || 0) > 0 ? "cmu-hb-retry" : "cmu-hb-ok"}${selReq && selReq._k === r._k ? " sel" : ""}" data-pick-req="${e(r._k)}" aria-label="${e(r.upstreamModel || r.model || "?")} ${r.success ? t("成功", "OK") : t("失败", "Failed")}"></button>`).join("")}</div>
+              <div class="cmu-req-split">
+                <div class="cmu-req-list"><table><tbody>${filteredReqs.length ? filteredReqs.map((r) => `<tr data-click data-pick-req="${e(r._k)}" class="${selReq && selReq._k === r._k ? "cmu-row-sel" : ""}"><td class="cmu-num cm-muted">${e(fmtDateTime(r.timestampMs).slice(6))}</td><td><strong>${e(r.upstreamModel || r.model || "—")}</strong></td><td><span class="cmu-pill ${r.success ? "cmu-pill-ok" : "cmu-pill-err"}">${e(r.statusCode ?? (r.success ? "OK" : "ERR"))}</span></td><td class="cmu-r cmu-num">${Number.isFinite(r.durationMs) ? `${(r.durationMs / 1000).toFixed(1)}s` : "—"}</td></tr>`).join("") : `<tr><td colspan="4" class="cm-muted" style="text-align:center;padding:24px">${t("当前筛选下无匹配请求", "No matching requests")}</td></tr>`}</tbody></table></div>
+                <div class="cmu-req-detail">${selReq ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px"><strong>${e(selReq.upstreamModel || selReq.model || "—")}</strong><span class="cmu-pill ${selReq.success ? "cmu-pill-ok" : "cmu-pill-err"}">${selReq.success ? t("成功", "OK") : t("失败", "Error")} ${e(selReq.statusCode ?? "")}</span></div><div class="cm-muted cmu-num" style="margin-bottom:6px">${e(fmtDateTime(selReq.timestampMs))} · ${e(providerLabel(selReq.relayId))}</div><div class="cmu-num" style="font-size:11.5px">${t("总耗时", "Duration")} ${Number.isFinite(selReq.durationMs) ? `${(selReq.durationMs / 1000).toFixed(2)}s` : "—"} · ${t("首字", "TTFT")} ${Number.isFinite(selReq.firstTokenMs) ? `${(selReq.firstTokenMs / 1000).toFixed(2)}s` : "—"} · ${t("重试", "Retries")} ${Number(selReq.autoRetries) || 0}</div>${selReq.error ? `<div class="cmu-err-box cmu-mono">${e(selReq.error)}</div>` : `<p class="cm-muted" style="margin-top:10px">${t("最近捕获的最多 100 条本机请求样本，不与上方 Token 重复相加。", "Latest up to 100 local requests; not added to token totals.")}</p>`}` : ""}</div>
+              </div>` : `<p class="cm-muted" style="padding:18px 0">${t("暂无本机捕获的最近请求日志（最多保留最近 100 条样本）", "No recent captured local requests (keeps up to 100 samples)")}</p>`}
+          </section>
+          <section class="cmu-panel cmu-span-12">
+            <div class="cmu-panel-h"><h3>${t("按日明细", "Daily breakdown")}</h3><span class="cm-muted">${t("本机记录 · 含已记录的子任务 · 点击行联动高亮", "Local records · includes recorded subagents · click row to inspect")}</span></div>
+            <div class="cm-table" style="max-height:240px;overflow:auto"><table><thead><tr><th>${t("日期", "Date")}</th><th class="cmu-r">${t("输入", "Input")}</th><th class="cmu-r">${t("缓存命中", "Cache hit")}</th><th class="cmu-r">${t("输出", "Output")}</th><th class="cmu-r">${t("记录", "Records")}</th><th class="cmu-r">${t("估算费用", "Est. cost")}</th></tr></thead><tbody>${summary.days.slice().reverse().map((d) => `<tr data-click data-pick-day="${e(d.date)}" class="${selectedDate === d.date ? "cmu-row-sel" : ""}"><td class="cmu-num"><strong>${e(d.date)}</strong></td><td class="cmu-r cmu-num">${e(n(d.input))}</td><td class="cmu-r cmu-num">${d.cacheKnown && d.input ? `${(d.cached / d.input * 100).toFixed(1)}%` : "—"}</td><td class="cmu-r cmu-num">${e(n(d.output))}</td><td class="cmu-r cmu-num">${e(n(d.records))}</td><td class="cmu-r cmu-num">${d.cost > 0 ? e(cash(d.cost)) : "—"}</td></tr>`).join("")}</tbody></table></div>
+          </section>
+        </div>`;
+
+      // Bind body interactions
+      body.querySelectorAll("[data-open-rates]").forEach((el) => el.addEventListener("click", () => { drawerOpen = true; renderDrawer(summary); }));
+      body.querySelectorAll("[data-chart-mode]").forEach((el) => el.addEventListener("click", () => { chartMode = el.dataset.chartMode; draw(); }));
+      body.querySelectorAll("[data-clear-day]").forEach((el) => el.addEventListener("click", () => { selectedDate = ""; draw(); }));
+      body.querySelectorAll("[data-pick-day]").forEach((el) => el.addEventListener("click", () => { const d = el.dataset.pickDay; selectedDate = selectedDate === d ? "" : d; draw(); }));
+      body.querySelectorAll("[data-toggle-model]").forEach((el) => el.addEventListener("click", () => {
+        const m = el.dataset.toggleModel;
+        model = model === m ? "" : m;
+        modelSel.value = model;
+        draw();
+      }));
+      body.querySelectorAll("[data-req-filter]").forEach((el) => el.addEventListener("click", () => { reqFilter = el.dataset.reqFilter; draw(); }));
+      body.querySelectorAll("[data-pick-req]").forEach((el) => el.addEventListener("click", () => { hideTip(); selectedReqKey = el.dataset.pickReq; draw(); }));
+
+      const dayMap = new Map(summary.days.map((d) => [d.date, d]));
+      const bindDayNodes = (sel, attr) => body.querySelectorAll(sel).forEach((el) => {
+        const ds = el.getAttribute(attr), d = dayMap.get(ds);
+        el.addEventListener("click", () => { hideTip(); selectedDate = selectedDate === ds ? "" : ds; draw(); });
+        el.addEventListener("mouseenter", (ev) => {
+          const tot = d ? d.input + d.output : 0, cached = d && d.cacheKnown ? d.cached : 0;
+          showTip(ev, `<strong>${e(ds)}</strong><div class="cmu-tip-row"><span>${t("总计", "Total")}</span><span class="cmu-num">${e(n(tot))}</span></div><div class="cmu-tip-row"><span>${t("输入", "Input")}</span><span class="cmu-num">${e(n(d ? d.input : 0))}</span></div><div class="cmu-tip-row"><span>${t("缓存", "Cached")}</span><span class="cmu-num">${d && d.cacheKnown ? e(n(cached)) : "—"}</span></div><div class="cmu-tip-row"><span>${t("输出", "Output")}</span><span class="cmu-num">${e(n(d ? d.output : 0))}</span></div>`);
+        });
+        el.addEventListener("mousemove", moveTip);
+        el.addEventListener("mouseleave", hideTip);
+      });
+      bindDayNodes("[data-chart-day]", "data-chart-day");
+      bindDayNodes("[data-heat-day]", "data-heat-day");
+
+      const reqMap = new Map(reqRows.map((r) => [r._k, r]));
+      body.querySelectorAll(".cmu-hb-bar").forEach((el) => {
+        const r = reqMap.get(el.dataset.pickReq); if (!r) return;
+        el.addEventListener("mouseenter", (ev) => showTip(ev, `<strong>${e(r.upstreamModel || r.model || "—")} · ${e(r.statusCode ?? "")}</strong><div class="cmu-tip-row"><span>${t("时间", "Time")}</span><span>${e(fmtDateTime(r.timestampMs))}</span></div><div class="cmu-tip-row"><span>${t("耗时", "Duration")}</span><span>${Number.isFinite(r.durationMs) ? `${(r.durationMs / 1000).toFixed(2)}s` : "—"}</span></div>`));
+        el.addEventListener("mousemove", moveTip);
+        el.addEventListener("mouseleave", hideTip);
+      });
+      renderDrawer(summary);
+    }
+
+    async function refresh() {
+      clearTimeout(timer); const id = ++seq; root.querySelector("[data-refresh]").disabled = true;
+      if (!data) { status.className = "cm-muted"; status.textContent = t("正在读取本机用量…", "Reading local usage…"); }
+      try {
+        const [usage, log] = await Promise.allSettled([ctx.call("/usage/history", { period: periodInput.value, tokenSnapshot: true }), ctx.call("/request-log/recent", { limit: 100 })]);
+        if (disposed || id !== seq) return;
+        if (usage.status !== "fulfilled") throw usage.reason;
+        data = usage.value;
+        if (data.status === "failed" || data.status === "unavailable") throw Error(data.message || t("请先在 codex-max 设置的拓展权限中开启「本机用量历史」", "Enable local usage history in codex-max extension permissions"));
+        requests = log.status === "fulfilled" ? (log.value.entries || []) : [];
+        requestError = log.status === "rejected" ? String(log.reason?.message || log.reason) : "";
+        const all = codexMaxUsageSummary(data.days);
+        const providers = [...new Set(all.models.map((m) => m.provider).filter(Boolean))];
+        const models = [...new Set(all.models.map((m) => m.model).filter(Boolean))];
+        if (!providers.includes(provider)) provider = "";
+        if (!models.includes(model)) model = "";
+        optionList(providerSel, providers.map((k) => [k, data.providerNames?.[k] || k]), provider, t("全部供应商", "All providers"));
+        optionList(modelSel, models.map((k) => [k, k]), model, t("全部模型", "All models"));
+        const indexed = data.scan?.indexedFiles ?? 0, discovered = data.scan?.discoveredFiles ?? 0;
+        const pct = discovered > 0 ? Math.max(4, Math.min(100, Math.round(indexed / discovered * 100))) : 10;
+        if (indexPill?.style) {
+          indexPill.style.display = "inline-flex";
+          indexPill.className = `cmu-pill ${data.complete ? "cmu-pill-ok" : "cmu-pill-warn"}`;
+          indexPill.innerHTML = data.complete
+            ? `<span class="cmu-dot"></span>${t("索引完整", "Indexed")}${discovered ? ` (${indexed}/${discovered})` : ""}`
+            : `<span class="cmu-dot"></span>${t("部分数据", "Partial")} ${indexed}/${discovered} <span class="cmu-mini-prog"><i style="width:${pct}%"></i></span>`;
+          indexPill.title = data.complete ? t("本机用量已更新", "Local usage updated") : `${t("部分数据，索引进度", "Partial data, indexing")} ${indexed}/${discovered} · ${t("不代表全部消费", "not all usage")}`;
+        }
+        status.className = "cmu-sr";
+        status.textContent = data.complete ? t("本机用量已更新", "Local usage updated") : `${t("部分数据，索引进度", "Partial data, indexing")} ${indexed}/${discovered} · ${t("不代表全部消费", "not all usage")}`;
+        draw();
+        // processing 只表示当前批次在运行，批次间仍需继续读取未完成的文件。
+        if ((data.scan?.processing || data.scan?.pendingFiles > 0) && !disposed) timer = setTimeout(refresh, 5000);
+      } catch (error) {
+        if (!disposed && id === seq) {
+          if (indexPill?.style) indexPill.style.display = "none";
+          status.className = "cm-note"; status.textContent = String(error?.message || error); body.textContent = "";
+        }
+      } finally {
+        if (!disposed && id === seq) root.querySelector("[data-refresh]").disabled = false;
+      }
+    }
+
+    function refreshQuota() {
+      return codexMaxUi.native("account/rateLimits/read").then((result) => {
+        if (disposed) return;
+        const limits = result.rateLimitsByLimitId ? Object.values(result.rateLimitsByLimitId) : [result.rateLimits];
+        const windows = limits.filter(Boolean).flatMap((limit) => [limit.primary, limit.secondary].filter(Boolean).map((w) => ({ name: limit.limitName || limit.planType || "Codex", ...w })));
+        if (windows.length) {
+          const brief = windows.slice(0, 2).map((w) => `${Number.isFinite(w.windowDurationMins) ? fmtWin(w.windowDurationMins) : w.name} ${Number.isFinite(w.usedPercent) ? `${w.usedPercent.toFixed(0)}%` : "—"}`).join(" · ");
+          quotaState = { kind: "ok", label: `${t("官方额度", "Allowance")} ${brief}`, detail: t("点击展开官方额度窗口与重置时间", "Click to view official allowance windows"), windows };
+        } else {
+          quotaState = { kind: "muted", label: t("无官方额度", "No allowance"), detail: t("官方未返回可用额度；本机 Token 统计独立显示。", "No official allowance returned; local token usage is shown separately."), windows: [] };
+        }
+        renderQuota();
+      }).catch(() => {
+        if (disposed) return;
+        quotaState = { kind: "muted", label: t("官方额度不可用", "Allowance unavailable"), detail: t("官方额度不可用：当前账号认证或接入方式不支持读取。本机 Token 与单价估算可继续使用。", "Official allowance unavailable for this authentication or provider. Local tokens and rate estimates remain available."), windows: [] };
+        renderQuota();
+      });
+    }
+
+    root.querySelectorAll("[data-set-period]").forEach((btn) => btn.addEventListener("click", () => {
+      const next = btn.dataset.setPeriod;
+      if (periodInput.value === next) return;
+      periodInput.value = next;
+      selectedDate = "";
+      root.querySelectorAll("[data-set-period]").forEach((b) => b.setAttribute?.("aria-selected", String(b.dataset.setPeriod === next)));
+      void refresh();
+    }));
+    root.querySelector("[data-refresh]").addEventListener("click", () => { void refresh(); void refreshQuota(); });
+    root.querySelector("[data-open-rates]").addEventListener("click", () => { if (!data) return; drawerOpen = true; renderDrawer(codexMaxUsageSummary(data.days, provider, model, prices)); });
+    quotaBtn?.addEventListener("click", () => { quotaOpen = !quotaOpen; renderQuota(); });
+    providerSel.addEventListener("change", (ev) => { provider = ev.target.value; draw(); });
+    modelSel.addEventListener("change", (ev) => { model = ev.target.value; draw(); });
+    const onKey = (ev) => { if (ev.key === "Escape" && drawerOpen) { drawerOpen = false; if (data) renderDrawer(codexMaxUsageSummary(data.days, provider, model, prices)); } };
+    document.addEventListener?.("keydown", onKey);
+    renderQuota();
+    void refreshQuota();
+    void refresh();
+    return () => { disposed = true; seq++; clearTimeout(timer); document.removeEventListener?.("keydown", onKey); root.remove(); };
+  }
+  function codexMaxInstalledPlugins(native, inventory) {
+    const rows = new Map();
+    for (const marketplace of native?.marketplaces || []) {
+      for (const plugin of marketplace.plugins || []) {
+        if (plugin.installed !== true || !plugin.id || !plugin.name) continue;
+        const official = /^openai-(?:bundled|primary-runtime|curated|api-curated)(?:-|$)/.test(marketplace.name || "");
+        const row = { key: `native:${plugin.id}`, kind: "native", id: plugin.id, name: plugin.name,
+          title: plugin.interface?.displayName || plugin.name, description: plugin.interface?.shortDescription || "",
+          source: marketplace.name || "", group: official ? "official" : "custom", enabled: plugin.enabled === true,
+          version: plugin.localVersion || plugin.version || "", marketplacePath: marketplace.path, summary: plugin };
+        rows.set(row.key, row);
+      }
+    }
+    for (const script of inventory?.scripts || []) {
+      if (!script.key || script.source === "builtin") continue;
+      const pkg = script.package || {};
+      rows.set(`extension:${script.key}`, { key: `extension:${script.key}`, kind:"extension", id:script.key, name:pkg.id||script.name,
+        title:script.name||pkg.id||script.key, description:pkg.description||"", source:"codex-max", group:"extensions",
+        enabled:script.enabled===true && inventory.enabled!==false, version:pkg.version||"", script });
+    }
+    return [...rows.values()].sort((a,b)=>a.title.localeCompare(b.title));
+  }
+
+  function codexMaxPluginsExtension(ctx) {
+    codexMaxUi.style();
+    let closeNative = null, lastEditor = null;
+    let fallbackClose=()=>{};
+    let fallback = null;
+    ctx.listen(document,"focusin",event=>{const editor=codexPlusComposerEditorFrom(event.target);if(editor)lastEditor=editor;});
+    const nativeTabs = () => [...document.querySelectorAll("[data-app-shell-tabs]")].filter(node=>visibleElement(node) && node.querySelector('[data-app-shell-tab-panel-controller="right"]'));
+    function open(host) {
+      closeNative?.();
+      if(!host?.isConnected){fallback?.open();return;}
+      fallback?.close();
+      const panel=document.createElement("section");panel.className="cm-plugin-native cm-insights";
+      panel.setAttribute("data-codex-plus-ext","builtin:installed-plugins");panel.setAttribute("data-codex-max-plugin-content","");
+      panel.setAttribute("aria-label","插件");panel.setAttribute("role","region");
+      const close=codexMaxUi.button(codexMaxUi.text("关闭插件","Close plugins"),()=>closeNative?.());
+      close.style.cssText="float:right;margin:0 0 8px 8px";panel.appendChild(close);
+      const editors=codexPlusComposerActionHosts();
+      const position=host.style.position;host.style.position="relative";
+      host.setAttribute("data-codex-max-plugin-host","");host.appendChild(panel);
+      const clean=codexMaxRenderPlugins(panel,ctx,()=>lastEditor,()=>closeNative?.(),editors);
+      closeNative=()=>{clean();panel.remove();host.removeAttribute("data-codex-max-plugin-host");host.style.position=position;closeNative=null;};
+      panel.querySelector("input")?.focus();
+    }
+    function sync() {
+      if(codexPlusBackendSettings.enhancementsEnabled===false){closeNative?.();fallback?.();fallback=null;document.querySelectorAll('[data-codex-max-plugin-launcher],[data-codex-max-plugin-tile]').forEach(n=>n.remove());return;}
+      if(!fallback)fallback=ctx.registerSidePanel({ title:codexMaxUi.text("插件","Plugins"), icon:"▧", width:440, render:({container,close})=>{fallbackClose=close;return codexMaxRenderPlugins(container,ctx,()=>lastEditor,close);} }, {id:"installed-plugins"});
+      for(const tabs of nativeTabs()) {
+        if(tabs.querySelector(":scope > [data-codex-max-plugin-launcher]"))continue;
+        const bar=document.createElement("div");bar.className="cm-plugin-launcher cm-insights";
+        bar.setAttribute("data-codex-max-plugin-launcher","");bar.setAttribute("data-codex-plus-ext","builtin:installed-plugins");
+        bar.appendChild(codexMaxUi.button(codexMaxUi.text("插件","Plugins"),()=>{
+          if(closeNative){closeNative();return;}
+          const active=[...tabs.querySelectorAll('[data-app-shell-tab-panel-controller="right"]')].find(n=>visibleElement(n));
+          // 保留原生面板和聊天，只在用户选中的右侧内容宿主上打开可关闭视图。
+          open(active?.parentElement);
+        }));
+        tabs.prepend(bar);
+      }
+      // 原生空白页（用户截图中的“打开”快捷操作）也提供同一入口。
+      const emptyButtons=new Set();
+      for(const input of document.querySelectorAll('input[placeholder]')) {
+        if(!/搜索文件或输入|Search files or (?:enter|type)/i.test(input.getAttribute("placeholder"))||!visibleElement(input))continue;
+        for(let parent=input.parentElement,depth=0;parent&&depth<5;parent=parent.parentElement,depth++){
+          const buttons=parent.querySelectorAll("button");
+          if([...buttons].some(b=>/^(侧边聊天|Side chat)$/.test(b.textContent.trim()))){buttons.forEach(b=>emptyButtons.add(b));break;}
+        }
+      }
+      for(const button of emptyButtons) {
+        if(!/^(侧边聊天|Side chat)$/.test(button.textContent.trim())||!visibleElement(button)||button.closest('[data-codex-plus-ext]'))continue;
+        const group=button.parentElement;
+        if(!group||group.querySelector("[data-codex-max-plugin-tile]")||![...group.querySelectorAll("button")].some(n=>/^(终端|Terminal)$/.test(n.textContent.trim())))continue;
+        const tile=codexMaxUi.button(codexMaxUi.text("插件","Plugins"),()=>open(group.parentElement));
+        tile.className=button.className;tile.setAttribute("data-codex-max-plugin-tile","");tile.setAttribute("data-codex-plus-ext","builtin:installed-plugins");
+        group.appendChild(tile);
+      }
+    }
+    ctx.onScan(sync,{phase:"deferred"});
+    ctx.on("settings/loaded",sync);ctx.on("settings/changed",sync);
+    ctx.listen(document,"click",event=>{if(closeNative && event.target.closest?.('[role="tab"]'))closeNative();},true);
+    ctx.listen(document,"keydown",event=>{if(event.key==="Escape"){if(closeNative)closeNative();else fallbackClose();}});
+    ctx.effect(()=>{sync();return()=>{closeNative?.();fallback?.();fallback=null;document.querySelectorAll('[data-codex-max-plugin-launcher],[data-codex-max-plugin-tile]').forEach(n=>n.remove());};});
+  }
+
+  function codexMaxRenderPlugins(container,ctx,currentEditor,close=()=>{},initialEditors=null) {
+    codexMaxUi.style();const {escape:e,text:t}=codexMaxUi;
+    const root=document.createElement("div");root.className="cm-insights";container.appendChild(root);
+    let disposed=false,seq=0,items=[],query="",filter="all",cleanupDetail=null;
+    root.innerHTML=`<div class="cm-toolbar"><h2>${t("插件","Plugins")}</h2><button data-refresh>${t("刷新","Refresh")}</button></div><p class="cm-muted">${t("本机已安装 · 官方、自定义与 codex-max 拓展","Installed on this computer · official, custom and codex-max extensions")}</p><div data-status role="status"></div><div data-view></div>`;
+    const view=root.querySelector("[data-view]"),status=root.querySelector("[data-status]");
+    const identity=editor=>editor.closest('[data-codex-composer-root]')?.querySelector('[data-above-composer-conversation-id]')?.getAttribute('data-above-composer-conversation-id') || editor.closest('[data-app-shell-tab-panel-controller]')?.getAttribute('data-tab-id') || codexPlus.currentSessionId();
+    const editorChoices=()=> (initialEditors||codexPlusComposerActionHosts()).filter(({editor})=>editor.isConnected).map(choice=>({...choice,identity:identity(choice.editor)}));
+    function use(text,select,editors) {
+      const choice=editors[Number(select.value)];
+      if(!choice || !choice.editor.isConnected || identity(choice.editor)!==choice.identity || !editorChoices().some(x=>x.editor===choice.editor)){status.textContent=t("目标聊天输入框已变化，请关闭插件面板后重新打开。","The target composer changed. Close and reopen Plugins.");return;}
+      const editor=choice.editor;
+      close();
+      if(!editor.isConnected || !visibleElement(editor)){codexPlus.toast(t("目标聊天已变化，未填入草稿。","The target chat changed; draft was not modified."),{type:"warn"});return;}
+      editor.focus();
+      if(editor.tagName==="TEXTAREA")editor.setSelectionRange(editor.value.length,editor.value.length);
+      else {const selection=window.getSelection(),range=document.createRange();range.selectNodeContents(editor);range.collapse(false);selection.removeAllRanges();selection.addRange(range);}
+      if(!codexPlusInsertComposerText(editor,` ${text} `)) {status.textContent=t("无法填入输入框，请复制下面的提示词。","Cannot insert text. Copy the prompt below.");return;}
+      codexPlus.toast(t("已填入带插件链接的草稿，检查后发送。","Added a draft with the plugin link. Review before sending."));
+    }
+    function drawList() {
+      cleanupDetail?.();cleanupDetail=null;seq++;
+      view.innerHTML=`<div class="cm-toolbar"><input data-search placeholder="${t("搜索已安装插件","Search installed plugins")}" aria-label="${t("搜索已安装插件","Search installed plugins")}" style="flex:1"><select data-filter aria-label="${t("来源筛选","Filter source")}">${[["all",t("全部","All")],["official",t("官方","Official")],["custom",t("自定义","Custom")],["extensions",t("codex-max 拓展","codex-max extensions")]].map(([id,label])=>`<option value="${id}">${label}</option>`).join("")}</select></div><div data-list class="cm-list"></div>`;
+      const list=view.querySelector("[data-list]"),search=view.querySelector("[data-search]"),select=view.querySelector("[data-filter]");search.value=query;select.value=filter;
+      const render=()=>{
+        const rows=items.filter(p=>(filter==="all"||p.group===filter)&&`${p.title} ${p.name} ${p.description} ${p.source}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+        list.textContent="";
+        for(const p of rows){const b=document.createElement("button");b.type="button";b.className="cm-plugin";b.innerHTML=`<span class="cm-plugin-icon" aria-hidden="true">${e(p.title[0]||"◇")}</span><span class="cm-plugin-copy"><strong>${e(p.title)}</strong><small>${e(p.description||p.source)}</small></span><span class="cm-badge">${p.enabled?t("已启用","Enabled"):t("已停用","Disabled")}</span>`;b.addEventListener("click",()=>showDetail(p));list.appendChild(b);}
+        if(!rows.length){const p=document.createElement("p");p.className="cm-muted";p.textContent=t("没有匹配的已安装插件","No matching installed plugins");list.appendChild(p);}
+      };
+      search.addEventListener("input",()=>{query=search.value;render();});select.addEventListener("change",()=>{filter=select.value;render();});render();
+    }
+    async function showDetail(item) {
+      cleanupDetail?.();cleanupDetail=null;const id=++seq;
+      view.textContent="";view.appendChild(codexMaxUi.button(t("返回插件列表","Back to plugins"),drawList));
+      const detail=document.createElement("div");detail.style.marginTop="18px";view.appendChild(detail);
+      detail.innerHTML=`<h2>${e(item.title)}</h2><p class="cm-muted">${e(item.source)} ${e(item.version)} · ${item.enabled?t("已启用","Enabled"):t("已停用","Disabled")}</p><p class="cm-detail">${e(item.description)}</p><div data-detail-body>${t("读取详情…","Loading details…")}</div>`;
+      try {
+        const result=item.kind==="native"?await codexMaxUi.native("plugin/read",{pluginName:item.name,marketplacePath:item.marketplacePath}):null;
+        if(disposed||seq!==id)return;
+        const p=result?.plugin,area=detail.querySelector("[data-detail-body]");area.textContent="";
+        const description=p?.summary?.interface?.longDescription||p?.description||item.description;
+        detail.querySelector(".cm-detail").textContent=description;
+        if(item.kind==="extension") {
+          const panels=[...codexPlusRegistry.pages.values(),...codexPlusRegistry.sidePanels.values()].filter(x=>x.scriptKey===item.id);
+          for(const panel of panels){area.appendChild(codexMaxUi.button(`${t("打开","Open")} ${panel.title||item.title}`,()=>{cleanupDetail?.();cleanupDetail=null;area.textContent="";const r=runCodexPlusExtensionCallback(item.id,"installedPlugin.render",()=>panel.render({container:area,close:()=>showDetail(item),script:item.id}));if(r.ok&&typeof r.value==="function")cleanupDetail=r.value;}));}
+          const note=document.createElement("p");note.className="cm-muted";note.textContent=panels.length?t("此处使用拓展已注册的界面。","Uses the extension’s registered interface."):t("此拓展没有独立界面；启用后在原有位置生效。可在 codex-max 设置中管理。","This extension runs in its original location and has no separate interface. Manage it in codex-max settings.");area.appendChild(note);return;
+        }
+        const choices=editorChoices();const select=document.createElement("select");select.setAttribute("aria-label",t("使用插件的目标聊天","Target chat"));select.style.maxWidth="100%";
+        choices.forEach(({editor},i)=>{const option=document.createElement("option");option.value=String(i);option.textContent=editor.closest('[data-app-shell-tab-panel-controller="right"]')?.getAttribute("aria-label")||t("主聊天","Main chat");select.appendChild(option);if(editor===currentEditor())select.value=String(i);});area.appendChild(select);
+        const mention=`[@${item.title.replace(/[\[\]()]/g,"")}](plugin://${encodeURIComponent(item.id).replace(/%40/g,"@")})`;
+        const action=(label,prompt)=>{const b=codexMaxUi.button(label,()=>use(prompt,select,choices));b.disabled=!item.enabled||!choices.length;return b;};
+        const actions=document.createElement("div");actions.className="cm-actions";actions.style.margin="12px 0";actions.appendChild(action(t("在聊天中使用","Use in chat"),mention));area.appendChild(actions);
+        if(!choices.length||!item.enabled){const note=document.createElement("p");note.className="cm-muted";note.textContent=t("需有可编辑的聊天输入框，且插件已启用。","Requires an available composer and an enabled plugin.");area.appendChild(note);}
+        const prompts=p?.summary?.interface?.defaultPrompt||[];
+        for(const prompt of (Array.isArray(prompts)?prompts:[prompts]).filter(v=>typeof v==="string"&&v.trim()).slice(0,8)){const block=document.createElement("div");block.className="cm-skill";const text=document.createElement("p");text.textContent=prompt;block.append(text,action(t("使用这条提示词","Use this prompt"),`${mention} ${prompt}`));area.appendChild(block);}
+        for(const skill of p?.skills||[]){const block=document.createElement("div");block.className="cm-skill";block.innerHTML=`<strong>${e(skill.interface?.displayName||skill.name)}</strong><p class="cm-muted">${e(skill.description||skill.shortDescription||"")}</p>`;const prompt=skill.interface?.defaultPrompt||`$${skill.name}`;block.appendChild(action(t("使用技能","Use skill"),`${mention} ${prompt}`));area.appendChild(block);}
+        for(const [label,values]of [[t("MCP 服务","MCP servers"),p?.mcpServers],[t("应用","Apps"),p?.apps],[t("Hooks","Hooks"),p?.hooks]]){if(!Array.isArray(values)||!values.length)continue;const line=document.createElement("p");line.className="cm-muted";line.textContent=`${label}: ${values.map(x=>typeof x==="string"?x:(x.name||x.id||x.event||t("已配置","Configured"))).join(", ")}`;area.appendChild(line);}
+      }catch(error){if(!disposed&&seq===id){const area=detail.querySelector("[data-detail-body]");area.textContent=String(error?.message||error);area.className="cm-note";}}
+    }
+    async function refresh(){const id=++seq;root.querySelector("[data-refresh]").disabled=true;status.textContent=t("读取已安装插件…","Reading installed plugins…");try{
+      const [native,custom]=await Promise.allSettled([codexMaxUi.native("plugin/installed",{}),ctx.call("/user-scripts/list",{})]);if(disposed||id!==seq)return;
+      items=codexMaxInstalledPlugins(native.status==="fulfilled"?native.value:null,custom.status==="fulfilled"?custom.value:null);
+      const failures=[native,custom].filter(r=>r.status==="rejected").map(r=>String(r.reason?.message||r.reason));
+      const loads=native.status==="fulfilled"?native.value.marketplaceLoadErrors||[]:[];
+      status.className=failures.length||loads.length?"cm-note":"cm-muted";
+      status.textContent=`${items.length} ${t("个已安装插件","installed plugins")}${failures.length||loads.length?` · ${t("列表不完整，请重试","Partial list; retry")}\n${failures.join("\n")}`:""}`;drawList();
+    }catch(error){if(!disposed)status.textContent=String(error?.message||error);}finally{if(!disposed)root.querySelector("[data-refresh]").disabled=false;}}
+    root.querySelector("[data-refresh]").addEventListener("click",refresh);void refresh();
+    return()=>{disposed=true;seq++;cleanupDetail?.();root.remove();};
+  }
   function installCodexPlusNavigationEntries() {
     if (installCodexPlusRailNavigation()) {
       detachCodexPlusSidebarNavigation();
@@ -8705,13 +9639,17 @@
           // 后端已确认删除 ref.session_id：即便行在请求期间被 React 换掉、读不到原始 id，
           // 也按规范 uuid 记下，侧栏重建出的同一会话照样隐藏（#2671）。
           hiddenRowIds = hideDeletedSessionRows(rawThreadId, ref.session_id);
+          globalThis.__codexPlusSideChatOnDeleted?.(ref.session_id);
           const refreshed = await refreshRecentConversationsForHost();
           // 新版 Codex 已没有重读列表的请求，缓存里仍留着这条会话，只能靠上面的隐藏兜底。
           if (!refreshed) sendCodexPlusDiagnostic("delete_session_list_refresh_unavailable", {});
         }
         showToast(navigationNotice || result.message || "删除成功", {
           undoToken: result.undo_token,
-          onUndone: () => unhideDeletedSessionRows(hiddenRowIds),
+          onUndone: () => {
+            unhideDeletedSessionRows(hiddenRowIds);
+            globalThis.__codexPlusSideChatOnUndone?.(ref.session_id);
+          },
         });
       } else {
         showToast(result.message || "删除失败", null);
@@ -9303,6 +10241,152 @@
   }
 
   installBootShellRecovery();
+  // 计数归属主机，不能随原生 app-server 的 stop_process 清零。
+  function createCodexSshConnectionGuard({ failures, getState, setAutoConnect, onPaused, onError }) {
+    let disposed = false;
+    let hosts = new Map();
+    const attempts = new Map();
+    const sshHost = (id) => typeof id === "string" && /^remote-ssh(?:-discovered|-codex-managed)?:[^\s]+$/.test(id);
+    const reset = (id) => {
+      failures.delete(id);
+      const attempt = attempts.get(id);
+      if (attempt) { attempt.armed = false; attempt.state = null; attempt.revision += 1; }
+    };
+    const pause = async (id, attempt) => {
+      if (attempt.stopping) return;
+      attempt.stopping = true;
+      const revision = attempt.revision;
+      const current = () => !disposed && hosts.get(id)?.autoConnect === true
+        && attempts.get(id) === attempt && attempt.revision === revision && (failures.get(id) || 0) >= 3;
+      try {
+        const snapshot = await getState(id);
+        // 核对原生最新状态，避免第三次失败之后已经连上的主机被断开。
+        if (!current()) return;
+        if (snapshot?.state === "connected") { reset(id); return; }
+        if (!["error", "disconnected"].includes(snapshot?.state)) return;
+        const result = await setAutoConnect({ hostId: id, autoConnect: false });
+        const saved = result?.remoteConnections?.find((host) => host.hostId === id);
+        if (saved?.autoConnect !== false) throw Error("SSH 自动连接关闭结果未确认");
+        if (!disposed && hosts.has(id) && (attempt.revision === revision || hosts.get(id).autoConnect === false)) {
+          const host = hosts.get(id);
+          hosts.set(id, { ...host, autoConnect: false });
+          reset(id);
+          onPaused(host.displayName || id);
+        }
+      } catch (error) {
+        if (!disposed) onError(error);
+      } finally { attempt.stopping = false; }
+    };
+    return {
+      catalog(snapshot) {
+        if (disposed || !Array.isArray(snapshot?.ssh)) return;
+        const next = new Map(snapshot.ssh
+          .filter((host) => sshHost(host?.hostId) && typeof host.autoConnect === "boolean")
+          .map((host) => [host.hostId, { autoConnect: host.autoConnect, displayName: host.displayName }]));
+        for (const [id, host] of next) {
+          if (!host.autoConnect || (hosts.has(id) && hosts.get(id).autoConnect !== host.autoConnect)) reset(id);
+        }
+        for (const id of hosts.keys()) {
+          if (!next.has(id)) { reset(id); attempts.delete(id); }
+        }
+        hosts = next;
+      },
+      state(id, snapshot) {
+        if (disposed || !sshHost(id) || hosts.get(id)?.autoConnect !== true) return;
+        let attempt = attempts.get(id);
+        if (!attempt) {
+          attempt = { state: null, armed: false, revision: 0, stopping: false };
+          attempts.set(id, attempt);
+        }
+        const previous = attempt.state;
+        attempt.state = snapshot?.state ?? null;
+        if (snapshot?.state === "connected") { reset(id); return; }
+        if (snapshot?.state === "connecting" && previous !== "connecting") {
+          attempt.armed = true;
+          attempt.revision += 1;
+        } else if (snapshot?.state === "error" && attempt.armed) {
+          attempt.armed = false;
+          failures.set(id, Math.min(3, (failures.get(id) || 0) + 1));
+          if (failures.get(id) === 3) void pause(id, attempt);
+        } else if (snapshot == null || snapshot.state === "disconnected") {
+          // 原生清理连接既不是成功，也不是新的失败；保留已经累计的次数。
+          attempt.armed = false;
+        }
+      },
+      dispose() { disposed = true; attempts.clear(); hosts.clear(); },
+    };
+  }
+
+  async function subscribeCodexSshConnectionGuard(services, guard, signal, onError) {
+    const subscriptions = [];
+    const release = () => {
+      guard.dispose();
+      for (const subscription of subscriptions.splice(0)) subscription[Symbol.dispose]?.();
+    };
+    const track = async (request) => {
+      const subscription = await request;
+      if (signal.aborted) { subscription[Symbol.dispose]?.(); return; }
+      subscriptions.push(subscription);
+      subscription.onRpcBroken?.((error) => {
+        if (!signal.aborted) { release(); onError(error); }
+      });
+    };
+    signal.addEventListener("abort", release, { once: true });
+    try {
+      // 先取得 SSH 目录：不处理本地、WSL、手机远控或目录里不存在的主机。
+      await track(services.remoteConnections.catalog.subscribe((snapshot) => guard.catalog(snapshot)));
+      if (!signal.aborted) await track(services.appServerLifecycle.subscribeConnectionState((id, snapshot) => guard.state(id, snapshot)));
+    } catch (error) {
+      release();
+      if (!signal.aborted) onError(error);
+    }
+    return release;
+  }
+
+  function codexPlusSshConnectionGuardExtension(ctx) {
+    // 重注入保留次数；真正暂停写入原生偏好，重启应用后仍不会自动连接。
+    const failures = window.__codexPlusSshConnectionFailures ||= new Map();
+    let controller = null;
+    let disposed = false;
+    let reported = false;
+    const report = () => {
+      if (reported || disposed) return;
+      reported = true;
+      ctx.fail("SSH 连接守护暂不可用，请在 Codex 的设置 → 连接 → SSH 中手动关闭异常连接。");
+    };
+    const sync = () => {
+      const enabled = !disposed && codexPlusBackendSettingsLoaded && codexPlusBackendSettings.enhancementsEnabled !== false;
+      if (!enabled) { controller?.abort(); controller = null; return; }
+      if (controller) return;
+      const active = controller = new AbortController();
+      reported = false;
+      if (typeof navigator.locks?.request !== "function") { report(); return; }
+      // 同一应用的多个窗口只允许一个订阅者执行关闭，避免重复计数和通知。
+      void navigator.locks.request("codex-max:ssh-connection-guard", { signal: active.signal }, async () => {
+        if (active.signal.aborted) return;
+        const services = await codexHostServices();
+        if (active.signal.aborted) return;
+        if (services.windowAppServerEvents === "none" || !services.remoteConnections || !services.appServerLifecycle) {
+          throw Error("当前窗口不支持 SSH 连接状态订阅");
+        }
+        const guard = createCodexSshConnectionGuard({
+          failures,
+          getState: (id) => services.remoteConnections.getState(id),
+          setAutoConnect: (request) => services.remoteConnections.setAutoConnect(request),
+          onPaused: (name) => ctx.toast(`SSH「${name}」连续 3 次连接失败，已暂停自动连接。需要时可在设置 → 连接 → SSH 中重新开启。`),
+          onError: report,
+        });
+        const release = await subscribeCodexSshConnectionGuard(services, guard, active.signal, report);
+        try {
+          if (!active.signal.aborted) await new Promise((resolve) => active.signal.addEventListener("abort", resolve, { once: true }));
+        } finally { release(); }
+      }).catch((error) => { if (!active.signal.aborted) report(error); });
+    };
+    ctx.on("settings/loaded", sync);
+    ctx.on("settings/changed", sync);
+    ctx.effect(() => () => { disposed = true; controller?.abort(); });
+    sync();
+  }
   // 补齐已经登记的终态轮次；非空或已有用户输入不代表消息分页完整。
   const previousHistoryTurnRecovery = window.__codexPlusHistoryTurnRecoveryRuntime;
   previousHistoryTurnRecovery?.dispose?.();
@@ -10387,12 +11471,55 @@
   // 只保存结构化缓存，不读取虚拟列表里的 DOM 文本。数据跨热重注入保留，DOM 每次现取。
   const sideChatSaveState = window.__codexPlusSideChatSaveState
     || (window.__codexPlusSideChatSaveState = { entries: new Map(), manager: null, resolving: null, scanning: false });
+  sideChatSaveState.entries ||= new Map();
+  sideChatSaveState.timers ||= new Map();
+  sideChatSaveState.subscriptions ||= new Map();
+  sideChatSaveState.tree ||= { loaded: false, loading: null, links: new Map(), folded: new Set(), removedBackup: new Map() };
+  sideChatSaveState.desktop ||= null;
+
   const sideChatSaveSelector = '[data-codex-plus-ext="side-chat-save"]';
+  const sideChatFoldSelector = '[data-codex-plus-ext="side-chat-fold"]';
+  const sideChatPocketSelector = '[data-codex-plus-ext="side-chat-pocket"]';
+  const sideChatTreeStyleId = "codex-plus-side-chat-tree-hidden-rows";
   registerCodexPlusExtensionSelector(sideChatSaveSelector);
-  document.querySelectorAll(sideChatSaveSelector).forEach(button => button.remove());
+  registerCodexPlusExtensionSelector(sideChatFoldSelector);
+  registerCodexPlusExtensionSelector(sideChatPocketSelector);
+  registerCodexPlusExtensionSelector(`#${sideChatTreeStyleId}`);
+  document.querySelectorAll?.(sideChatSaveSelector)?.forEach(button => button.remove());
 
   function sideChatSaveEnabled() {
     return codexPlusSettings().sideChatSave === true && !globalThis.__codexPlusBuiltinInactive?.has("side-chat-save");
+  }
+
+  function sideChatUuid(value) {
+    if (typeof normalizedCodexThreadUuid === "function") return normalizedCodexThreadUuid(value);
+    const id = String(value || "").trim().replace(/^local:/i, "");
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id.toLowerCase() : "";
+  }
+
+  function sideChatEscapeCss(value) {
+    if (typeof CSS !== "undefined" && typeof CSS.escape === "function") return CSS.escape(value);
+    return String(value || "").replace(/["\\]/g, "\\$&");
+  }
+
+  function sideChatDisposeResource(resource) {
+    try { resource?.[Symbol.dispose]?.(); } catch {}
+  }
+
+  function sideChatClearAutoTimer(id) {
+    const timer = sideChatSaveState.timers.get(id);
+    if (timer != null) {
+      clearTimeout(timer);
+      sideChatSaveState.timers.delete(id);
+    }
+  }
+
+  function sideChatUnsubscribe(id) {
+    const dispose = sideChatSaveState.subscriptions.get(id);
+    if (dispose) {
+      sideChatSaveState.subscriptions.delete(id);
+      try { dispose(); } catch {}
+    }
   }
 
   async function sideChatSource(sourceId, boundary = {}) {
@@ -10403,16 +11530,126 @@
     return result;
   }
 
+  function applySideChatTreeSnapshot(data) {
+    if (!data || typeof data !== "object") return;
+    const tree = sideChatSaveState.tree;
+    if (data.links && typeof data.links === "object" && !Array.isArray(data.links)) {
+      const nextLinks = new Map();
+      for (const [childId, raw] of Object.entries(data.links)) {
+        if (!raw || typeof raw !== "object" || !raw.parentId) continue;
+        nextLinks.set(childId.toLowerCase(), {
+          parentId: String(raw.parentId).toLowerCase(),
+          sideId: String(raw.sideId || ""),
+          title: String(raw.title || ""),
+          createdAt: Number(raw.createdAt) || 0,
+          updatedAt: Number(raw.updatedAt) || 0,
+          detached: raw.detached === true,
+          archived: raw.archived === true,
+        });
+      }
+      tree.links = nextLinks;
+    }
+    if (Array.isArray(data.foldedParents)) {
+      tree.folded = new Set(data.foldedParents.map(id => String(id).toLowerCase()).filter(Boolean));
+    }
+    tree.loaded = true;
+  }
+
+  async function postSideChatTree(payload) {
+    const result = await postJson("/side-chat/tree", payload);
+    if (result?.status === "ok") {
+      if (result.links || result.foldedParents) applySideChatTreeSnapshot(result);
+      else sideChatSaveState.tree.loaded = true;
+    }
+    return result;
+  }
+
+  async function hydrateSideChatTree(force = false) {
+    const tree = sideChatSaveState.tree;
+    if (!force && (tree.loaded || Date.now() < (tree.retryAt || 0))) return tree;
+    if (tree.loading) return tree.loading;
+    tree.loading = postSideChatTree({ action: "get" })
+      .then(result => {
+        if (result?.status === "ok") {
+          tree.loaded = true;
+          tree.retryAt = 0;
+        } else {
+          tree.retryAt = Date.now() + 5000;
+        }
+      })
+      .catch(() => { tree.retryAt = Date.now() + 5000; })
+      .finally(() => { tree.loading = null; });
+    await tree.loading;
+    return tree;
+  }
+
+  function setupSideChatSaveRuntime() {
+    globalThis.__codexPlusSideChatOnDeleted = handleSideChatExternalDelete;
+    globalThis.__codexPlusSideChatOnUndone = handleSideChatExternalUndo;
+    const onRowClick = event => {
+      if (!sideChatSaveEnabled()) return;
+      if (!event?.target?.closest?.("[data-app-action-sidebar-thread-id]")) return;
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => refreshSideChatTreeUi());
+      if (typeof setTimeout === "function") setTimeout(() => refreshSideChatTreeUi(), 120);
+    };
+    document.addEventListener?.("click", onRowClick, true);
+    if (sideChatSaveEnabled()) void hydrateSideChatTree().then(() => refreshSideChatTreeUi());
+    return () => {
+      document.removeEventListener?.("click", onRowClick, true);
+      if (globalThis.__codexPlusSideChatOnDeleted === handleSideChatExternalDelete) {
+        globalThis.__codexPlusSideChatOnDeleted = null;
+      }
+      if (globalThis.__codexPlusSideChatOnUndone === handleSideChatExternalUndo) {
+        globalThis.__codexPlusSideChatOnUndone = null;
+      }
+      for (const id of [...(sideChatSaveState.timers?.keys?.() || [])]) sideChatClearAutoTimer(id);
+      for (const id of [...(sideChatSaveState.subscriptions?.keys?.() || [])]) sideChatUnsubscribe(id);
+      teardownSideChatTreeUi();
+    };
+  }
+
+  function refreshSideChatAll() {
+    refreshSideChatSaveButtons();
+    refreshSideChatTreeUi();
+  }
+
+  function teardownSideChatTreeUi() {
+    document.getElementById?.(sideChatTreeStyleId)?.remove?.();
+    document.querySelectorAll?.(sideChatFoldSelector)?.forEach(node => node.remove());
+    document.querySelectorAll?.(sideChatPocketSelector)?.forEach(node => node.remove());
+    document.querySelectorAll?.('[data-codex-side-chat-parent="true"]')?.forEach(host => {
+      host.removeAttribute("data-codex-side-chat-parent");
+      host.removeAttribute("data-codex-side-chat-folded");
+      host.removeAttribute("data-codex-side-chat-active");
+      delete host.dataset.codexSidePocketSig;
+    });
+  }
+
+  function onSideChatTurnCompleted(params) {
+    if (!sideChatSaveEnabled()) return;
+    const threadId = String(params?.threadId || params?.conversationId || "").trim();
+    if (!threadId) return;
+    const entry = sideChatSaveState.entries.get(threadId);
+    const hasTab = sideChatTabs().some(tab => tab.getAttribute("data-tab-id") === `sidechat:${threadId}`);
+    if (!entry?.isSideChat && !hasTab) return;
+    scheduleAutoSaveSideChat(threadId, 450);
+  }
+
   /**
    * 内置拓展「侧聊保存」：经公开的 `codex/exchange` 中间件包住 app-server 请求，临时旁支分叉时记下主历史；
-   * 保存按钮跟着页面扫描（ctx.onScan）维护。拓展卸下时中间件跟着撤掉，旁支请求原样发出，按钮撤下。
+   * 回复完成后自动落盘并关联到主对话卡片下方，支持折叠、独立、归档与删除。拓展卸下时全部撤销。
    */
   function codexPlusSideChatSaveExtension(ctx) {
     ctx.intercept("codex/exchange", (exchange, next) => next({
       ...exchange,
       send: () => sendCodexSideChatNativeRequest(exchange, exchange.method, exchange.params, exchange.send),
     }));
-    codexPlusAlignWith(ctx, refreshSideChatSaveButtons, { scan: "deferred" });
+    ctx.on("codex/turn/completed", onSideChatTurnCompleted);
+    ctx.on("settings/loaded", () => {
+      if (sideChatSaveEnabled()) void hydrateSideChatTree().then(() => refreshSideChatTreeUi());
+    });
+    ctx.effect(setupSideChatSaveRuntime);
+    codexPlusAlignWith(ctx, refreshSideChatAll, { scan: "deferred", settings: true });
   }
 
   // client 只用到 hostId（中间件传的是 exchange 本身）。
@@ -10420,7 +11657,12 @@
     if (client.hostId !== "local") return send();
     if (method === "thread/stop" || method === "thread/unsubscribe") {
       const result = await send();
-      sideChatSaveState.entries.delete(params?.threadId);
+      const id = params?.threadId;
+      if (id) {
+        sideChatClearAutoTimer(id);
+        sideChatUnsubscribe(id);
+        sideChatSaveState.entries.delete(id);
+      }
       return result;
     }
     if (!sideChatSaveEnabled() || method !== "thread/fork" || params?.ephemeral !== true) return send();
@@ -10435,8 +11677,23 @@
     }
     const result = await send();
     const id = result?.thread?.id;
-    if (id) sideChatSaveState.entries.set(id, { source, error });
+    if (id) {
+      sideChatSaveState.entries.set(id, { source, error, isSideChat: true, parentId: params.threadId });
+      void watchSideChatTurnCompletion(id);
+    }
     return result;
+  }
+
+  function sideChatNormalizeTurn(turn) {
+    if (!turn || typeof turn !== "object") return null;
+    const turnId = turn.turnId || turn.id;
+    if (!turnId) return null;
+    return {
+      turnId,
+      status: turn.status,
+      error: turn.error,
+      items: Array.isArray(turn.items) ? turn.items : [],
+    };
   }
 
   function sideChatTurns(conversation) {
@@ -10452,55 +11709,196 @@
       ? canonical.islands.flatMap(island => island.entries.map(entry => canonical.entitiesByKey[entry.value]).filter(Boolean))
       : [];
     return [...new Map([...cached, ...(conversation.turns || [])]
-      .filter(turn => turn.turnId).map(turn => [turn.turnId, turn])).values()];
+      .map(sideChatNormalizeTurn)
+      .filter(Boolean)
+      .map(turn => [turn.turnId, turn])).values()];
+  }
+
+  function isLocalSideConversation(conversation) {
+    if (conversation?.ephemeral !== true || conversation.hostId !== "local") return false;
+    if (conversation.sideConversation === true || conversation.attachedToThreadId) return true;
+    const entry = conversation.id ? sideChatSaveState.entries.get(conversation.id) : null;
+    if (entry?.isSideChat) return true;
+    return !!conversation.id && sideChatTabs().some(tab => tab.getAttribute("data-tab-id") === `sidechat:${conversation.id}`);
   }
 
   function sideChatSaveReady(conversation) {
-    if (conversation?.ephemeral !== true || conversation.sideConversation !== true || conversation.hostId !== "local") {
+    if (!isLocalSideConversation(conversation)) {
       throw Error("目前只支持保存本地临时旁支");
     }
     const turns = sideChatTurns(conversation);
     if (!turns.length) throw Error("旁支还没有可保存的对话");
     if (conversation.requests?.length || turns.some(turn => turn.status === "inProgress"
-      || turn.items.some(item => item.status === "inProgress"))) {
+      || turn.items.some(item => item.status === "inProgress" || item.status === "in_progress"))) {
       throw Error("请等待旁支本轮回复和工具执行结束后再保存");
     }
     return turns.map(({ turnId, status, error, items }) => ({ turnId, status, error, items }));
   }
 
+  function sideChatRecentMetaFromQueryCache() {
+    if (typeof findCodexQueryClient !== "function") return [];
+    try {
+      const qc = findCodexQueryClient();
+      const queries = qc?.getQueryCache?.()?.getAll?.() || [];
+      const metaQuery = queries.find(query => Array.isArray(query?.queryKey) && query.queryKey[0] === "recent-conversations-meta");
+      return Array.isArray(metaQuery?.state?.data) ? metaQuery.state.data : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function createDesktopSideChatManager(services, operation, client) {
+    return {
+      __codexDesktopAdapter: true,
+      requestClient: client,
+      services,
+      dispose() {
+        sideChatDisposeResource(client);
+        sideChatDisposeResource(operation);
+      },
+      getHostId: () => "local",
+      async getConversation(id) {
+        const state = await client.getConversation(id);
+        if (!state) return null;
+        if (state.turns?.length || state.turnHistory?.kind === "canonical") return state;
+        try {
+          const loaded = await client.getLoadedConversationHistory?.(id);
+          if (Array.isArray(loaded?.turns) && loaded.turns.length) {
+            return {
+              ...state,
+              turns: loaded.turns,
+              turnsPagination: loaded.isComplete === false ? { hasLoadedOldest: false } : state.turnsPagination,
+            };
+          }
+        } catch {}
+        try {
+          const read = await client.sendRequest("thread/read", { threadId: id, includeTurns: true });
+          if (Array.isArray(read?.thread?.turns) && read.thread.turns.length) {
+            return { ...state, turns: read.thread.turns };
+          }
+        } catch {}
+        return state;
+      },
+      getRecentConversations() {
+        return sideChatRecentMetaFromQueryCache().map(item => ({
+          id: item.conversationId || item.id,
+          title: item.title,
+          forkedFromId: item.forkedFromId,
+          updatedAt: item.updatedAt,
+          createdAt: item.createdAt,
+        })).filter(item => item.id);
+      },
+      async getThreadProjectAssignment(id) {
+        const memberships = await services.threadProjectAssignments?.readMemberships?.();
+        return memberships?.assignments?.[id] ?? null;
+      },
+      async saveThreadProjectAssignment(id, assignment) {
+        if (!services.threadProjectAssignments) throw Error("当前 Codex 版本无法登记项目归属，原旁支已保留");
+        await services.threadProjectAssignments.setProjectless?.({ threadId: id, projectless: false });
+        await services.threadProjectAssignments.assignIfUnassigned?.([{
+          threadId: id, hostId: "local", projectless: false, assignment,
+        }]);
+      },
+      async setThreadTitle(id, title) {
+        await client.sendRequest("thread/name/set", { threadId: id, name: title });
+      },
+      async sendRequest(method, params) {
+        return await client.sendRequest(method, params);
+      },
+      async notifyThreadUpdated(id) {
+        await services.localThreadCatalog?.notifyThread?.({ hostId: "local", threadId: id }, "update");
+      },
+      async subscribeTurnCompleted(threadId, listener) {
+        if (typeof client.subscribe !== "function") return null;
+        const pending = client.subscribe({
+          type: "notification",
+          key: { hostId: "local", threadId },
+          methods: ["turn/completed"],
+          listener(event) {
+            if (event?.method === "turn/completed") listener(event.params || { threadId });
+          },
+        });
+        try {
+          const lease = await pending;
+          return () => { sideChatDisposeResource(lease); sideChatDisposeResource(pending); };
+        } catch {
+          sideChatDisposeResource(pending);
+          return null;
+        }
+      },
+    };
+  }
+
   async function sideChatManager() {
     const cached = sideChatSaveState.manager?.deref();
     if (cached && cached.requestClient?.disposed !== true) return cached;
+    if (sideChatSaveState.desktop) return sideChatSaveState.desktop;
     if (sideChatSaveState.resolving) return sideChatSaveState.resolving;
     sideChatSaveState.resolving = (async () => {
-      const module = await loadOptionalCodexAppModule("app-shared-");
-      const registries = Object.values(module || {}).filter(value =>
-        typeof value === "function" && typeof value.prototype?.getForHostId === "function");
-      const stack = [window.__codexRoot?._internalRoot?.current], seen = new Set();
-      while (stack.length && seen.size < 50000) {
-        const fiber = stack.pop();
-        if (!fiber || seen.has(fiber)) continue;
-        seen.add(fiber);
-        if (fiber.sibling) stack.push(fiber.sibling);
-        if (fiber.tag === 22 && fiber.memoizedState !== null) continue;
-        if (fiber.child) stack.push(fiber.child);
-        for (let hook = fiber.memoizedState, count = 0; hook && count++ < 2000; hook = hook.next) {
-          const scope = Array.isArray(hook.memoizedState) ? hook.memoizedState[0] : hook.memoizedState?.current;
-          if (typeof scope?.get !== "function" || !scope.scope) continue;
-          for (const Registry of registries) {
-            try {
-              const manager = new Registry(scope).getForHostId("local");
-              if (typeof manager?.getConversation === "function" && manager.getHostId() === "local") {
-                sideChatSaveState.manager = new WeakRef(manager);
-                return manager;
+      // 1. 优先尝试旧版 Vite app-shared-* 的同步管理器（兼容旧桌面与单测）。
+      try {
+        const module = await loadOptionalCodexAppModule("app-shared-");
+        const registries = Object.values(module || {}).filter(value =>
+          typeof value === "function" && typeof value.prototype?.getForHostId === "function");
+        if (registries.length) {
+          const stack = [window.__codexRoot?._internalRoot?.current], seen = new Set();
+          while (stack.length && seen.size < 50000) {
+            const fiber = stack.pop();
+            if (!fiber || seen.has(fiber)) continue;
+            seen.add(fiber);
+            if (fiber.sibling) stack.push(fiber.sibling);
+            if (fiber.tag === 22 && fiber.memoizedState !== null) continue;
+            if (fiber.child) stack.push(fiber.child);
+            for (let hook = fiber.memoizedState, count = 0; hook && count++ < 2000; hook = hook.next) {
+              const scope = Array.isArray(hook.memoizedState) ? hook.memoizedState[0] : hook.memoizedState?.current;
+              if (typeof scope?.get !== "function" || !scope.scope) continue;
+              for (const Registry of registries) {
+                try {
+                  const manager = new Registry(scope).getForHostId("local");
+                  if (typeof manager?.getConversation === "function" && manager.getHostId() === "local") {
+                    sideChatSaveState.manager = new WeakRef(manager);
+                    return manager;
+                  }
+                } catch {}
               }
-            } catch {}
+            }
           }
         }
+      } catch {}
+      // 2. 新版 Rspack Codex 桌面：通过 codexHostServices().appServerManagers.open("local") 获取 RPC 管理器。
+      if (typeof codexHostServices === "function") {
+        let operation, client;
+        try {
+          const services = await codexHostServices();
+          if (typeof services?.appServerManagers?.open === "function") {
+            operation = services.appServerManagers.open("local");
+            const connection = await operation;
+            client = connection?.manager;
+            if (connection?.status === "ready" && client && await client.getHostId() === "local") {
+              const adapter = createDesktopSideChatManager(services, operation, client);
+              sideChatSaveState.desktop = adapter;
+              return adapter;
+            }
+          }
+        } catch {}
+        sideChatDisposeResource(client);
+        sideChatDisposeResource(operation);
       }
       throw Error("当前 Codex 版本的旁支接口尚未就绪");
     })().finally(() => { sideChatSaveState.resolving = null; });
     return sideChatSaveState.resolving;
+  }
+
+  async function watchSideChatTurnCompletion(sideId) {
+    if (!sideId || sideChatSaveState.subscriptions.has(sideId)) return;
+    try {
+      const manager = await sideChatManager();
+      if (typeof manager?.subscribeTurnCompleted !== "function") return;
+      const dispose = await manager.subscribeTurnCompleted(sideId, () => {
+        if (sideChatSaveEnabled()) scheduleAutoSaveSideChat(sideId, 450);
+      });
+      if (typeof dispose === "function") sideChatSaveState.subscriptions.set(sideId, dispose);
+    } catch {}
   }
 
   async function sideChatSavedSource(conversation, entry) {
@@ -10509,10 +11907,11 @@
     if (entry.error) throw Error(entry.error);
     if (entry.source) return entry.source;
     // 安装功能之前已存在的旁支，只在父历史没有后续变化时恢复。
-    if (!conversation.forkedFromId || !Number.isFinite(conversation.createdAt)) {
+    const parentId = conversation.forkedFromId || conversation.attachedToThreadId || entry.parentId;
+    if (!parentId || !Number.isFinite(conversation.createdAt)) {
       throw Error("这条旁支没有创建时的主历史副本，请开启功能后新建旁支");
     }
-    const source = await sideChatSource(conversation.forkedFromId, { check_timestamps: true });
+    const source = await sideChatSource(parentId, { check_timestamps: true });
     const timestamps = source.timestamps || source.content?.trim().split("\n").map(line => JSON.parse(line).timestamp);
     const unchanged = timestamps?.every(timestamp => {
       const at = Date.parse(timestamp);
@@ -10537,17 +11936,27 @@
   }
 
   async function openSavedSideChat(id) {
-    const module = await loadOptionalCodexAppModule("app-shared-");
-    const dispatcher = codexServiceTierDispatcherFromModule(module);
-    if (typeof dispatcher?.dispatchHostMessage !== "function") return false;
-    await dispatcher.dispatchHostMessage({ type: "navigate-to-route", path: `/local/${id}` });
-    return true;
+    try {
+      const module = await loadOptionalCodexAppModule("app-shared-");
+      const dispatcher = codexServiceTierDispatcherFromModule(module);
+      if (typeof dispatcher?.dispatchHostMessage === "function") {
+        await dispatcher.dispatchHostMessage({ type: "navigate-to-route", path: `/local/${id}` });
+        return true;
+      }
+    } catch {}
+    if (typeof window?.dispatchEvent === "function" && typeof MessageEvent === "function") {
+      window.dispatchEvent(new MessageEvent("message", { data: { type: "navigate-to-route", path: `/local/${id}` } }));
+      return true;
+    }
+    return false;
   }
 
   async function assignSavedSideChat(manager, id, assignment) {
     if (assignment == null) return;
     // 原生 fork 同时登记项目归属；cwd 和显示名称都不能替代项目 ID。
-    if (typeof manager.runtimeSettings?.saveThreadProjectAssignment === "function") {
+    if (typeof manager.saveThreadProjectAssignment === "function") {
+      await manager.saveThreadProjectAssignment(id, assignment);
+    } else if (typeof manager.runtimeSettings?.saveThreadProjectAssignment === "function") {
       await manager.runtimeSettings.saveThreadProjectAssignment({ threadId: id, assignment });
     } else if (typeof manager.threadWorkspaceStorage?.setProjectAssignment === "function") {
       await manager.threadWorkspaceStorage.setProjectAssignment(id, assignment);
@@ -10560,10 +11969,64 @@
     }
   }
 
+  async function setSavedSideChatTitle(manager, id, title) {
+    if (!title) return;
+    if (typeof manager.setThreadTitle === "function") {
+      await manager.setThreadTitle(id, title);
+    } else if (typeof manager.sendRequest === "function") {
+      await manager.sendRequest("thread/name/set", { threadId: id, name: title });
+    }
+  }
+
+  async function refreshSavedSideChatSidebar(manager, threadId) {
+    try { await manager?.notifyThreadUpdated?.(threadId); } catch {}
+    try { await refreshRecentConversationsForHost(); } catch {}
+    if (typeof findCodexQueryClient === "function") {
+      try {
+        const qc = findCodexQueryClient();
+        for (const query of qc?.getQueryCache?.()?.getAll?.() || []) {
+          if (Array.isArray(query?.queryKey) && query.queryKey[0] === "recent-conversations-meta") {
+            void Promise.resolve(qc.invalidateQueries({ queryKey: query.queryKey, exact: true })).catch(() => {});
+          }
+        }
+      } catch {}
+    }
+  }
+
   function sideChatTabs() {
     // 标签头、外层 controller 和内容区都可能有 data-tab-id，只认标签头直属的原生关闭按钮。
-    return [...document.querySelectorAll('[data-tab-id^="sidechat:"]')]
+    return [...(document.querySelectorAll?.('[data-tab-id^="sidechat:"]') || [])]
       .filter(tab => tab.querySelector(':scope > [data-app-shell-tab-close-button]'));
+  }
+
+  function closeSideChatTabById(sideId) {
+    if (!sideId) return false;
+    const tab = sideChatTabs().find(candidate => candidate.getAttribute("data-tab-id") === `sidechat:${sideId}`);
+    if (!tab) return false;
+    const close = [...(tab.querySelectorAll?.('button[aria-label]') || [])]
+      .find(button => /^(关闭|Close)/i.test(button.getAttribute("aria-label") || ""));
+    if (!close) return false;
+    close.click();
+    return true;
+  }
+
+  function sideChatFirstUserPrompt(turns) {
+    for (const turn of turns || []) {
+      for (const item of turn?.items || []) {
+        if (item?.type !== "userMessage" && item?.type !== "UserMessage") continue;
+        const parts = Array.isArray(item.content) ? item.content : [];
+        const text = parts
+          .filter(part => part?.type === "text" && typeof part.text === "string")
+          .map(part => part.text)
+          .join(" ")
+          .replace(/^\/btw\b\s*/i, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (!text) continue;
+        return text.length > 56 ? `${text.slice(0, 55).trimEnd()}…` : text;
+      }
+    }
+    return "";
   }
 
   function sideChatForkTitle(source, conversations) {
@@ -10616,59 +12079,139 @@
     return numbered(base, highest + 1);
   }
 
-  async function saveSideChat(id) {
+  function sideChatDerivedTitle(turns, source, conversations) {
+    return sideChatFirstUserPrompt(turns) || sideChatForkTitle(source, conversations);
+  }
+
+  function scheduleAutoSaveSideChat(id, delayMs = 450) {
+    if (!id || !sideChatSaveEnabled()) return;
+    sideChatClearAutoTimer(id);
+    const run = () => {
+      sideChatSaveState.timers.delete(id);
+      if (!sideChatSaveEnabled()) return;
+      void saveSideChat(id, { mode: "auto" });
+    };
+    if (delayMs <= 0) {
+      run();
+      return;
+    }
+    if (typeof setTimeout !== "function") return;
+    sideChatSaveState.timers.set(id, setTimeout(run, delayMs));
+  }
+
+  async function saveSideChat(id, options = {}) {
+    const mode = options?.mode === "auto" ? "auto" : "manual";
     let entry = sideChatSaveState.entries.get(id);
-    if (!entry) { entry = {}; sideChatSaveState.entries.set(id, entry); }
-    if (entry.busy) return;
+    if (!entry) { entry = { isSideChat: true }; sideChatSaveState.entries.set(id, entry); }
+    if (entry.busy) return false;
     entry.busy = true;
     refreshSideChatSaveButtons();
     try {
       if (!sideChatSaveEnabled()) throw Error("旁支保存功能已关闭");
       const manager = await sideChatManager();
-      const conversation = manager.getConversation(id);
+      const conversation = await manager.getConversation(id);
       const turns = JSON.parse(JSON.stringify(sideChatSaveReady(conversation)));
       const fingerprint = JSON.stringify(turns);
+      // 自动保存时若这批轮次已经落盘，直接跳过；手动点击且已保存最新内容时直接打开该子对话。
+      if (entry.lastSavedFingerprint === fingerprint && entry.savedSessionId) {
+        if (mode === "manual") {
+          const opened = await openSavedSideChat(entry.savedSessionId);
+          if (opened) closeSideChatTabById(id);
+        }
+        return true;
+      }
       const source = await sideChatSavedSource(conversation, entry);
       const assignment = await manager.getThreadProjectAssignment(source.source_id);
-      if (entry.fingerprint !== fingerprint) {
+      const isIncrementalUpdate = Boolean(entry.saveId && entry.lastSavedFingerprint && entry.lastSavedFingerprint !== fingerprint);
+      const needsRewrite = !entry.written || entry.fingerprint !== fingerprint;
+      if (needsRewrite) {
         entry.fingerprint = fingerprint;
-        entry.saveId = crypto.randomUUID();
-        entry.savedAt = new Date().toISOString();
+        if (!isIncrementalUpdate) {
+          entry.saveId = entry.saveId || crypto.randomUUID();
+          entry.savedAt = entry.savedAt || new Date().toISOString();
+        }
         entry.written = null;
-        entry.savedName = sideChatForkTitle(manager.getConversation(source.source_id), manager.getRecentConversations());
+        if (!entry.savedName) {
+          const parentConv = await manager.getConversation(source.source_id);
+          const recent = manager.getRecentConversations?.() || [];
+          entry.savedName = sideChatDerivedTitle(turns, parentConv, recent);
+        }
       }
       if (!entry.written) {
         const result = await postJson("/side-chat/save", {
           host_id: "local", side_id: id, source_id: source.source_id,
           ...(source.source_ref ? { source_ref: source.source_ref } : { source_content: source.content }),
           save_id: entry.saveId, saved_at: entry.savedAt, turns,
+          ...(isIncrementalUpdate ? { allow_update: true } : {}),
         });
         if (result?.status !== "ok") throw Error(result?.message || "保存失败，原旁支已保留");
         entry.written = result;
       }
       const target = entry.written;
-      await manager.sendRequest("thread/resume", { threadId: target.session_id, path: target.path, excludeTurns: true,
+      if (isIncrementalUpdate) {
+        // 先解除旧缓存订阅，确保 thread/resume 重新从磁盘加载追加后的新轮次。
+        await manager.sendRequest("thread/unsubscribe", { threadId: target.session_id }).catch(() => {});
+      }
+      await manager.sendRequest("thread/resume", {
+        threadId: target.session_id, path: target.path, excludeTurns: true,
         ...(conversation.latestModel ? { model: conversation.latestModel } : {}),
       });
       const read = await manager.sendRequest("thread/read", { threadId: target.session_id, includeTurns: true });
       verifySavedSideChat(read.thread, target.session_id, turns);
-      await assignSavedSideChat(manager, target.session_id, assignment);
-      const savedName = entry.savedName;
-      if (savedName) await manager.setThreadTitle(target.session_id, savedName);
-      await refreshRecentConversationsForHost();
-      const opened = await openSavedSideChat(target.session_id);
-      // 保存期间若用户又发了一条消息，只保留当前副本，不关闭有新增内容的原旁支。
-      let unchanged = false;
-      try { unchanged = JSON.stringify(sideChatSaveReady(manager.getConversation(id))) === fingerprint; } catch {}
-      if (opened && unchanged) {
-        const tab = sideChatTabs().find(tab => tab.getAttribute("data-tab-id") === `sidechat:${id}`);
-        const close = [...tab?.querySelectorAll('button[aria-label]') || []]
-          .find(button => /^(关闭|Close)/i.test(button.getAttribute("aria-label")));
-        close?.click();
+      if (!entry.assigned) {
+        await assignSavedSideChat(manager, target.session_id, assignment);
+        entry.assigned = true;
       }
-      showToast(`已保存为普通会话${savedName ? `「${savedName}」` : ""}${opened ? "" : "，可从聊天列表打开"}`);
+      const savedName = entry.savedName;
+      if (savedName && !entry.named) {
+        await setSavedSideChatTitle(manager, target.session_id, savedName);
+        entry.named = true;
+      }
+      const nowMs = Date.now();
+      const createdMs = Date.parse(entry.savedAt) || nowMs;
+      const treePayload = isIncrementalUpdate
+        ? { action: "update_meta", child_id: target.session_id, title: savedName || "", updated_at: nowMs }
+        : { action: "link", child_id: target.session_id, parent_id: source.source_id, side_id: id, title: savedName || "", created_at: createdMs, updated_at: nowMs };
+      try {
+        await postSideChatTree(treePayload);
+      } catch {}
+      // 本地立即生效，哪怕桥接在测试桩中未返回 links。
+      const childKey = String(target.session_id).toLowerCase();
+      const parentKey = String(source.source_id).toLowerCase();
+      if (!sideChatSaveState.tree.links.has(childKey)) {
+        sideChatSaveState.tree.links.set(childKey, {
+          parentId: parentKey, sideId: id, title: savedName || "",
+          createdAt: createdMs, updatedAt: nowMs, detached: false, archived: false,
+        });
+      } else {
+        const currentLink = sideChatSaveState.tree.links.get(childKey);
+        currentLink.updatedAt = nowMs;
+        if (savedName && !currentLink.title) currentLink.title = savedName;
+      }
+      entry.lastSavedFingerprint = fingerprint;
+      entry.savedSessionId = target.session_id;
+      entry.autoSaveFailedFingerprint = null;
+      entry.lastError = null;
+      await refreshSavedSideChatSidebar(manager, target.session_id);
+      try { refreshSideChatTreeUi(); } catch {}
+      if (mode === "manual") {
+        const opened = await openSavedSideChat(target.session_id);
+        // 保存期间若用户又发了一条消息，只保留当前副本，不关闭有新增内容的原旁支。
+        let unchanged = false;
+        try { unchanged = JSON.stringify(sideChatSaveReady(await manager.getConversation(id))) === fingerprint; } catch {}
+        if (opened && unchanged) closeSideChatTabById(id);
+        showToast(`已保存侧边对话${savedName ? `「${savedName}」` : ""}${opened ? "" : "，可在主对话下方查看"}`);
+      }
+      return true;
     } catch (error) {
-      showToast(error.message || "保存失败，原旁支已保留");
+      entry.lastError = error?.message || "保存失败，原旁支已保留";
+      if (mode === "auto") {
+        // 避免不可恢复的错误（如图片附件、父历史变化）在同一轮上反复重试刷屏。
+        if (entry.fingerprint) entry.autoSaveFailedFingerprint = entry.fingerprint;
+      } else {
+        showToast(entry.lastError);
+      }
+      return false;
     } finally {
       entry.busy = false;
       refreshSideChatSaveButtons();
@@ -10678,35 +12221,59 @@
   function refreshSideChatSaveButtons() {
     const tabs = sideChatTabs();
     if (!sideChatSaveEnabled()) {
-      document.querySelectorAll(sideChatSaveSelector).forEach(button => button.remove());
+      document.querySelectorAll?.(sideChatSaveSelector)?.forEach(button => button.remove());
       return;
     }
     if (!tabs.length || sideChatSaveState.scanning) return;
     sideChatSaveState.scanning = true;
-    void sideChatManager().then(manager => {
+    void sideChatManager().then(async manager => {
       if (!sideChatSaveEnabled()) return;
       for (const tab of sideChatTabs()) {
         const id = tab.getAttribute("data-tab-id").slice(9);
-        const conversation = manager.getConversation(id);
-        if (conversation?.sideConversation !== true || conversation.hostId !== "local") continue;
+        const conversation = await manager.getConversation(id);
+        if (!isLocalSideConversation(conversation)) continue;
+        let entry = sideChatSaveState.entries.get(id);
+        if (!entry) {
+          entry = { isSideChat: true, parentId: conversation.forkedFromId || conversation.attachedToThreadId || "" };
+          sideChatSaveState.entries.set(id, entry);
+          void watchSideChatTurnCompletion(id);
+        }
         let button = tab.querySelector(sideChatSaveSelector);
         if (!button) {
           button = document.createElement("button");
           button.type = "button";
           button.className = "shrink-0 rounded px-1.5 text-xs text-token-text-secondary hover:text-token-text-primary";
           button.setAttribute("data-codex-plus-ext", "side-chat-save");
-          button.setAttribute("aria-label", "保存为普通会话");
+          button.setAttribute("aria-label", "保存侧边对话");
           // 原生关闭按钮绝对定位在右侧并使用 z-30，必须留出它的点击区域。
           button.style.cssText = "-webkit-app-region:no-drag;cursor:pointer;min-width:32px;position:relative;z-index:40;margin-inline-end:28px";
-          installActionButtonEvents(tab, button, event => {
-            event.preventDefault(); event.stopPropagation(); void saveSideChat(id);
-          });
+          const activate = event => {
+            event.preventDefault(); event.stopPropagation(); void saveSideChat(id, { mode: "manual" });
+          };
+          if (typeof installActionButtonEvents === "function") installActionButtonEvents(tab, button, activate);
+          else button.addEventListener?.("click", activate);
           tab.insertBefore(button, tab.lastElementChild);
         }
-        const busy = sideChatSaveState.entries.get(id)?.busy === true;
-        let reason = busy ? "正在保存…" : "保存为普通会话";
-        try { sideChatSaveReady(conversation); button.disabled = busy; } catch (error) { button.disabled = true; reason = error.message; }
-        const label = busy ? "保存中" : "保存";
+        const busy = entry.busy === true;
+        let ready = false;
+        let fingerprint = "";
+        let reason = busy ? "正在保存…" : "点击保存并在主视图打开";
+        try {
+          const turns = sideChatSaveReady(conversation);
+          ready = true;
+          fingerprint = JSON.stringify(turns);
+        } catch (error) {
+          reason = error.message;
+        }
+        const upToDate = ready && entry.lastSavedFingerprint === fingerprint && !!entry.savedSessionId;
+        const failedForCurrent = ready && entry.autoSaveFailedFingerprint === fingerprint && !!entry.lastError;
+        if (ready && !busy && !upToDate && !failedForCurrent && !sideChatSaveState.timers.has(id)) {
+          scheduleAutoSaveSideChat(id, 450);
+        }
+        button.disabled = busy || (!ready && !upToDate);
+        const label = busy ? "保存中" : upToDate ? "已保存" : failedForCurrent ? "重试保存" : "保存";
+        if (upToDate) reason = "已自动保存到主对话下方，点击在主视图打开";
+        else if (failedForCurrent) reason = `${entry.lastError}（点击重试）`;
         if (button.textContent !== label) {
           button.textContent = label;
           if (busy) {
@@ -10724,10 +12291,481 @@
     }).catch(() => {}).finally(() => { sideChatSaveState.scanning = false; });
   }
 
+  // ── 侧边栏父子口袋卡片 UI ─────────────────────────────────────────────
+
+  function sideChatRelativeTime(timestampMs, nowMs = Date.now()) {
+    const ts = Number(timestampMs);
+    if (!Number.isFinite(ts) || ts <= 0) return "";
+    const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+    if (diffSec < 60) return "now";
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m`;
+    const diffHour = Math.floor(diffMin / 60);
+    if (diffHour < 24) return `${diffHour}h`;
+    const diffDay = Math.floor(diffHour / 24);
+    if (diffDay < 7) return `${diffDay}d`;
+    const diffWeek = Math.floor(diffDay / 7);
+    if (diffWeek < 52) return `${diffWeek}w`;
+    return `${Math.floor(diffDay / 365)}y`;
+  }
+
+  function sideChatCurrentThreadId() {
+    if (typeof locationThreadId === "function") {
+      const id = sideChatUuid(locationThreadId());
+      if (id) return id;
+    }
+    const selected = document.querySelector?.('[data-app-action-sidebar-thread-selected="true"][data-app-action-sidebar-thread-id]');
+    if (selected) return sideChatUuid(selected.getAttribute("data-app-action-sidebar-thread-id"));
+    return "";
+  }
+
+  function sideChatDeletedUuids() {
+    const set = new Set();
+    const raw = window.__codexPlusDeletedSessionRowIds;
+    if (raw instanceof Set) {
+      for (const id of raw) {
+        const uuid = sideChatUuid(id);
+        if (uuid) set.add(uuid);
+      }
+    }
+    return set;
+  }
+
+  function sideChatIconSvg(paths, size = 13) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths.map(d => `<path d="${d}"/>`).join("")}</svg>`;
+  }
+
+  const sideChatFoldChevronSvg = '<svg class="codex-side-chat-fold-chev" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const sideChatDetachIconSvg = sideChatIconSvg(["M6 3v12", "M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M18 9a9 9 0 0 1-9 9"]);
+  const sideChatArchiveIconSvg = sideChatIconSvg(["M21 8v13H3V8", "M1 3h22v5H1z", "M10 12h4"]);
+  const sideChatDeleteIconSvg = sideChatIconSvg(["M3 6h18", "M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2", "M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"]);
+
+  function updateSideChatHiddenRowsStyle(hiddenChildIds) {
+    let style = document.getElementById?.(sideChatTreeStyleId);
+    if (!hiddenChildIds.size) {
+      style?.remove?.();
+      return;
+    }
+    if (!style) {
+      if (!document.head?.appendChild || typeof document.createElement !== "function") return;
+      style = document.createElement("style");
+      style.id = sideChatTreeStyleId;
+      style.setAttribute("data-codex-plus-ext", "side-chat-tree-style");
+      document.head.appendChild(style);
+    }
+    const rules = [];
+    for (const id of [...hiddenChildIds].sort()) {
+      const escaped = sideChatEscapeCss(id);
+      const sel = `[data-app-action-sidebar-thread-id$="${escaped}" i]:not([data-app-action-sidebar-thread-pinned="true"])`;
+      rules.push(`${sel}{display:none !important}`);
+      rules.push(`div.pb-px:has(> .contents > [data-codex-tab-conversation-drop-target] > ${sel}){display:none !important}`);
+    }
+    const css = rules.join("\n");
+    if (style.textContent !== css) style.textContent = css;
+  }
+
+  async function toggleSideChatParentFolded(parentId, explicitFolded) {
+    const key = sideChatUuid(parentId);
+    if (!key) return false;
+    const tree = sideChatSaveState.tree;
+    const nextFolded = typeof explicitFolded === "boolean" ? explicitFolded : !tree.folded.has(key);
+    if (nextFolded) tree.folded.add(key);
+    else tree.folded.delete(key);
+    refreshSideChatTreeUi();
+    try {
+      await postSideChatTree({ action: "set_folded", parent_id: key, folded: nextFolded });
+    } catch {}
+    refreshSideChatTreeUi();
+    return nextFolded;
+  }
+
+  async function openSideChatChild(childId) {
+    const key = sideChatUuid(childId);
+    if (!key) return false;
+    const link = sideChatSaveState.tree.links.get(key);
+    if (link?.sideId) closeSideChatTabById(link.sideId);
+    for (const [sideId, entry] of sideChatSaveState.entries.entries()) {
+      if (sideChatUuid(entry?.savedSessionId) === key) closeSideChatTabById(sideId);
+    }
+    const opened = await openSavedSideChat(key);
+    refreshSideChatTreeUi();
+    if (typeof setTimeout === "function") setTimeout(() => refreshSideChatTreeUi(), 120);
+    return opened;
+  }
+
+  async function detachSideChat(childId) {
+    const key = sideChatUuid(childId);
+    if (!key) return false;
+    const link = sideChatSaveState.tree.links.get(key);
+    if (!link) return false;
+    link.detached = true;
+    refreshSideChatTreeUi();
+    try {
+      await postSideChatTree({ action: "detach", child_id: key });
+      showToast("已独立为主对话");
+      refreshSideChatTreeUi();
+      return true;
+    } catch (error) {
+      link.detached = false;
+      refreshSideChatTreeUi();
+      showToast(error?.message || "独立为主对话失败");
+      return false;
+    }
+  }
+
+  async function archiveSideChat(childId) {
+    const key = sideChatUuid(childId);
+    if (!key) return false;
+    const link = sideChatSaveState.tree.links.get(key);
+    if (!link) return false;
+    const parentId = link.parentId;
+    try {
+      const manager = await sideChatManager();
+      await manager.sendRequest("thread/archive", { threadId: key });
+      link.archived = true;
+      link.archivedPendingRemoval = true;
+      if (link.sideId) closeSideChatTabById(link.sideId);
+      await postSideChatTree({ action: "set_archived", child_id: key, archived: true }).catch(() => {});
+      await refreshSavedSideChatSidebar(manager, key);
+      if (sideChatCurrentThreadId() === key && parentId) {
+        await openSavedSideChat(parentId);
+      }
+      refreshSideChatTreeUi();
+      showToast("已归档侧边对话");
+      return true;
+    } catch (error) {
+      showToast(error?.message || "归档侧边对话失败");
+      return false;
+    }
+  }
+
+  async function deleteSideChat(childId, displayTitle = "") {
+    const key = sideChatUuid(childId);
+    if (!key) return false;
+    const link = sideChatSaveState.tree.links.get(key);
+    const title = displayTitle || link?.title || "侧边对话";
+    const skipConfirm = typeof sessionDeleteSkipsConfirm === "function" && sessionDeleteSkipsConfirm("local");
+    if (!skipConfirm && typeof confirmDelete === "function") {
+      const confirmed = await confirmDelete(title, "local");
+      if (!confirmed) return false;
+    }
+    const previousLink = link ? { ...link } : null;
+    const wasCurrent = sideChatCurrentThreadId() === key;
+    const result = await postJson("/delete", { session_id: key, title, host_id: "local" });
+    if (result?.status !== "local_deleted" && result?.status !== "server_deleted") {
+      showToast(result?.message || "删除侧边对话失败");
+      return false;
+    }
+    if (previousLink?.sideId) closeSideChatTabById(previousLink.sideId);
+    sideChatSaveState.tree.links.delete(key);
+    if (previousLink) sideChatSaveState.tree.removedBackup.set(key, previousLink);
+    await postSideChatTree({ action: "remove", child_id: key }).catch(() => {});
+    const hiddenRowIds = typeof hideDeletedSessionRows === "function" ? hideDeletedSessionRows("", key) : [];
+    if (wasCurrent && previousLink?.parentId) {
+      await openSavedSideChat(previousLink.parentId);
+    }
+    refreshSideChatTreeUi();
+    showToast(result.message || "删除成功", {
+      undoToken: result.undo_token,
+      onUndone: () => {
+        if (typeof unhideDeletedSessionRows === "function") unhideDeletedSessionRows(hiddenRowIds);
+        void handleSideChatExternalUndo(key);
+      },
+    });
+    return true;
+  }
+
+  function handleSideChatExternalDelete(sessionId) {
+    const key = sideChatUuid(sessionId);
+    if (!key) return;
+    const link = sideChatSaveState.tree.links.get(key);
+    if (link) {
+      sideChatSaveState.tree.removedBackup.set(key, { ...link });
+      sideChatSaveState.tree.links.delete(key);
+      void postSideChatTree({ action: "remove", child_id: key }).catch(() => {});
+    }
+    refreshSideChatTreeUi();
+  }
+
+  async function handleSideChatExternalUndo(sessionId) {
+    const key = sideChatUuid(sessionId);
+    if (!key) return;
+    const backup = sideChatSaveState.tree.removedBackup.get(key);
+    if (backup) {
+      sideChatSaveState.tree.removedBackup.delete(key);
+      sideChatSaveState.tree.links.set(key, { ...backup });
+      await postSideChatTree({
+        action: "restore",
+        child_id: key,
+        parent_id: backup.parentId,
+        side_id: backup.sideId,
+        title: backup.title,
+        created_at: backup.createdAt,
+        updated_at: backup.updatedAt,
+        detached: backup.detached,
+        archived: backup.archived,
+      }).catch(() => {});
+    }
+    refreshSideChatTreeUi();
+  }
+
+  function sideChatRowHost(row) {
+    return row?.closest?.("[data-codex-tab-conversation-drop-target]") || row?.parentElement || null;
+  }
+
+  function createSideChatChildRowElement(child, isSelected) {
+    const row = document.createElement("div");
+    row.className = "codex-side-chat-child-row";
+    row.setAttribute("role", "button");
+    row.setAttribute("tabindex", "0");
+    row.setAttribute("data-side-chat-child-id", child.id);
+    row.setAttribute("data-selected", isSelected ? "true" : "false");
+    row.setAttribute("aria-current", isSelected ? "page" : "false");
+
+    const arrow = document.createElement("span");
+    arrow.className = "codex-side-chat-child-arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "↳";
+
+    const title = document.createElement("span");
+    title.className = "codex-side-chat-child-title";
+    title.textContent = child.title || "侧边对话";
+    title.setAttribute("title", child.title || "侧边对话");
+
+    const meta = document.createElement("span");
+    meta.className = "codex-side-chat-child-meta";
+    if (child.running) {
+      const dot = document.createElement("span");
+      dot.className = "codex-side-chat-child-running";
+      dot.setAttribute("aria-label", "运行中");
+      meta.appendChild(dot);
+    } else {
+      meta.textContent = child.timeText || "";
+    }
+
+    const actions = document.createElement("span");
+    actions.className = "codex-side-chat-child-actions";
+
+    const addAction = (actionName, label, svg, handler) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "codex-side-chat-child-action";
+      btn.setAttribute("data-action", actionName);
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("title", label);
+      btn.innerHTML = svg;
+      btn.addEventListener("pointerdown", event => { event.stopPropagation(); });
+      btn.addEventListener("click", event => {
+        event.preventDefault();
+        event.stopPropagation();
+        void handler();
+      });
+      actions.appendChild(btn);
+    };
+
+    addAction("detach", "独立为主对话", sideChatDetachIconSvg, () => detachSideChat(child.id));
+    addAction("archive", "归档侧边对话", sideChatArchiveIconSvg, () => archiveSideChat(child.id));
+    addAction("delete", "删除侧边对话", sideChatDeleteIconSvg, () => deleteSideChat(child.id, child.title));
+
+    row.append(arrow, title, meta, actions);
+    row.addEventListener("pointerdown", event => { event.stopPropagation(); });
+    row.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      void openSideChatChild(child.id);
+    });
+    row.addEventListener("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      event.stopPropagation();
+      void openSideChatChild(child.id);
+    });
+    return row;
+  }
+
+  function refreshSideChatTreeUi() {
+    if (!sideChatSaveEnabled()) {
+      teardownSideChatTreeUi();
+      return;
+    }
+    const tree = sideChatSaveState.tree;
+    if (!tree.loaded) {
+      if (!tree.loading && Date.now() >= (tree.retryAt || 0)) {
+        void hydrateSideChatTree().then(() => {
+          if (tree.loaded) refreshSideChatTreeUi();
+        });
+      }
+      return;
+    }
+    const rows = [...(document.querySelectorAll?.("[data-app-action-sidebar-thread-id]") || [])];
+    const deletedUuids = sideChatDeletedUuids();
+    const liveMeta = new Map();
+    for (const item of sideChatRecentMetaFromQueryCache()) {
+      const id = sideChatUuid(item?.conversationId || item?.id);
+      if (!id) continue;
+      liveMeta.set(id, {
+        title: String(item.title || "").trim(),
+        updatedAt: Number(item.updatedAt || item.recencyAt || item.createdAt) || 0,
+        running: item.threadRuntimeStatus?.type === "active",
+      });
+    }
+    const visibleParents = new Map();
+    const presentNativeIds = new Set();
+    for (const row of rows) {
+      const id = sideChatUuid(row.getAttribute("data-app-action-sidebar-thread-id"));
+      if (!id || deletedUuids.has(id) || row.getAttribute("data-codex-plus-deleted-session-row") === "true") continue;
+      presentNativeIds.add(id);
+      const domTitle = String(row.getAttribute("data-app-action-sidebar-thread-title") || "").trim();
+      if (domTitle) {
+        const existing = liveMeta.get(id) || { title: "", updatedAt: 0, running: false };
+        if (!existing.title) existing.title = domTitle;
+        liveMeta.set(id, existing);
+      }
+      const host = sideChatRowHost(row);
+      if (host && !visibleParents.has(id)) {
+        const selected = row.getAttribute("data-app-action-sidebar-thread-selected") === "true"
+          || row.getAttribute("aria-current") === "page";
+        visibleParents.set(id, { row, host, selected });
+      }
+    }
+
+    const nowMs = Date.now();
+    const childrenByParent = new Map();
+    const hiddenNativeChildIds = new Set();
+    for (const [childId, link] of tree.links.entries()) {
+      if (link.detached || deletedUuids.has(childId)) continue;
+      if (link.archived) {
+        if (link.archivedPendingRemoval) {
+          if (!presentNativeIds.has(childId)) {
+            link.archivedPendingRemoval = false;
+          } else {
+            hiddenNativeChildIds.add(childId);
+          }
+          continue;
+        }
+        // 用户在原生「已归档对话」页取消归档后，行重新回到侧栏时自动恢复挂回父卡片。
+        if (presentNativeIds.has(childId)) {
+          link.archived = false;
+          void postSideChatTree({ action: "set_archived", child_id: childId, archived: false }).catch(() => {});
+        } else {
+          continue;
+        }
+      }
+      const parentEntry = visibleParents.get(link.parentId);
+      if (!parentEntry) continue; // 父对话不在当前侧栏时，绝不隐藏子对话，保证永不丢失。
+      hiddenNativeChildIds.add(childId);
+      const meta = liveMeta.get(childId);
+      const title = meta?.title || link.title || "侧边对话";
+      const updatedAt = Math.max(meta?.updatedAt || 0, link.updatedAt || 0, link.createdAt || 0);
+      const list = childrenByParent.get(link.parentId) || [];
+      list.push({
+        id: childId,
+        title,
+        createdAt: link.createdAt || updatedAt,
+        updatedAt,
+        timeText: sideChatRelativeTime(updatedAt, nowMs),
+        running: meta?.running === true,
+      });
+      childrenByParent.set(link.parentId, list);
+    }
+
+    updateSideChatHiddenRowsStyle(hiddenNativeChildIds);
+
+    const activeHosts = new Set();
+    const currentId = sideChatCurrentThreadId();
+
+    for (const [parentId, children] of childrenByParent.entries()) {
+      const parent = visibleParents.get(parentId);
+      if (!parent?.host) continue;
+      activeHosts.add(parent.host);
+      children.sort((left, right) => (left.createdAt - right.createdAt) || left.id.localeCompare(right.id));
+      const folded = tree.folded.has(parentId);
+      const cardActive = parent.selected || currentId === parentId || children.some(child => child.id === currentId);
+      const sig = JSON.stringify({
+        parentId, folded, cardActive, currentId,
+        items: children.map(({ id, title, timeText, running }) => [id, title, timeText, running]),
+      });
+      parent.host.setAttribute("data-codex-side-chat-parent", "true");
+      parent.host.setAttribute("data-codex-side-chat-folded", folded ? "true" : "false");
+      parent.host.setAttribute("data-codex-side-chat-active", cardActive ? "true" : "false");
+
+      let foldBtn = parent.host.querySelector?.(`:scope > ${sideChatFoldSelector}`);
+      if (!foldBtn) {
+        foldBtn = document.createElement("button");
+        foldBtn.type = "button";
+        foldBtn.className = "codex-side-chat-fold-btn";
+        foldBtn.setAttribute("data-codex-plus-ext", "side-chat-fold");
+        foldBtn.innerHTML = sideChatFoldChevronSvg;
+        foldBtn.addEventListener("pointerdown", event => { event.stopPropagation(); });
+        foldBtn.addEventListener("click", event => {
+          event.preventDefault();
+          event.stopPropagation();
+          const targetParentId = foldBtn.dataset?.parentId || "";
+          if (targetParentId) void toggleSideChatParentFolded(targetParentId);
+        });
+        parent.host.appendChild(foldBtn);
+      }
+      foldBtn.dataset.parentId = parentId;
+      const foldTip = folded ? `展开 ${children.length} 条侧边对话` : `收起 ${children.length} 条侧边对话`;
+      foldBtn.setAttribute("data-folded", folded ? "true" : "false");
+      foldBtn.setAttribute("aria-expanded", folded ? "false" : "true");
+      foldBtn.setAttribute("aria-label", foldTip);
+      foldBtn.setAttribute("title", foldTip);
+
+      let pocket = parent.host.querySelector?.(`:scope > ${sideChatPocketSelector}`);
+      if (!pocket) {
+        pocket = document.createElement("div");
+        pocket.className = "codex-side-chat-pocket";
+        pocket.setAttribute("data-codex-plus-ext", "side-chat-pocket");
+        parent.host.appendChild(pocket);
+      }
+      if (parent.host.dataset.codexSidePocketSig !== sig) {
+        parent.host.dataset.codexSidePocketSig = sig;
+        pocket.innerHTML = "";
+        for (const child of children) {
+          pocket.appendChild(createSideChatChildRowElement(child, child.id === currentId));
+        }
+      }
+    }
+
+    document.querySelectorAll?.('[data-codex-side-chat-parent="true"]')?.forEach(host => {
+      if (activeHosts.has(host) || host?.getAttribute?.("data-codex-side-chat-parent") !== "true") return;
+      host.removeAttribute?.("data-codex-side-chat-parent");
+      host.removeAttribute?.("data-codex-side-chat-folded");
+      host.removeAttribute?.("data-codex-side-chat-active");
+      if (host.dataset) delete host.dataset.codexSidePocketSig;
+      host.querySelector?.(`:scope > ${sideChatFoldSelector}`)?.remove?.();
+      host.querySelector?.(`:scope > ${sideChatPocketSelector}`)?.remove?.();
+    });
+  }
+
   if (window.__CODEX_PLUS_TEST_SIDE_CHAT__) {
-    window.__codexPlusSideChatTest = { send: sendCodexSideChatNativeRequest, turns: sideChatTurns,
-      ready: sideChatSaveReady, source: sideChatSavedSource, verify: verifySavedSideChat, title: sideChatForkTitle,
-      save: saveSideChat, refresh: refreshSideChatSaveButtons, tabs: sideChatTabs, state: sideChatSaveState };
+    window.__codexPlusSideChatTest = {
+      send: sendCodexSideChatNativeRequest,
+      turns: sideChatTurns,
+      ready: sideChatSaveReady,
+      source: sideChatSavedSource,
+      verify: verifySavedSideChat,
+      title: sideChatForkTitle,
+      promptTitle: sideChatFirstUserPrompt,
+      derivedTitle: sideChatDerivedTitle,
+      relativeTime: sideChatRelativeTime,
+      save: saveSideChat,
+      scheduleAutoSave: scheduleAutoSaveSideChat,
+      onTurnCompleted: onSideChatTurnCompleted,
+      refresh: refreshSideChatSaveButtons,
+      refreshTree: refreshSideChatTreeUi,
+      hydrateTree: hydrateSideChatTree,
+      toggleFolded: toggleSideChatParentFolded,
+      openChild: openSideChatChild,
+      detach: detachSideChat,
+      archive: archiveSideChat,
+      remove: deleteSideChat,
+      onExternalDelete: handleSideChatExternalDelete,
+      onExternalUndo: handleSideChatExternalUndo,
+      tabs: sideChatTabs,
+      state: sideChatSaveState,
+    };
   }
   // 微信写入与桌面目录使用不同的 app-server；只通知同 home/SQLite 的持久线程。
   // 复用设置心跳，重注入沿用已处理版本，不另起计时器或扫描 DOM。
@@ -17551,6 +19589,8 @@
   function codexPlusBuiltinExtensionCatalog() {
     return [
       // 用量状态栏已改成随 codex-max 发布的官方拓展包 bundled:usage-statusline，不再是内置拓展。
+      { id: "usage-dashboard", name: "用量统计", apply: codexMaxUsageDashboardExtension },
+      { id: "installed-plugins", name: "插件侧栏", apply: codexMaxPluginsExtension },
       { id: "turn-rewind", name: "轮次回退", apply: codexPlusTurnRewindExtension },
       { id: "side-chat-save", name: "侧聊保存", apply: codexPlusSideChatSaveExtension },
       // 由 Rust 经 CDP 驱动，页面侧只登记；被顶替时 Rust 侧不再补载，顶替它的拓展订阅 codexpp/session-index-repaired 自己做。
@@ -17563,6 +19603,7 @@
       { id: "thread-scroll-restore", name: "滚动位置恢复", apply: codexPlusThreadScrollRestoreExtension },
       { id: "conversation-view", name: "对话宽度", apply: codexPlusConversationViewExtension },
       { id: "weixin-desktop-sync", name: "微信会话同步", apply: codexPlusWeixinDesktopSyncExtension },
+      { id: "ssh-connection-guard", name: "SSH 连接守护", apply: codexPlusSshConnectionGuardExtension },
     ];
   }
 

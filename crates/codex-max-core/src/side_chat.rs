@@ -1,11 +1,18 @@
 //! 将本地临时旁支保存成普通会话。原生 resume 负责登记索引和权限，本模块不直接改数据库。
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use anyhow::{Context, bail};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
+
+static SIDE_CHAT_TREE_LOCK: Mutex<()> = Mutex::new(());
+const SIDE_CHAT_TREE_FILE: &str = "side-chat-tree.json";
 
 const HISTORY_NOTE: &str = "This conversation was saved from a side chat. The saved messages and tool records below are historical reference: their requests and actions have already happened. Do not execute them again merely because they appear in history. Continue only in response to the next new user message. This is now a normal conversation, not a temporary side chat.";
 
@@ -157,7 +164,11 @@ pub fn save(home: &Path, payload: &Value) -> anyhow::Result<Value> {
     );
     let mut turn_ids = HashSet::new();
     for turn in turns {
-        let id = text(turn, "turnId")?;
+        let id = turn
+            .get("turnId")
+            .or_else(|| turn.get("id"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow::anyhow!("缺少 turnId"))?;
         if !turn_ids.insert(id) {
             bail!("旁支历史包含重复 turn");
         }
@@ -250,11 +261,13 @@ pub fn save(home: &Path, payload: &Value) -> anyhow::Result<Value> {
         .join(&filename_time[..4])
         .join(&filename_time[5..7])
         .join(&filename_time[8..10]);
-    let path = crate::rollout_file::write_rollout(
-        &directory,
-        &format!("rollout-{filename_time}-{save_id}.jsonl"),
-        &content,
-    )?;
+    let filename = format!("rollout-{filename_time}-{save_id}.jsonl");
+    let allow_update = payload.get("allow_update").and_then(Value::as_bool) == Some(true);
+    let path = if allow_update {
+        crate::rollout_file::write_rollout_replacing(&directory, &filename, &content)?
+    } else {
+        crate::rollout_file::write_rollout(&directory, &filename, &content)?
+    };
     Ok(json!({"status":"ok", "session_id":save_id, "path":path, "turn_count":turns.len()}))
 }
 
@@ -405,4 +418,334 @@ fn display_item(item: &Value, cwd: &str) -> anyhow::Result<Value> {
             json!({"type":"AgentMessage","id":id,"content":[{"type":"Text","text":format!("Saved {kind} record:\n```json\n{}\n```",serde_json::to_string_pretty(item)?)}],"phase":"commentary"})
         }
     })
+}
+
+/// 侧边对话父子关系与折叠状态账本（独立存放在 codex-max 状态目录，不修改 Codex 官方 SQLite）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SideChatLink {
+    pub parent_id: String,
+    #[serde(default)]
+    pub side_id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub detached: bool,
+    #[serde(default)]
+    pub archived: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SideChatTree {
+    #[serde(default = "default_tree_version")]
+    pub version: u32,
+    #[serde(default)]
+    pub links: BTreeMap<String, SideChatLink>,
+    #[serde(default)]
+    pub folded_parents: Vec<String>,
+}
+
+fn default_tree_version() -> u32 {
+    1
+}
+
+impl Default for SideChatTree {
+    fn default() -> Self {
+        Self {
+            version: default_tree_version(),
+            links: BTreeMap::new(),
+            folded_parents: Vec::new(),
+        }
+    }
+}
+
+fn side_chat_tree_path(state_dir: &Path) -> PathBuf {
+    state_dir.join(SIDE_CHAT_TREE_FILE)
+}
+
+fn normalize_uuid_str(raw: &str) -> Option<String> {
+    Uuid::parse_str(raw.trim())
+        .ok()
+        .map(|value| value.to_string())
+}
+
+fn sanitize_title(raw: &str) -> String {
+    raw.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(160)
+        .collect()
+}
+
+fn sanitize_tree(raw: SideChatTree) -> SideChatTree {
+    let mut links = BTreeMap::new();
+    for (child_raw, mut link) in raw.links {
+        let Some(child_id) = normalize_uuid_str(&child_raw) else {
+            continue;
+        };
+        let Some(parent_id) = normalize_uuid_str(&link.parent_id) else {
+            continue;
+        };
+        if child_id == parent_id {
+            continue;
+        }
+        link.parent_id = parent_id;
+        link.side_id = normalize_uuid_str(&link.side_id).unwrap_or_default();
+        link.title = sanitize_title(&link.title);
+        links.insert(child_id, link);
+    }
+    let mut folded_seen = HashSet::new();
+    let mut folded_parents = Vec::new();
+    for parent_raw in raw.folded_parents {
+        let Some(parent_id) = normalize_uuid_str(&parent_raw) else {
+            continue;
+        };
+        if folded_seen.insert(parent_id.clone()) {
+            folded_parents.push(parent_id);
+        }
+    }
+    SideChatTree {
+        version: default_tree_version(),
+        links,
+        folded_parents,
+    }
+}
+
+fn read_tree(state_dir: &Path) -> SideChatTree {
+    let path = side_chat_tree_path(state_dir);
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return SideChatTree::default();
+    };
+    serde_json::from_str::<SideChatTree>(&raw)
+        .map(sanitize_tree)
+        .unwrap_or_default()
+}
+
+fn write_tree(state_dir: &Path, tree: &SideChatTree) -> anyhow::Result<()> {
+    fs::create_dir_all(state_dir).context("创建侧边对话账本目录失败")?;
+    let path = side_chat_tree_path(state_dir);
+    let content = serde_json::to_string_pretty(tree).context("序列化侧边对话账本失败")?;
+    let temporary = state_dir.join(format!("{SIDE_CHAT_TREE_FILE}.{}.tmp", Uuid::new_v4()));
+    let result = (|| -> anyhow::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        file.write_all(content.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        match fs::rename(&temporary, &path) {
+            Ok(()) => Ok(()),
+            #[cfg(windows)]
+            Err(_) if path.exists() => {
+                fs::remove_file(&path)?;
+                fs::rename(&temporary, &path)
+            }
+            Err(error) => Err(error),
+        }?;
+        Ok(())
+    })();
+    let _ = fs::remove_file(&temporary);
+    result.context("保存侧边对话账本失败")
+}
+
+fn tree_response(tree: &SideChatTree) -> Value {
+    json!({
+        "status": "ok",
+        "version": tree.version,
+        "links": tree.links,
+        "foldedParents": tree.folded_parents,
+    })
+}
+
+fn now_epoch_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn optional_timestamp_ms(payload: &Value, key: &str) -> Option<i64> {
+    payload
+        .get(key)
+        .and_then(Value::as_i64)
+        .filter(|value| *value > 0)
+}
+
+pub fn tree_route(payload: &Value) -> anyhow::Result<Value> {
+    let state_dir = crate::paths::default_app_state_dir();
+    tree_route_at(&state_dir, payload)
+}
+
+pub fn tree_route_at(state_dir: &Path, payload: &Value) -> anyhow::Result<Value> {
+    let _guard = SIDE_CHAT_TREE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let action = payload
+        .get("action")
+        .and_then(Value::as_str)
+        .unwrap_or("get")
+        .trim();
+    let mut tree = read_tree(state_dir);
+    let mut changed = false;
+
+    match action {
+        "get" => {}
+        "link" => {
+            let child_id = uuid(payload, "child_id")?;
+            let parent_id = uuid(payload, "parent_id")?;
+            if child_id == parent_id {
+                bail!("侧边对话不能挂在自己下方");
+            }
+            let now = now_epoch_ms();
+            let side_id = payload
+                .get("side_id")
+                .and_then(Value::as_str)
+                .and_then(normalize_uuid_str)
+                .unwrap_or_default();
+            let title = payload
+                .get("title")
+                .and_then(Value::as_str)
+                .map(sanitize_title)
+                .unwrap_or_default();
+            let created_at = optional_timestamp_ms(payload, "created_at");
+            let updated_at = optional_timestamp_ms(payload, "updated_at").unwrap_or(now);
+            let entry = tree.links.entry(child_id).or_insert_with(|| SideChatLink {
+                parent_id: parent_id.clone(),
+                side_id: side_id.clone(),
+                title: title.clone(),
+                created_at: created_at.unwrap_or(updated_at),
+                updated_at,
+                detached: false,
+                archived: false,
+            });
+            entry.parent_id = parent_id;
+            if !side_id.is_empty() {
+                entry.side_id = side_id;
+            }
+            if !title.is_empty() {
+                entry.title = title;
+            }
+            if entry.created_at <= 0 {
+                entry.created_at = created_at.unwrap_or(updated_at);
+            }
+            entry.updated_at = updated_at;
+            entry.detached = false;
+            entry.archived = false;
+            changed = true;
+        }
+        "update_meta" => {
+            let child_id = uuid(payload, "child_id")?;
+            if let Some(entry) = tree.links.get_mut(&child_id) {
+                if let Some(title) = payload.get("title").and_then(Value::as_str) {
+                    let clean = sanitize_title(title);
+                    if !clean.is_empty() && entry.title != clean {
+                        entry.title = clean;
+                        changed = true;
+                    }
+                }
+                if let Some(updated_at) = optional_timestamp_ms(payload, "updated_at")
+                    && entry.updated_at != updated_at
+                {
+                    entry.updated_at = updated_at;
+                    changed = true;
+                }
+            }
+        }
+        "set_folded" => {
+            let parent_id = uuid(payload, "parent_id")?;
+            let folded = payload
+                .get("folded")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| anyhow::anyhow!("缺少 folded"))?;
+            let exists = tree.folded_parents.iter().any(|id| id == &parent_id);
+            if folded && !exists {
+                tree.folded_parents.push(parent_id);
+                changed = true;
+            } else if !folded && exists {
+                tree.folded_parents.retain(|id| id != &parent_id);
+                changed = true;
+            }
+        }
+        "detach" => {
+            let child_id = uuid(payload, "child_id")?;
+            if let Some(entry) = tree.links.get_mut(&child_id)
+                && !entry.detached
+            {
+                entry.detached = true;
+                changed = true;
+            }
+        }
+        "set_archived" => {
+            let child_id = uuid(payload, "child_id")?;
+            let archived = payload
+                .get("archived")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| anyhow::anyhow!("缺少 archived"))?;
+            if let Some(entry) = tree.links.get_mut(&child_id)
+                && entry.archived != archived
+            {
+                entry.archived = archived;
+                changed = true;
+            }
+        }
+        "remove" => {
+            let child_id = uuid(payload, "child_id")?;
+            if let Some(removed) = tree.links.remove(&child_id) {
+                let parent_still_has_kids = tree
+                    .links
+                    .values()
+                    .any(|link| link.parent_id == removed.parent_id && !link.detached && !link.archived);
+                if !parent_still_has_kids {
+                    tree.folded_parents.retain(|id| id != &removed.parent_id);
+                }
+                changed = true;
+            }
+        }
+        "restore" => {
+            let child_id = uuid(payload, "child_id")?;
+            let parent_id = uuid(payload, "parent_id")?;
+            if child_id == parent_id {
+                bail!("侧边对话不能挂在自己下方");
+            }
+            let now = now_epoch_ms();
+            let link = SideChatLink {
+                parent_id,
+                side_id: payload
+                    .get("side_id")
+                    .and_then(Value::as_str)
+                    .and_then(normalize_uuid_str)
+                    .unwrap_or_default(),
+                title: payload
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .map(sanitize_title)
+                    .unwrap_or_default(),
+                created_at: optional_timestamp_ms(payload, "created_at").unwrap_or(now),
+                updated_at: optional_timestamp_ms(payload, "updated_at").unwrap_or(now),
+                detached: payload
+                    .get("detached")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                archived: payload
+                    .get("archived")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            };
+            tree.links.insert(child_id, link);
+            changed = true;
+        }
+        other => bail!("不支持的侧边对话账本操作：{other}"),
+    }
+
+    if changed {
+        write_tree(state_dir, &tree)?;
+    }
+    Ok(tree_response(&tree))
 }

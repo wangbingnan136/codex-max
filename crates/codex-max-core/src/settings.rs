@@ -82,7 +82,7 @@ pub struct BackendSettings {
     /// 快速删除（#48）：本地会话删除时跳过确认弹窗；远端会话仍强制确认。默认关。
     #[serde(rename = "codexAppSessionDeleteSkipConfirm", default)]
     pub codex_app_session_delete_skip_confirm: bool,
-    #[serde(rename = "codexAppSideChatSave", default)]
+    #[serde(rename = "codexAppSideChatSave", default = "default_true")]
     pub codex_app_side_chat_save: bool,
     #[serde(rename = "codexAppMarkdownExport", default = "default_true")]
     pub codex_app_markdown_export: bool,
@@ -171,7 +171,7 @@ impl Default for BackendSettings {
             codex_app_skip_cloud_session: false,
             codex_app_session_delete: true,
             codex_app_session_delete_skip_confirm: false,
-            codex_app_side_chat_save: false,
+            codex_app_side_chat_save: true,
             codex_app_markdown_export: true,
             codex_app_usage_status_line: true,
             usage_history_enabled: false,

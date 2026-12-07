@@ -5,6 +5,13 @@
 
 // Plain strings: t("中文") -> EN_PLAIN["中文"].
 export const EN_PLAIN: Record<string, string> = {
+  "插件侧栏": "Plugin sidebar",
+  "按时间、供应商和模型查看本机 Token 趋势、缓存、请求日志与自定义单价估算": "View local token trends, cache usage, request logs and custom-rate estimates by time, provider and model",
+  "在 Codex 右侧查看官方与自定义已安装插件、技能和使用入口": "Browse installed official and custom plugins, skills and usage actions in the Codex right panel",
+  "远程连接": "Remote connections",
+  "SSH 连接守护": "SSH connection guard",
+  "SSH 连接失败后的自动暂停。": "Pause automatic SSH connections after repeated failures.",
+  "同一 SSH 主机连续 3 次连接失败后关闭其自动连接；成功连接后清零。可在 Codex 设置 → 连接 → SSH 中重新开启。": "Turn off automatic connection after 3 consecutive failures for an SSH host. A successful connection resets the count. Re-enable it in Codex Settings → Connections → SSH.",
   "官方账号": "Official account",
   "加加（远程控制里的聊天助手）": "Jiajia (the chat assistant in remote control)",
   "官方插件在「Codex 插件」": "Official plugins are under Codex plugins",
@@ -580,8 +587,8 @@ export const EN_PLAIN: Record<string, string> = {
   "外观与阅读": "Appearance and reading",
   "对话宽度、回答折叠与多开标识。": "Conversation width, answer folding and instance badge.",
   "内置拓展总开关。": "Master switch for built-in extensions.",
-  "旁支保存": "Save side chats",
-  "在本地 Side Chat 标签页显示「保存」。回复结束后可保存为普通会话，包含创建旁支时的主历史。建议开启后新建旁支。": "Show Save on local side chat tabs. Once the reply finishes, save as a normal conversation including the parent history at the fork. Enable before creating a side chat.",
+  "侧边对话保存": "Save side chats",
+  "本地 Side Chat 回复结束后自动保存，并折叠收纳在主对话卡片下方；支持展开、独立为主对话、归档与删除。": "Automatically save local side chats after each reply and nest them under the parent conversation card with fold, detach, archive, and delete controls.",
   "回答大纲": "Answer outline",
   "个人微信连接": "Personal WeChat connection",
   "通过个人微信连接本机 Codex 会话": "Connect local Codex sessions through personal WeChat",

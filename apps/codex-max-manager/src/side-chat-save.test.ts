@@ -16,7 +16,7 @@ test("manager and in-app toggles share the persisted setting and obey the master
   const setter = style.indexOf("  function setCodexPlusSetting(");
   vm.runInNewContext(style.slice(start, style.indexOf("  function setCodexPlusSetting(key, value)", start))
     + style.slice(setter, style.indexOf("  function syncStepwisePanel(", setter)), context);
-  assert.equal(context.defaultCodexPlusSettings().sideChatSave, false);
+  assert.equal(context.defaultCodexPlusSettings().sideChatSave, true);
   context.codexPlusBackendSettings = { codexAppSideChatSave: false };
   assert.equal(context.codexPlusSettings().sideChatSave, false);
   context.codexPlusBackendSettings = { codexAppSideChatSave: true };
@@ -238,7 +238,8 @@ test("failed verification retains the original side and reuses the written file 
 
 test("failed naming retains the side and retries the same saved conversation", async () => {
   let writes = 0, names = 0;
-  const { api, calls, context } = harness({ post: async () => {
+  const { api, calls, context } = harness({ post: async (path) => {
+    if (path === "/side-chat/tree") return { status: "ok", links: {}, foldedParents: [] };
     writes++; return { status: "ok", session_id: "saved", path: "/saved.jsonl" };
   } });
   let refreshed = false;
@@ -247,7 +248,7 @@ test("failed naming retains the side and retries the same saved conversation", a
     requestClient: {}, getConversation: (id: string) => id === "parent" ? { id, title: "需求讨论" } : conversation(),
     getRecentConversations: () => [], getThreadProjectAssignment: async () => null,
     setThreadTitle: async (id: string, title: string) => {
-      assert.equal(id, "saved"); assert.equal(title, "需求讨论 (2)");
+      assert.equal(id, "saved"); assert.equal(title, "hello");
       if (++names === 1) throw Error("title service unavailable");
     },
     sendRequest: async (method: string) => method === "thread/read" ? { thread: {
@@ -262,16 +263,21 @@ test("failed naming retains the side and retries the same saved conversation", a
   assert.equal(refreshed, false);
   await api.save("side");
   assert.equal(writes, 1); assert.equal(names, 2); assert.equal(refreshed, true);
-  assert.match(calls.at(-1).toast[0], /^已保存为普通会话/);
+  assert.match(calls.at(-1).toast[0], /^已保存侧边对话/);
 });
 
 test("successful save opens the ordinary thread and only closes an unchanged side", async () => {
   for (const changedDuringSave of [false, true]) {
     let closes = 0;
     const nativeCalls: string[] = [];
+    const treeCalls: any[] = [];
     const c = conversation();
     const reference = { byte_length: 160000000, sha256: "captured-prefix" };
     const { api, calls, context } = harness({ post: async (path, body) => {
+      if (path === "/side-chat/tree") {
+        treeCalls.push(body);
+        return { status: "ok", links: {}, foldedParents: [] };
+      }
       assert.equal(path, "/side-chat/save");
       assert.deepEqual(body.source_ref, reference);
       assert.equal(Object.hasOwn(body, "source_content"), false);
@@ -293,7 +299,7 @@ test("successful save opens the ordinary thread and only closes an unchanged sid
     const manager = { requestClient: {}, getConversation: (id: string) => id === "parent" ? { id, title: "需求讨论" } : c,
       getRecentConversations: () => [], getThreadProjectAssignment: async () => null,
       setThreadTitle: async (id: string, title: string) => {
-        assert.equal(id, "saved"); assert.equal(title, "需求讨论 (2)"); nativeCalls.push("setThreadTitle");
+        assert.equal(id, "saved"); assert.equal(title, "hello"); nativeCalls.push("setThreadTitle");
       }, sendRequest: async (method: string) => {
       nativeCalls.push(method);
       if (method === "thread/read") return { thread: { id: "saved", ephemeral: false, path: "/saved.jsonl", turns: [{ id: "t1", status: "completed", items: [{ id: "u1" }] }] } };
@@ -303,8 +309,9 @@ test("successful save opens the ordinary thread and only closes an unchanged sid
     api.state.entries.set("side", { source: { source_id: "parent", source_ref: reference } });
     await api.save("side");
     assert.deepEqual(nativeCalls, ["thread/resume", "thread/read", "setThreadTitle"]);
+    assert.equal(treeCalls.some(body => body.action === "link" && body.child_id === "saved" && body.parent_id === "parent"), true);
     assert.equal(closes, changedDuringSave ? 0 : 1);
-    assert.equal(calls.at(-1).toast[0], "已保存为普通会话「需求讨论 (2)」");
+    assert.equal(calls.at(-1).toast[0], "已保存侧边对话「hello」");
   }
 });
 
@@ -317,7 +324,10 @@ test("inherits the parent project ID even when two projects have the same name a
     const assignment = { projectKind: "local", projectId: project.id };
     const assignments = new Map<string, any>([["parent", assignment]]);
     const order: string[] = [];
-    const { api, calls, context } = harness({ post: async () => ({ status: "ok", session_id: "saved", path: "/saved.jsonl" }) });
+    const { api, calls, context } = harness({ post: async (path) => {
+      if (path === "/side-chat/tree") return { status: "ok", links: {}, foldedParents: [] };
+      return { status: "ok", session_id: "saved", path: "/saved.jsonl" };
+    } });
     context.refreshRecentConversationsForHost = async () => { order.push("refresh"); };
     const manager = {
       requestClient: {}, getConversation: () => conversation(), getRecentConversations: () => [],
@@ -336,7 +346,7 @@ test("inherits the parent project ID even when two projects have the same name a
     assert.deepEqual(assignments.get("saved"), assignment);
     assert.deepEqual(order, ["assign", "refresh"]);
     assert.equal(calls.at(-1).toast.length, 1);
-    assert.match(calls.at(-1).toast[0], /^已保存为普通会话/);
+    assert.match(calls.at(-1).toast[0], /^已保存侧边对话/);
   }
 });
 
@@ -373,4 +383,279 @@ test("failed or mismatched project assignment retains the side and reuses the sa
     assert.match(calls.at(-1).toast[0], /project service unavailable|项目归属校验失败|无法登记项目归属/);
     assert.ok(api.state.entries.has("side"));
   }
+});
+
+test("auto-save persists silently without closing tab and updates the same save_id across turns", async () => {
+  const savePayloads: any[] = [];
+  const treePayloads: any[] = [];
+  const nativeCalls: string[] = [];
+  let closes = 0;
+  let navigated = 0;
+  const c = conversation();
+  const { api, calls, context } = harness({ post: async (path, body) => {
+    if (path === "/side-chat/save") {
+      savePayloads.push(body);
+      return { status: "ok", session_id: body.save_id, path: "/saved.jsonl" };
+    }
+    if (path === "/side-chat/tree") {
+      treePayloads.push(body);
+      return { status: "ok", links: {}, foldedParents: [] };
+    }
+    return { status: "ok" };
+  } });
+  context.document.querySelectorAll = () => [{
+    getAttribute: () => "sidechat:side",
+    querySelector: (selector: string) => selector.startsWith("[data-tab-id") ? null : {},
+    querySelectorAll: () => [{ getAttribute: () => "Close tab", click: () => { closes++; } }],
+  }];
+  context.codexServiceTierDispatcherFromModule = () => ({ dispatchHostMessage: async () => { navigated++; } });
+  api.state.scanning = true;
+  const manager = {
+    requestClient: {},
+    getConversation: (id: string) => id === "parent" ? { id, title: "主对话" } : c,
+    getRecentConversations: () => [],
+    getThreadProjectAssignment: async () => null,
+    setThreadTitle: async () => { nativeCalls.push("setThreadTitle"); },
+    sendRequest: async (method: string) => {
+      nativeCalls.push(method);
+      if (method === "thread/read") {
+        return { thread: {
+          id: "22222222-2222-4222-8222-222222222222", ephemeral: false, path: "/saved.jsonl",
+          turns: c.turns.map(t => ({ id: t.turnId, status: t.status, items: t.items.map(i => ({ id: i.id })) })),
+        } };
+      }
+      return {};
+    },
+  };
+  api.state.manager = new WeakRef(manager);
+  api.state.entries.set("side", { isSideChat: true, source: { source_id: "parent", content: "fixed" } });
+
+  // 第一轮自动保存：不跳转、不关标签、不弹 toast，写入父子链接。
+  assert.equal(await api.save("side", { mode: "auto" }), true);
+  assert.equal(savePayloads.length, 1);
+  assert.equal(savePayloads[0].allow_update, undefined);
+  assert.equal(closes, 0);
+  assert.equal(navigated, 0);
+  assert.equal(calls.some(entry => entry.toast), false);
+  assert.equal(treePayloads[0].action, "link");
+  assert.equal(treePayloads[0].child_id, "22222222-2222-4222-8222-222222222222");
+
+  // 同轮次重复自动保存直接幂等跳过。
+  assert.equal(await api.save("side", { mode: "auto" }), true);
+  assert.equal(savePayloads.length, 1);
+
+  // 追加第二轮后自动更新：沿用同一个 save_id + saved_at，带 allow_update: true，先退订再恢复校验。
+  c.turns.push({ turnId: "t2", status: "completed", items: [{ id: "u2", type: "userMessage", content: [{ type: "text", text: "follow-up" }] }] });
+  assert.equal(await api.save("side", { mode: "auto" }), true);
+  assert.equal(savePayloads.length, 2);
+  assert.equal(savePayloads[1].save_id, savePayloads[0].save_id);
+  assert.equal(savePayloads[1].saved_at, savePayloads[0].saved_at);
+  assert.equal(savePayloads[1].allow_update, true);
+  assert.ok(nativeCalls.includes("thread/unsubscribe"));
+  assert.equal(treePayloads.at(-1).action, "update_meta");
+});
+
+test("derives clean title from first user prompt and formats relative time", () => {
+  const { api } = harness();
+  assert.equal(api.promptTitle([{ items: [{ type: "userMessage", content: [{ type: "text", text: "/btw  部分数据，索引进度\n49/2321" }] }] }]), "部分数据，索引进度 49/2321");
+  const longText = "查".repeat(80);
+  assert.equal(api.promptTitle([{ items: [{ type: "userMessage", content: [{ type: "text", text: longText }] }] }]), `${"查".repeat(55)}…`);
+  assert.equal(api.derivedTitle([{ items: [] }], { id: "p", title: "主对话" }, []), "主对话 (2)");
+  const now = 1_700_000_000_000;
+  assert.equal(api.relativeTime(now - 15_000, now), "now");
+  assert.equal(api.relativeTime(now - 5 * 60_000, now), "5m");
+  assert.equal(api.relativeTime(now - 3 * 3600_000, now), "3h");
+  assert.equal(api.relativeTime(now - 2 * 86400_000, now), "2d");
+});
+
+test("sidebar pocket renders nested children, falls back when parent absent, and supports fold/detach/archive/delete+undo", async () => {
+  const parentId = "11111111-1111-4111-8111-111111111111";
+  const childId = "22222222-2222-4222-8222-222222222222";
+  const sideId = "33333333-3333-4333-8333-333333333333";
+  const treeCalls: any[] = [];
+  const deleteCalls: any[] = [];
+  const archiveCalls: any[] = [];
+  const navigated: string[] = [];
+  let closedTabs = 0;
+
+  // 最小 DOM 桩：支持父宿主、子行、style 标签与事件派发。
+  class MiniEl {
+    tagName: string;
+    className = "";
+    id = "";
+    textContent = "";
+    innerHTML = "";
+    dataset: Record<string, string> = {};
+    attributes = new Map<string, string>();
+    children: MiniEl[] = [];
+    parentElement: MiniEl | null = null;
+    listeners = new Map<string, Array<(ev: any) => void>>();
+    constructor(tag: string) { this.tagName = tag.toUpperCase(); }
+    setAttribute(k: string, v: string) { this.attributes.set(k, String(v)); if (k === "id") this.id = String(v); }
+    getAttribute(k: string) { return this.attributes.get(k) ?? null; }
+    removeAttribute(k: string) { this.attributes.delete(k); }
+    appendChild(child: MiniEl) { child.parentElement = this; this.children.push(child); return child; }
+    append(...nodes: MiniEl[]) { nodes.forEach(n => this.appendChild(n)); }
+    remove() {
+      if (!this.parentElement) return;
+      this.parentElement.children = this.parentElement.children.filter(c => c !== this);
+      this.parentElement = null;
+    }
+    addEventListener(type: string, fn: (ev: any) => void) {
+      this.listeners.set(type, [...(this.listeners.get(type) || []), fn]);
+    }
+    trigger(type: string) {
+      const ev = { preventDefault() {}, stopPropagation() {} };
+      (this.listeners.get(type) || []).forEach(fn => fn(ev));
+    }
+    closest(sel: string): MiniEl | null {
+      for (let cur: MiniEl | null = this; cur; cur = cur.parentElement) {
+        if (sel === "[data-codex-tab-conversation-drop-target]" && cur.attributes.has("data-codex-tab-conversation-drop-target")) return cur;
+      }
+      return null;
+    }
+    querySelector(sel: string): MiniEl | null {
+      const clean = sel.replace(/^:scope\s*>\s*/, "");
+      for (const child of this.children) {
+        if (clean === '[data-codex-plus-ext="side-chat-fold"]' && child.getAttribute("data-codex-plus-ext") === "side-chat-fold") return child;
+        if (clean === '[data-codex-plus-ext="side-chat-pocket"]' && child.getAttribute("data-codex-plus-ext") === "side-chat-pocket") return child;
+      }
+      return null;
+    }
+  }
+
+  const head = new MiniEl("head");
+  const parentHost = new MiniEl("div");
+  parentHost.setAttribute("data-codex-tab-conversation-drop-target", "");
+  const parentRow = new MiniEl("div");
+  parentRow.setAttribute("data-app-action-sidebar-thread-id", `local:${parentId}`);
+  parentRow.setAttribute("data-app-action-sidebar-thread-title", "用量统计UI红包优化方案");
+  parentRow.setAttribute("data-app-action-sidebar-thread-selected", "true");
+  parentHost.appendChild(parentRow);
+
+  const childHost = new MiniEl("div");
+  childHost.setAttribute("data-codex-tab-conversation-drop-target", "");
+  const childNativeRow = new MiniEl("div");
+  childNativeRow.setAttribute("data-app-action-sidebar-thread-id", `local:${childId}`);
+  childNativeRow.setAttribute("data-app-action-sidebar-thread-title", "部分数据，索引进度 49/2321");
+  childHost.appendChild(childNativeRow);
+
+  let sidebarRows: MiniEl[] = [parentRow, childNativeRow];
+  const openTabs = [{
+    getAttribute: () => `sidechat:${sideId}`,
+    querySelector: (s: string) => s === ':scope > [data-app-shell-tab-close-button]' ? {} : null,
+    querySelectorAll: () => [{ getAttribute: () => "Close tab", click: () => { closedTabs++; } }],
+  }];
+  let undoCb: (() => void) | null = null;
+
+  const { api, context } = harness({ post: async (path, body) => {
+    if (path === "/side-chat/tree") {
+      treeCalls.push(body);
+      return { status: "ok" };
+    }
+    if (path === "/delete") {
+      deleteCalls.push(body);
+      return { status: "local_deleted", session_id: body.session_id, undo_token: "tok-1", message: "删除成功" };
+    }
+    return { status: "ok" };
+  } });
+  context.head = head;
+  context.document = {
+    head,
+    createElement: (tag: string) => new MiniEl(tag),
+    getElementById: (id: string) => head.children.find(c => c.id === id) || null,
+    querySelector: (sel: string) => {
+      if (sel.includes("selected")) return sidebarRows.find(r => r.getAttribute("data-app-action-sidebar-thread-selected") === "true") || null;
+      return null;
+    },
+    querySelectorAll: (sel: string) => {
+      if (sel === "[data-app-action-sidebar-thread-id]") return sidebarRows;
+      if (sel === '[data-codex-side-chat-parent="true"]') return parentHost.getAttribute("data-codex-side-chat-parent") === "true" ? [parentHost] : [];
+      if (sel === '[data-tab-id^="sidechat:"]') return openTabs;
+      return [];
+    },
+  };
+  context.codexServiceTierDispatcherFromModule = () => ({
+    dispatchHostMessage: async (msg: any) => { navigated.push(msg.path); },
+  });
+  context.showToast = (_msg: string, opts?: any) => { if (opts?.onUndone) undoCb = opts.onUndone; };
+  context.sessionDeleteSkipsConfirm = () => true;
+  api.state.manager = new WeakRef({
+    requestClient: {},
+    sendRequest: async (method: string, params: any) => { archiveCalls.push({ method, params }); return {}; },
+  });
+
+  // 注入树状态并渲染侧栏口袋卡片。
+  api.state.tree.loaded = true;
+  api.state.tree.links.set(childId, {
+    parentId, sideId, title: "部分数据，索引进度 49/2321",
+    createdAt: Date.now() - 5000, updatedAt: Date.now() - 5000, detached: false, archived: false,
+  });
+  api.refreshTree();
+
+  assert.equal(parentHost.getAttribute("data-codex-side-chat-parent"), "true");
+  assert.equal(parentHost.getAttribute("data-codex-side-chat-folded"), "false");
+  assert.equal(parentHost.getAttribute("data-codex-side-chat-active"), "true");
+  const hiddenStyle = head.children.find(c => c.id === "codex-plus-side-chat-tree-hidden-rows");
+  assert.ok(hiddenStyle?.textContent.includes(childId), "父对话可见时隐藏子对话原生平级行");
+  const pocket = parentHost.querySelector('[data-codex-plus-ext="side-chat-pocket"]');
+  assert.equal(pocket?.children.length, 1);
+  assert.equal(pocket?.children[0].getAttribute("data-side-chat-child-id"), childId);
+  assert.equal(pocket?.children[0].children[0].textContent, "↳");
+  assert.equal(pocket?.children[0].children[1].textContent, "部分数据，索引进度 49/2321");
+  assert.equal(pocket?.children[0].children[2].textContent, "now");
+
+  // 点击子对话行：先关闭原临时 sidechat 标签，再导航到已保存会话。
+  pocket?.children[0].trigger("click");
+  await new Promise(r => setImmediate(r));
+  assert.equal(closedTabs, 1);
+  assert.deepEqual(navigated, [`/local/${childId}`]);
+
+  // 折叠与展开。
+  await api.toggleFolded(parentId);
+  assert.equal(parentHost.getAttribute("data-codex-side-chat-folded"), "true");
+  assert.equal(treeCalls.at(-1).action, "set_folded");
+  assert.equal(treeCalls.at(-1).folded, true);
+  await api.toggleFolded(parentId, false);
+  assert.equal(parentHost.getAttribute("data-codex-side-chat-folded"), "false");
+
+  // 父对话不在侧栏时，子对话原生行立即取消隐藏，永不丢失。
+  sidebarRows = [childNativeRow];
+  api.refreshTree();
+  assert.equal(head.children.find(c => c.id === "codex-plus-side-chat-tree-hidden-rows"), undefined);
+  sidebarRows = [parentRow, childNativeRow];
+  api.refreshTree();
+  assert.ok(head.children.find(c => c.id === "codex-plus-side-chat-tree-hidden-rows"));
+
+  // 独立为主对话。
+  assert.equal(await api.detach(childId), true);
+  assert.equal(api.state.tree.links.get(childId).detached, true);
+  assert.equal(head.children.find(c => c.id === "codex-plus-side-chat-tree-hidden-rows"), undefined);
+
+  // 重新挂回并测试归档（归档瞬间即使原生行还没从 DOM 移除，也保持归档并隐藏）。
+  api.state.tree.links.get(childId).detached = false;
+  api.refreshTree();
+  assert.equal(await api.archive(childId), true);
+  assert.equal(archiveCalls.length, 1);
+  assert.equal(archiveCalls[0].method, "thread/archive");
+  assert.equal(archiveCalls[0].params.threadId, childId);
+  assert.equal(api.state.tree.links.get(childId).archived, true);
+
+  // 原生侧栏移除归档行后清除 pending 标记，后续取消归档重新出现时自动恢复挂回父卡片。
+  sidebarRows = [parentRow];
+  api.refreshTree();
+  assert.equal(api.state.tree.links.get(childId).archived, true);
+  sidebarRows = [parentRow, childNativeRow];
+  api.refreshTree();
+  assert.equal(api.state.tree.links.get(childId).archived, false);
+
+  // 删除与撤销恢复。
+  assert.equal(await api.remove(childId, "部分数据，索引进度 49/2321"), true);
+  assert.equal(deleteCalls.length, 1);
+  assert.equal(api.state.tree.links.has(childId), false);
+  assert.ok(typeof undoCb === "function");
+  (undoCb as () => void)();
+  await new Promise(r => setImmediate(r));
+  assert.equal(api.state.tree.links.has(childId), true);
+  assert.equal(treeCalls.at(-1).action, "restore");
 });

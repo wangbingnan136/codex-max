@@ -82,17 +82,6 @@
   flex: none;
 }
 
-/* 打包的品牌图标 */
-
-.dark img[data-agent-icon="kimi-code"] {
-  content: url("./assets/providers/kimi-color-dark.svg");
-}
-
-.dark img[data-agent-icon="qoder"],
-.dark img[data-agent-icon="qoder-cn"] {
-  content: url("./assets/providers/qoder-color-dark.svg");
-}
-
 /* 通用 Agent 没有打包图标：圆角方块里放名字首字母，大小跟着图标位的宽高。 */
 .gw-agent-letter {
   display: inline-grid;

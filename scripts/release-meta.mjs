@@ -14,6 +14,11 @@ export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 
 export const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
+// gh 的默认仓库可能是 fork 的上游，发版检查必须跟着 git 的推送目标。
+export function githubRepoFromRemote(remote) {
+  return /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(remote)?.[1];
+}
+
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // 每个版本号文件：读出当前版本，以及把旧版本换成新版本。
@@ -63,7 +68,7 @@ export const VERSION_FILES = [
 ];
 
 function isWorkspaceLockBlock(block) {
-  return /^name = "codex-plus[^"]*"/m.test(block) && !/\nsource = /.test(block);
+  return /^name = "codex-max-[^"]+"/m.test(block) && !/\nsource = /.test(block);
 }
 
 function workspaceLockBlocks(text) {

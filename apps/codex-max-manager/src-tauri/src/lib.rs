@@ -420,16 +420,15 @@ fn tray_event_shows_main_window(event: &TrayIconEvent) -> bool {
 
 #[cfg(any(target_os = "macos", test))]
 fn macos_tray_icon() -> tauri::image::Image<'static> {
-    // 模板图标只看透明度。品牌 logo 的白十字和灰阴影本身不透明，直接用会糊成
-    // 两块实心方块，所以按「偏橙程度」（R - B）重算 alpha：橙色块保留，
-    // 白十字/阴影抠空，过渡带线性渐变保留抗锯齿边缘。
+    // 系统模板只读取 alpha。保留彩色云朵，淡出白色笔画和边缘。
     let brand = tauri::include_image!("icons/icon.png");
     let rgba = brand
         .rgba()
         .chunks_exact(4)
         .flat_map(|pixel| {
-            let warmth = pixel[0].saturating_sub(pixel[2]) as u32;
-            let coverage = warmth.saturating_sub(40).min(60) * 255 / 60;
+            let [r, g, b] = [pixel[0], pixel[1], pixel[2]];
+            let chroma = u32::from(r.max(g).max(b) - r.min(g).min(b));
+            let coverage = chroma.saturating_sub(20).min(80) * 255 / 80;
             let alpha = (coverage * pixel[3] as u32 / 255) as u8;
             [0, 0, 0, alpha]
         })
@@ -443,15 +442,15 @@ mod tray_tests {
     use tauri::{PhysicalPosition, Rect};
 
     #[test]
-    fn macos_tray_template_keeps_the_blocks_and_hollows_out_the_crosses() {
+    fn macos_tray_template_keeps_the_cloud_and_cuts_out_white_details() {
         let icon = super::macos_tray_icon();
         assert_eq!(icon.width(), icon.height());
         let size = icon.width() as usize;
         let alpha_at = |x: usize, y: usize| icon.rgba()[(y * size + x) * 4 + 3];
-        // 坐标按 512px 品牌图取比例：前方块正面左侧为橙色，前方十字中心为白色。
         let at = |fraction: f32| (fraction * size as f32) as usize;
-        assert_eq!(alpha_at(at(0.15), at(0.5)), 255, "橙色方块应不透明");
-        assert_eq!(alpha_at(at(0.37), at(0.64)), 0, "白十字应抠空");
+        assert_eq!(alpha_at(at(0.2), at(0.5)), 255, "蓝紫云朵应不透明");
+        assert_eq!(alpha_at(at(0.6), at(0.5)), 255, "闪电应不透明");
+        assert_eq!(alpha_at(at(0.4), at(0.5)), 0, "白色笔画应抠空");
         assert_eq!(alpha_at(0, 0), 0, "背景应透明");
         // 模板图标只用 alpha，颜色通道统一为黑。
         assert!(icon.rgba().chunks_exact(4).all(|pixel| pixel[..3] == [0, 0, 0]));

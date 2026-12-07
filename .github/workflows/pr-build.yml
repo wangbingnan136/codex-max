@@ -154,7 +154,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart("v", "V")
+          $version = $env:GITHUB_REF_NAME.TrimStart("v", "V")
           $version = $version -replace '[\\/]', '-'
           if (-not $version -or $version -eq "main") {
             $version = "0.0.0-${{ github.run_number }}"
@@ -400,7 +400,7 @@ jobs:
           test -x /usr/bin/codex-max
           dpkg -V codex-max
           ldd /usr/bin/codex-max | tee /tmp/codex-max-ldd.log
-          ! grep -q "not found" /tmp/codex-max-ldd.log
+          if grep -F "not found" /tmp/codex-max-ldd.log; then exit 1; fi
       - name: Upload DEB
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
@@ -463,7 +463,7 @@ jobs:
           pacman -U --noconfirm "$pkg_file"
           test -x /usr/bin/codex-max
           ldd /usr/bin/codex-max | tee /tmp/codex-max-ldd.log
-          ! grep -q "not found" /tmp/codex-max-ldd.log
+          if grep -F "not found" /tmp/codex-max-ldd.log; then exit 1; fi
           # epoch=1 时 makepkg 产物文件名含冒号（1:x.y.z-1），upload-artifact@v4 禁止路径中出现 ':'；
           # 与 release-assets.yml 保持一致，复制到不含冒号的统一文件名后再上传。
           version="$(node -p 'require("./apps/codex-max-manager/package.json").version')"

@@ -16,6 +16,7 @@ import {
   VERSION_PATTERN,
   changelogSection,
   compareVersions,
+  githubRepoFromRemote,
   readText,
   readVersions,
   root,
@@ -76,7 +77,15 @@ if (run("git", ["ls-remote", "--tags", "origin", `refs/tags/${tag}`])) fail(`远
 step(`tag ${tag} 尚未使用`);
 
 // 4. 别的版本还有没发的草稿时先停下：多半是上次发版没走完，再升一版会跳号。
-const releases = tryRun("gh", ["release", "list", "--limit", "30", "--json", "tagName,isDraft"]);
+const slug = githubRepoFromRemote(run("git", ["remote", "get-url", "--push", "origin"]));
+if (!slug) fail("无法从 origin 推送地址确定 GitHub 仓库");
+const actions = tryRun("gh", ["api", `repos/${slug}/actions/permissions`, "--jq", ".enabled"]);
+if (actions.ok && actions.out === "false") {
+  const message = `${slug} 的 GitHub Actions 已关闭，推标签将无法构建安装包`;
+  if (!dryRun) fail(message);
+  console.warn(`! ${message}`);
+}
+const releases = tryRun("gh", ["release", "list", "--repo", slug, "--limit", "30", "--json", "tagName,isDraft"]);
 if (releases.ok) {
   const otherDrafts = JSON.parse(releases.out || "[]")
     .filter((release) => release.isDraft && release.tagName !== tag)
@@ -139,7 +148,5 @@ run("git", ["tag", "-a", tag, "-m", `codex-max ${tag}`]);
 step(`已打 tag ${tag} → ${run("git", ["rev-parse", "--short", "HEAD"])}`);
 execFileSync("git", ["push", "--atomic", "origin", "HEAD:refs/heads/main", `refs/tags/${tag}`], { cwd: root, stdio: "inherit" });
 
-const repo = tryRun("gh", ["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]);
-const slug = repo.ok ? repo.out : "wangbingnan136/codex-max";
 console.log(`\n✓ 已推送 ${tag}。CI 会建草稿 Release → 构建附件 → 附件齐了自动发布（约 10 分钟）：`);
 console.log(`  https://github.com/${slug}/actions/workflows/release-assets.yml`);

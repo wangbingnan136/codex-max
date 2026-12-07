@@ -169,12 +169,13 @@ notarize_dmg() {
 
   echo "==> 提交公证，等待 Apple 扫描结果…" >&2
   # --wait 会阻塞到 Apple 返回结果；失败时只给 submission id，日志要另外取。
-  # 输出必须先收进变量再 grep：直接管道给 grep -q 时，grep 一命中就退出，
-  # 上游 tee 收到 SIGPIPE，在 set -o pipefail 下会把整条管道判为失败。
   local output
-  output="$(xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1)" || true
+  if ! output="$(xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1)"; then
+    printf '%s\n' "$output" >&2
+    return 1
+  fi
   printf '%s\n' "$output" >&2
-  if ! printf '%s\n' "$output" | grep -q "status: Accepted"; then
+  if ! grep -qE '^[[:space:]]*status: Accepted[[:space:]]*$' <<<"$output"; then
     echo "error: 公证未通过。" >&2
     echo "       用 'xcrun notarytool log <submission-id> --keychain-profile $NOTARY_PROFILE' 看详情，" >&2
     echo "       最常见原因是签名漏了 --options runtime。" >&2

@@ -17,7 +17,6 @@ ${Using:StrFunc} UnStrStr
 Name "codex-max"
 OutFile "${ROOT}\dist\windows\codex-max-${VERSION}-windows-${ARCH}-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\codex-max"
-; 沿用旧安装目录登记，覆盖升级继续安装到原目录。
 InstallDirRegKey HKCU "Software\codex-max" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -50,7 +49,7 @@ VIFileVersion "${VI_VERSION}"
 !macro CODEX_PLUS_VERSION_KEYS LANG
   VIAddVersionKey /LANG=${LANG} "ProductName" "codex-max"
   VIAddVersionKey /LANG=${LANG} "FileDescription" "codex-max Setup"
-  VIAddVersionKey /LANG=${LANG} "CompanyName" "BigPizzaV3"
+  VIAddVersionKey /LANG=${LANG} "CompanyName" "wangbingnan136"
   VIAddVersionKey /LANG=${LANG} "LegalCopyright" "Copyright (c) BigPizzaV3"
   VIAddVersionKey /LANG=${LANG} "ProductVersion" "${VERSION}"
   VIAddVersionKey /LANG=${LANG} "FileVersion" "${VERSION}"
@@ -163,9 +162,6 @@ Section "Install"
   SetOutPath "$INSTDIR"
   ; 与 Rust 安装入口共用卸载登记，必须在本轮写登记之前判断是否覆盖升级。
   ReadRegStr $ExistingInstall HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\codex-max" "InstallLocation"
-  StrCmp $ExistingInstall "" 0 existing_install_checked
-  ReadRegStr $ExistingInstall HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\codex-max" "InstallLocation"
-  existing_install_checked:
 
   Push "codex-max.exe"
   Call WaitForProcessExit
@@ -245,15 +241,9 @@ Section "Install"
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKCU "Software\codex-max" "InstallDir" "$INSTDIR"
-  ; 卸载项键名统一到运行时的正式键 codex-max（issue #2339）。
-  ; 运行时 install/windows.rs 把 Uninstall\codex-max 当正式键、Uninstall\codex-max
-  ; 当 legacy；这里若继续写 codex-max，经安装器装过又被管理工具碰过的机器会留下两条
-  ; 卸载项，而运行时装过、之后走 NSIS 卸载的机器永远删不掉 codex-max 那条。
-  ; 写之前先清掉 legacy 键：存量用户靠这一步收尸，别删。
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\codex-max"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\codex-max" "DisplayName" "codex-max"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\codex-max" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\codex-max" "Publisher" "BigPizzaV3"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\codex-max" "Publisher" "wangbingnan136"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\codex-max" "DisplayIcon" "$INSTDIR\codex-max.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\codex-max" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\codex-max" "UninstallString" "$INSTDIR\uninstall.exe"
@@ -288,7 +278,6 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\codex-max\卸载 codex-max.lnk"
   Delete "$SMPROGRAMS\codex-max\codex-max 管理工具.lnk"
   Delete "$SMPROGRAMS\codex-max\codex-max 绠＄悊宸ュ叿.lnk"
-  Delete "$SMPROGRAMS\codex-max\卸载 codex-max.lnk"
   RMDir "$SMPROGRAMS\codex-max"
 
   Delete "$INSTDIR\codex-max.exe"
@@ -303,9 +292,6 @@ Section "Uninstall"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
 
-  ; 正式键 + legacy 键都删（issue #2339）：正式键是运行时写入的 codex-max，
-  ; legacy 是历史安装器和旧版运行时的 codex-max，存量机器上可能两条并存。
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\codex-max"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\codex-max"
   DeleteRegKey HKCU "Software\codex-max"
 

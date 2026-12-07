@@ -487,7 +487,7 @@ dependencies = [
 
 [[package]]
 name = "codex-max-core"
-version = "2.9.7"
+version = "0.0.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -530,7 +530,7 @@ dependencies = [
 
 [[package]]
 name = "codex-max-data"
-version = "2.9.7"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -552,7 +552,7 @@ dependencies = [
 
 [[package]]
 name = "codex-max-launcher"
-version = "2.9.7"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -567,7 +567,7 @@ dependencies = [
 
 [[package]]
 name = "codex-max-manager"
-version = "2.9.7"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

@@ -165,10 +165,14 @@ function codexPlusColorThemeVariables(theme, mode) {
     "--codeblock-background-color": code,
     "--app-shell-page-window-fill": p.sidebar,
     "--app-shell-sidebar-docked-background": p.sidebar,
+    "--app-shell-panel-background": p.panelBg || p.bg,
+    "--wallpaper-chrome-fill": p.chromeFill || p.sidebar,
+    "--wallpaper-sidebar-text": p.fg,
+    "--wallpaper-rail-icon-color": p.muted,
     "--app-color-background-surface": p.bg,
     "--app-color-background-surface-under": p.sidebar,
-    "--app-color-background-elevated-primary-opaque": p.card,
-    "--app-color-background-elevated-secondary-opaque": p.card,
+    "--app-color-background-elevated-primary-opaque": p.popover,
+    "--app-color-background-elevated-secondary-opaque": p.popover,
 
     // 文字
     "--color-token-foreground": p.fg,
@@ -191,6 +195,7 @@ function codexPlusColorThemeVariables(theme, mode) {
     // 边框与滚动条
     "--color-token-border": p.border,
     "--color-token-border-default": p.border,
+    "--color-token-border-subtle": p.border,
     "--color-token-border-heavy": p.border,
     "--color-token-border-light": p.border,
     "--color-token-input-border": p.border,
@@ -198,6 +203,7 @@ function codexPlusColorThemeVariables(theme, mode) {
     "--color-token-scrollbar-slider-hover-background": p.border,
     "--color-token-scrollbar-slider-active-background": p.border,
     "--color-border": p.border,
+    "--color-border-subtle": p.border,
     "--color-border-strong": p.border,
 
     // 强调色：焦点、链接、图标与选中态
@@ -234,6 +240,8 @@ function codexPlusColorThemeCss(theme) {
   return [
     rule(':root[data-theme="light"],:root:not([data-theme="dark"])', "light"),
     rule(':root[data-theme="dark"]', "dark"),
+    rule(':root [data-theme="light"]', "light"),
+    rule(':root [data-theme="dark"]', "dark"),
   ].join("\n");
 }
 
@@ -269,7 +277,11 @@ const codexPlusWallpaperFallback = {
 function codexPlusWallpaperPaletteRefs(mode) {
   const fallback = codexPlusWallpaperFallback[mode];
   const roles = ["bg", "sidebar", "card", "popover", "fg", "muted", "border", "accent", "accentText", "accentFg"];
-  return Object.fromEntries(roles.map((role) => [role, `var(--ct-wp-${mode}-${role}, ${fallback[role]})`]));
+  return {
+    ...Object.fromEntries(roles.map((role) => [role, `var(--ct-wp-${mode}-${role}, ${fallback[role]})`])),
+    chromeFill: "transparent",
+    panelBg: "transparent",
+  };
 }
 
 /** 壁纸主题的 CSS：复用同一套变量映射，只是所有颜色换成运行时的 var()。 */
@@ -283,5 +295,7 @@ function codexPlusWallpaperThemeCss() {
   return [
     rule(':root[data-theme="light"],:root:not([data-theme="dark"])', "light"),
     rule(':root[data-theme="dark"]', "dark"),
+    rule(':root [data-theme="light"]', "light"),
+    rule(':root [data-theme="dark"]', "dark"),
   ].join("\n");
 }

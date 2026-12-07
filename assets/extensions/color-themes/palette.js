@@ -186,7 +186,7 @@ function codexPlusDerivePalette(sample, mode, accentOverride) {
     border,
     accent,
     accentText,
-    accentFg: codexPlusBestForeground(rawAccent),
+    accentFg: codexPlusBestForeground(accent),
   };
 }
 
@@ -201,10 +201,10 @@ function codexPlusSurfaceVariables(palette, reveal) {
     return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${(start + (end - start) * t).toFixed(3)})`;
   };
   return {
-    bg: rgba(palette.bg, 0.96, 0.66),
-    sidebar: rgba(palette.sidebar, 0.95, 0.62),
-    card: rgba(palette.card, 0.98, 0.82),
-    popover: rgba(palette.popover, 0.99, 0.95),
+    bg: rgba(palette.bg, 0.9, 0.24),
+    sidebar: rgba(palette.sidebar, 0.9, 0.28),
+    card: rgba(palette.card, 0.96, 0.72),
+    popover: rgba(palette.popover, 0.99, 0.94),
     fg: palette.fg,
     muted: palette.muted,
     border: palette.border,
@@ -218,7 +218,7 @@ function codexPlusSurfaceVariables(palette, reveal) {
 function codexPlusWallpaperScrim(palette, reveal) {
   const t = codexPlusClamp(Number(reveal) || 0, 0, 100) / 100;
   const { r, g, b } = codexPlusHexToRgb(palette.bg);
-  return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${(0.05 + (1 - t) * 0.55).toFixed(3)})`;
+  return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${(0.04 + (1 - t) * 0.46).toFixed(3)})`;
 }
 
 /** 智能吸色的预设；auto 用图片自己的强调色，其余只替换强调色。 */

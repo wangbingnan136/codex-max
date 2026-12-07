@@ -258,12 +258,18 @@
    * 不能叫 applyCodexPlusTheme：那是 40 分片给各页面根节点写配色变量的函数，同一作用域里同名声明会把它覆盖掉。
    */
   function applyCodexPlusExtensionTheme() {
+    const syncOverlays = () => {
+      if (typeof applyCodexPlusTheme === "function") {
+        document.body?.querySelectorAll("[data-codex-plus-theme]").forEach((node) => applyCodexPlusTheme(node));
+      }
+    };
     const id = codexPlusCurrentThemeId();
     const theme = id ? codexPlusExtensionItems(codexPlusRegistry.themes).find((item) => item.themeId === id) : null;
     let style = document.getElementById("codex-plus-extension-theme");
     if (!theme) {
       style?.remove();
       document.documentElement.removeAttribute("data-codex-plus-theme");
+      syncOverlays();
       return;
     }
     if (!style) {
@@ -275,6 +281,7 @@
     const css = codexPlusThemeCss(theme);
     if (style.textContent !== css) style.textContent = css;
     document.documentElement.setAttribute("data-codex-plus-theme", id);
+    syncOverlays();
   }
 
   function codexPlusRegisterTheme(definition, options = {}) {

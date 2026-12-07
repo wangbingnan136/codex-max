@@ -158,3 +158,95 @@ test("显影度越高表面越透明，下拉菜单仍接近不透明，遮罩�
   assert.equal(clear.fg, palette.fg, "文字色保持不透明");
   assert.ok(alphaOf(scope.codexPlusWallpaperScrim(palette, 100)) < alphaOf(scope.codexPlusWallpaperScrim(palette, 0)));
 });
+
+test("覆盖 Codex 外框壁纸底色、侧栏文字与嵌套 data-theme 代码块变量", () => {
+  const aurora = scope.codexPlusColorThemes.aurora;
+  const auroraVars = scope.codexPlusColorThemeVariables(aurora, "light");
+  assert.equal(auroraVars["--wallpaper-chrome-fill"], aurora.light.sidebar);
+  assert.equal(auroraVars["--wallpaper-sidebar-text"], aurora.light.fg);
+  assert.equal(auroraVars["--color-border-subtle"], aurora.light.border);
+  assert.match(scope.codexPlusColorThemeCss(aurora), /^:root \[data-theme="light"\]\{/m);
+  assert.match(scope.codexPlusColorThemeCss(aurora), /^:root \[data-theme="dark"\]\{/m);
+
+  const wallpaperCss = scope.codexPlusWallpaperThemeCss();
+  assert.match(wallpaperCss, /--wallpaper-chrome-fill:transparent;/, "壁纸主题必须清空 body 外框底色，避免叠出 80% 灰白遮罩");
+  assert.match(wallpaperCss, /^:root \[data-theme="light"\]\{/m);
+  assert.match(wallpaperCss, /^:root \[data-theme="dark"\]\{/m);
+});
+
+test("浅底暗点缀色在深色模式提亮后，强调色上的文字仍满足 WCAG AA", () => {
+  for (const rawAccent of ["#000000", "#000080", "#200080", "#206000", "#006080"]) {
+    for (const base of ["#FFFFFF", "#808080", "#000000"]) {
+      for (const mode of ["light", "dark"] as const) {
+        const palette = scope.codexPlusDerivePalette({ base, accent: rawAccent }, mode, null);
+        assert.ok(
+          contrast(palette.accentFg, palette.accent) >= 4.5,
+          `${base}/${rawAccent}/${mode} 派生强调色 ${palette.accent} 配 ${palette.accentFg} 对比度不足`,
+        );
+      }
+    }
+  }
+});
+
+test("设置页开着时同步触发 renderSection 不踩 loadPromise 死区，无图片时禁用滑块", () => {
+  let renderedHtml = "";
+  let cleanup: unknown = null;
+  const fakeStyle = () => ({ id: "", textContent: "", setAttribute() {}, remove() {} });
+  const fakeDoc = {
+    documentElement: { getAttribute: () => "light", appendChild() {} },
+    head: { appendChild() {} },
+    body: { appendChild() {} },
+    getElementById: () => null,
+    createElement: () => fakeStyle(),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const container = {
+    isConnected: true,
+    innerHTML: "",
+    addEventListener() {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const fakeIdb = {
+    open: () => {
+      const req: Record<string, unknown> = {};
+      queueMicrotask(() => {
+        req.error = new Error("offline");
+        if (typeof req.onerror === "function") (req.onerror as () => void)();
+      });
+      return req;
+    },
+  };
+  class FakeMutationObserver {
+    observe() {}
+    disconnect() {}
+  }
+  const ctx = {
+    registerTheme() {},
+    registerSettingsSection(definition: { render: (arg: { container: typeof container }) => unknown }) {
+      // 模拟设置页已打开时宿主在 registerSettingsSection 内立刻同步挂载分区。
+      cleanup = definition.render({ container });
+      renderedHtml = container.innerHTML;
+    },
+    themes: { current: null, apply() {} },
+    effect() {},
+    listen() {},
+    on() {},
+    onScan() {},
+    fail() {},
+    toast() {},
+  };
+  new Function("codexPlus", "document", "window", "indexedDB", "MutationObserver", `${tools}\n${palettes}\n${main}`)(
+    { extension: (apply: (value: typeof ctx) => void) => apply(ctx) },
+    fakeDoc,
+    { innerWidth: 1440, innerHeight: 900, addEventListener() {}, removeEventListener() {} },
+    fakeIdb,
+    FakeMutationObserver,
+  );
+
+  assert.equal(typeof cleanup, "function", "renderSection 应正常返回卸载清理函数，不抛 ReferenceError");
+  assert.match(renderedHtml, /data-ctg-reveal[^>]*disabled/, "未上传图片时显影度滑块应禁用");
+  assert.match(renderedHtml, /data-ctg-blur[^>]*disabled/, "未上传图片时柔焦度滑块应禁用");
+});
+

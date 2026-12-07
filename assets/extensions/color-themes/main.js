@@ -43,6 +43,10 @@ codexPlus.extension((ctx) => {
     container: null,
     layer: null,
   };
+  let visualFrame = 0;
+  let saveTimer = 0;
+  let loadPromise = null;
+  let uploadSeq = 0;
 
   // ---------------------------------------------------------------- 主题注册
   for (const [key, theme] of Object.entries(codexPlusColorThemes)) {
@@ -129,12 +133,13 @@ codexPlus.extension((ctx) => {
   function ensureLayer() {
     if (state.layer && state.layer.isConnected) return state.layer;
     let layer = document.querySelector("[data-ctg-wallpaper]");
-    if (!layer) {
+    if (!layer || !layer.querySelector(".ctg-wallpaper-main")) {
+      if (layer) layer.remove();
       layer = document.createElement("div");
       layer.setAttribute("data-codex-plus-ext", "color-themes");
       layer.setAttribute("data-ctg-wallpaper", "");
       layer.className = "ctg-wallpaper";
-      layer.innerHTML = '<img alt="" draggable="false"><div class="ctg-wallpaper-scrim"></div>';
+      layer.innerHTML = '<img class="ctg-wallpaper-ambient" alt="" draggable="false"><img class="ctg-wallpaper-main" alt="" draggable="false"><div class="ctg-wallpaper-scrim"></div>';
       document.body.appendChild(layer);
     }
     state.layer = layer;
@@ -163,15 +168,55 @@ codexPlus.extension((ctx) => {
     const palettes = state.palettes;
     if (!palettes || !state.record || !state.record.dataUrl) return;
     const layer = ensureLayer();
-    const image = layer.querySelector("img");
-    if (image.getAttribute("src") !== state.record.dataUrl) image.src = state.record.dataUrl;
-    image.style.objectFit = resolveObjectFit();
+    const image = layer.querySelector(".ctg-wallpaper-main");
+    const ambient = layer.querySelector(".ctg-wallpaper-ambient");
+    if (image.__ctgSrc !== state.record.dataUrl) {
+      image.__ctgSrc = state.record.dataUrl;
+      image.src = state.record.dataUrl;
+    }
+    const fit = resolveObjectFit();
+    image.style.objectFit = fit;
     image.style.objectPosition = "center 50%";
     const blur = state.settings.blur;
-    image.style.filter = "saturate(1.03)";
-    // 柔焦只作用在这一层固定背景上，配合轻微放大盖住模糊后的边缘；界面表面不用 backdrop-filter。
-    layer.style.filter = blur > 0 ? `blur(${blur}px)` : "none";
-    layer.style.transform = blur > 0 ? "scale(1.04)" : "none";
+    const minEdge = Math.max(320, Math.min(window.innerWidth || 1280, window.innerHeight || 800));
+    if (ambient) {
+      if (fit === "contain") {
+        if (ambient.__ctgSrc !== state.record.dataUrl) {
+          ambient.__ctgSrc = state.record.dataUrl;
+          ambient.src = state.record.dataUrl;
+        }
+        const ambientBlur = Math.max(38, blur + 28);
+        const ambientScale = (1 + (ambientBlur * 3) / minEdge).toFixed(4);
+        ambient.style.display = "block";
+        ambient.style.filter = `saturate(1.08) blur(${ambientBlur}px)`;
+        ambient.style.transform = `scale(${ambientScale})`;
+      } else {
+        ambient.style.display = "none";
+      }
+    }
+    // 智能居中遇到竖图配宽屏（或横图配竖屏）时，用轻度边缘羽化把主图融进同图氛围底，避免在正文中间切出一条生硬竖线。
+    let mask = "none";
+    if (fit === "contain" && state.settings.fit === "auto") {
+      const portrait = state.record.height > state.record.width * 1.05;
+      if (portrait) {
+        const imgW = (window.innerHeight || 800) * (state.record.width / Math.max(1, state.record.height));
+        const pad = Math.max(0, ((window.innerWidth || 1280) - imgW) / 2);
+        const feather = Math.round(Math.min(96, imgW * 0.14));
+        const left0 = Math.round(pad);
+        const right1 = Math.round((window.innerWidth || 1280) - pad);
+        mask = `linear-gradient(90deg, transparent ${left0}px, #000 ${left0 + feather}px, #000 ${right1 - feather}px, transparent ${right1}px)`;
+      } else {
+        mask = "linear-gradient(180deg, transparent 4%, #000 14%, #000 86%, transparent 96%)";
+      }
+    }
+    image.style.webkitMaskImage = mask;
+    image.style.maskImage = mask;
+    // 柔焦加在图片自身并按模糊半径外扩出血边，外层固定铺满底色，避免窗口边缘卷入透明空气发虚。
+    const scale = blur > 0 && fit === "cover" ? (1 + (blur * 3) / minEdge).toFixed(4) : "1";
+    image.style.filter = blur > 0 ? `saturate(1.03) blur(${blur}px)` : "saturate(1.03)";
+    image.style.transform = scale === "1" ? "none" : `scale(${scale})`;
+    layer.style.filter = "none";
+    layer.style.transform = "none";
     const mode = currentMode();
     layer.style.background = palettes[mode].bg;
     const scrim = layer.querySelector(".ctg-wallpaper-scrim");
@@ -190,7 +235,6 @@ codexPlus.extension((ctx) => {
     updateLayer();
   }
 
-  let visualFrame = 0;
   function scheduleVisual() {
     if (typeof requestAnimationFrame !== "function") {
       refreshWallpaper();
@@ -203,7 +247,6 @@ codexPlus.extension((ctx) => {
     });
   }
 
-  let saveTimer = 0;
   function scheduleSave() {
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
@@ -265,7 +308,6 @@ codexPlus.extension((ctx) => {
     }
   }
 
-  let loadPromise = null;
   function ensureRecordLoaded() {
     if (state.loaded) return Promise.resolve(state.record);
     if (!loadPromise) {
@@ -295,7 +337,7 @@ codexPlus.extension((ctx) => {
     });
   }
 
-  function scaleToCanvas(image, maxEdge) {
+  function scaleToCanvas(image, maxEdge, fillWhite = false) {
     const scale = Math.min(1, maxEdge / Math.max(image.naturalWidth, image.naturalHeight));
     const width = Math.max(1, Math.round(image.naturalWidth * scale));
     const height = Math.max(1, Math.round(image.naturalHeight * scale));
@@ -303,8 +345,10 @@ codexPlus.extension((ctx) => {
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext("2d");
-    context.fillStyle = "#FFFFFF";
-    context.fillRect(0, 0, width, height);
+    if (fillWhite) {
+      context.fillStyle = "#FFFFFF";
+      context.fillRect(0, 0, width, height);
+    }
     context.drawImage(image, 0, 0, width, height);
     return { canvas, width, height };
   }
@@ -313,15 +357,21 @@ codexPlus.extension((ctx) => {
     const url = URL.createObjectURL(file);
     try {
       const image = await loadImageElement(url);
-      const main = scaleToCanvas(image, 2560);
-      const thumb = scaleToCanvas(image, 480);
-      const tiny = scaleToCanvas(image, 64);
+      const tiny = scaleToCanvas(image, 64, false);
       const data = tiny.canvas.getContext("2d").getImageData(0, 0, tiny.width, tiny.height).data;
       const pixels = [];
-      for (let index = 0; index + 3 < data.length; index += 4) pixels.push([data[index], data[index + 1], data[index + 2]]);
+      let hasAlpha = false;
+      for (let index = 0; index + 3 < data.length; index += 4) {
+        const alpha = data[index + 3];
+        if (alpha < 250) hasAlpha = true;
+        if (alpha >= 32) pixels.push([data[index], data[index + 1], data[index + 2]]);
+      }
+      const mime = hasAlpha ? "image/webp" : "image/jpeg";
+      const main = scaleToCanvas(image, 2560, !hasAlpha);
+      const thumb = scaleToCanvas(image, 480, !hasAlpha);
       return {
-        dataUrl: main.canvas.toDataURL("image/jpeg", 0.9),
-        thumb: thumb.canvas.toDataURL("image/jpeg", 0.8),
+        dataUrl: main.canvas.toDataURL(mime, 0.9),
+        thumb: thumb.canvas.toDataURL(mime, 0.8),
         name: file.name || "wallpaper",
         width: image.naturalWidth,
         height: image.naturalHeight,
@@ -337,21 +387,26 @@ codexPlus.extension((ctx) => {
       ctx.toast("请选择 PNG / JPG / WebP 图片", { type: "warn" });
       return;
     }
+    const seq = ++uploadSeq;
     try {
       const record = await buildRecord(file);
+      if (seq !== uploadSeq) return;
       await writeImageRecord(record);
+      if (seq !== uploadSeq) return;
       state.record = record;
       state.loaded = true;
       state.palettes = currentPalettes();
       selectTheme(WALLPAPER_THEME, true);
       ctx.toast("壁纸已应用", { type: "success" });
     } catch (error) {
+      if (seq !== uploadSeq) return;
       ctx.toast(`图片处理失败：${error.message}`, { type: "error" });
       ctx.fail(error);
     }
   }
 
   async function clearWallpaper() {
+    uploadSeq += 1;
     try {
       await deleteImageRecord();
     } catch (error) {
@@ -372,8 +427,8 @@ codexPlus.extension((ctx) => {
       return;
     }
     state.current = key || null;
-    if (ctx.themes) ctx.themes.apply(key || null);
     refreshWallpaper();
+    if (ctx.themes) ctx.themes.apply(key || null);
     if (redraw) draw();
     else markSelected();
   }
@@ -400,9 +455,12 @@ codexPlus.extension((ctx) => {
 
   function setSetting(key, value) {
     state.settings[key] = value;
+    state.palettes = currentPalettes();
     scheduleSave();
-    scheduleVisual();
-    if (state.current === WALLPAPER_THEME) refreshWallpaper();
+    if (state.current === WALLPAPER_THEME) {
+      refreshWallpaper();
+      if (key === "preset" && ctx.themes) ctx.themes.apply(WALLPAPER_THEME);
+    }
     draw();
   }
 
@@ -503,23 +561,47 @@ codexPlus.extension((ctx) => {
         </div>
         <div class="ctg-field">
           <span class="ctg-label">壁纸显影度</span>
-          <input type="range" min="0" max="100" step="1" value="${Math.round(state.settings.reveal)}" data-ctg-reveal aria-label="壁纸显影度">
+          <input type="range" min="0" max="100" step="1" value="${Math.round(state.settings.reveal)}" data-ctg-reveal aria-label="壁纸显影度" ${hasPhoto ? "" : "disabled"}>
           <span class="ctg-value" data-ctg-reveal-value>${Math.round(state.settings.reveal)}%</span>
         </div>
         <div class="ctg-field">
           <span class="ctg-label">背景柔焦度</span>
-          <input type="range" min="0" max="40" step="1" value="${Math.round(state.settings.blur)}" data-ctg-blur aria-label="背景柔焦度">
+          <input type="range" min="0" max="40" step="1" value="${Math.round(state.settings.blur)}" data-ctg-blur aria-label="背景柔焦度" ${hasPhoto ? "" : "disabled"}>
           <span class="ctg-value" data-ctg-blur-value>${Math.round(state.settings.blur)}px</span>
         </div>
       </div>
     </div>`;
 
+    syncPreviewCard();
+  }
+
+  /** 让设置页里的「我的壁纸」预览卡实时反映显影度、柔焦度与铺放方式，免得被设置页挡住主界面时只能盲调。 */
+  function syncPreviewCard() {
+    const container = state.container;
+    if (!container || !container.isConnected) return;
     const thumb = state.record && (state.record.thumb || state.record.dataUrl);
-    if (thumb) {
-      container.querySelectorAll("[data-ctg-photo]").forEach((node) => {
+    const fit = resolveObjectFit();
+    const blur = state.settings.blur;
+    const t = codexPlusClamp(Number(state.settings.reveal) || 0, 0, 100) / 100;
+    const winMix = `${Math.round(92 - t * 62)}%`;
+    const sideMix = `${Math.round(92 - t * 58)}%`;
+    container.querySelectorAll(".ctg-preview.is-wallpaper").forEach((preview) => {
+      preview.style.setProperty("--pv-win-mix", winMix);
+      preview.style.setProperty("--pv-side-mix", sideMix);
+    });
+    if (!thumb) return;
+    const previewBlur = blur > 0 ? (blur * 0.25).toFixed(2) : "0";
+    const previewScale = blur > 0 && fit === "cover" ? (1 + (blur * 0.75) / 118).toFixed(3) : "1";
+    container.querySelectorAll("[data-ctg-photo]").forEach((node) => {
+      if (node.__ctgThumb !== thumb) {
+        node.__ctgThumb = thumb;
         node.style.backgroundImage = `url(${JSON.stringify(thumb)})`;
-      });
-    }
+      }
+      node.style.backgroundSize = fit;
+      node.style.backgroundRepeat = "no-repeat";
+      node.style.filter = blur > 0 ? `saturate(1.05) blur(${previewBlur}px)` : "saturate(1.05)";
+      node.style.transform = previewScale === "1" ? "none" : `scale(${previewScale})`;
+    });
   }
 
   function renderSection(container) {
@@ -583,6 +665,7 @@ codexPlus.extension((ctx) => {
       state.settings.reveal = codexPlusClamp(Number(reveal.value), 0, 100);
       const label = state.container && state.container.querySelector("[data-ctg-reveal-value]");
       if (label) label.textContent = `${Math.round(state.settings.reveal)}%`;
+      syncPreviewCard();
       scheduleVisual();
       scheduleSave();
       return;
@@ -592,6 +675,7 @@ codexPlus.extension((ctx) => {
       state.settings.blur = codexPlusClamp(Number(blur.value), 0, 40);
       const label = state.container && state.container.querySelector("[data-ctg-blur-value]");
       if (label) label.textContent = `${Math.round(state.settings.blur)}px`;
+      syncPreviewCard();
       scheduleVisual();
       scheduleSave();
     }
@@ -674,16 +758,16 @@ codexPlus.extension((ctx) => {
 .ctg-card:hover{border-color:var(--codex-plus-focus);}
 .ctg-card.is-active{border-color:var(--codex-plus-focus);box-shadow:0 0 0 1px var(--codex-plus-focus);}
 .ctg-preview{position:relative;display:block;height:118px;padding:12px;box-sizing:border-box;background:var(--pv-bg);overflow:hidden;}
-.ctg-preview-photo{position:absolute;inset:0;background-size:cover;background-position:center;filter:saturate(1.05);}
-.ctg-preview.is-wallpaper .ctg-window{background:color-mix(in srgb,var(--pv-bg) 52%,transparent);}
+.ctg-preview-photo{position:absolute;inset:0;background-size:cover;background-position:center;background-repeat:no-repeat;filter:saturate(1.05);}
+.ctg-preview.is-wallpaper .ctg-window{background:color-mix(in srgb,var(--pv-bg) var(--pv-win-mix,52%),transparent);}
 .ctg-window{position:relative;display:flex;flex-direction:column;height:100%;border-radius:8px;overflow:hidden;background:color-mix(in srgb,var(--pv-bg) 82%,transparent);box-shadow:0 1px 0 rgba(0,0,0,.12);}
 .ctg-winbar{display:flex;gap:4px;padding:6px 8px;background:var(--pv-sidebar);}
-.ctg-preview.is-wallpaper .ctg-winbar{background:color-mix(in srgb,var(--pv-sidebar) 60%,transparent);}
+.ctg-preview.is-wallpaper .ctg-winbar{background:color-mix(in srgb,var(--pv-sidebar) var(--pv-side-mix,60%),transparent);}
 .ctg-winbar i{width:5px;height:5px;border-radius:50%;background:var(--pv-muted);opacity:.7;}
 .ctg-winbar i:first-child{background:var(--pv-accent);}
 .ctg-winbody{display:flex;flex:1;min-height:0;}
 .ctg-side{display:flex;flex-direction:column;gap:5px;width:34%;padding:7px 6px;background:var(--pv-sidebar);}
-.ctg-preview.is-wallpaper .ctg-side{background:color-mix(in srgb,var(--pv-sidebar) 52%,transparent);}
+.ctg-preview.is-wallpaper .ctg-side{background:color-mix(in srgb,var(--pv-sidebar) var(--pv-side-mix,52%),transparent);}
 .ctg-side-line{display:block;height:4px;border-radius:2px;background:var(--pv-muted);opacity:.5;}
 .ctg-side-line.is-short{width:60%;}
 .ctg-chat{display:flex;flex-direction:column;gap:5px;flex:1;padding:8px;}
@@ -718,10 +802,13 @@ codexPlus.extension((ctx) => {
 .ctg-pill.is-active{border-color:var(--codex-plus-focus);box-shadow:inset 0 0 0 1px var(--codex-plus-focus);}
 .ctg-pill[disabled]{opacity:.5;cursor:not-allowed;}
 .ctg-field input[type=range]{flex:1;min-width:120px;accent-color:var(--codex-plus-focus);}
+.ctg-field input[type=range][disabled]{opacity:.5;cursor:not-allowed;}
 .ctg-value{width:44px;flex:none;text-align:right;font-size:12px;color:var(--codex-plus-text-secondary);font-variant-numeric:tabular-nums;}
 .ctg-wallpaper{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;}
 .ctg-wallpaper>img{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover;object-position:center 50%;}
+.ctg-wallpaper>.ctg-wallpaper-ambient{display:none;opacity:.88;}
 .ctg-wallpaper-scrim{position:absolute;inset:0;pointer-events:none;}
+:root[data-codex-plus-theme="color-theme-wallpaper"] [data-app-shell-frame]:has([data-app-shell-surface-backing]) :is([data-app-shell-main-surface],[data-new-tab-scroll-root]){background-color:transparent;}
 @media (max-width:520px){.ctg-grid{grid-template-columns:1fr;}}
 `;
   }

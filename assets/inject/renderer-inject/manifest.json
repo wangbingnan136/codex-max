@@ -28,7 +28,7 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页与用户脚本状态",
-      "lines": 2136
+      "lines": 2149
     },
     {
       "name": "46-service-settings.js",
@@ -148,7 +148,7 @@
     {
       "name": "92-extension-extras.js",
       "description": "拓展输入触发、快捷键、主题、向用户提问与拓展变更事件",
-      "lines": 408
+      "lines": 415
     },
     {
       "name": "92-extension-views.js",

@@ -3926,38 +3926,51 @@
     const read = (names, fallback) => {
       for (const name of names) {
         const value = host.getPropertyValue(name).trim();
-        if (value) return value;
+        if (value && value !== "transparent" && value !== "rgba(0, 0, 0, 0)") return value;
       }
       return fallback;
     };
+    // 全屏覆盖页与弹窗直接叠在聊天正文上：壁纸主题把宿主表面令牌改成半透明 rgba 后，这里必须叠回不透明底，免得底下聊天字透上来重影。
+    const readSolid = (names, fallback) => {
+      const value = read(names, "");
+      if (!value) return fallback;
+      const match = value.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+%?))?\s*\)$/i);
+      if (!match || match[4] === undefined) return value;
+      const alpha = match[4].endsWith("%") ? parseFloat(match[4]) / 100 : parseFloat(match[4]);
+      if (!(alpha < 1)) return value;
+      if (alpha <= 0) return fallback;
+      const base = light ? 255 : 20;
+      const mix = (channel) => Math.round(parseFloat(channel) * alpha + base * (1 - alpha));
+      return `rgb(${mix(match[1])}, ${mix(match[2])}, ${mix(match[3])})`;
+    };
     const variables = {
-      "--codex-plus-bg-primary": read(
+      "--codex-plus-bg-primary": readSolid(
         ["--color-token-bg-primary", "--token-bg-primary", "--app-color-background-surface"],
         light ? "#ffffff" : "#141414",
       ),
-      "--codex-plus-bg-secondary": read(
+      "--codex-plus-bg-secondary": readSolid(
         ["--color-token-bg-secondary", "--token-bg-secondary", "--color-surface-secondary"],
         light ? "#f7f7f7" : "#2f2f2f",
       ),
-      "--codex-plus-bg-elevated": read(
+      "--codex-plus-bg-elevated": readSolid(
         ["--color-token-dropdown-background", "--color-surface-elevated-secondary", "--color-token-bg-elevated-secondary"],
         light ? "#ffffff" : "#2f2f2f",
       ),
       // 设置页使用独立 surface，正文背景令牌在部分版本中比原生设置页更深。
-      "--codex-plus-settings-page-bg": read(
+      "--codex-plus-settings-page-bg": readSolid(
         ["--color-background-surface", "--app-color-background-surface"],
         light ? "#ffffff" : "#181818",
       ),
-      "--codex-plus-nav-bg": read(
-        ["--color-token-sidebar-background", "--color-background-sidebar"],
+      "--codex-plus-nav-bg": readSolid(
+        ["--color-token-side-bar-background", "--color-token-sidebar-background", "--color-background-sidebar"],
         light ? "#f7f7f7" : "#1e1e1e",
       ),
       "--codex-plus-nav-selected-bg": read(
         ["--color-token-interactive-bg-secondary-selected", "--color-background-primary-soft-active"],
         light ? "#e9e9e9" : "#2f2f2f",
       ),
-      "--codex-plus-settings-card-bg": read(
-        ["--color-background-surface-secondary", "--color-background-surface-raised"],
+      "--codex-plus-settings-card-bg": readSolid(
+        ["--color-background-surface-secondary", "--color-background-surface-raised", "--color-surface-elevated"],
         light ? "#f7f7f7" : "#232323",
       ),
       // 开关先取原生 Switch 自己的 --switch-* 变量（和 10-style.js 里的定义同一条链）。
@@ -18695,12 +18708,18 @@
    * 不能叫 applyCodexPlusTheme：那是 40 分片给各页面根节点写配色变量的函数，同一作用域里同名声明会把它覆盖掉。
    */
   function applyCodexPlusExtensionTheme() {
+    const syncOverlays = () => {
+      if (typeof applyCodexPlusTheme === "function") {
+        document.body?.querySelectorAll("[data-codex-plus-theme]").forEach((node) => applyCodexPlusTheme(node));
+      }
+    };
     const id = codexPlusCurrentThemeId();
     const theme = id ? codexPlusExtensionItems(codexPlusRegistry.themes).find((item) => item.themeId === id) : null;
     let style = document.getElementById("codex-plus-extension-theme");
     if (!theme) {
       style?.remove();
       document.documentElement.removeAttribute("data-codex-plus-theme");
+      syncOverlays();
       return;
     }
     if (!style) {
@@ -18712,6 +18731,7 @@
     const css = codexPlusThemeCss(theme);
     if (style.textContent !== css) style.textContent = css;
     document.documentElement.setAttribute("data-codex-plus-theme", id);
+    syncOverlays();
   }
 
   function codexPlusRegisterTheme(definition, options = {}) {

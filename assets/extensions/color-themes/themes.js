@@ -236,3 +236,52 @@ function codexPlusColorThemeCss(theme) {
     rule(':root[data-theme="dark"]', "dark"),
   ].join("\n");
 }
+
+// 壁纸主题：表面色随显影度变化，真实值由 main.js 取色后写到 --ct-wp-<模式>-<角色> 上。
+// 这里的兜底值只在图片还没读出来时顶一下，避免变量落空。
+const codexPlusWallpaperFallback = {
+  light: {
+    bg: "#F5F5F4",
+    sidebar: "#ECECEA",
+    card: "#FFFFFF",
+    popover: "#FFFFFF",
+    fg: "#1A1A19",
+    muted: "#5C5B58",
+    border: "#D9D8D4",
+    accent: "#0F766E",
+    accentText: "#0F766E",
+    accentFg: "#FFFFFF",
+  },
+  dark: {
+    bg: "#121417",
+    sidebar: "#0C0E11",
+    card: "#1A1D21",
+    popover: "#202429",
+    fg: "#ECECEC",
+    muted: "#A3A7AC",
+    border: "#2E3238",
+    accent: "#5EEAD4",
+    accentText: "#5EEAD4",
+    accentFg: "#041311",
+  },
+};
+
+function codexPlusWallpaperPaletteRefs(mode) {
+  const fallback = codexPlusWallpaperFallback[mode];
+  const roles = ["bg", "sidebar", "card", "popover", "fg", "muted", "border", "accent", "accentText", "accentFg"];
+  return Object.fromEntries(roles.map((role) => [role, `var(--ct-wp-${mode}-${role}, ${fallback[role]})`]));
+}
+
+/** 壁纸主题的 CSS：复用同一套变量映射，只是所有颜色换成运行时的 var()。 */
+function codexPlusWallpaperThemeCss() {
+  const rule = (selector, mode) => {
+    const body = Object.entries(codexPlusColorThemeVariables({ [mode]: codexPlusWallpaperPaletteRefs(mode) }, mode))
+      .map(([name, value]) => `${name}:${value};`)
+      .join("");
+    return `${selector}{${body}}`;
+  };
+  return [
+    rule(':root[data-theme="light"],:root:not([data-theme="dark"])', "light"),
+    rule(':root[data-theme="dark"]', "dark"),
+  ].join("\n");
+}

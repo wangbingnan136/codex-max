@@ -9,9 +9,11 @@ use std::sync::{
 };
 
 const MAX_RETAINED_BYTES: usize = 64 * 1024 * 1024;
+const MAX_TOKEN_PROJECTION_BYTES: usize = 512 * 1024 * 1024;
 // 普通工具元数据的容量独立于 Token 和旧的 Skill/MCP 证据索引。
 const MAX_EXECUTION_BYTES: usize = 128 * 1024 * 1024;
 const MAX_ROUND_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_TOKEN_ONLY_ROUND_BYTES: u64 = 64 * 1024 * 1024;
 // 涵盖两个 Home 各两种读取器的活动行，并为一次缓冲扩容留余量。
 const MAX_PENDING_BYTES: usize = 5 * super::MAX_LINE;
 static PENDING_BYTES: AtomicUsize = AtomicUsize::new(0);
@@ -159,6 +161,17 @@ impl Budget {
     }
 
     pub(super) fn token_only(mut self) -> Self {
+        self.read_left = MAX_TOKEN_ONLY_ROUND_BYTES;
+        self.source_left = MAX_TOKEN_ONLY_ROUND_BYTES;
+        self.event_limit = super::MAX_TOKEN_SNAPSHOT_EVENTS;
+        self.activity_limit = 0;
+        self.execution_limit = 0;
+        self
+    }
+
+    pub(super) fn token_projection(mut self) -> Self {
+        self.memory_limit = MAX_TOKEN_PROJECTION_BYTES;
+        self.event_limit = super::MAX_TOKEN_SNAPSHOT_EVENTS;
         self.activity_limit = 0;
         self.execution_limit = 0;
         self
@@ -726,7 +739,7 @@ impl ReadCursor {
         };
         let input: Box<dyn BufRead + Send> = if compressed {
             let mut decoder = zstd::stream::read::Decoder::new(source)?;
-            decoder.window_log_max(21)?;
+            decoder.window_log_max(25)?;
             Box::new(BufReader::with_capacity(128 * 1024, decoder))
         } else {
             Box::new(BufReader::with_capacity(128 * 1024, source))

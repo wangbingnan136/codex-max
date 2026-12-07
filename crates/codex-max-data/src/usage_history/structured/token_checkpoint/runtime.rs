@@ -115,7 +115,7 @@ impl Runtime {
         }
 
         let mut scan_budget = Budget::new(std::iter::empty()).token_only();
-        let mut projection_budget = Budget::new(std::iter::empty());
+        let mut projection_budget = Budget::new(std::iter::empty()).token_projection();
         let mut previous = std::mem::take(files);
         let mut incomplete_sessions = HashSet::new();
         for path in paths {

@@ -6,7 +6,7 @@ import vm from "node:vm";
 
 const folder = path.resolve(import.meta.dirname, "../../../assets/inject/renderer-inject");
 const source = ["49-usage-dashboard.js", "49-plugin-panel.js"].map(name => readFileSync(path.join(folder, name), "utf8")).join("\n");
-const api = vm.runInNewContext(`${source}\n({summary:codexMaxUsageSummary, plugins:codexMaxInstalledPlugins, requests:codexMaxUsageRequests, pluginIcon:codexMaxPluginIconHtml})`);
+const api = vm.runInNewContext(`${source}\n({summary:codexMaxUsageSummary, defaultRate:codexMaxDefaultModelRate, plugins:codexMaxInstalledPlugins, requests:codexMaxUsageRequests, pluginIcon:codexMaxPluginIconHtml})`);
 const usage = (inputTokens: number, cachedInputTokens: number, outputTokens: number, cachedKnown = true) => ({ inputTokens, cachedInputTokens, outputTokens, cachedKnown });
 const row = (provider: string, model: string, tokens = usage(1000, 600, 200)) => ({ provider, model, recordCount: 1, usage: tokens });
 
@@ -34,6 +34,81 @@ test("pricing is scoped to provider/model, unknown rates and cache remain unpric
   assert.equal(result.cacheKnown, false);
   assert.equal(api.summary(days,"","",{[a]:{input:0,cached:0,output:0}}).pricedTokens,1200);
   for (const cached of [null, "", -1, Infinity]) assert.equal(api.summary(days,"","",{[a]:{input:10,cached,output:20}}).pricedTokens,0);
+});
+
+test("official default model rates match across channel prefixes and stay overridable by user edits or blanking", () => {
+  const rate = (m: string) => ({ ...api.defaultRate(m) });
+  assert.deepEqual(rate("openai/gpt-6.2-sol"), { input: 2, cached: 0.1, output: 10 });
+  assert.deepEqual(rate("sub2api-dreamking-eu/gpt-6-astra"), { input: 10, cached: 1, output: 50 });
+  assert.deepEqual(rate("openai/gpt-6.2-astra"), { input: 8, cached: 0.4, output: 40 });
+  assert.deepEqual(rate("workbuddys/cn:deepseek-v4.1-flash"), { input: 0.3, cached: 0.006, output: 1.2 });
+  assert.deepEqual(rate("hub-loomy/deepseek-v4.1-flash-1017"), { input: 0.3, cached: 0.006, output: 1.2 });
+  assert.deepEqual(rate("workbuddys/cn:kimi-k3.1-pro"), { input: 3, cached: 0.3, output: 15 });
+  assert.deepEqual(rate("hub-linuxdo/gemini-4-argon"), { input: 4, cached: 0.2, output: 20 });
+  assert.deepEqual(rate("agy-cli/gemini-4-carbon"), { input: 4, cached: 0.2, output: 20 });
+  assert.deepEqual(rate("hub-linuxdo/31433/claude-opus-5.5"), { input: 4, cached: 0.2, output: 20 });
+  assert.deepEqual(rate("kiro-rs/claude-opus-4-8"), { input: 5, cached: 0.5, output: 25 });
+  assert.deepEqual(rate("km/k3"), { input: 3, cached: 0.3, output: 15 });
+  assert.deepEqual(rate("zcode/glm-5.3-flashx"), { input: 0.15, cached: 0.03, output: 0.5 });
+  assert.deepEqual(rate("claudecode/claude-fable-5-2"), { input: 8, cached: 0.2, output: 40 });
+
+  const key = JSON.stringify(["magpie", "openai/gpt-6.2-sol"]);
+  const days = [{ date: "2026-12-07", breakdowns: [row("magpie", "openai/gpt-6.2-sol", usage(1_000_000, 500_000, 100_000))] }];
+  const byDefault = api.summary(days, "", "", {});
+  assert.equal(byDefault.pricedTokens, 1_100_000);
+  assert.ok(Math.abs(byDefault.estimatedCost - (0.5 * 2 + 0.5 * 0.1 + 0.1 * 10)) < 1e-12);
+
+  const overridden = api.summary(days, "", "", { [key]: { input: 1, cached: 0.05, output: 5 } });
+  assert.ok(Math.abs(overridden.estimatedCost - (0.5 * 1 + 0.5 * 0.05 + 0.1 * 5)) < 1e-12);
+
+  const blanked = api.summary(days, "", "", { [key]: { input: null, cached: null, output: null } });
+  assert.equal(blanked.pricedTokens, 0);
+  assert.equal(blanked.estimatedCost, 0);
+});
+
+test("rates drawer pre-fills official defaults, omits top-right close button, and closes on backdrop click", async () => {
+  let drawerHtml = "";
+  let maskClick = null as ((ev: any) => void) | null;
+  let openRatesClick = null as (() => void) | null;
+  const maskEl: any = { addEventListener: (_e: string, fn: (ev: any) => void) => { maskClick = fn; } };
+  const drawerHost: any = {
+    get innerHTML() { return drawerHtml; },
+    set innerHTML(v: string) { drawerHtml = v; },
+    querySelectorAll: (sel: string) => sel === "[data-close-drawer]" && drawerHtml ? [maskEl] : [],
+    querySelector: () => null,
+  };
+  const makeStub = (): any => ({ value: "week", style: {}, querySelector: () => makeStub(), querySelectorAll: () => [], addEventListener() {}, appendChild() {}, remove() {} });
+  const root: any = {
+    innerHTML: "",
+    querySelector: (sel: string) => {
+      if (sel === "[data-drawer]") return drawerHost;
+      if (sel === "[data-open-rates]") return { addEventListener: (_e: string, fn: () => void) => { openRatesClick = fn; } };
+      return makeStub();
+    },
+    querySelectorAll: () => [],
+    remove() {},
+  };
+  const context = vm.createContext({
+    document: { createElement: () => root },
+    codexMaxUi: { style() {}, text: (zh: string) => zh, escape: String, number: String, native: async () => ({}) },
+    setTimeout: () => 1,
+    clearTimeout() {},
+  });
+  vm.runInContext(source, context);
+  const dispose = context.codexMaxRenderUsage({ appendChild() {} }, {
+    storage: { get: () => ({}), set() {} },
+    call: async (route: string) => route === "/usage/history"
+      ? { status: "ok", complete: true, days: [{ date: "2026-12-07", breakdowns: [row("magpie", "openai/gpt-6.2-sol")] }], scan: { processing: false, indexedFiles: 1, discoveredFiles: 1, pendingFiles: 0 } }
+      : { entries: [] },
+  });
+  await new Promise((r) => setImmediate(r));
+  openRatesClick!();
+  assert.ok(drawerHtml.includes('value="2"') && drawerHtml.includes('value="0.1"') && drawerHtml.includes('value="10"'), "抽屉应默认填入官方单价");
+  assert.ok(!drawerHtml.includes("cmu-btn-ghost\" data-close-drawer"), "抽屉右上角不应再显示关闭按钮");
+  const target = drawerHost.querySelectorAll("[data-close-drawer]")[0];
+  maskClick!({ target });
+  assert.equal(drawerHtml, "", "点击遮罩空白处应关闭抽屉");
+  dispose();
 });
 
 test("installed plugins include disabled and custom sources, dedupe IDs, exclude catalog-only entries", () => {
@@ -260,7 +335,7 @@ test("plugin panel appends a native-cloned card beside 文件/终端/变更 with
     return () => {};
   };
 
-  let disposeEffect: (() => void) | null = null;
+  let disposeEffect = null as (() => void) | null;
   context.codexMaxPluginsExtension({
     registerSidePanel() { sidePanelCalls += 1; return () => {}; },
     listen(_target: any, ev: string, fn: (e: any) => void) { if (ev === "click") docClicks.push(fn); },

@@ -26,6 +26,7 @@ mod tool_receipts;
 const RETENTION_DAYS: i64 = 365;
 const MAX_ACTIVITY: usize = 12_000;
 const MAX_EVENTS: usize = 100_000;
+const MAX_TOKEN_SNAPSHOT_EVENTS: usize = 600_000;
 const MAX_FILES: usize = 4096;
 // 单行保护与文件大小无关；所有文件均可增量读取。巨大正文不传入渲染进程。
 const MAX_LINE: usize = 16 * 1024 * 1024;
@@ -2594,12 +2595,14 @@ fn cached_snapshot(
                 let snapshot =
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| index.update(&home)));
                 if let Ok(mut state) = shared.lock() {
+                    let mut has_more = false;
                     if let Ok(snapshot) = snapshot {
+                        has_more = snapshot.bytes_read > 0 && snapshot.indexed < snapshot.files;
                         state.snapshot = Arc::new(snapshot);
                     }
                     state.index = Some(index);
                     state.active = false;
-                    state.refreshed = Some(Instant::now());
+                    state.refreshed = (!has_more).then(Instant::now);
                 }
             }) {
             Ok(worker) => state.worker = Some(worker),
@@ -2684,7 +2687,8 @@ fn discover(home: &Path, cold_start: bool, errors: &mut usize) -> Vec<PathBuf> {
                         } else {
                             None
                         };
-                        files.push((std::cmp::Reverse(modified), path));
+                        let reverse_name = path.file_name().map(std::ffi::OsStr::to_os_string);
+                        files.push((std::cmp::Reverse(modified), std::cmp::Reverse(reverse_name), path));
                     }
                     _ => *errors += 1,
                 }
@@ -2692,7 +2696,7 @@ fn discover(home: &Path, cold_start: bool, errors: &mut usize) -> Vec<PathBuf> {
         }
     }
     files.sort_unstable();
-    files.into_iter().map(|(_, path)| path).collect()
+    files.into_iter().map(|(_, _, path)| path).collect()
 }
 
 impl Index {
@@ -3177,7 +3181,12 @@ impl Index {
                     }
                     continue;
                 }
-                if snapshot.events.len() == MAX_EVENTS {
+                let max_events = if snapshot.token_reader {
+                    MAX_TOKEN_SNAPSHOT_EVENTS
+                } else {
+                    MAX_EVENTS
+                };
+                if snapshot.events.len() == max_events {
                     snapshot.issues += 1;
                     break;
                 }
@@ -3809,6 +3818,15 @@ impl FileState {
         cutoff: NaiveDate,
         budget: &mut index_budget::Budget,
     ) -> io::Result<bool> {
+        if self.stamp.is_none() && self.reader.is_none() && !budget.can_open(self) {
+            if !fs::symlink_metadata(path)?.is_file() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "rollout path changed",
+                ));
+            }
+            return Ok(false);
+        }
         let before = fs::symlink_metadata(path)?;
         if !before.is_file() {
             return Err(io::Error::new(

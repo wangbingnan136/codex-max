@@ -1,3 +1,88 @@
+  const CODEX_MAX_DEFAULT_RATES = [
+    [/\bgpt-6\.2-astra\b/, 8, 0.4, 40],
+    [/\bgpt-6(?:\.[01])?-astra\b/, 10, 1, 50],
+    [/\bgpt-6(?:\.\d+)?-sol\b/, 2, 0.1, 10],
+    [/\bgpt-6(?:\.\d+)?-terra\b/, 1, 0.05, 5],
+    [/\bgpt-6(?:\.\d+)?-luna\b/, 0.1, 0.01, 0.5],
+    [/\bgpt-5\.6-sol\b/, 5, 0.5, 30],
+    [/\bgpt-5\.6-terra\b/, 2, 0.2, 12],
+    [/\bgpt-5\.6-luna\b/, 0.2, 0.02, 1.2],
+    [/\bgpt-5(?:\.\d+)?(?:-[a-z]+)*-mini\b/, 0.25, 0.025, 2],
+    [/\bgpt-5(?:\.\d+)?(?:-[a-z]+)*-nano\b/, 0.05, 0.005, 0.4],
+    [/\bgpt-5\.5(?=$|-[a-z])/, 5, 0.5, 30],
+    [/\bgpt-5\.4(?=$|-[a-z])/, 2.5, 0.25, 15],
+    [/\bgpt-5\.[23](?=$|-[a-z])/, 1.75, 0.175, 14],
+    [/\bgpt-5(?:\.[01])?(?=$|-[a-z])/, 1.25, 0.125, 10],
+    [/\bgpt-4\.1-mini\b/, 0.4, 0.1, 1.6],
+    [/\bgpt-4\.1-nano\b/, 0.1, 0.025, 0.4],
+    [/\bgpt-4\.1(?=$|-[a-z])/, 2, 0.5, 8],
+    [/\bgpt-4o-mini\b/, 0.15, 0.075, 0.6],
+    [/\bgpt-4o(?=$|-[a-z])/, 2.5, 1.25, 10],
+    [/\bcodex-mini\b/, 1.5, 0.375, 6],
+    [/\bo4-mini\b/, 1.1, 0.275, 4.4],
+    [/\bo3-mini\b/, 1.1, 0.55, 4.4],
+    [/\bo3-pro\b/, 20, 5, 80],
+    [/\bo3(?=$|-[a-z])/, 2, 0.5, 8],
+    [/\bo1-mini\b/, 1.1, 0.55, 4.4],
+    [/\bo1(?=$|-[a-z])/, 15, 7.5, 60],
+    [/\bclaude-fable-5(?=$|\.\d|-[a-z])/, 8, 0.2, 40],
+    [/\bclaude-(?:opus-5(?=$|\.\d|-[a-z])|5(?:\.\d+)?-opus\b)/, 4, 0.2, 20],
+    [/\bclaude-(?:sonnet-5(?=$|\.\d|-[a-z])|5(?:\.\d+)?-sonnet\b)/, 2, 0.1, 10],
+    [/\bclaude-(?:haiku-5(?=$|\.\d|-[a-z])|5(?:\.\d+)?-haiku\b)/, 0.1, 0.01, 0.5],
+    [/\bclaude-(?:opus-4\.[5-9](?=$|-[a-z])|4\.[5-9]-opus\b)/, 5, 0.5, 25],
+    [/\bclaude-(?:opus-4(?:\.[01])?(?=$|-[a-z])|4(?:\.[01])?-opus\b)/, 15, 1.5, 75],
+    [/\bclaude-(?:sonnet-4(?=$|\.\d|-[a-z])|4(?:\.\d+)?-sonnet\b|3\.[57]-sonnet\b|sonnet-3\.[57](?=$|-[a-z]))/, 3, 0.3, 15],
+    [/\bclaude-(?:haiku-4(?=$|\.\d|-[a-z])|4(?:\.\d+)?-haiku\b)/, 1, 0.1, 5],
+    [/\bclaude-(?:3\.5-haiku\b|haiku-3\.5(?=$|-[a-z]))/, 0.8, 0.08, 4],
+    [/\bgemini-4(?:\.\d+)?-(?:carbon|argon)\b/, 4, 0.2, 20],
+    [/\bgemini-4(?:\.\d+)?-neon\b/, 3, 0.15, 15],
+    [/\bgemini-4(?:\.\d+)?-hydrogen\b/, 1.5, 0.075, 7.5],
+    [/\bgemini-3\.8-flash\b/, 0.75, 0.075, 3.75],
+    [/\bgemini-3(?:\.\d+)?-pro\b/, 2, 0.2, 12],
+    [/\bgemini-3(?:\.\d+)?-flash-lite\b/, 0.1, 0.01, 0.4],
+    [/\bgemini-3(?:\.\d+)?-flash\b/, 0.5, 0.05, 3],
+    [/\bgemini-2\.5-pro\b/, 1.25, 0.125, 10],
+    [/\bgemini-2\.5-flash-lite\b/, 0.1, 0.01, 0.4],
+    [/\bgemini-2\.5-flash\b/, 0.3, 0.03, 2.5],
+    [/\bdeepseek-(?:v4(?:\.\d+)?-)?flash\b/, 0.3, 0.006, 1.2],
+    [/\bdeepseek-v4(?=$|\.\d|-[a-z])/, 1.32, 0.044, 3.96],
+    [/\bdeepseek-(?:r1|reasoner)\b/, 0.55, 0.14, 2.19],
+    [/\bdeepseek-(?:v3(?=$|\.\d|-[a-z])|chat\b)/, 0.28, 0.028, 0.42],
+    [/^(?:kimi-)?k3(?=$|\.\d|-[a-z0-9])|\bkimi-(?:k3(?=$|\.\d|-[a-z0-9])|for-coding\b)/, 3, 0.3, 15],
+    [/^(?:kimi-)?k2(?=$|\.\d|-[a-z0-9])|\bkimi-k2(?=$|\.\d|-[a-z0-9])/, 0.95, 0.15, 4],
+    [/\bglm-[45](?:\.\d+)?-flashx?\b/, 0.15, 0.03, 0.5],
+    [/\bglm-5(?=$|\.\d|-[a-z])/, 1.4, 0.26, 4.4],
+    [/\bglm-4(?=$|\.\d|-[a-z])/, 0.6, 0.11, 2.2],
+    [/\bminimax-m4(?=$|\.\d|-[a-z])/, 0.8, 0.05, 3.1],
+    [/\bminimax-m2(?=$|\.\d|-[a-z])/, 0.3, 0.03, 1.2],
+    [/\bqwen-?3(?:\.\d+)?-flash\b/, 0.15, 0.018, 0.47],
+    [/\bqwen-?3(?:\.\d+)?-max\b/, 2, 0.4, 6],
+    [/\bqwen-?3(?:\.\d+)?-(?:plus|coder)\b/, 0.4, 0.08, 1.2],
+    [/\bstep-5(?=$|\.\d|-[a-z])/, 1, 0.1, 2.7],
+    [/\bhy4-?flash\b/, 0.07, 0.003, 0.281],
+    [/\bgrok-code-fast\b/, 0.2, 0.02, 1.5],
+    [/\bgrok-4\.[5-9](?=$|-[a-z])/, 2, 0.5, 6],
+    [/\bgrok-4(?:\.0)?(?=$|-[a-z])/, 3, 0.75, 15],
+    [/\bgrok-3-mini\b/, 0.3, 0.075, 0.5],
+    [/\bgrok-3(?=$|-[a-z])/, 3, 0.75, 15],
+  ];
+
+  function codexMaxDefaultModelRate(model) {
+    let id = String(model || "").trim().toLowerCase().split("/").pop() || "";
+    if (!id) return null;
+    id = id.replace(/^[a-z]{2,4}:/, "").replace(/^(?:us|eu|ap|global)\./, "").replace(/^(?:anthropic|openai|google|deepseek|meta|qwen|zhipu)\./, "");
+    id = id.replace(/:[a-z0-9._-]+$/, "").replace(/_/g, "-").replace(/-(?:20\d{6}|\d{4})(?:-v\d+)?$/, "").replace(/(\d)-(\d)(?=$|-[a-z])/g, "$1.$2");
+    for (const [re, input, cached, output] of CODEX_MAX_DEFAULT_RATES) {
+      if (re.test(id)) return { input, cached, output };
+    }
+    return null;
+  }
+
+  function codexMaxResolveModelRate(prices, key, model) {
+    if (prices && Object.prototype.hasOwnProperty.call(prices, key)) return prices[key];
+    return codexMaxDefaultModelRate(model);
+  }
+
   function codexMaxUsageSummary(days, provider = "", model = "", prices = {}) {
     const total = { input: 0, output: 0, cached: 0, cacheKnown: true, records: 0, estimatedCost: 0, pricedTokens: 0, models: [], days: [] };
     const models = new Map();
@@ -15,7 +100,7 @@
         const key = JSON.stringify([row.provider || "", row.model || ""]);
         const entry = models.get(key) || { key, provider: row.provider || "", model: row.model || "", input: 0, output: 0, cached: 0, cacheKnown: true, records: 0, cost: 0, pricedTokens: 0 };
         let cost = 0, priced = 0;
-        const rate = prices[key];
+        const rate = codexMaxResolveModelRate(prices, key, row.model);
         if (known && rate && [rate.input, rate.cached, rate.output].every((v) => typeof v === "number" && Number.isFinite(v) && v >= 0)) {
           cost = ((input - cached) * rate.input + cached * rate.cached + output * rate.output) / 1e6;
           priced = input + output;
@@ -250,18 +335,18 @@
       const list = summary.models.length ? summary.models : codexMaxUsageSummary(data.days, "", "", prices).models;
       drawerHost.innerHTML = `<div class="cmu-drawer-mask" data-close-drawer>
         <div class="cmu-drawer" data-drawer-card>
-          <div class="cmu-panel-h"><h3>${t("自定义单价 · USD / 百万 Token", "Custom rates · USD / 1M tokens")}</h3><button type="button" class="cmu-btn-ghost" data-close-drawer>${t("关闭", "Close")}</button></div>
-          <p class="cm-muted" style="margin:0 0 12px">${t("按供应商与模型分别填写输入、缓存输入、输出单价。留空不估算，0 表示免费；仅保存在本机。", "Enter input, cached input and output rates per provider/model. Blank = unpriced; 0 = free. Stored locally.")}</p>
+          <div class="cmu-panel-h"><h3>${t("自定义单价 · USD / 百万 Token", "Custom rates · USD / 1M tokens")}</h3></div>
+          <p class="cm-muted" style="margin:0 0 12px">${t("默认填入模型官方单价（不区分渠道），可直接修改；留空不估算，0 表示免费，仅保存在本机。", "Defaults to official model rates across providers and can be edited; blank = unpriced, 0 = free, stored locally.")}</p>
           <form data-rates>
             ${list.length ? `<div class="cm-table"><table><thead><tr><th>${t("模型 / 供应商", "Model / provider")}</th><th class="cmu-r">${t("输入", "Input")}</th><th class="cmu-r">${t("缓存", "Cached")}</th><th class="cmu-r">${t("输出", "Output")}</th></tr></thead><tbody>${list.map((m) => {
-              const r = prices[m.key] || {};
-              return `<tr data-price-key="${e(m.key)}"><td><strong>${e(m.model || t("未知模型", "Unknown model"))}</strong><br><small class="cm-muted">${e(providerLabel(m.provider))}</small></td>
+              const r = codexMaxResolveModelRate(prices, m.key, m.model) || {};
+              return `<tr data-price-key="${e(m.key)}" data-price-model="${e(m.model || "")}"><td><strong>${e(m.model || t("未知模型", "Unknown model"))}</strong><br><small class="cm-muted">${e(providerLabel(m.provider))}</small></td>
                 <td class="cmu-r"><input class="cmu-price-in cmu-num" type="number" min="0" step="any" data-rate="input" placeholder="—" aria-label="${e(`${m.model} ${m.provider} input`)}" value="${e(r.input ?? "")}"></td>
                 <td class="cmu-r"><input class="cmu-price-in cmu-num" type="number" min="0" step="any" data-rate="cached" placeholder="—" aria-label="${e(`${m.model} ${m.provider} cached`)}" value="${e(r.cached ?? "")}"></td>
                 <td class="cmu-r"><input class="cmu-price-in cmu-num" type="number" min="0" step="any" data-rate="output" placeholder="—" aria-label="${e(`${m.model} ${m.provider} output`)}" value="${e(r.output ?? "")}"></td></tr>`;
             }).join("")}</tbody></table></div>` : `<p class="cm-muted">${t("当前范围暂无模型记录", "No models in this range")}</p>`}
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:14px">
-              <button type="button" class="cmu-btn" data-clear-rates>${t("清空单价", "Clear rates")}</button>
+              <button type="button" class="cmu-btn" data-clear-rates>${t("恢复默认", "Reset defaults")}</button>
               <button type="submit" class="cmu-btn-primary">${t("保存并重算", "Save & recalculate")}</button>
             </div>
           </form>
@@ -278,7 +363,9 @@
           const rate = {};
           for (const input of row.querySelectorAll("input[data-rate]")) rate[input.dataset.rate] = input.value === "" ? null : Number(input.value);
           if (Object.values(rate).some((v) => v !== null && (!Number.isFinite(v) || v < 0))) return;
-          next[row.dataset.priceKey] = rate;
+          const def = codexMaxDefaultModelRate(row.dataset.priceModel || "") || { input: null, cached: null, output: null };
+          if (rate.input === def.input && rate.cached === def.cached && rate.output === def.output) delete next[row.dataset.priceKey];
+          else next[row.dataset.priceKey] = rate;
         }
         try { ctx.storage.set("prices", next); prices = next; drawerOpen = false; draw(); }
         catch (err) { status.className = "cm-note"; status.textContent = String(err?.message || err); }
@@ -411,8 +498,11 @@
         status.className = "cmu-sr";
         status.textContent = data.complete ? t("本机用量已更新", "Local usage updated") : `${t("部分数据，索引进度", "Partial data, indexing")} ${indexed}/${discovered} · ${t("不代表全部消费", "not all usage")}`;
         draw();
-        // processing 只表示当前批次在运行，批次间仍需继续读取未完成的文件。
-        if ((data.scan?.processing || data.scan?.pendingFiles > 0) && !disposed) timer = setTimeout(refresh, 5000);
+        // processing 只表示当前批次在运行，批次间立即续扫未完成文件，停滞异常时退回慢轮询。
+        if ((data.scan?.processing || data.scan?.pendingFiles > 0) && !disposed) {
+          const stalled = !data.scan?.processing && data.scan?.bytesRead === 0 && data.scan?.errors > 0;
+          timer = setTimeout(refresh, stalled ? 5000 : data.scan?.processing ? 750 : 180);
+        }
       } catch (error) {
         if (!disposed && id === seq) {
           if (indexPill?.style) indexPill.style.display = "none";

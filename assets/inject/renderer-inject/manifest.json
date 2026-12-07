@@ -48,7 +48,7 @@
     {
       "name": "49-usage-dashboard.js",
       "description": "用量统计：本机增量索引、筛选、趋势、模型与单价",
-      "lines": 464
+      "lines": 554
     },
     {
       "name": "49-plugin-panel.js",

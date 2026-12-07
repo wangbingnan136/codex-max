@@ -26,7 +26,7 @@ Install 0.0.1 manually if your local development build was labeled 2.9.7. Privat
 
 ## Build and test
 
-From the repository root, use Node.js 22.13+, npm, stable Rust with edition 2024 support, and the platform build dependencies for Tauri.
+From the repository root, use Node.js 22.18+, npm, stable Rust with edition 2024 support, and the platform build dependencies for Tauri.
 
 ```sh
 npm ci --prefix apps/codex-max-manager

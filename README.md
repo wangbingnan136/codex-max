@@ -26,7 +26,7 @@
 
 ## 从源码运行检查
 
-需要 Node.js 22.13+、npm、支持 Rust 2024 edition 的稳定工具链，以及本机的 Tauri 系统构建依赖。以下命令从仓库根目录运行。
+需要 Node.js 22.18+、npm、支持 Rust 2024 edition 的稳定工具链，以及本机的 Tauri 系统构建依赖。以下命令从仓库根目录运行。
 
 ```sh
 npm ci --prefix apps/codex-max-manager

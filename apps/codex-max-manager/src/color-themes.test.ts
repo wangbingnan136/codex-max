@@ -1,22 +1,36 @@
-// 配色主题拓展（assets/extensions/color-themes）：四套主题都要有深浅两版，
-// 正文、次要文字、链接色按 WCAG AA（4.5:1）复算；CSS 只写 Codex 颜色变量，不写组件选择器。
+// 配色主题拓展（assets/extensions/color-themes）：
+// - 四套精选主题都要有深浅两版，正文、次要文字、链接色按 WCAG AA（4.5:1）复算；
+// - 「我的壁纸」的取色、调色、显影度也走纯函数，同样复算对比度；
+// - CSS 只写 Codex 颜色变量，不写组件选择器。
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const read = (file: string) => readFileSync(new URL(`../../../assets/extensions/color-themes/${file}`, import.meta.url), "utf8");
+const tools = read("palette.js");
 const palettes = read("themes.js");
 const main = read("main.js");
 
 type Palette = Record<"bg" | "sidebar" | "card" | "popover" | "fg" | "muted" | "border" | "accent" | "accentText" | "accentFg", string>;
 type Theme = { name: string; description: string; light: Palette; dark: Palette };
-type Palettes = {
+type AccentPreset = { name: string; light: string | null; dark: string | null };
+type Api = {
   codexPlusColorThemes: Record<string, Theme>;
   codexPlusColorThemeVariables: (theme: Theme, mode: "light" | "dark") => Record<string, string>;
   codexPlusColorThemeCss: (theme: Theme) => string;
+  codexPlusWallpaperThemeCss: () => string;
+  codexPlusWallpaperAccents: Record<string, AccentPreset>;
+  codexPlusSamplePixels: (pixels: Array<[number, number, number]>) => { base: string; accent: string };
+  codexPlusDerivePalette: (sample: { base: string; accent: string }, mode: "light" | "dark", accentOverride?: string | null) => Palette;
+  codexPlusSurfaceVariables: (palette: Palette, reveal: number) => Record<string, string>;
+  codexPlusWallpaperScrim: (palette: Palette, reveal: number) => string;
 };
 
-const scope = new Function(`${palettes}\nreturn { codexPlusColorThemes, codexPlusColorThemeVariables, codexPlusColorThemeCss };`)() as Palettes;
+const scope = new Function(`${tools}\n${palettes}\nreturn {
+  codexPlusColorThemes, codexPlusColorThemeVariables, codexPlusColorThemeCss,
+  codexPlusWallpaperThemeCss, codexPlusWallpaperAccents,
+  codexPlusSamplePixels, codexPlusDerivePalette, codexPlusSurfaceVariables, codexPlusWallpaperScrim,
+};`)() as Api;
 
 /** WCAG 相对亮度与对比度；主题颜色都是 #rrggbb。 */
 function luminance(hex: string): number {
@@ -27,6 +41,12 @@ function luminance(hex: string): number {
 function contrast(a: string, b: string): number {
   const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (high + 0.05) / (low + 0.05);
+}
+function alphaOf(rgba: string): number {
+  return Number(rgba.match(/,\s*([0-9.]+)\)$/)?.[1]);
+}
+function rgb(hex: string): [number, number, number] {
+  return hex.replace("#", "").match(/../g)!.map((part) => parseInt(part, 16)) as [number, number, number];
 }
 
 test("四套主题各有深浅两版，正文与次要文字达到 WCAG AA", () => {
@@ -74,7 +94,7 @@ test("主题映射覆盖 Codex 的主表面、文字、边框与强调色变量"
   }
 });
 
-test("拓展注册四套主题，并在设置页加「配色主题」分区", () => {
+test("拓展注册四套主题与壁纸主题，并在设置页加「配色主题」分区", () => {
   const registered: Array<{ id: string; name: string; css: string }> = [];
   const section: { value: { title?: string; render?: unknown; options?: { id?: string } } | null } = { value: null };
   const ctx = {
@@ -84,14 +104,57 @@ test("拓展注册四套主题，并在设置页加「配色主题」分区", ()
     },
     themes: { current: null },
   };
-  new Function("codexPlus", `${palettes}\n${main}`)({ extension: (apply: (value: typeof ctx) => void) => apply(ctx) });
+  new Function("codexPlus", `${tools}\n${palettes}\n${main}`)({ extension: (apply: (value: typeof ctx) => void) => apply(ctx) });
 
   assert.deepEqual(registered.map((theme) => theme.id), [
     "color-theme-aurora", "color-theme-vesper", "color-theme-kanagawa", "color-theme-everforest",
+    "color-theme-wallpaper",
   ]);
-  assert.deepEqual(registered.map((theme) => theme.name), ["极光琉璃", "黑金暮影", "神奈川浪", "苍松雾林"]);
+  assert.deepEqual(registered.map((theme) => theme.name), ["极光琉璃", "黑金暮影", "神奈川浪", "苍松雾林", "我的壁纸"]);
   assert.ok(registered.every((theme) => theme.css.includes("data-theme")));
+  const wallpaper = registered.find((theme) => theme.id === "color-theme-wallpaper")!;
+  assert.match(wallpaper.css, /--ct-wp-light-bg/, "壁纸主题的颜色来自运行时变量");
+  assert.ok(wallpaper.css.split("\n").every((line) => line.startsWith(":root")), "壁纸主题也不写组件选择器");
   assert.equal(section.value?.title, "配色主题");
   assert.equal(section.value?.options?.id, "appearance", "沿用原生「外观」分区的图标");
   assert.equal(typeof section.value?.render, "function");
+});
+
+test("从图片像素里取出底色与高饱和强调色", () => {
+  const pixels: Array<[number, number, number]> = [];
+  for (let index = 0; index < 400; index += 1) pixels.push([160, 160, 160]);
+  for (let index = 0; index < 20; index += 1) pixels.push([230, 80, 40]);
+  const sample = scope.codexPlusSamplePixels(pixels);
+  assert.match(sample.base, /^#[0-9A-F]{6}$/);
+  assert.match(sample.accent, /^#[0-9A-F]{6}$/);
+  const [ar, , ab] = rgb(sample.accent);
+  assert.ok(ar > 180 && ar > ab, `强调色应接近画面里的橙色，实际 ${sample.accent}`);
+});
+
+test("壁纸调色板在派生表面上满足 WCAG AA（含三种智能吸色）", () => {
+  const sample = scope.codexPlusSamplePixels([[60, 90, 130], [60, 90, 130], [230, 120, 40]]);
+  for (const mode of ["light", "dark"] as const) {
+    const overrides: Array<string | null> = [null, ...Object.values(scope.codexPlusWallpaperAccents).map((preset) => preset[mode])];
+    for (const override of overrides) {
+      const palette = scope.codexPlusDerivePalette(sample, mode, override);
+      const label = `${mode}/${override || "auto"}`;
+      assert.ok(contrast(palette.fg, palette.bg) >= 4.5, `${label} 正文对比度不足`);
+      assert.ok(contrast(palette.muted, palette.bg) >= 4.5, `${label} 次要文字对比度不足`);
+      assert.ok(contrast(palette.muted, palette.card) >= 4.5, `${label} 卡片上的次要文字对比度不足`);
+      assert.ok(contrast(palette.accentText, palette.bg) >= 4.5, `${label} 链接色对比度不足`);
+      assert.ok(contrast(palette.accentFg, palette.accent) >= 4.5, `${label} 强调色上的文字对比度不足`);
+    }
+  }
+});
+
+test("显影度越高表面越透明，下拉菜单仍接近不透明，遮罩随之变淡", () => {
+  const palette = scope.codexPlusDerivePalette({ base: "#8090A0", accent: "#3060C0" }, "dark", null);
+  const opaque = scope.codexPlusSurfaceVariables(palette, 0);
+  const clear = scope.codexPlusSurfaceVariables(palette, 100);
+  for (const role of ["bg", "sidebar", "card"]) {
+    assert.ok(alphaOf(clear[role]) < alphaOf(opaque[role]), `${role} 应随显影度变透明`);
+  }
+  assert.ok(alphaOf(clear.popover) >= 0.9, "下拉菜单不跟着变透明");
+  assert.equal(clear.fg, palette.fg, "文字色保持不透明");
+  assert.ok(alphaOf(scope.codexPlusWallpaperScrim(palette, 100)) < alphaOf(scope.codexPlusWallpaperScrim(palette, 0)));
 });

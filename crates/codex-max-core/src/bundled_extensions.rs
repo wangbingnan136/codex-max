@@ -12,7 +12,8 @@
 //!   隧道分组用 `/manager/open` 打开管理器的「服务器」页。
 //! - 「后续建议」（`reply-suggestions`）：往用户消息后注入隐藏指令，在输入框上方显示
 //!   最后一条完整回复的可点击后续消息（流式输出时隐藏），点击只填入输入框草稿。
-//! - 「配色主题」（`color-themes`）：只覆盖 Codex 自己的 CSS 颜色变量，默认选项不改任何颜色。
+//! - 「配色主题」（`color-themes`）：只覆盖 Codex 自己的 CSS 颜色变量，默认选项不改任何颜色；
+//!   自定义壁纸把一张本地图片取色后垫成一层固定背景，表面色随显影度调透明度。
 
 use std::path::Path;
 
@@ -53,6 +54,7 @@ const REPLY_SUGGESTIONS_MANIFEST: &str = include_str!("../../../assets/extension
 const REPLY_SUGGESTIONS_MAIN: &str = include_str!("../../../assets/extensions/reply-suggestions/main.js");
 const COLOR_THEMES_MANIFEST: &str = include_str!("../../../assets/extensions/color-themes/codexpp.json");
 const COLOR_THEMES_PALETTES: &str = include_str!("../../../assets/extensions/color-themes/themes.js");
+const COLOR_THEMES_PALETTE_TOOLS: &str = include_str!("../../../assets/extensions/color-themes/palette.js");
 const COLOR_THEMES_MAIN: &str = include_str!("../../../assets/extensions/color-themes/main.js");
 
 /// 用量状态栏拓展包的全部文件。
@@ -85,6 +87,7 @@ pub fn reply_suggestions_files() -> Vec<(&'static str, Vec<u8>)> {
 pub fn color_themes_files() -> Vec<(&'static str, Vec<u8>)> {
     vec![
         ("codexpp.json", COLOR_THEMES_MANIFEST.as_bytes().to_vec()),
+        ("palette.js", COLOR_THEMES_PALETTE_TOOLS.as_bytes().to_vec()),
         ("themes.js", COLOR_THEMES_PALETTES.as_bytes().to_vec()),
         ("main.js", COLOR_THEMES_MAIN.as_bytes().to_vec()),
     ]

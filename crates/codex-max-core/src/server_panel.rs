@@ -514,6 +514,12 @@ fn hash_skill_dir(dir: &Path) -> Result<String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
+/// macOS 的 bsdtar 会附带 `._<file>` 的 AppleDouble 元数据；这些文件不属于 Skill 内容，
+/// 本机与远端都必须忽略，否则推送一次就会被判成「不同」。
+fn is_apple_metadata(name: &str) -> bool {
+    name.starts_with("._") || name == ".DS_Store"
+}
+
 fn collect_files(
     root: &Path,
     dir: &Path,
@@ -526,6 +532,9 @@ fn collect_files(
     }
     for entry in fs::read_dir(dir).with_context(|| format!("读取 {} 失败", dir.display()))? {
         let entry = entry?;
+        if is_apple_metadata(&entry.file_name().to_string_lossy()) {
+            continue;
+        }
         let path = entry.path();
         let Ok(meta) = fs::metadata(&path) else {
             continue;
@@ -555,7 +564,7 @@ for d in ./*/; do
   [ -d "$d" ] || continue
   n=${d#./}; n=${n%/}
   [ "$n" = ".system" ] && continue
-  h=$(find -L "$d" -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s\n' "${f#$d}"; $SUM "$f" | cut -d' ' -f1; done | $SUM | cut -d' ' -f1)
+  h=$(find -L "$d" -type f ! -name '._*' ! -name '.DS_Store' | LC_ALL=C sort | while IFS= read -r f; do printf '%s\n' "${f#$d}"; $SUM "$f" | cut -d' ' -f1; done | $SUM | cut -d' ' -f1)
   printf '%s\t%s\n' "$n" "$h"
 done
 "#
@@ -649,6 +658,35 @@ pub fn compare_skills_with_host(host: &RemoteConnection) -> Result<SkillCompareR
     Ok(compare_skills(&local, &remote))
 }
 
+/// macOS 的 tar 默认把扩展属性写成 `._*` 条目；关掉它并显式排除，
+/// 服务器上才不会再留下 `._SKILL.md`。
+fn skill_tar_command(skills_dir: &Path, names: &[String]) -> Command {
+    let mut tar = Command::new("tar");
+    tar.env("COPYFILE_DISABLE", "1")
+        .arg("-chf")
+        .arg("-")
+        .arg("--exclude")
+        .arg("._*")
+        .arg("--exclude")
+        .arg("*/._*")
+        .arg("--exclude")
+        .arg(".DS_Store")
+        .arg("--exclude")
+        .arg("*/.DS_Store")
+        .arg("-C")
+        .arg(skills_dir)
+        .arg("--");
+    for name in names {
+        tar.arg(name);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        tar.creation_flags(0x0800_0000);
+    }
+    tar
+}
+
 fn push_script(names: &[String]) -> String {
     let removed = names
         .iter()
@@ -670,12 +708,6 @@ pub fn push_skills(host: &RemoteConnection, names: &[String]) -> Result<()> {
     }
     let aliases = default_ssh_config_aliases();
     let skills_dir = crate::codex_home::default_codex_home_dir().join("skills");
-    let mut tar = Command::new("tar");
-    tar.arg("-chf")
-        .arg("-")
-        .arg("-C")
-        .arg(&skills_dir)
-        .arg("--");
     for name in names {
         let path = skills_dir.join(name);
         let is_dir = fs::metadata(&path)
@@ -684,14 +716,9 @@ pub fn push_skills(host: &RemoteConnection, names: &[String]) -> Result<()> {
         if !is_dir {
             bail!("本机没有 Skill「{name}」");
         }
-        tar.arg(name);
     }
+    let mut tar = skill_tar_command(&skills_dir, names);
     tar.stdout(Stdio::piped()).stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        tar.creation_flags(0x0800_0000);
-    }
     let mut tar_child = tar.spawn().context("无法运行 tar")?;
     let tar_stdout = tar_child.stdout.take();
     let mut tar_stderr = tar_child.stderr.take();
@@ -853,6 +880,11 @@ mod tests {
         std::fs::create_dir_all(skill.join("scripts")).unwrap();
         std::fs::write(skill.join("SKILL.md"), b"# demo\n").unwrap();
         std::fs::write(skill.join("scripts").join("run.sh"), b"echo hi\n").unwrap();
+        // 已经被 bsdtar 污染的目录：这些 AppleDouble 文件不能让本机哈希偏移，
+        // 否则服务器上已有同样内容的 Skill 仍会显示「不同」。
+        std::fs::write(skill.join("._SKILL.md"), b"\x00\x05\x16\x07").unwrap();
+        std::fs::write(skill.join(".DS_Store"), b"junk").unwrap();
+        std::fs::write(skill.join("scripts").join("._run.sh"), b"\x00\x05\x16\x07").unwrap();
         let local = hash_skill_dir(&skill).unwrap();
 
         let output = Command::new("sh")
@@ -869,6 +901,30 @@ mod tests {
                 name: "demo".into(),
                 hash: local
             }]
+        );
+    }
+
+    #[test]
+    fn tar_command_disables_apple_double_entries() {
+        let command = skill_tar_command(Path::new("/tmp/skills"), &["demo".to_string()]);
+        let environment: Vec<(String, Option<String>)> = command
+            .get_envs()
+            .map(|(key, value)| {
+                (
+                    key.to_string_lossy().into_owned(),
+                    value.map(|value| value.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        assert!(environment.contains(&("COPYFILE_DISABLE".to_string(), Some("1".to_string()))));
+        let args: Vec<String> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.windows(2).any(|pair| pair == ["--exclude", "._*"]));
+        assert!(
+            args.windows(2)
+                .any(|pair| pair == ["--exclude", ".DS_Store"])
         );
     }
 

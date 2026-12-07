@@ -878,30 +878,30 @@ test("steady state on the same thread skips the second scroller lookup", () => {
   assert.ok(lookups >= settled + 22, "强制恢复仍会重新找滚动区");
 });
 
-test("scroller lookup reuses the visible container until the containers or the session change", () => {
+test("scroller lookup reuses the visible container for a short window while the containers stay the same", () => {
   let reads = 0;
+  let now = 1000;
   const node = (width: number) => ({
     isConnected: true,
     get clientWidth() { reads += 1; return width; },
     get clientHeight() { return width ? 900 : 0; },
   });
   let nodes = [node(0), node(1200)];
-  let session = "thread-a";
   const context = vm.createContext({
     window: {} as Record<string, unknown>,
     document: { querySelectorAll: () => nodes },
-    currentSessionRef: () => ({ session_id: session }),
+    Date: { now: () => now },
   });
   vm.runInContext(extract("currentThreadScroller"), context);
   assert.equal(context.currentThreadScroller(), nodes[1]);
   const measured = reads;
   for (let index = 0; index < 10; index += 1) assert.equal(context.currentThreadScroller(), nodes[1]);
-  assert.equal(reads, measured, "同一会话、容器没变时不再量尺寸");
-  session = "thread-b";
+  assert.equal(reads, measured, "窗口内、容器没变时不再量尺寸");
+  now += 250;
   context.currentThreadScroller();
-  assert.ok(reads > measured, "换会话后重新找");
+  assert.ok(reads > measured, "超过窗口重新量");
   const settled = reads;
   nodes = [node(0), node(0), node(1200)];
-  assert.equal(context.currentThreadScroller(), nodes[2], "容器集合变了也重新找");
+  assert.equal(context.currentThreadScroller(), nodes[2], "容器集合变了立即重新找");
   assert.ok(reads > settled);
 });

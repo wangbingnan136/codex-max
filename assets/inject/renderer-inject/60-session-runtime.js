@@ -558,13 +558,15 @@
     const explicit = [...document.querySelectorAll(".thread-scroll-container")];
     if (explicit.length) {
       // Codex 把切走的对话留在页面里隐藏，逐个量尺寸找可见的那个会强制重排；
-      // 容器集合和当前会话都没变时沿用上次找到的（这里在流式输出时每秒会被调用几十次）。
-      const sessionRef = currentSessionRef()?.session_id || "";
+      // 容器集合没变且上次测量不到 200ms 时沿用结果（这里在流式输出时每秒会被调用几十次）。
+      // 不用当前会话做缓存键：读侧栏选中行本身也要好几百毫秒 / 分钟。
+      // shortcut: 切到一个已挂载的隐藏对话时最多晚 200ms 认出新容器，恢复定时器（0/80/220ms）会补上。
+      const now = Date.now();
       const cache = window.__codexThreadScrollerCache;
-      if (cache?.node?.isConnected && cache.sessionRef === sessionRef && cache.nodes.length === explicit.length
+      if (cache?.node?.isConnected && now - cache.at < 200 && cache.nodes.length === explicit.length
         && cache.nodes.every((node, index) => node === explicit[index])) return cache.node;
       const node = explicit.find((candidate) => candidate.isConnected && candidate.clientWidth > 0 && candidate.clientHeight > 0) || null;
-      window.__codexThreadScrollerCache = node ? { node, nodes: explicit, sessionRef } : null;
+      window.__codexThreadScrollerCache = node ? { node, nodes: explicit, at: now } : null;
       return node;
     }
     const root = conversationRoot();

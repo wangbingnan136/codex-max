@@ -49,7 +49,7 @@ dpkg -V codex-max
 ldd /usr/bin/codex-max
 ```
 
-The package contains exactly one executable, `/usr/bin/codex-max`.
+The package contains one executable, `/usr/bin/codex-max`. The desktop tray loads `libayatana-appindicator3-1` at runtime, so the package declares it as an installation dependency. The license and third-party notices are also available in `/usr/share/doc/codex-max/copyright` on minimized Ubuntu installations.
 The PR build workflow verifies Linux release compilation and `.deb` package generation via the `linux-deb` job in `.github/workflows/pr-build.yml`; the `linux-pacman` job there verifies the Arch package when the workflow is dispatched manually.
 
 The CI build and package installation check is not a substitute for a manual GUI launch

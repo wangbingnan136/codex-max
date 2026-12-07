@@ -159,6 +159,8 @@ EOF
     cp "$REPO_DIR/README.md"      "$stage/share/doc/${PACKAGE_NAME}/"
     cp "$REPO_DIR/CHANGELOG.md"   "$stage/share/doc/${PACKAGE_NAME}/"
     cp "$REPO_DIR/LICENSE" "$REPO_DIR/THIRD_PARTY_NOTICES.md" "$stage/share/doc/${PACKAGE_NAME}/"
+    # Ubuntu 的精简安装会过滤普通文档，但保留 Debian 标准版权文件。
+    cat "$REPO_DIR/LICENSE" "$REPO_DIR/THIRD_PARTY_NOTICES.md" > "$stage/share/doc/${PACKAGE_NAME}/copyright"
 
     # ── control 文件 ──
     local installed_size
@@ -171,7 +173,7 @@ Priority: optional
 Architecture: ${ARCH}
 Maintainer: wangbingnan136 <wangbingnan136@users.noreply.github.com>
 Installed-Size: ${installed_size}
-Depends: libc6 (>= 2.34), libgcc-s1 (>= 4.2), libstdc++6 (>= 13), libdbus-1-3, libglib2.0-0t64, libgtk-3-0t64, libwebkit2gtk-4.1-0, libsoup-3.0-0, libjavascriptcoregtk-4.1-0, libssl3t64 (>= 3.0.0), libz3-4, libatspi2.0-0t64, libasound2t64
+Depends: libc6 (>= 2.34), libgcc-s1 (>= 4.2), libstdc++6 (>= 13), libdbus-1-3, libglib2.0-0t64, libgtk-3-0t64, libayatana-appindicator3-1, libwebkit2gtk-4.1-0, libsoup-3.0-0, libjavascriptcoregtk-4.1-0, libssl3t64 (>= 3.0.0), libz3-4, libatspi2.0-0t64, libasound2t64
 Recommends: codex
 Description: Desktop companion for OpenAI Codex
  Review local token usage, add installed skills to a chat draft, and export

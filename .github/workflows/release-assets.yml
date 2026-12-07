@@ -403,6 +403,7 @@ jobs:
           for app in "dist/macos/stage/codex-max.app" "dist/macos/stage/codex-max 管理工具.app"; do
             test -f "$app/Contents/Info.plist"
             test -f "$app/Contents/PkgInfo"
+            cmp THIRD_PARTY_NOTICES.md "$app/Contents/Resources/THIRD_PARTY_NOTICES.md"
             test -x "$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
             if [[ "$app" == *"管理工具.app" ]]; then
               test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = "com.codexmax.app.manager"
@@ -524,6 +525,7 @@ jobs:
           sudo apt-get install -y "./$deb_file"
           test -x /usr/bin/codex-max
           dpkg -V codex-max
+          cat LICENSE THIRD_PARTY_NOTICES.md | cmp - /usr/share/doc/codex-max/copyright
           ldd /usr/bin/codex-max | tee /tmp/codex-max-ldd.log
           if grep -F "not found" /tmp/codex-max-ldd.log; then exit 1; fi
           # 统一成 codex-max-<版本>-linux-amd64.deb：SHA256SUMS 按 codex-max-* 收录，应用内更新按 .deb + amd64 识别。

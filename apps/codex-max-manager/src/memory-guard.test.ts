@@ -36,12 +36,18 @@ const sandboxSource = [
   declaration("codexPlusMemoryState"),
   declaration("codexPlusMemoryConfigNumber"),
   declaration("codexPlusMemoryLevel"),
-  "return { level: codexPlusMemoryLevel };",
+  declaration("codexPlusMemoryFormatParts"),
+  declaration("codexPlusMemoryMetricLevel"),
+  declaration("codexPlusMemoryLevelLabel"),
+  "return { level: codexPlusMemoryLevel, formatParts: codexPlusMemoryFormatParts, metricLevel: codexPlusMemoryMetricLevel, levelLabel: codexPlusMemoryLevelLabel };",
 ].join("\n");
 
 function sandbox(config: Config) {
   return new Function("codexPlusMemoryHost", sandboxSource)({ config: () => config }) as {
     level: (sample: unknown, now: number) => Level;
+    formatParts: (bytes: number) => { number: string; unit: string };
+    metricLevel: (value: number, yellow: number, red: number) => Level;
+    levelLabel: (level: Level) => string;
   };
 }
 
@@ -69,4 +75,17 @@ test("内存阈值即时生效，不需要持续；CPU 与内存任一满足就�
   assert.equal(ui.level({ status: "failed" }, 0), "ok", "没有采样时按普通色显示");
   const custom = sandbox({ cpuYellowPercent: 10, memoryYellowMb: 100 });
   assert.equal(custom.level(sample(0, 100), 0), "warn", "阈值来自拓展配置");
+});
+
+test("仪表数字拆段、单项等级与状态标签保持一致", () => {
+  const ui = sandbox({});
+  assert.deepEqual(ui.formatParts(3.19 * 1024 * 1024 * 1024), { number: "3.19", unit: "GB" });
+  assert.deepEqual(ui.formatParts(174 * 1024 * 1024), { number: "174", unit: "MB" });
+  assert.deepEqual(ui.formatParts(4.8 * 1024 * 1024), { number: "4.8", unit: "MB" });
+  assert.equal(ui.metricLevel(1000, 2048, 4096), "ok");
+  assert.equal(ui.metricLevel(2048, 2048, 4096), "warn");
+  assert.equal(ui.metricLevel(4096, 2048, 4096), "danger");
+  assert.equal(ui.levelLabel("ok"), "运行平稳");
+  assert.equal(ui.levelLabel("warn"), "占用偏高");
+  assert.equal(ui.levelLabel("danger"), "负载过高");
 });

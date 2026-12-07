@@ -52,6 +52,7 @@ const sandboxSource = [
   declaration("codexPlusUsageFirstTokenMs"),
   declaration("codexPlusUsageFormatNumber"),
   declaration("codexPlusUsageFormatMinutes"),
+  declaration("codexPlusUsageFormatShortK"),
   declaration("codexPlusUsageCacheHeat"),
   declaration("codexPlusUsageText"),
   declaration("codexPlusUsageRate"),
@@ -69,7 +70,7 @@ const sandboxSource = [
   declaration("codexPlusUsageLegacyThreadId"),
   declaration("codexPlusUsageResolveThread"),
   declaration("codexPlusUsageThreadId"),
-  "return { codexPlusUsagePercent, codexPlusUsageDecodeRate, codexPlusUsageCallRate, codexPlusUsageFirstTokenMs, codexPlusUsageText, codexPlusUsageRate, codexPlusUsageTurnCache, codexPlusUsageFinalTurnUsage, codexPlusUsageSnapshot, codexPlusUsageSpeedDisplay, codexPlusUsageThreadId, codexPlusUsageResolveThread, codexPlusUsageCacheHeat };",
+  "return { codexPlusUsagePercent, codexPlusUsageDecodeRate, codexPlusUsageCallRate, codexPlusUsageFirstTokenMs, codexPlusUsageText, codexPlusUsageRate, codexPlusUsageTurnCache, codexPlusUsageFinalTurnUsage, codexPlusUsageSnapshot, codexPlusUsageSpeedDisplay, codexPlusUsageThreadId, codexPlusUsageResolveThread, codexPlusUsageCacheHeat, codexPlusUsageFormatShortK };",
 ].join("\n");
 
 type Sandbox = {
@@ -98,12 +99,14 @@ type Sandbox = {
   } | null;
   codexPlusUsageThreadId: (card: unknown) => string;
   codexPlusUsageResolveThread: (card: unknown) => { id: string; source: string; reason: string; placement: string };
-  codexPlusUsageCacheHeat: (lastRequestAt: string, ttlMinutes: number, nowMs: number) => {
+  codexPlusUsageCacheHeat: (lastRequestAt: string, ttlMinutes: number, nowMs: number, warmRemainPercent?: number) => {
     state: "hot" | "warm" | "cold";
     elapsedMinutes: number;
     remainingMinutes: number;
     ttlMinutes: number;
+    remainRatio: number;
   } | null;
+  codexPlusUsageFormatShortK: (tokens: number) => string;
 };
 
 function sandbox(
@@ -1188,4 +1191,17 @@ test("缓存热度按 TTL 的 2/3 与 TTL 分热 / 将冷 / 已冷，剩余时�
   assert.equal(heatAt(20)!.remainingMinutes, 0, "过冷后不出现负的剩余时间");
   assert.equal(codexPlusUsageCacheHeat("", 15, t0), null);
   assert.equal(codexPlusUsageCacheHeat(last, 0, t0)!.ttlMinutes, 15, "非法 TTL 回退到 15 分钟");
+});
+
+test("缓存热度支持自定义剩余提醒比例，并格式化压缩差额", () => {
+  const t0 = Date.UTC(2026, 5, 2, 5, 0, 0);
+  const { codexPlusUsageCacheHeat, codexPlusUsageFormatShortK } = sandbox(t0);
+  const last = new Date(t0).toISOString();
+  // TTL 20 分钟、剩余低于 50%（10 分钟）就切将冷。
+  assert.equal(codexPlusUsageCacheHeat(last, 20, t0 + 9 * 60_000, 50)!.state, "hot");
+  assert.equal(codexPlusUsageCacheHeat(last, 20, t0 + 10 * 60_000, 50)!.state, "warm");
+  assert.equal(codexPlusUsageCacheHeat(last, 20, t0 + 21 * 60_000, 50)!.state, "cold");
+  assert.equal(codexPlusUsageFormatShortK(55_132), "55.1k");
+  assert.equal(codexPlusUsageFormatShortK(120_400), "120k");
+  assert.equal(codexPlusUsageFormatShortK(800), "800");
 });

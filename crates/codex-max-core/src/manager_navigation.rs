@@ -122,7 +122,8 @@ fn normalize_navigation(
 ) -> anyhow::Result<ManagerNavigationIntent> {
     match (navigation.page.as_str(), navigation.section.as_deref()) {
         // weixin：Codex 里「微信连接」页的「在 codex-max 管理工具里打开更多设置」。
-        ("settings" | "pluginMarket" | "weixin" | "enhance", None) => Ok(navigation),
+        // servers：内存守护的 SSH 隧道分组直接打开「服务器」页。
+        ("settings" | "pluginMarket" | "weixin" | "enhance" | "servers", None) => Ok(navigation),
         _ => anyhow::bail!(
             "不支持的管理工具导航：{}/{}",
             navigation.page,
@@ -179,6 +180,21 @@ mod tests {
         assert_eq!(
             consume_pending_manager_navigation_at(&path).unwrap(),
             Some(replacement_navigation)
+        );
+    }
+
+    #[test]
+    fn accepts_servers_page_for_memory_guard_tunnel_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pending-manager-navigation.json");
+        let navigation = ManagerNavigationIntent {
+            page: "servers".to_string(),
+            section: None,
+        };
+        save_pending_manager_navigation_at(&path, &navigation).unwrap();
+        assert_eq!(
+            consume_pending_manager_navigation_at(&path).unwrap(),
+            Some(navigation)
         );
     }
 

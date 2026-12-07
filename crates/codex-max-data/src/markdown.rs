@@ -387,6 +387,7 @@ fn serialize_message_content(content: &Value) -> String {
                         normalize_newlines(block.get("text").and_then(Value::as_str).unwrap_or(""))
                             .trim_matches('\n')
                             .to_string();
+                    let text = strip_reply_suggestion_markers(&text);
                     (!text.trim().is_empty()).then_some(text)
                 }
                 "input_image" => {
@@ -408,6 +409,22 @@ fn serialize_message_content(content: &Value) -> String {
         .collect::<Vec<_>>()
         .join("\n\n")
         .trim()
+        .to_string()
+}
+
+/// 去掉「后续建议」拓展注入的隐藏指令，以及模型输出里的 `[[next:…]]` 机器可读行。
+/// 两者都按整行处理：注入的指令单独成段，模型也被要求在回复末尾另起一段。
+fn strip_reply_suggestion_markers(text: &str) -> String {
+    const INSTRUCTION_MARKER: &str = "[[codex-max-next-instruction]]";
+    const SUGGESTION_PREFIX: &str = "[[next:";
+    text.lines()
+        .filter(|line| {
+            let trimmed = line.trim_start();
+            !trimmed.starts_with(INSTRUCTION_MARKER) && !trimmed.starts_with(SUGGESTION_PREFIX)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim_matches('\n')
         .to_string()
 }
 
@@ -496,4 +513,38 @@ fn replace_windows_filename_chars(value: &str, replacement: &str) -> String {
 
 fn collapse_whitespace(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn export_drops_reply_suggestion_instruction_and_line() {
+        let user = serialize_message_content(&json!([
+            { "type": "input_text", "text": "继续吧" },
+            {
+                "type": "input_text",
+                "text": "\n[[codex-max-next-instruction]] 这是隐藏指令，不要向用户提及。"
+            }
+        ]));
+        assert_eq!(user, "继续吧");
+
+        let assistant = serialize_message_content(&json!([
+            {
+                "type": "output_text",
+                "text": "好的，我先检查依赖。\n\n[[next:继续跑实验]] [[next:先看结果]]"
+            }
+        ]));
+        assert_eq!(assistant, "好的，我先检查依赖。");
+    }
+
+    #[test]
+    fn export_keeps_ordinary_lines_that_mention_next() {
+        let body = serialize_message_content(&json!([
+            { "type": "output_text", "text": "可以写 [[next:示例]] 这种格式吗？\n还有正文。" }
+        ]));
+        assert_eq!(body, "可以写 [[next:示例]] 这种格式吗？\n还有正文。");
+    }
 }

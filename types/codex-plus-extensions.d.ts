@@ -26,6 +26,11 @@ type CodexPlusExtensionRoute =
   | "/cdp/evaluate"
   | "/request-log/recent"
   | "/thread-usage-live"
+  | "/memory/stats"
+  | "/memory/reclaim"
+  | "/memory/reclaim-deep"
+  | "/memory/orphans/terminate"
+  | "/manager/open"
   | "/backend/status"
   | "/settings/public"
   | "/model-catalog/public";

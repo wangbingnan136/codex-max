@@ -28,6 +28,21 @@
     call: () => Promise.reject(new Error("用量状态栏还没装上")),
     diagnose: () => {},
     legacySessionId: () => "",
+    /** 缓存热度配置；main.js 从拓展配置与本地快捷覆盖合并。 */
+    heatConfig: () => ({
+      showCacheHeat: true,
+      cacheTtlMinutes: codexPlusUsageHost.cacheTtlMinutes?.() || 15,
+      warmRemainPercent: 33,
+      compactThresholdK: 100,
+      hasLocalOverride: false,
+    }),
+    /** 缓存 TTL（分钟）；main.js 从拓展配置读，缺省 15。 */
+    cacheTtlMinutes: () => 15,
+    /** 保存弹层里的快捷配置覆盖；传 null 清空覆盖恢复管理器配置。 */
+    saveHeatPrefs: () => codexPlusUsageHost.heatConfig(),
+    ask: () => Promise.resolve(null),
+    compact: () => Promise.reject(new Error("会话压缩还没装上")),
+    toast: () => {},
   };
 
   const codexPlusUsageStatusLineId = "codex-plus-usage-statusline";
@@ -74,6 +89,14 @@
     diagnosed: new Set(),
     /** composer.below 插槽给的容器（每个输入框一个），由 main.js 增删。 */
     slotHosts: new Set(),
+    /** 缓存热度弹层 / 趁热压缩。 */
+    popover: null,
+    outside: null,
+    keydown: null,
+    reposition: null,
+    popoverConfigOpen: false,
+    popoverParts: null,
+    compacting: false,
   };
 
   function codexPlusUsageVisible(node) {
@@ -96,6 +119,16 @@
         ttft: (value) => `首 token ${value}`,
         cache: (value) => `缓存命中 ${value}`,
         context: (value) => value,
+        heatHot: "热",
+        heatWarm: "将冷",
+        heatCold: "已冷",
+        heatTitle: (heat) => {
+          if (!heat) return "";
+          if (heat.state === "cold") return `缓存热度：已冷（距上次请求 ${codexPlusUsageFormatMinutes(heat.elapsedMinutes)}，TTL ${heat.ttlMinutes} 分钟）`;
+          return `缓存热度：${heat.state === "hot" ? "还热" : "将冷"}（距上次请求 ${codexPlusUsageFormatMinutes(heat.elapsedMinutes)}，预计还能热 ${codexPlusUsageFormatMinutes(heat.remainingMinutes)}）`;
+        },
+        compact: "趁热压缩上下文",
+        compactCold: "已冷，压缩要按全价读一遍",
         turnUsage: (value) => `${value} tokens`,
         aria: "用量状态栏",
         separator: "：",
@@ -121,6 +154,16 @@
         ttft: (value) => `first token ${value}`,
         cache: (value) => `cache hit ${value}`,
         context: (value) => value,
+        heatHot: "hot",
+        heatWarm: "cooling",
+        heatCold: "cold",
+        heatTitle: (heat) => {
+          if (!heat) return "";
+          if (heat.state === "cold") return `Cache heat: cold (last request ${codexPlusUsageFormatMinutes(heat.elapsedMinutes)} ago, TTL ${heat.ttlMinutes} min)`;
+          return `Cache heat: ${heat.state === "hot" ? "hot" : "cooling"} (last request ${codexPlusUsageFormatMinutes(heat.elapsedMinutes)} ago, about ${codexPlusUsageFormatMinutes(heat.remainingMinutes)} left)`;
+        },
+        compact: "Compact while warm",
+        compactCold: "Cold — compaction will read at full price",
         turnUsage: (value) => `${value} tokens`,
         aria: "Usage status line",
         separator: ": ",
@@ -150,6 +193,46 @@
       : "--";
   }
 
+  /** 缓存热度的分钟数：不足 1 分钟按秒说，避免一直显示「0 分钟」。 */
+  function codexPlusUsageFormatMinutes(minutes) {
+    const value = Math.max(0, Number(minutes) || 0);
+    if (value < 1) return `${Math.max(0, Math.round(value * 60))} 秒`;
+    return `${Math.round(value)} 分钟`;
+  }
+
+  /**
+   * 缓存热度：距最后一次模型请求的时间对照 TTL。
+   * 剩余比例高于 warmRemainPercent（缺省 1/3，即已过 < 2/3 TTL）为热，超过 TTL 为已冷。
+   */
+  function codexPlusUsageCacheHeat(lastRequestAt, ttlMinutes, nowMs, warmRemainPercent) {
+    const ttl = Number(ttlMinutes) > 0 ? Number(ttlMinutes) : 15;
+    const at = Date.parse(lastRequestAt || "");
+    if (!Number.isFinite(at)) return null;
+    const elapsedMinutes = Math.max(0, (Number(nowMs) || Date.now()) - at) / 60000;
+    const remainingMinutes = Math.max(0, ttl - elapsedMinutes);
+    const hasCustomWarm = warmRemainPercent != null
+      && Number.isFinite(Number(warmRemainPercent))
+      && Number(warmRemainPercent) > 0
+      && Number(warmRemainPercent) < 100;
+    const remainRatio = hasCustomWarm ? Number(warmRemainPercent) / 100 : 1 / 3;
+    const hotLimit = hasCustomWarm ? ttl * (1 - remainRatio) : (ttl * 2) / 3;
+    const state = elapsedMinutes < hotLimit
+      ? "hot"
+      : elapsedMinutes <= ttl
+        ? "warm"
+        : "cold";
+    return { state, elapsedMinutes, remainingMinutes, ttlMinutes: ttl, remainRatio };
+  }
+
+  function codexPlusUsageFormatShortK(tokens) {
+    const value = Math.max(0, Number(tokens) || 0);
+    if (value >= 1000) {
+      const k = value / 1000;
+      return k >= 100 ? `${Math.round(k)}k` : `${Number(k.toFixed(1))}k`;
+    }
+    return String(Math.round(value));
+  }
+
   function codexPlusUsageInstallStyle() {
     if (document.getElementById(codexPlusUsageStyleId)) return;
     const style = document.createElement("style");
@@ -171,6 +254,153 @@
       .turn-action-controls>[data-codex-plus-turn-usage]{display:inline-flex;align-items:center;min-height:20px;margin-left:6px;color:var(--color-token-text-tertiary,rgba(180,180,190,.86));font-size:12px;line-height:17px;font-variant-numeric:tabular-nums;white-space:nowrap;user-select:none}
       /* 本轮结束超过阈值只淡化速度：缓存命中与上下文占用仍然是当前值，不该跟着变灰。 */
       #${codexPlusUsageStatusLineId}[data-stale="true"] .codex-plus-usage-item[data-usage="speed"]{opacity:.55}
+      /* 缓存热度：热 / 将冷 / 已冷，语义色与内存守护一致，兼顾浅米色与深色主题。 */
+      #${codexPlusUsageStatusLineId} .codex-plus-usage-item[data-usage="heat"]{
+        cursor:pointer;border-radius:999px;padding:1px 6px;margin:0 -4px;
+        transition:background-color .15s ease,color .15s ease;
+      }
+      #${codexPlusUsageStatusLineId} .codex-plus-usage-item[data-usage="heat"]:hover{background:color-mix(in srgb,currentColor 10%,transparent)}
+      #${codexPlusUsageStatusLineId} .codex-plus-usage-item[data-usage="heat"][aria-expanded="true"]{background:color-mix(in srgb,currentColor 13%,transparent)}
+      #${codexPlusUsageStatusLineId} .codex-plus-usage-item[data-usage="heat"]:focus-visible{outline:2px solid color-mix(in srgb,currentColor 45%,transparent);outline-offset:1px}
+      #${codexPlusUsageStatusLineId} .codex-plus-usage-item[data-usage="heat"][data-hidden="true"]{display:none}
+      #${codexPlusUsageStatusLineId} .codex-plus-usage-item[data-usage="heat"][data-state="hot"]{color:#1f8f5f}
+      #${codexPlusUsageStatusLineId} .codex-plus-usage-item[data-usage="heat"][data-state="warm"]{color:#b87414}
+      #${codexPlusUsageStatusLineId} .codex-plus-usage-item[data-usage="heat"][data-state="cold"]{color:var(--color-token-text-tertiary,rgba(140,140,150,.86))}
+      :root[data-theme="dark"] #${codexPlusUsageStatusLineId} .codex-plus-usage-item[data-usage="heat"][data-state="hot"]{color:#34d399}
+      :root[data-theme="dark"] #${codexPlusUsageStatusLineId} .codex-plus-usage-item[data-usage="heat"][data-state="warm"]{color:#eab308}
+
+      /* 缓存热度浮层：与内存守护同源的仪表卡片风格，含就地快捷配置抽屉 */
+      #codex-plus-usage-popover{
+        --ch-hot:#1f8f5f;
+        --ch-warm:#b87414;
+        --ch-cold:color-mix(in srgb,var(--ch-ink) 48%,transparent);
+        --ch-ink:var(--color-token-text-primary,CanvasText);
+        --ch-muted:color-mix(in srgb,var(--ch-ink) 62%,transparent);
+        --ch-subtle:color-mix(in srgb,var(--ch-ink) 44%,transparent);
+        --ch-line:color-mix(in srgb,var(--ch-ink) 11%,transparent);
+        --ch-well:color-mix(in srgb,var(--ch-ink) 4.5%,transparent);
+        --ch-surface:var(--color-token-dropdown-background,var(--color-surface-elevated,var(--color-token-main-surface-primary,#ffffff)));
+        --ch-accent:var(--codex-theme-accent-color,var(--color-accent,#2d6cdf));
+        --ch-tone:var(--ch-cold);
+        position:fixed;z-index:2147483000;display:flex;flex-direction:column;overflow:hidden;
+        box-sizing:border-box;max-height:min(76vh,520px);border-radius:14px;
+        border:1px solid color-mix(in srgb,var(--ch-ink) 13%,transparent);
+        background:var(--ch-surface);color:var(--ch-ink);
+        box-shadow:0 18px 42px rgba(0,0,0,.18),0 2px 8px rgba(0,0,0,.08);
+        font-family:inherit;font-size:12px;line-height:1.45;
+        animation:codex-plus-ch-in .14s cubic-bezier(.16,1,.3,1);
+      }
+      :root[data-theme="dark"] #codex-plus-usage-popover{--ch-hot:#34d399;--ch-warm:#eab308}
+      #codex-plus-usage-popover[data-state="hot"]{--ch-tone:var(--ch-hot)}
+      #codex-plus-usage-popover[data-state="warm"]{--ch-tone:var(--ch-warm)}
+      #codex-plus-usage-popover *{box-sizing:border-box}
+      @keyframes codex-plus-ch-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+      @media (prefers-reduced-motion:reduce){#codex-plus-usage-popover{animation:none}}
+
+      #codex-plus-usage-popover .ch-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 12px 8px 14px;flex:0 0 auto}
+      #codex-plus-usage-popover .ch-title-wrap{display:flex;align-items:center;gap:8px;min-width:0}
+      #codex-plus-usage-popover .ch-title{font-size:13.5px;font-weight:650;letter-spacing:-0.01em}
+      #codex-plus-usage-popover .ch-badge{
+        display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:999px;
+        font-size:11px;font-weight:550;line-height:1.3;
+        color:var(--ch-tone);background:color-mix(in srgb,var(--ch-tone) 12%,transparent);
+      }
+      #codex-plus-usage-popover .ch-badge-dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+      #codex-plus-usage-popover .ch-head-actions{display:flex;align-items:center;gap:4px;flex:0 0 auto}
+      #codex-plus-usage-popover .ch-icon-btn{
+        display:grid;place-items:center;width:24px;height:24px;padding:0;border:1px solid transparent;border-radius:7px;
+        background:transparent;color:var(--ch-muted);cursor:pointer;transition:background-color .14s,color .14s,border-color .14s;
+      }
+      #codex-plus-usage-popover .ch-icon-btn:hover{background:color-mix(in srgb,var(--ch-ink) 7%,transparent);color:var(--ch-ink)}
+      #codex-plus-usage-popover .ch-icon-btn[aria-pressed="true"]{background:var(--ch-well);border-color:var(--ch-line);color:var(--ch-ink)}
+      #codex-plus-usage-popover .ch-icon-btn:focus-visible{outline:2px solid var(--ch-accent);outline-offset:1px}
+
+      #codex-plus-usage-popover .ch-scroll{flex:1 1 auto;min-height:0;overflow-y:auto}
+      #codex-plus-usage-popover .ch-hero{padding:4px 14px 12px}
+      #codex-plus-usage-popover .ch-row-meta{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+      #codex-plus-usage-popover .ch-label{font-size:11px;color:var(--ch-muted);font-weight:500}
+      #codex-plus-usage-popover .ch-sub{font-size:11px;color:var(--ch-subtle);font-variant-numeric:tabular-nums;white-space:nowrap}
+      #codex-plus-usage-popover .ch-hero-val{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:2px 0 8px}
+      #codex-plus-usage-popover .ch-hero-num-wrap{display:flex;align-items:baseline;gap:3px;font-variant-numeric:tabular-nums}
+      #codex-plus-usage-popover .ch-hero-num{font-size:21px;font-weight:650;letter-spacing:-0.03em;line-height:1.1;color:var(--ch-ink)}
+      #codex-plus-usage-popover[data-state="warm"] .ch-hero-num{color:var(--ch-warm)}
+      #codex-plus-usage-popover .ch-hero-unit{font-size:11.5px;font-weight:500;color:var(--ch-muted)}
+      #codex-plus-usage-popover .ch-track{position:relative;height:5px;border-radius:999px;background:color-mix(in srgb,var(--ch-ink) 9%,transparent);overflow:hidden}
+      #codex-plus-usage-popover .ch-fill{height:100%;border-radius:999px;background:var(--ch-tone);transition:width .25s ease}
+      #codex-plus-usage-popover .ch-tick{position:absolute;top:0;bottom:0;width:1.5px;background:color-mix(in srgb,var(--ch-surface) 92%,var(--ch-ink));opacity:.85;pointer-events:none}
+
+      #codex-plus-usage-popover .ch-ctx{margin:0 14px;padding:10px 0 12px;border-top:1px solid var(--ch-line)}
+      #codex-plus-usage-popover .ch-ctx-nums{font-size:12px;font-weight:600;color:var(--ch-ink);font-variant-numeric:tabular-nums}
+      #codex-plus-usage-popover .ch-ctx-cap{font-size:11px;font-weight:450;color:var(--ch-subtle)}
+      #codex-plus-usage-popover .ch-ctx-track{height:4px;margin-top:7px;border-radius:999px;background:color-mix(in srgb,var(--ch-ink) 9%,transparent);overflow:hidden}
+      #codex-plus-usage-popover .ch-ctx-fill{height:100%;border-radius:999px;background:var(--ch-accent);transition:width .25s ease}
+      #codex-plus-usage-popover .ch-ctx-fill[data-ready="true"]{background:var(--ch-hot)}
+
+      /* 内联快捷配置抽屉 */
+      #codex-plus-usage-popover .ch-config{
+        margin:0 12px 10px;padding:10px 11px;border-radius:10px;
+        background:var(--ch-well);border:1px solid var(--ch-line);
+        display:flex;flex-direction:column;gap:10px;
+      }
+      #codex-plus-usage-popover .ch-config[hidden]{display:none}
+      #codex-plus-usage-popover .ch-field{display:flex;flex-direction:column;gap:6px}
+      #codex-plus-usage-popover .ch-field-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      #codex-plus-usage-popover .ch-field-label{font-size:11.5px;font-weight:550;color:var(--ch-ink)}
+      #codex-plus-usage-popover .ch-input-wrap{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--ch-muted)}
+      #codex-plus-usage-popover .ch-input-unit{min-width:24px;text-align:left}
+      #codex-plus-usage-popover .ch-input{
+        width:54px;height:24px;padding:0 7px;border-radius:6px;
+        border:1px solid color-mix(in srgb,var(--ch-ink) 16%,transparent);
+        background:var(--ch-surface);color:var(--ch-ink);font:inherit;font-size:11.5px;font-weight:550;
+        text-align:right;font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield;
+      }
+      #codex-plus-usage-popover .ch-input::-webkit-outer-spin-button,#codex-plus-usage-popover .ch-input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+      #codex-plus-usage-popover .ch-input:focus{outline:none;border-color:var(--ch-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--ch-accent) 18%,transparent)}
+      #codex-plus-usage-popover .ch-presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+      #codex-plus-usage-popover .ch-chip{
+        height:24px;padding:0 4px;border-radius:6px;border:1px solid var(--ch-line);
+        background:var(--ch-surface);color:var(--ch-muted);font:inherit;font-size:11px;font-weight:500;
+        cursor:pointer;font-variant-numeric:tabular-nums;transition:background-color .12s,color .12s,border-color .12s;
+      }
+      #codex-plus-usage-popover .ch-chip:hover{color:var(--ch-ink);border-color:color-mix(in srgb,var(--ch-ink) 22%,transparent)}
+      #codex-plus-usage-popover .ch-chip[aria-pressed="true"]{
+        background:color-mix(in srgb,var(--ch-accent) 13%,var(--ch-surface));
+        border-color:color-mix(in srgb,var(--ch-accent) 48%,transparent);
+        color:var(--ch-ink);font-weight:600;
+      }
+      #codex-plus-usage-popover .ch-config-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid var(--ch-line)}
+      #codex-plus-usage-popover .ch-config-hint{font-size:10.5px;color:var(--ch-subtle)}
+      #codex-plus-usage-popover .ch-link-btn{
+        padding:2px 6px;border:0;border-radius:5px;background:transparent;
+        color:var(--ch-accent);font:inherit;font-size:11px;font-weight:550;cursor:pointer;white-space:nowrap;
+      }
+      #codex-plus-usage-popover .ch-link-btn:hover{background:color-mix(in srgb,var(--ch-accent) 10%,transparent)}
+
+      /* 固定底栏 */
+      #codex-plus-usage-popover .ch-foot{
+        display:flex;flex-direction:column;gap:6px;flex:0 0 auto;
+        padding:10px 14px 12px;border-top:1px solid var(--ch-line);
+        background:color-mix(in srgb,var(--ch-ink) 2.5%,var(--ch-surface));
+      }
+      #codex-plus-usage-popover .ch-foot-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+      #codex-plus-usage-popover .codex-plus-usage-compact{
+        display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;
+        padding:6.5px 12px;border-radius:8px;
+        border:1px solid color-mix(in srgb,var(--ch-hot) 42%,transparent);
+        background:color-mix(in srgb,var(--ch-hot) 12%,var(--ch-surface));
+        color:var(--ch-ink);font:inherit;font-size:12px;font-weight:600;cursor:pointer;
+        transition:background-color .14s,border-color .14s,transform .1s;
+      }
+      #codex-plus-usage-popover .codex-plus-usage-compact:hover:not(:disabled){background:color-mix(in srgb,var(--ch-hot) 18%,var(--ch-surface))}
+      #codex-plus-usage-popover .codex-plus-usage-compact[data-cold="true"]{
+        border-color:color-mix(in srgb,var(--ch-warm) 42%,transparent);
+        background:color-mix(in srgb,var(--ch-warm) 11%,var(--ch-surface));
+      }
+      #codex-plus-usage-popover .codex-plus-usage-compact[data-cold="true"]:hover:not(:disabled){background:color-mix(in srgb,var(--ch-warm) 17%,var(--ch-surface))}
+      #codex-plus-usage-popover .codex-plus-usage-compact:active:not(:disabled){transform:scale(.99)}
+      #codex-plus-usage-popover .codex-plus-usage-compact:focus-visible{outline:2px solid var(--ch-accent);outline-offset:2px}
+      #codex-plus-usage-popover .codex-plus-usage-compact:disabled{opacity:.6;cursor:default}
+      #codex-plus-usage-popover .codex-plus-usage-popover-note{color:var(--ch-subtle);font-size:11px;line-height:1.4}
     `;
     document.head?.appendChild(style);
   }
@@ -238,9 +468,22 @@
         { tag: "path", attrs: { d: "M3.5 4v8c0 1 2 1.8 4.5 1.8s4.5-.8 4.5-1.8V4" } },
         { tag: "path", attrs: { d: "M3.5 8c0 1 2 1.8 4.5 1.8S12.5 9 12.5 8" } },
       ]).svg),
+      heat: codexPlusUsageItem(node, "heat", "heat", codexPlusUsageIcon([
+        { tag: "circle", attrs: { cx: "8", cy: "8", r: "5.6" } },
+        { tag: "path", attrs: { d: "M8 4.8V8l2.2 1.4" } },
+      ]).svg),
       context: codexPlusUsageItem(node, "context", "context", ring.svg),
       ring: ring.ring,
     };
+    parts.heat.item.setAttribute("role", "button");
+    parts.heat.item.setAttribute("tabindex", "0");
+    parts.heat.item.setAttribute("aria-haspopup", "dialog");
+    parts.heat.item.addEventListener("click", codexPlusUsageTogglePopover);
+    parts.heat.item.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      codexPlusUsageTogglePopover();
+    });
     codexPlusUsageState.parts = parts;
     return parts;
   }
@@ -311,10 +554,11 @@
    * 可见 assistant 自己的 conversation id 是当前对话最直接的标识。
    */
   function codexPlusUsageVisibleConversationId() {
-    const nodes = [...(document.querySelectorAll?.("[data-response-annotation-conversation]") || [])]
-      .filter((node) => codexPlusUsageVisible(node))
-      .reverse();
-    for (const node of nodes) {
+    // 从最后一条往前找、找到就停：长对话里逐条量尺寸，每条都会触发一次排版读取。
+    const nodes = document.querySelectorAll?.("[data-response-annotation-conversation]") || [];
+    for (let index = nodes.length - 1; index >= 0; index -= 1) {
+      const node = nodes[index];
+      if (!codexPlusUsageVisible(node)) continue;
       const id = codexPlusUsageValidThreadId(node.getAttribute("data-response-annotation-conversation"));
       if (id) return id;
     }
@@ -753,6 +997,9 @@
       outputThroughput,
       cache: codexPlusUsageTurnCache(events),
       context: codexPlusUsagePercent(Number(latest.total_tokens), Number(latest.context_window)),
+      // 缓存热度与「趁热压缩」用：最后一次模型请求的时间与当前上下文 token 数。
+      lastRequestAt: String(bundle.lastRequestAt || latest.t || ""),
+      contextTokens: Math.max(0, Number(latest.total_tokens) || 0),
       stale: Number.isFinite(observedAt) ? Date.now() - observedAt > codexPlusUsageStaleMs : false,
       modelContextWindow: Number(latest.context_window) || 0,
     };
@@ -796,15 +1043,34 @@
     const context = snapshot?.context == null ? "--" : `${Math.round(snapshot.context)}%`;
     const stale = snapshot?.stale === true;
     const contextWindow = snapshot?.modelContextWindow || 0;
-    // 指纹一样就不写 DOM：每秒一次无意义赋值会让 Codex 的 MutationObserver 空转。
-    const fingerprint = [speed, speedDisplay.source, firstToken, callTps, outputThroughput, cache, context, stale, contextWindow].join("|");
-    if (fingerprint === codexPlusUsageState.lastFingerprint) return;
+    const prefs = codexPlusUsageReadHeatConfig();
+    const heat = prefs.showCacheHeat
+      ? codexPlusUsageCacheHeat(snapshot?.lastRequestAt, prefs.cacheTtlMinutes, Date.now(), prefs.warmRemainPercent)
+      : null;
+    const heatState = heat?.state || "";
+    // 热度标题按分钟变化；配置变更也进指纹，弹层和状态栏同步刷新。
+    const heatMinute = heat ? Math.floor(heat.elapsedMinutes) : -1;
+    const fingerprint = [
+      speed, speedDisplay.source, firstToken, callTps, outputThroughput, cache, context, stale, contextWindow,
+      prefs.showCacheHeat, prefs.cacheTtlMinutes, prefs.warmRemainPercent, prefs.compactThresholdK, heatState, heatMinute,
+    ].join("|");
+    if (fingerprint === codexPlusUsageState.lastFingerprint) {
+      if (codexPlusUsageState.popover) codexPlusUsageUpdatePopoverLive();
+      return;
+    }
     codexPlusUsageState.lastFingerprint = fingerprint;
 
     parts.speed.value.textContent = text.speed(speed);
     parts.ttft.value.textContent = text.ttft(firstToken);
     parts.cache.value.textContent = text.cache(cache);
     parts.context.value.textContent = text.context(context);
+    parts.heat.item.dataset.hidden = heat ? "false" : "true";
+    parts.heat.item.dataset.state = heatState;
+    parts.heat.value.textContent = heat
+      ? heatState === "hot" ? text.heatHot : heatState === "warm" ? text.heatWarm : text.heatCold
+      : "";
+    parts.heat.item.title = text.heatTitle(heat);
+    if (!prefs.showCacheHeat && codexPlusUsageState.popover) codexPlusUsageClosePopover();
     if (parts.ring) {
       const filled = snapshot?.context == null ? 0 : (snapshot.context / 100) * codexPlusUsageRingCircumference;
       parts.ring.setAttribute("stroke-dasharray", `${filled.toFixed(2)} ${codexPlusUsageRingCircumference}`);
@@ -819,7 +1085,490 @@
       text.contextTitle(format(context)),
       contextWindow > 0 ? text.windowTitle(codexPlusUsageFormatNumber(contextWindow)) : "",
     ].filter(Boolean).join(" · "));
-    node.setAttribute("aria-label", `${text.aria}${text.separator}${[speedTitle, text.ttft(firstToken), text.cache(cache), context].join(text.comma)}`);
+    node.setAttribute("aria-label", `${text.aria}${text.separator}${[speedTitle, text.ttft(firstToken), text.cache(cache), context, text.heatTitle(heat)].filter(Boolean).join(text.comma)}`);
+    if (codexPlusUsageState.popover) codexPlusUsageUpdatePopoverLive();
+  }
+
+  function codexPlusUsageReadHeatConfig() {
+    const raw = codexPlusUsageHost.heatConfig?.() || {};
+    const clamp = (value, fallback, min, max) => {
+      const number = Number(value);
+      return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
+    };
+    const fallbackTtl = Number(codexPlusUsageHost.cacheTtlMinutes?.());
+    return {
+      showCacheHeat: raw.showCacheHeat !== false,
+      cacheTtlMinutes: clamp(raw.cacheTtlMinutes, Number.isFinite(fallbackTtl) && fallbackTtl > 0 ? fallbackTtl : 15, 1, 240),
+      warmRemainPercent: clamp(raw.warmRemainPercent, 33, 5, 85),
+      compactThresholdK: clamp(raw.compactThresholdK, 100, 0, 1000),
+      hasLocalOverride: raw.hasLocalOverride === true,
+    };
+  }
+
+  function codexPlusUsageTogglePopover() {
+    if (codexPlusUsageState.popover) {
+      codexPlusUsageClosePopover();
+    } else {
+      codexPlusUsageOpenPopover();
+    }
+  }
+
+  function codexPlusUsageOpenPopover() {
+    const node = codexPlusUsageState.node;
+    if (!node) return;
+    const popover = document.createElement("div");
+    popover.id = "codex-plus-usage-popover";
+    popover.dataset.codexPlusExt = codexPlusUsageOwner;
+    popover.setAttribute("role", "dialog");
+    popover.setAttribute("aria-label", "缓存热度");
+    document.body?.appendChild(popover);
+    codexPlusUsageState.popover = popover;
+    codexPlusUsageState.popoverParts = null;
+    codexPlusUsageState.parts?.heat?.item.setAttribute("aria-expanded", "true");
+    codexPlusUsageState.outside = (event) => {
+      if (popover.contains(event.target) || node.contains(event.target)) return;
+      codexPlusUsageClosePopover();
+    };
+    codexPlusUsageState.keydown = (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      codexPlusUsageClosePopover();
+    };
+    codexPlusUsageState.reposition = () => codexPlusUsagePositionPopover();
+    document.addEventListener("mousedown", codexPlusUsageState.outside, true);
+    document.addEventListener("keydown", codexPlusUsageState.keydown, true);
+    window.addEventListener("resize", codexPlusUsageState.reposition);
+    codexPlusUsageRenderPopover();
+  }
+
+  function codexPlusUsageClosePopover() {
+    codexPlusUsageState.popover?.remove();
+    codexPlusUsageState.popover = null;
+    codexPlusUsageState.popoverParts = null;
+    codexPlusUsageState.popoverConfigOpen = false;
+    codexPlusUsageState.parts?.heat?.item.setAttribute("aria-expanded", "false");
+    if (codexPlusUsageState.outside) document.removeEventListener("mousedown", codexPlusUsageState.outside, true);
+    if (codexPlusUsageState.keydown) document.removeEventListener("keydown", codexPlusUsageState.keydown, true);
+    if (codexPlusUsageState.reposition) window.removeEventListener("resize", codexPlusUsageState.reposition);
+    codexPlusUsageState.outside = null;
+    codexPlusUsageState.keydown = null;
+    codexPlusUsageState.reposition = null;
+  }
+
+  function codexPlusUsagePositionPopover() {
+    const popover = codexPlusUsageState.popover;
+    const anchor = codexPlusUsageState.parts?.heat?.item;
+    if (!popover || !anchor?.isConnected) return;
+    const rect = anchor.getBoundingClientRect();
+    const width = Math.min(332, Math.max(260, window.innerWidth - 16));
+    popover.style.width = `${width}px`;
+    const preferredLeft = rect.left + rect.width / 2 - width / 2;
+    popover.style.left = `${Math.min(Math.max(8, preferredLeft), Math.max(8, window.innerWidth - width - 8))}px`;
+    const spaceAbove = Math.floor(rect.top - 16);
+    const spaceBelow = Math.floor(window.innerHeight - rect.bottom - 16);
+    const placeAbove = spaceAbove >= 220 || spaceAbove >= spaceBelow;
+    const maxHeight = Math.max(180, Math.min(520, placeAbove ? spaceAbove : spaceBelow));
+    popover.style.maxHeight = `${maxHeight}px`;
+    if (placeAbove) {
+      popover.style.top = "auto";
+      popover.style.bottom = `${Math.max(8, Math.round(window.innerHeight - rect.top + 8))}px`;
+    } else {
+      popover.style.bottom = "auto";
+      popover.style.top = `${Math.max(8, Math.round(rect.bottom + 8))}px`;
+    }
+  }
+
+  function codexPlusUsagePopoverElement(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function codexPlusUsageMiniIcon(paths, size = 13) {
+    return codexPlusUsageIcon(paths.map((d) => ({ tag: "path", attrs: { d } }))).svg;
+  }
+
+  function codexPlusUsageBuildConfigDrawer(container) {
+    container.textContent = "";
+    const prefs = codexPlusUsageReadHeatConfig();
+    const applyPatch = (patch, rebuildConfig = false) => {
+      codexPlusUsageHost.saveHeatPrefs?.(patch);
+      if (rebuildConfig) codexPlusUsageBuildConfigDrawer(container);
+      codexPlusUsageUpdatePopoverLive();
+      codexPlusUsagePositionPopover();
+    };
+
+    const buildPresetField = ({ label, unit, value, min, max, presets, onCommit }) => {
+      const field = codexPlusUsagePopoverElement("div", "ch-field");
+      const head = codexPlusUsagePopoverElement("div", "ch-field-head");
+      head.appendChild(codexPlusUsagePopoverElement("span", "ch-field-label", label));
+      const inputWrap = codexPlusUsagePopoverElement("label", "ch-input-wrap");
+      const input = codexPlusUsagePopoverElement("input", "ch-input");
+      input.type = "number";
+      input.min = String(min);
+      input.max = String(max);
+      input.value = String(value);
+      const chipButtons = [];
+      const syncChips = (current) => {
+        chipButtons.forEach(({ button, preset }) => {
+          button.setAttribute("aria-pressed", String(Number(current) === preset));
+        });
+      };
+      const commitInput = () => {
+        const parsed = Number(input.value);
+        if (!Number.isFinite(parsed)) {
+          input.value = String(value);
+          return;
+        }
+        const clamped = Math.round(Math.min(max, Math.max(min, parsed)));
+        input.value = String(clamped);
+        syncChips(clamped);
+        onCommit(clamped);
+      };
+      input.addEventListener("change", commitInput);
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commitInput();
+          input.blur();
+        }
+      });
+      inputWrap.appendChild(input);
+      inputWrap.appendChild(codexPlusUsagePopoverElement("span", "ch-input-unit", unit));
+      head.appendChild(inputWrap);
+      field.appendChild(head);
+
+      if (presets?.length) {
+        const row = codexPlusUsagePopoverElement("div", "ch-presets");
+        for (const item of presets) {
+          const chip = codexPlusUsagePopoverElement("button", "ch-chip", item.label);
+          chip.type = "button";
+          chip.setAttribute("aria-pressed", String(value === item.value));
+          chip.addEventListener("click", () => {
+            input.value = String(item.value);
+            syncChips(item.value);
+            onCommit(item.value);
+          });
+          chipButtons.push({ button: chip, preset: item.value });
+          row.appendChild(chip);
+        }
+        field.appendChild(row);
+      }
+      return { field, input };
+    };
+
+    // 1. 缓存有效期 TTL
+    const ttlField = buildPresetField({
+      label: "缓存有效期",
+      unit: "分钟",
+      value: prefs.cacheTtlMinutes,
+      min: 1,
+      max: 240,
+      presets: [
+        { value: 5, label: "5 分" },
+        { value: 15, label: "15 分" },
+        { value: 30, label: "30 分" },
+        { value: 60, label: "60 分" },
+      ],
+      onCommit: (next) => {
+        updateWarmHint(next, Number(warmField.input.value) || prefs.warmRemainPercent);
+        applyPatch({ cacheTtlMinutes: next });
+      },
+    });
+    container.appendChild(ttlField.field);
+
+    // 2. 趁热压缩门槛
+    const compactField = buildPresetField({
+      label: "趁热压缩门槛",
+      unit: "k",
+      value: prefs.compactThresholdK,
+      min: 0,
+      max: 1000,
+      presets: [
+        { value: 0, label: "不限" },
+        { value: 50, label: "50k" },
+        { value: 100, label: "100k" },
+        { value: 150, label: "150k" },
+      ],
+      onCommit: (next) => applyPatch({ compactThresholdK: next }),
+    });
+    container.appendChild(compactField.field);
+
+    // 3. 将冷提醒节点（剩余 %）
+    const warmField = buildPresetField({
+      label: "将冷提醒（剩余低于）",
+      unit: "%",
+      value: prefs.warmRemainPercent,
+      min: 5,
+      max: 85,
+      presets: null,
+      onCommit: (next) => {
+        updateWarmHint(Number(ttlField.input.value) || prefs.cacheTtlMinutes, next);
+        applyPatch({ warmRemainPercent: next });
+      },
+    });
+    const warmHint = codexPlusUsagePopoverElement("div", "ch-config-hint");
+    const updateWarmHint = (ttl, pct) => {
+      const mins = (ttl * pct) / 100;
+      warmHint.textContent = `约剩余 ${codexPlusUsageFormatMinutes(mins)} 时切为「将冷」`;
+    };
+    updateWarmHint(prefs.cacheTtlMinutes, prefs.warmRemainPercent);
+    warmField.field.appendChild(warmHint);
+    container.appendChild(warmField.field);
+
+    // 底部：即时保存说明 + 恢复默认
+    const foot = codexPlusUsagePopoverElement("div", "ch-config-foot");
+    foot.appendChild(codexPlusUsagePopoverElement("span", "ch-config-hint", "修改自动保存并即时生效"));
+    const resetBtn = codexPlusUsagePopoverElement("button", "ch-link-btn", "恢复默认");
+    resetBtn.type = "button";
+    resetBtn.addEventListener("click", () => applyPatch(null, true));
+    foot.appendChild(resetBtn);
+    container.appendChild(foot);
+  }
+
+  /** 构建弹层骨架：固定顶栏 + 实时读数区 + 独立配置抽屉（不被后台轮询清空）+ 固定底栏。 */
+  function codexPlusUsageRenderPopover() {
+    const popover = codexPlusUsageState.popover;
+    if (!popover) return;
+    popover.textContent = "";
+
+    const head = codexPlusUsagePopoverElement("div", "ch-head");
+    const titleWrap = codexPlusUsagePopoverElement("div", "ch-title-wrap");
+    titleWrap.appendChild(codexPlusUsagePopoverElement("div", "ch-title", "缓存热度"));
+    const badge = codexPlusUsagePopoverElement("span", "ch-badge");
+    const badgeDot = codexPlusUsagePopoverElement("span", "ch-badge-dot");
+    const badgeText = document.createTextNode("");
+    badge.appendChild(badgeDot);
+    badge.appendChild(badgeText);
+    titleWrap.appendChild(badge);
+    head.appendChild(titleWrap);
+
+    const headActions = codexPlusUsagePopoverElement("div", "ch-head-actions");
+    const gearBtn = codexPlusUsagePopoverElement("button", "ch-icon-btn");
+    gearBtn.type = "button";
+    gearBtn.title = "配置缓存热度与压缩门槛";
+    gearBtn.setAttribute("aria-label", "配置缓存热度与压缩门槛");
+    gearBtn.setAttribute("aria-pressed", String(codexPlusUsageState.popoverConfigOpen));
+    gearBtn.appendChild(codexPlusUsageIcon([
+      { tag: "path", attrs: { d: "M2.5 5h2.3M8.2 5h5.3M2.5 11h5.3M11.2 11h2.3" } },
+      { tag: "circle", attrs: { cx: "6.5", cy: "5", r: "1.7" } },
+      { tag: "circle", attrs: { cx: "9.5", cy: "11", r: "1.7" } },
+    ]).svg);
+
+    const closeBtn = codexPlusUsagePopoverElement("button", "ch-icon-btn");
+    closeBtn.type = "button";
+    closeBtn.setAttribute("aria-label", "关闭缓存热度面板");
+    closeBtn.appendChild(codexPlusUsageMiniIcon(["M4.5 4.5 11.5 11.5", "M11.5 4.5 4.5 11.5"]));
+    closeBtn.addEventListener("click", codexPlusUsageClosePopover);
+
+    headActions.appendChild(gearBtn);
+    headActions.appendChild(closeBtn);
+    head.appendChild(headActions);
+    popover.appendChild(head);
+
+    const scroll = codexPlusUsagePopoverElement("div", "ch-scroll");
+    const live = codexPlusUsagePopoverElement("div", "ch-live");
+    const config = codexPlusUsagePopoverElement("div", "ch-config");
+    config.hidden = !codexPlusUsageState.popoverConfigOpen;
+    if (codexPlusUsageState.popoverConfigOpen) codexPlusUsageBuildConfigDrawer(config);
+
+    scroll.appendChild(live);
+    scroll.appendChild(config);
+    popover.appendChild(scroll);
+
+    const foot = codexPlusUsagePopoverElement("div", "ch-foot");
+    popover.appendChild(foot);
+
+    const toggleConfig = (forceOpen) => {
+      const next = typeof forceOpen === "boolean" ? forceOpen : !codexPlusUsageState.popoverConfigOpen;
+      codexPlusUsageState.popoverConfigOpen = next;
+      gearBtn.setAttribute("aria-pressed", String(next));
+      config.hidden = !next;
+      if (next) codexPlusUsageBuildConfigDrawer(config);
+      codexPlusUsageUpdatePopoverLive();
+      codexPlusUsagePositionPopover();
+    };
+    gearBtn.addEventListener("click", () => toggleConfig());
+
+    codexPlusUsageState.popoverParts = { badge, badgeText, live, config, foot, toggleConfig };
+    codexPlusUsageUpdatePopoverLive();
+  }
+
+  /** 只刷新实时读数与底栏动作；配置抽屉里的输入框焦点绝不被后台轮询打断。 */
+  function codexPlusUsageUpdatePopoverLive() {
+    const popover = codexPlusUsageState.popover;
+    const parts = codexPlusUsageState.popoverParts;
+    if (!popover) return;
+    if (!parts) {
+      codexPlusUsageRenderPopover();
+      return;
+    }
+
+    const text = codexPlusUsageText();
+    const prefs = codexPlusUsageReadHeatConfig();
+    const snapshot = codexPlusUsageSnapshot(codexPlusUsageState.cache.get(codexPlusUsageState.threadId));
+    const heat = codexPlusUsageCacheHeat(snapshot?.lastRequestAt, prefs.cacheTtlMinutes, Date.now(), prefs.warmRemainPercent);
+    const contextTokens = Number(snapshot?.contextTokens) || 0;
+    const thresholdTokens = Math.max(0, Math.round(prefs.compactThresholdK * 1000));
+    const readyToCompact = contextTokens >= thresholdTokens;
+
+    popover.dataset.state = heat?.state || "none";
+    parts.badgeText.nodeValue = !heat
+      ? "待采样"
+      : heat.state === "hot"
+        ? "还热"
+        : heat.state === "warm"
+          ? "即将变冷"
+          : "已冷却";
+
+    // 1. 余温仪表 + 上下文进度
+    parts.live.textContent = "";
+    const hero = codexPlusUsagePopoverElement("div", "ch-hero");
+    const topMeta = codexPlusUsagePopoverElement("div", "ch-row-meta");
+    topMeta.appendChild(codexPlusUsagePopoverElement(
+      "span",
+      "ch-label",
+      !heat ? "缓存状态" : heat.state === "cold" ? "缓存余温" : "预计还能热",
+    ));
+    topMeta.appendChild(codexPlusUsagePopoverElement(
+      "span",
+      "ch-sub",
+      heat ? `距上次请求 ${codexPlusUsageFormatMinutes(heat.elapsedMinutes)}` : "还没有请求记录",
+    ));
+    hero.appendChild(topMeta);
+
+    const valRow = codexPlusUsagePopoverElement("div", "ch-hero-val");
+    const numWrap = codexPlusUsagePopoverElement("div", "ch-hero-num-wrap");
+    if (!heat) {
+      numWrap.appendChild(codexPlusUsagePopoverElement("span", "ch-hero-num", "--"));
+    } else if (heat.state === "cold") {
+      numWrap.appendChild(codexPlusUsagePopoverElement("span", "ch-hero-num", "已冷却"));
+    } else if (heat.remainingMinutes < 1) {
+      numWrap.appendChild(codexPlusUsagePopoverElement("span", "ch-hero-num", String(Math.max(0, Math.round(heat.remainingMinutes * 60)))));
+      numWrap.appendChild(codexPlusUsagePopoverElement("span", "ch-hero-unit", "秒"));
+    } else {
+      numWrap.appendChild(codexPlusUsagePopoverElement("span", "ch-hero-num", String(Math.round(heat.remainingMinutes))));
+      numWrap.appendChild(codexPlusUsagePopoverElement("span", "ch-hero-unit", "分钟"));
+    }
+    valRow.appendChild(numWrap);
+    valRow.appendChild(codexPlusUsagePopoverElement("span", "ch-sub", `有效期 ${prefs.cacheTtlMinutes} 分钟`));
+    hero.appendChild(valRow);
+
+    const track = codexPlusUsagePopoverElement("div", "ch-track");
+    const fill = codexPlusUsagePopoverElement("div", "ch-fill");
+    const remainPct = heat ? Math.min(100, Math.max(0, (heat.remainingMinutes / heat.ttlMinutes) * 100)) : 0;
+    fill.style.width = `${remainPct.toFixed(1)}%`;
+    track.appendChild(fill);
+    const tickPct = Math.min(95, Math.max(5, prefs.warmRemainPercent));
+    const tick = codexPlusUsagePopoverElement("span", "ch-tick");
+    tick.style.left = `${tickPct.toFixed(1)}%`;
+    tick.title = `剩余低于 ${prefs.warmRemainPercent}% 时切为「将冷」`;
+    track.appendChild(tick);
+    hero.appendChild(track);
+    parts.live.appendChild(hero);
+
+    const ctxBox = codexPlusUsagePopoverElement("div", "ch-ctx");
+    const ctxHead = codexPlusUsagePopoverElement("div", "ch-row-meta");
+    ctxHead.appendChild(codexPlusUsagePopoverElement("span", "ch-label", "当前上下文"));
+    const ctxNums = codexPlusUsagePopoverElement("span", "ch-ctx-nums", codexPlusUsageFormatNumber(contextTokens));
+    ctxNums.appendChild(codexPlusUsagePopoverElement(
+      "span",
+      "ch-ctx-cap",
+      thresholdTokens > 0 ? ` / ${prefs.compactThresholdK}k` : " tokens（不限门槛）",
+    ));
+    ctxHead.appendChild(ctxNums);
+    ctxBox.appendChild(ctxHead);
+
+    const ctxTrack = codexPlusUsagePopoverElement("div", "ch-ctx-track");
+    const ctxFill = codexPlusUsagePopoverElement("div", "ch-ctx-fill");
+    const ctxRatio = thresholdTokens > 0
+      ? Math.min(100, (contextTokens / thresholdTokens) * 100)
+      : contextTokens > 0 ? 100 : 0;
+    ctxFill.style.width = `${ctxRatio.toFixed(1)}%`;
+    if (readyToCompact) ctxFill.dataset.ready = "true";
+    ctxTrack.appendChild(ctxFill);
+    ctxBox.appendChild(ctxTrack);
+    parts.live.appendChild(ctxBox);
+
+    // 2. 固定底栏：达到门槛给主按钮，未达门槛给差额提示 + 一键调低门槛
+    parts.foot.textContent = "";
+    if (readyToCompact) {
+      const cold = heat?.state === "cold";
+      const button = codexPlusUsagePopoverElement("button", "codex-plus-usage-compact");
+      button.type = "button";
+      button.disabled = codexPlusUsageState.compacting;
+      if (cold) button.dataset.cold = "true";
+      button.appendChild(codexPlusUsageMiniIcon(["M4 6h8M5.5 9h5M7 12h2M8 2.5v2"]));
+      button.appendChild(document.createTextNode(
+        codexPlusUsageState.compacting
+          ? "正在发起压缩…"
+          : cold ? text.compactCold : text.compact,
+      ));
+      button.addEventListener("click", codexPlusUsageCompact);
+      parts.foot.appendChild(button);
+      parts.foot.appendChild(codexPlusUsagePopoverElement(
+        "div",
+        "codex-plus-usage-popover-note",
+        cold ? "缓存已过有效期，压缩会按全价重读上下文" : "趁缓存还热压缩，可省下一次全价重读",
+      ));
+    } else {
+      const gap = Math.max(0, thresholdTokens - contextTokens);
+      const row = codexPlusUsagePopoverElement("div", "ch-foot-row");
+      row.appendChild(codexPlusUsagePopoverElement(
+        "span",
+        "codex-plus-usage-popover-note",
+        `再增 ${codexPlusUsageFormatShortK(gap)} tokens 可趁热压缩`,
+      ));
+      const adjustBtn = codexPlusUsagePopoverElement(
+        "button",
+        "ch-link-btn",
+        codexPlusUsageState.popoverConfigOpen ? "收起设置" : "调低门槛",
+      );
+      adjustBtn.type = "button";
+      adjustBtn.addEventListener("click", () => {
+        parts.toggleConfig();
+        codexPlusUsageUpdatePopoverLive();
+      });
+      row.appendChild(adjustBtn);
+      parts.foot.appendChild(row);
+    }
+
+    codexPlusUsagePositionPopover();
+  }
+
+  async function codexPlusUsageCompact() {
+    if (codexPlusUsageState.compacting) return;
+    const threadId = codexPlusUsageState.threadId;
+    if (!threadId) return;
+    const prefs = codexPlusUsageReadHeatConfig();
+    const snapshot = codexPlusUsageSnapshot(codexPlusUsageState.cache.get(threadId));
+    const heat = codexPlusUsageCacheHeat(snapshot?.lastRequestAt, prefs.cacheTtlMinutes, Date.now(), prefs.warmRemainPercent);
+    const cold = heat?.state === "cold";
+    const answer = await codexPlusUsageHost.ask({
+      title: "压缩上下文",
+      message: cold
+        ? "缓存已经变冷，这次压缩会按全价重读一遍上下文。继续？"
+        : "缓存还热，现在压缩能省下一次全价读。继续？",
+      options: [
+        { value: "cancel", label: "取消" },
+        { value: "compact", label: "压缩" },
+      ],
+    });
+    if (answer?.value !== "compact") return;
+    codexPlusUsageState.compacting = true;
+    codexPlusUsageUpdatePopoverLive();
+    try {
+      await codexPlusUsageHost.compact(threadId);
+      codexPlusUsageHost.toast("已发起上下文压缩", { type: "success" });
+      codexPlusUsageClosePopover();
+    } catch (error) {
+      codexPlusUsageHost.toast(`压缩失败：${error?.message || error}`, { type: "error" });
+    } finally {
+      codexPlusUsageState.compacting = false;
+      codexPlusUsageUpdatePopoverLive();
+    }
   }
 
   /** 把 token 角标放到本轮最后一个已完成 assistant 动作栏，和原生时间提示同一行。 */
@@ -1138,7 +1887,7 @@
         : [];
       codexPlusUsageNoteDataGaps(result.events);
       codexPlusUsageMergeLiveTurnUsage(threadId, result.events);
-      return { threadId, events: result.events, requests };
+      return { threadId, events: result.events, requests, lastRequestAt: String(result.last_request_at || "") };
     } finally {
       codexPlusUsageState.inFlight = false;
     }
@@ -1228,6 +1977,7 @@
     codexPlusUsageState.running = false;
     clearTimeout(codexPlusUsageState.timer);
     codexPlusUsageState.timer = 0;
+    codexPlusUsageClosePopover();
     codexPlusUsageState.observer?.disconnect();
     codexPlusUsageState.observer = null;
     // 把节点整个摘掉：留一个隐藏节点等于每次重载多挂一个。

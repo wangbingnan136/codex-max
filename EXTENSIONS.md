@@ -652,8 +652,9 @@ codex-max 自带的功能全部是内置拓展：管理器「Codex → 内置拓
 
 - **官方拓展包**：随 codex-max 一起发布、来源为 `bundled` 的拓展包（脚本 key `bundled:<目录名>`），嵌在程序里，第一次用到时写到
   `<配置目录>/bundled_extensions/` 下，之后和别的拓展包一样扫描、启停、热重载，可以停用、不能删除。
-  「用量状态栏」（`bundled:usage-statusline`）在 `assets/extensions/` 下：经白名单路由 `/thread-usage-live` 取数，
-  挂在 `composer.below` 插槽里，并提供 `codexpp.usage` 服务。原来的「用量状态栏」开关在第一次用到时换算成它的启停（默认开）。
+  「用量状态栏」（`bundled:usage-statusline`）与「内存守护」（`bundled:memory-guard`）在 `assets/extensions/` 下：分别经白名单路由
+  `/thread-usage-live`、`/memory/stats` 取数，都挂在 `composer.below` 插槽里，用量状态栏提供 `codexpp.usage` 服务。
+  原来的「用量状态栏」开关在第一次用到时换算成它的启停（默认开）；「内存守护」「后续建议」「配色主题」默认开，后两个只用页面接口、不调路由。
 - `codexPlus.builtins()` 返回 `[{ id, name, active, disabled, replacedBy }]`：`active` 表示内置拓展实例在用（没停用、没被顶替）；
   有设置项的内置拓展，功能本身是否打开还看那个设置项。「多开身份提示」完全用公开接口（`overlay` 插槽）写成，
   可以当作写法参考；「会话标题中间件」是 `ctx.intercept("session/title", (value, next) => …)` 链：会话首轮结束后以
@@ -735,8 +736,9 @@ codexPlus.extension({ inject: ["metrics"], apply(ctx) { ctx.metrics.record("open
 - 可选依赖：`inject` 用对象写法 `{ metrics: { required: false } }`，缺了照样应用，`ctx.metrics` 为 `undefined`；
   提供方出现、消失或被替换时同样重新应用。也可以不写进 `inject`，用到时 `ctx.get(name)`（不存在为 `undefined`）。
 - `ctx.inject(deps, apply)`：子作用域，只让依赖某服务的那部分挂起 / 重建。
-- 内置服务：`sessionQuery`、`locale`；官方拓展包的数据也是服务：`codexpp.usage`（用量状态栏提供，`cached(threadId?)` 取它算好的速度、缓存命中、上下文占用）。
-  这个服务随提供它的拓展包启停，要自己画界面又不想依赖它，可以直接调白名单路由 `/thread-usage-live`。`codexPlus.services()` 列出当前已提供的服务与提供方。
+- 内置服务：`sessionQuery`、`locale`；官方拓展包的数据也是服务：`codexpp.usage`（用量状态栏提供，`cached(threadId?)` 取它算好的速度、缓存命中、上下文占用，
+  另含 `lastRequestAt` 与 `contextTokens`，供缓存热度与压缩判断）。这个服务随提供它的拓展包启停，要自己画界面又不想依赖它，
+  可以直接调白名单路由 `/thread-usage-live`。`codexPlus.services()` 列出当前已提供的服务与提供方。
 
 #### 后台提供的服务（跨进程）
 
@@ -1170,7 +1172,11 @@ window.codexPlus.call("/thread-usage-history", { session_id })
 | `/cdp/evaluate` | 在匹配的 Codex 页面执行 JS 表达式 |
 | `/system/cursor-position` | 系统鼠标位置 `{ x, y }`（与 `window.screenX` 同一坐标系，只读；Windows、macOS） |
 | `/request-log/recent` | 最近已完成的模型请求 `{ entries }`，按开始时间倒序；`limit` 默认 20、最多 100。每条有 `id`、`model` / `upstreamModel`、`relayName`、`durationMs`、`success`、`statusCode`、`usage.inputTokens` / `outputTokens`、`timestampMs` 等（只读，与托盘「实时请求」同源） |
-| `/thread-usage-live` | 会话最近的 token 事件 `{ session_id, events }`，参数同 `/thread-usage-history`。只读 rollout 尾部，可以秒级轮询（只读，与官方拓展包「用量状态栏」同源） |
+| `/thread-usage-live` | 会话最近的 token 事件 `{ session_id, last_request_at, events }`，参数同 `/thread-usage-history`。只读 rollout 尾部，可以秒级轮询（只读，与官方拓展包「用量状态栏」同源） |
+| `/memory/stats` | 本机进程采样 `{ status, memoryBytes, cpuPercent, pageCpuPercent, lastDeepReclaim, groups }`：`groups` 含 Codex 本体 / MCP 工具与插件 / 模型命令 / 疑似残留进程 / codex-max 自身 / SSH 隧道守护，按内存倒序；只有 Codex 本体计入顶层 `memoryBytes`（只读，与「内存守护」同源；Windows 返回 `unsupported`） |
+| `/memory/reclaim` | 让 Codex 页面执行一次 CDP `HeapProfiler.collectGarbage` + `Memory.simulatePressureNotification`，返回 `{ beforeBytes, afterBytes, freedBytes, rssBeforeBytes?, rssAfterBytes? }`；只有用户点「结束这些进程」才会发 SIGTERM，回收本身不结束进程 |
+| `/memory/reclaim-deep` | 重新加载主 Codex 页面做深度回收，返回 `{ at, targetId, rssBeforeBytes?, rssAfterBytes? }`；结果写入状态目录，两分钟内由 `/memory/stats` 的 `lastDeepReclaim` 补一次提示 |
+| `/memory/orphans/terminate` | 重新采样并只对仍然匹配「ppid 1 + Codex 派生特征」的残留进程发 SIGTERM，返回 `{ terminated, pids, failed }` |
 | `/backend/status` | codex-max 版本与连接状态 `{ status, message, version }`（只读） |
 | `/settings/public` | 设置的公开子集：`codexPlusVersion`、`codexAppVersion`、`enhancementsEnabled`、`relayProfilesEnabled`、`modelCatalogFingerprint`，以及 `activeProfile { id, name, relayMode, protocol, model, contextWindow, autoCompactLimit, aggregate }`。不含地址、Key 与 config / auth 内容（只读） |
 | `/model-catalog/public` | 当前供应商的模型目录：`models`、`modelMetadata`（每模型的 `contextWindow` 等）、`model`、`default_model`、`provider_name`、`model_provider`、`service_tier`。去掉了来源地址与本机路径（只读） |

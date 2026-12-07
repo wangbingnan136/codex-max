@@ -1338,6 +1338,8 @@ fn thread_usage_live_reads_only_the_tail_of_the_rollout() {
     let value = adapter.codex_thread_usage_live(&session("local:t1", "Codex Thread"));
     assert_eq!(value["status"], json!("ok"));
     assert_eq!(value["session_id"], json!("t1"));
+    // 缓存热度用最后一次 token 事件的时间近似最后一次模型请求。
+    assert_eq!(value["last_request_at"], json!("2026-06-02T05:00:10Z"));
     assert_eq!(
         value["rollout_path"],
         json!(rollout_path.to_string_lossy().to_string())

@@ -75,7 +75,8 @@ function harness(dir: string, files: string[], exportNames: string[], callImpl: 
     },
   };
   const codexPlus = {
-    extension: (apply: (value: typeof ctx) => void) => apply(ctx),
+    extension: (definition: ((value: typeof ctx) => void) | { apply: (value: typeof ctx) => void }) =>
+      (typeof definition === "function" ? definition(ctx) : definition.apply(ctx)),
     currentSession: () => ({ id: "thread-current-1" }),
     currentSessionId: () => "thread-current-1",
   };

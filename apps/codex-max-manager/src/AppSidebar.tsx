@@ -79,6 +79,7 @@ export function settingsNavEntries(codexAvailable: boolean): SettingsNavEntry[] 
     { key: "about", label: t("关于"), icon: Info, route: "settings", sections: ["app-settings-about"], group: "app", keywords: "about github 关于" },
     { key: "codex", label: "Codex", icon: AppWindow, route: "agentSettings", group: "agent", keywords: "codex launch args takeover 启动参数 接管 维护 修复" },
     { key: "cache", label: t("缓存清理"), icon: Trash2, route: "agentCache", group: "tools", keywords: "cache clean 缓存 清理" },
+    { key: "servers", label: t("服务器"), icon: Server, route: "servers", group: "tools", keywords: "ssh server host skill 服务器 主机 同步" },
     { key: "agentCollaboration", label: t("Agent 协作"), icon: GitBranch, route: "agentCollaboration", group: "beta", keywords: "collaboration 协作" },
   ];
   return entries.filter((entry) => entry.key !== "codex" || codexAvailable);

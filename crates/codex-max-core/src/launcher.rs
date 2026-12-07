@@ -791,6 +791,28 @@ where
             crate::extension_launch::run_scripts("before", &extension_launch_context, &extension_launches).await;
         }
         let launch_args = crate::extension_launch::merged_launch_args(&settings.codex_extra_args, &extension_launches);
+        // 面板里删掉的服务器：Codex 运行时那次删除只能排队，等它完全关闭后、再次拉起前写回。
+        if !settings.pending_removed_servers.is_empty()
+            && crate::watcher::find_codex_processes().is_empty()
+        {
+            let pending = settings.pending_removed_servers.clone();
+            match crate::server_removal::apply_pending_server_removals(&home, &pending) {
+                Ok(()) => {
+                    if let Err(error) = crate::server_removal::clear_pending_removals(&pending) {
+                        let _ = crate::diagnostic_log::append_diagnostic_log(
+                            "launcher.pending_server_removal_clear_failed",
+                            serde_json::json!({ "message": error.to_string() }),
+                        );
+                    }
+                }
+                Err(error) => {
+                    let _ = crate::diagnostic_log::append_diagnostic_log(
+                        "launcher.pending_server_removal_failed",
+                        serde_json::json!({ "message": error.to_string() }),
+                    );
+                }
+            }
+        }
         timeline.mark("launch_codex", 70);
         let launch = hooks
             .launch_codex(

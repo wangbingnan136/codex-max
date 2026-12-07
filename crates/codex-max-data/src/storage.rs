@@ -656,12 +656,22 @@ impl SQLiteStorageAdapter {
                 rollout_path,
                 rollout,
             }) => match read_rollout_usage_tail(&rollout, USAGE_TAIL_EVENT_LIMIT) {
-                Ok(events) => json!({
-                    "status": "ok",
-                    "session_id": thread_id,
-                    "rollout_path": rollout_path,
-                    "events": events,
-                }),
+                Ok(events) => {
+                    // 缓存热度用：最后一次 token 事件的时间近似最后一次模型请求的时间。
+                    let last_request_at = events
+                        .last()
+                        .and_then(|event| event.get("t"))
+                        .filter(|value| value.is_string())
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    json!({
+                        "status": "ok",
+                        "session_id": thread_id,
+                        "rollout_path": rollout_path,
+                        "last_request_at": last_request_at,
+                        "events": events,
+                    })
+                }
                 Err(err) => with_events(json!({
                     "status": "failed",
                     "session_id": session.session_id,

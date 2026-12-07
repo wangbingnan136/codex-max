@@ -7530,7 +7530,17 @@
   function currentThreadScroller() {
     const explicit = [...document.querySelectorAll(".thread-scroll-container")];
     if (explicit.length) {
-      return explicit.find((node) => node.isConnected && node.clientWidth > 0 && node.clientHeight > 0) || null;
+      // Codex 把切走的对话留在页面里隐藏，逐个量尺寸找可见的那个会强制重排；
+      // 容器集合没变且上次测量不到 200ms 时沿用结果（这里在流式输出时每秒会被调用几十次）。
+      // 不用当前会话做缓存键：读侧栏选中行本身也要好几百毫秒 / 分钟。
+      // shortcut: 切到一个已挂载的隐藏对话时最多晚 200ms 认出新容器，恢复定时器（0/80/220ms）会补上。
+      const now = Date.now();
+      const cache = window.__codexThreadScrollerCache;
+      if (cache?.node?.isConnected && now - cache.at < 200 && cache.nodes.length === explicit.length
+        && cache.nodes.every((node, index) => node === explicit[index])) return cache.node;
+      const node = explicit.find((candidate) => candidate.isConnected && candidate.clientWidth > 0 && candidate.clientHeight > 0) || null;
+      window.__codexThreadScrollerCache = node ? { node, nodes: explicit, at: now } : null;
+      return node;
     }
     const root = conversationRoot();
     if (!root?.isConnected) return document.scrollingElement || document.documentElement;
@@ -7958,6 +7968,12 @@
     }
     if (document.visibilityState === "hidden") return;
     if (runtime.resumeSessionId && runtime.resumeSessionId !== nextSessionId) runtime.resumeSessionId = "";
+    // 稳态快路径：同一会话、已绑定的对话滚动区还在、没有待恢复的位置时直接返回。
+    // 这里挂在页面变动观察器上、不节流，流式输出时每秒几十次；每次都遍历容器读 clientWidth
+    // 会强制同步重排（实测占 codex-max 页面耗时约四成）。
+    if (!forceRestore && runtime.activeSessionId === nextSessionId && !runtime.resumeSessionId
+      && runtime.activeScroller?.isConnected && runtime.activeScroller.matches?.(".thread-scroll-container")
+      && !activeThreadScrollRestoreLock(nextSessionId)) return;
     const nextScroller = currentThreadScroller();
     bindThreadScrollListener(nextScroller);
     // 页面仍在挂载时保留导航待处理状态，容器出现后的补扫再恢复一次。
@@ -9559,7 +9575,12 @@
   }
 
   function updateDeleteButtonOffsets() {
-    const offsets = sessionRows().filter((row) => row.dataset.codexDeleteRow === "true").map((row) => {
+    const offsets = sessionRows().filter((row) => row.dataset.codexDeleteRow === "true").flatMap((row) => {
+      // 行里按钮的标签与文字没变时沿用上次的判定：每次扫描逐个量按钮位置会反复强制重排。
+      const signature = Array.from(row.querySelectorAll("button"), (button) =>
+        `${button.getAttribute("aria-label") || ""}\u0001${(button.textContent || "").trim()}`).join("\u0002");
+      if (row.__codexArchiveConfirmSignature === signature) return [];
+      row.__codexArchiveConfirmSignature = signature;
       let right;
       const hasArchiveConfirm = Array.from(row.querySelectorAll("button")).some((button) => {
         if (button.hasAttribute("data-codex-plus-row-action")) return false;
@@ -9571,7 +9592,7 @@
         const rect = button.getBoundingClientRect();
         return rect.width > 0 && rect.width <= 36 && rect.x > (right ??= row.getBoundingClientRect().right) - 50;
       });
-      return [row, hasArchiveConfirm];
+      return [[row, hasArchiveConfirm]];
     });
     for (const [row, hasArchiveConfirm] of offsets) {
       row.classList.toggle("codex-archive-confirm-visible", hasArchiveConfirm);
@@ -14087,6 +14108,14 @@
     "/request-log/recent",
     // 只读：当前会话最近的 token 事件（读 rollout 尾部，可秒级轮询），与内置用量状态栏同源。
     "/thread-usage-live",
+    // 内存守护：本机进程采样只读；回收只让 Codex 页面做一次 JS 垃圾回收，不结束进程。
+    "/memory/stats",
+    "/memory/reclaim",
+    // 深度回收会重新加载 Codex 页面；结束残留进程只对 ppid 1 的可疑 Codex 子进程发 SIGTERM。
+    "/memory/reclaim-deep",
+    "/memory/orphans/terminate",
+    // 只打开 codex-max 界面并落到指定页（内存守护的 SSH 隧道分组跳到「服务器」）。
+    "/manager/open",
     // 只读：codex-max 版本与连接状态。
     "/backend/status",
     // 只读：设置的公开子集（codex-max 与 Codex 版本、增强总开关），不含整份设置。
@@ -14344,13 +14373,17 @@
   /** 会话行按钮重画：让扫描在下一轮把这些行重建，从而带上拓展的项。 */
   function refreshExtensionSessionRows() {
     try {
+      // 先给所有行装好按钮再统一量一次布局：逐行「写入 → 立即测量」每行都会强制整页重排，
+      // 侧栏会话多、页面大时启动阶段实测要卡十几秒。
+      const layouts = [];
       sessionRows().forEach((row) => {
         const group = actionGroupFromRow(row);
         if (group) delete group.dataset.codexActionLayoutStable;
         // 「…」按钮只在有菜单项时出现：拓展注册 / 注销会话行操作后立刻按新指纹
         // 重建（或摘掉）这一行的按钮组，不用等下一次扫描。
-        tryAttachButton(row);
+        tryAttachButton(row, layouts);
       });
+      syncActionGroupLayouts(layouts);
       archivedPageRows().forEach(attachArchivedPageDeleteButton);
     } catch {}
   }

@@ -98,6 +98,7 @@ const AppSettingsFocus = lazyNamed(() => import("./SettingsScreens"), "AppSettin
 const MaintenanceScreen = lazyNamed(() => import("./SettingsScreens"), "MaintenanceScreen");
 const AgentSettingsScreen = lazyNamed(() => import("./SettingsScreens"), "AgentSettingsScreen");
 const AgentCachePanel = lazyNamed(() => import("./agent-cache"), "AgentCachePanel");
+const ServerPanel = lazyNamed(() => import("./ServerPanel"), "ServerPanel");
 
 type LaunchCommandResult = CommandResult<{
   launchStartedAtMs?: number;
@@ -1846,6 +1847,7 @@ export function App() {
             />
           ) : null}
           {route === "agentCache" ? <AgentCachePanel /> : null}
+          {route === "servers" ? <ServerPanel /> : null}
           {route === "agentCollaboration" ? <AgentCollaborationPage /> : null}
           {route === "remoteControl" ? <RemoteControlPage /> : null}
           {route === "agentSettings" ? (

@@ -1605,6 +1605,20 @@ impl BridgeRuntimeService for LauncherRuntimeService {
         codex_max_core::routes::evaluate_extension_cdp(debug_port, &payload).await
     }
 
+    async fn memory_reclaim(&self) -> anyhow::Result<Value> {
+        let debug_port = *self.debug_port.lock().unwrap();
+        codex_max_core::memory::reclaim(debug_port).await
+    }
+
+    async fn memory_reclaim_deep(&self) -> anyhow::Result<Value> {
+        let debug_port = *self.debug_port.lock().unwrap();
+        codex_max_core::memory::reclaim_deep(debug_port).await
+    }
+
+    async fn memory_terminate_orphans(&self) -> anyhow::Result<Value> {
+        tokio::task::spawn_blocking(codex_max_core::memory::terminate_orphans).await?
+    }
+
     async fn request_app_server_client_capture(&self) -> anyhow::Result<Value> {
         let websocket_url = self
             .websocket_url
@@ -2718,6 +2732,20 @@ mod tests {
     }
 
 
+
+    #[test]
+    fn launcher_runtime_wires_memory_routes_to_cdp() {
+        // 拓展调用的桥接跑在 launcher runtime 里；漏实现会退回 trait 默认的「暂不可用」。
+        let source = include_str!("main.rs");
+        assert!(source.contains("async fn memory_reclaim(&self) -> anyhow::Result<Value>"));
+        assert!(source.contains("async fn memory_reclaim_deep(&self) -> anyhow::Result<Value>"));
+        assert!(
+            source.contains("async fn memory_terminate_orphans(&self) -> anyhow::Result<Value>")
+        );
+        assert!(source.contains("codex_max_core::memory::reclaim(debug_port)"));
+        assert!(source.contains("codex_max_core::memory::reclaim_deep(debug_port)"));
+        assert!(source.contains("tokio::task::spawn_blocking(codex_max_core::memory::terminate_orphans)"));
+    }
 
     #[test]
     fn launcher_hooks_forward_runtime_watchdog_and_protocol_proxy_methods() {

@@ -199,6 +199,32 @@
   outline-offset: 2px;
 }
 
+/* Skill 列表筛选下拉：与 .cx-secondary 按钮同一套尺寸 */
+.tp-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: hsl(var(--muted-foreground));
+  font-size: 12.5px;
+}
+
+.tp-select {
+  height: 30px;
+  padding: 0 26px 0 10px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  background: transparent;
+  color: hsl(var(--foreground) / 0.88);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.tp-select:hover {
+  border-color: hsl(var(--input));
+  background: hsl(var(--accent) / 0.5);
+}
+
 /* ── 缓存清理 ── */
 
 .cache-app-icon {

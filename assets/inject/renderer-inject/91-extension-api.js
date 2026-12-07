@@ -54,6 +54,14 @@
     "/request-log/recent",
     // 只读：当前会话最近的 token 事件（读 rollout 尾部，可秒级轮询），与内置用量状态栏同源。
     "/thread-usage-live",
+    // 内存守护：本机进程采样只读；回收只让 Codex 页面做一次 JS 垃圾回收，不结束进程。
+    "/memory/stats",
+    "/memory/reclaim",
+    // 深度回收会重新加载 Codex 页面；结束残留进程只对 ppid 1 的可疑 Codex 子进程发 SIGTERM。
+    "/memory/reclaim-deep",
+    "/memory/orphans/terminate",
+    // 只打开 codex-max 界面并落到指定页（内存守护的 SSH 隧道分组跳到「服务器」）。
+    "/manager/open",
     // 只读：codex-max 版本与连接状态。
     "/backend/status",
     // 只读：设置的公开子集（codex-max 与 Codex 版本、增强总开关），不含整份设置。
@@ -311,13 +319,17 @@
   /** 会话行按钮重画：让扫描在下一轮把这些行重建，从而带上拓展的项。 */
   function refreshExtensionSessionRows() {
     try {
+      // 先给所有行装好按钮再统一量一次布局：逐行「写入 → 立即测量」每行都会强制整页重排，
+      // 侧栏会话多、页面大时启动阶段实测要卡十几秒。
+      const layouts = [];
       sessionRows().forEach((row) => {
         const group = actionGroupFromRow(row);
         if (group) delete group.dataset.codexActionLayoutStable;
         // 「…」按钮只在有菜单项时出现：拓展注册 / 注销会话行操作后立刻按新指纹
         // 重建（或摘掉）这一行的按钮组，不用等下一次扫描。
-        tryAttachButton(row);
+        tryAttachButton(row, layouts);
       });
+      syncActionGroupLayouts(layouts);
       archivedPageRows().forEach(attachArchivedPageDeleteButton);
     } catch {}
   }

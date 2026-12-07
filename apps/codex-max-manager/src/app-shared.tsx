@@ -63,6 +63,7 @@ export const defaultSettings: BackendSettings = {
   weixinConnectDefaultMode: "jiajia",
   weixinConnectPushToWeixin: false,
   activeTool: "codex",
+  hiddenServers: [],
 };
 
 const ENHANCE_AUTO_SAVE_DELAY_MS = 500;

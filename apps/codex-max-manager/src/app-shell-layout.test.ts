@@ -76,7 +76,7 @@ test("Agent 一行一个始终可见（与设计图一致）；点开 Agent 后�
   assert.match(sections, /\{ id: "enhance", routes: \["userScripts", "pluginMarket", "weixin", "remoteControl", "enhance"\] \}/);
   assert.doesNotMatch(text, /id: "overview"/);
   assert.doesNotMatch(sections, /"agentSettings"|"relayEnvironment"/);
-  assert.match(text, /const settingsModeRoutes = new Set<Route>\(\["settings", "agentSettings", "agentCache", "agentCollaboration"\]\);/);
+  assert.match(text, /const settingsModeRoutes = new Set<Route>\(\["settings", "agentSettings", "agentCache", "agentCollaboration", "servers"\]\);/);
   assert.doesNotMatch(text, /key: "codexConnection"|key: "legacyProxy"|key: "legacyRelay"/);
   assert.doesNotMatch(text, /id: "relay"|id: "multiLaunch"/);
   // 内容区顶部不再画 Agent 页签。

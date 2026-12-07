@@ -557,7 +557,17 @@
   function currentThreadScroller() {
     const explicit = [...document.querySelectorAll(".thread-scroll-container")];
     if (explicit.length) {
-      return explicit.find((node) => node.isConnected && node.clientWidth > 0 && node.clientHeight > 0) || null;
+      // Codex 把切走的对话留在页面里隐藏，逐个量尺寸找可见的那个会强制重排；
+      // 容器集合没变且上次测量不到 200ms 时沿用结果（这里在流式输出时每秒会被调用几十次）。
+      // 不用当前会话做缓存键：读侧栏选中行本身也要好几百毫秒 / 分钟。
+      // shortcut: 切到一个已挂载的隐藏对话时最多晚 200ms 认出新容器，恢复定时器（0/80/220ms）会补上。
+      const now = Date.now();
+      const cache = window.__codexThreadScrollerCache;
+      if (cache?.node?.isConnected && now - cache.at < 200 && cache.nodes.length === explicit.length
+        && cache.nodes.every((node, index) => node === explicit[index])) return cache.node;
+      const node = explicit.find((candidate) => candidate.isConnected && candidate.clientWidth > 0 && candidate.clientHeight > 0) || null;
+      window.__codexThreadScrollerCache = node ? { node, nodes: explicit, at: now } : null;
+      return node;
     }
     const root = conversationRoot();
     if (!root?.isConnected) return document.scrollingElement || document.documentElement;
@@ -985,6 +995,12 @@
     }
     if (document.visibilityState === "hidden") return;
     if (runtime.resumeSessionId && runtime.resumeSessionId !== nextSessionId) runtime.resumeSessionId = "";
+    // 稳态快路径：同一会话、已绑定的对话滚动区还在、没有待恢复的位置时直接返回。
+    // 这里挂在页面变动观察器上、不节流，流式输出时每秒几十次；每次都遍历容器读 clientWidth
+    // 会强制同步重排（实测占 codex-max 页面耗时约四成）。
+    if (!forceRestore && runtime.activeSessionId === nextSessionId && !runtime.resumeSessionId
+      && runtime.activeScroller?.isConnected && runtime.activeScroller.matches?.(".thread-scroll-container")
+      && !activeThreadScrollRestoreLock(nextSessionId)) return;
     const nextScroller = currentThreadScroller();
     bindThreadScrollListener(nextScroller);
     // 页面仍在挂载时保留导航待处理状态，容器出现后的补扫再恢复一次。

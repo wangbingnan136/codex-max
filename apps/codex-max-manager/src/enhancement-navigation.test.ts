@@ -30,3 +30,7 @@ test("Codex 里的微信连接页跳到管理器的微信页", () => {
   assert.deepEqual(managerNavigationDestination({ page: "weixin" }), { route: "weixin" });
   assert.deepEqual(managerNavigationDestination({ page: "weixin", section: "dictation" }), { route: "weixin" });
 });
+
+test("内存守护的 SSH 隧道分组会打开服务器页", () => {
+  assert.deepEqual(managerNavigationDestination({ page: "servers" }), { route: "servers" });
+});

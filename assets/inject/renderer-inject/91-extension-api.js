@@ -319,13 +319,17 @@
   /** 会话行按钮重画：让扫描在下一轮把这些行重建，从而带上拓展的项。 */
   function refreshExtensionSessionRows() {
     try {
+      // 先给所有行装好按钮再统一量一次布局：逐行「写入 → 立即测量」每行都会强制整页重排，
+      // 侧栏会话多、页面大时启动阶段实测要卡十几秒。
+      const layouts = [];
       sessionRows().forEach((row) => {
         const group = actionGroupFromRow(row);
         if (group) delete group.dataset.codexActionLayoutStable;
         // 「…」按钮只在有菜单项时出现：拓展注册 / 注销会话行操作后立刻按新指纹
         // 重建（或摘掉）这一行的按钮组，不用等下一次扫描。
-        tryAttachButton(row);
+        tryAttachButton(row, layouts);
       });
+      syncActionGroupLayouts(layouts);
       archivedPageRows().forEach(attachArchivedPageDeleteButton);
     } catch {}
   }

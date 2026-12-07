@@ -113,6 +113,14 @@ pub trait BridgeRuntimeService: Send + Sync {
     async fn memory_reclaim(&self) -> anyhow::Result<Value> {
         anyhow::bail!("内存回收暂不可用")
     }
+    /// 重新加载 Codex 主页面做深度回收，返回刷新前后渲染进程 RSS。默认关闭。
+    async fn memory_reclaim_deep(&self) -> anyhow::Result<Value> {
+        anyhow::bail!("深度回收暂不可用")
+    }
+    /// 结束疑似残留的 Codex 子进程（重新分类后仍然匹配的才发 SIGTERM）。默认关闭。
+    async fn memory_terminate_orphans(&self) -> anyhow::Result<Value> {
+        anyhow::bail!("结束残留进程暂不可用")
+    }
     /// 按需开启 app-server 客户端捕获（拓展的 codex/request 中间件需要）。默认不可用。
     async fn request_app_server_client_capture(&self) -> anyhow::Result<Value> {
         anyhow::bail!("app-server client capture is unavailable")
@@ -321,6 +329,8 @@ pub async fn handle_bridge_request(
             .map_err(anyhow::Error::from)
             .and_then(std::convert::identity),
         "/memory/reclaim" => ctx.runtime.memory_reclaim().await,
+        "/memory/reclaim-deep" => ctx.runtime.memory_reclaim_deep().await,
+        "/memory/orphans/terminate" => ctx.runtime.memory_terminate_orphans().await,
         // 系统鼠标位置：拓展写「桌宠跟随鼠标」这类功能用（页面里拿不到窗口外的鼠标）。只读。
         "/system/cursor-position" => crate::launcher::cursor_position()
             .map(|(x, y)| json!({ "status": "ok", "x": x, "y": y })),
@@ -667,6 +677,14 @@ impl BridgeRuntimeService for CoreRuntimeService {
 
     async fn memory_reclaim(&self) -> anyhow::Result<Value> {
         crate::memory::reclaim(self.debug_port).await
+    }
+
+    async fn memory_reclaim_deep(&self) -> anyhow::Result<Value> {
+        crate::memory::reclaim_deep(self.debug_port).await
+    }
+
+    async fn memory_terminate_orphans(&self) -> anyhow::Result<Value> {
+        tokio::task::spawn_blocking(crate::memory::terminate_orphans).await?
     }
 
     async fn request_app_server_client_capture(&self) -> anyhow::Result<Value> {

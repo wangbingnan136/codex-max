@@ -7,9 +7,11 @@
 //! - 「用量状态栏」（`usage-statusline`，原内置功能改成的拓展）：缓存/上下文走 `/thread-usage-live`，
 //!   解码速度走 `/request-log/recent`，完成消息角标在进入会话时读
 //!   `/thread-usage-history`；这些路由都走拓展白名单且只读。另显示缓存热度和「趁热压缩」。
-//! - 「内存守护」（`memory-guard`）：进程采样走白名单只读路由 `/memory/stats`，页面 JS 回收走 `/memory/reclaim`。
-//! - 「后续建议」（`reply-suggestions`）：往用户消息后注入隐藏指令，在最新回复下方显示
-//!   可点击的后续消息，点击只填入输入框草稿。
+//! - 「内存守护」（`memory-guard`）：进程采样走白名单只读路由 `/memory/stats`，页面 JS 回收走 `/memory/reclaim`，
+//!   深度回收（重新加载页面）走 `/memory/reclaim-deep`，结束残留进程走 `/memory/orphans/terminate`，
+//!   隧道分组用 `/manager/open` 打开管理器的「服务器」页。
+//! - 「后续建议」（`reply-suggestions`）：往用户消息后注入隐藏指令，在输入框上方显示
+//!   最后一条完整回复的可点击后续消息（流式输出时隐藏），点击只填入输入框草稿。
 //! - 「配色主题」（`color-themes`）：只覆盖 Codex 自己的 CSS 颜色变量，默认选项不改任何颜色。
 
 use std::path::Path;

@@ -1,7 +1,7 @@
 // 后续建议拓展：每条用户消息后面附一条隐藏指令，让模型在回复末尾另起一段，
 // 用固定格式给出 2–4 条用户可能想发送的下一句话。页面把这条指令和模型输出里的
-// 机器可读行藏起来，只在最新一条助手回复下方显示可点击的建议；点击只把文字填进
-// 输入框草稿，绝不自动发送。
+// 机器可读行藏起来，把当前对话最后一条完整助手回复的建议显示在输入框上方；
+// 点击只把文字填进输入框草稿，绝不自动发送。
 //
 // 指令由 codex/request 中间件注入，只改页面发往 app-server 的请求，不写 AGENTS.md，
 // 所以远端 SSH 会话同样有效，codex CLI 也不会看到。
@@ -64,13 +64,29 @@ function codexPlusReplySuggestionsHideMarkers() {
   }
 }
 
-/** 当前对话里最后一条已渲染的助手消息；虚拟化滚动时只认同一滚动区。 */
-function codexPlusReplySuggestionsIsLatest(message) {
-  const node = message?.element;
-  if (!node?.closest) return false;
-  const root = node.closest(".thread-scroll-container") || document;
-  const nodes = root.querySelectorAll?.("[data-response-annotation-target]") || [];
-  return nodes.length > 0 && nodes[nodes.length - 1] === node;
+/** 当前可见对话的滚动区；隐藏标签页的对话区宽度为 0。 */
+function codexPlusReplySuggestionsVisibleRoot() {
+  const roots = [...document.querySelectorAll(".thread-scroll-container")];
+  return roots.find((root) => root.getBoundingClientRect?.().width > 0) || null;
+}
+
+/** 当前对话里最后一条已渲染的消息；只有它是助手消息时才可能在下方补建议。 */
+function codexPlusReplySuggestionsLatestNode() {
+  const root = codexPlusReplySuggestionsVisibleRoot();
+  const nodes = root?.querySelectorAll?.(
+    "[data-response-annotation-target], [data-local-conversation-user-anchor]",
+  ) || [];
+  const last = nodes[nodes.length - 1] || null;
+  return last?.hasAttribute?.("data-response-annotation-target") ? last : null;
+}
+
+/**
+ * 只显示完整回复：新版 Codex 在流式输出期间不给 `data-final-response`（或给 false），
+ * 结束时才变成 "true"；老版本没有这个属性，仍然按已完成处理。
+ */
+function codexPlusReplySuggestionsShouldShow(node) {
+  const state = node?.getAttribute?.("data-final-response");
+  return state === null || state === undefined || state === "true";
 }
 
 function codexPlusReplySuggestionsInstallStyle() {
@@ -78,7 +94,7 @@ function codexPlusReplySuggestionsInstallStyle() {
   const style = document.createElement("style");
   style.id = codexPlusReplySuggestionsStyleId;
   style.setAttribute("data-codex-plus-ext", "reply-suggestions");
-  style.textContent = `.codex-plus-reply-suggestions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-width:0}
+  style.textContent = `.codex-plus-reply-suggestions{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
     .codex-plus-reply-suggestion{max-width:100%;padding:4px 10px;border:1px solid var(--color-token-border-light,color-mix(in srgb,currentColor 18%,transparent));border-radius:999px;background:transparent;color:var(--color-token-text-secondary,currentColor);font-size:12px;line-height:1.4;text-align:start;white-space:normal;cursor:pointer}
     .codex-plus-reply-suggestion:hover{background:var(--color-token-list-hover-background,color-mix(in srgb,currentColor 10%,transparent));color:var(--color-token-text-primary,currentColor)}
     .codex-plus-reply-suggestion:focus-visible{outline:2px solid currentColor;outline-offset:2px}`;
@@ -112,39 +128,71 @@ function codexPlusReplySuggestionsInsertDraft(text) {
 codexPlus.extension((ctx) => {
   codexPlusReplySuggestionsHost.toast = (text) => ctx.toast(text);
   ctx.intercept("codex/request", codexPlusReplySuggestionsRequest);
-  ctx.registerMessageDecoration({
-    roles: ["assistant"],
-    visible: (message) => codexPlusReplySuggestionsIsLatest(message),
-    render: ({ message, container }) => {
-      // 流式输出会反复重画，顺手重新藏一遍被 React 重建的段落。
-      codexPlusReplySuggestionsHideMarkers();
-      const suggestions = codexPlusReplySuggestionsParse(message.text);
-      if (!suggestions.length) return;
-      const row = document.createElement("div");
-      row.className = "codex-plus-reply-suggestions";
-      for (const suggestion of suggestions) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "codex-plus-reply-suggestion";
-        button.textContent = suggestion;
-        button.title = "填入输入框";
-        button.setAttribute("aria-label", `填入输入框：${suggestion}`);
-        // 按下时不抢焦点，保持输入框里的光标位置。
-        button.addEventListener("pointerdown", (event) => event.preventDefault());
-        button.addEventListener("click", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          codexPlusReplySuggestionsInsertDraft(suggestion);
-        });
-        row.appendChild(button);
-      }
-      container.appendChild(row);
+
+  // composer.above 的容器随 Codex 重建；重建后重新取最新消息，避免建议停在旧对话上。
+  const state = { host: null, key: "" };
+
+  const refresh = () => {
+    const host = state.host;
+    if (!host?.isConnected) return;
+    const node = codexPlusReplySuggestionsLatestNode();
+    // 用 textContent 而不是 innerText：`[[next:…]]` 那段会被 HideMarkers 设为 display:none，
+    // innerText 会跳过隐藏节点，解析不到建议。
+    const suggestions = node && codexPlusReplySuggestionsShouldShow(node)
+      ? codexPlusReplySuggestionsParse(node.textContent ?? "")
+      : [];
+    const key = suggestions.join("\u0000");
+    if (key === state.key) return;
+    state.key = key;
+    host.textContent = "";
+    if (!suggestions.length) return;
+    const row = document.createElement("div");
+    row.className = "codex-plus-reply-suggestions";
+    // 归属标记：扫描调度器据此忽略我们自己插入的节点，避免自喂扫描循环。
+    row.dataset.codexPlusExt = "reply-suggestions";
+    for (const suggestion of suggestions) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "codex-plus-reply-suggestion";
+      button.textContent = suggestion;
+      button.title = "填入输入框";
+      button.setAttribute("aria-label", `填入输入框：${suggestion}`);
+      // 按下时不抢焦点，保持输入框里的光标位置。
+      button.addEventListener("pointerdown", (event) => event.preventDefault());
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        codexPlusReplySuggestionsInsertDraft(suggestion);
+      });
+      row.appendChild(button);
+    }
+    host.appendChild(row);
+  };
+
+  ctx.registerSlot({
+    slot: "composer.above",
+    render: ({ container }) => {
+      state.host = container;
+      state.key = "";
+      refresh();
+      return () => {
+        if (state.host === container) {
+          state.host = null;
+          state.key = "";
+        }
+      };
     },
   });
   ctx.effect(() => {
     codexPlusReplySuggestionsInstallStyle();
     codexPlusReplySuggestionsHideMarkers();
-    const disposeScan = ctx.onScan(() => codexPlusReplySuggestionsHideMarkers(), { phase: "light" });
+    const disposeScan = ctx.onScan(() => {
+      codexPlusReplySuggestionsHideMarkers();
+      refresh();
+    }, { phase: "light" });
+    // 流式输出结束时扫描可能被节流，补一个便宜的定时检查；没有新消息时什么都不改。
+    // ctx.setInterval 的定时器随实例卸载自动清掉。
+    ctx.setInterval(refresh, 1000);
     return () => {
       disposeScan?.();
       document.getElementById(codexPlusReplySuggestionsStyleId)?.remove();

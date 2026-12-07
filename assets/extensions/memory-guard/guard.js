@@ -1,13 +1,15 @@
   /**
    * 内存守护：输入框下方的状态胶囊 + 进程排名弹层。
    *
-   * 数字只算 Codex 自身：ChatGPT.app 的 Electron 进程（主进程、渲染、GPU、辅助）
+   * 数字只算 Codex 自身：ChatGPT.app 的 Electron 进程（主进程、渲染、GPU、辅助、crashpad）
    * 加上 `codex app-server`；app-server 派生的 MCP 工具和模型命令分开列在弹层里，
-   * 不计入胶囊。取数走清单里声明的只读路由 `/memory/stats`。
+   * 不计入胶囊。codex-max 自身、SSH 隧道守护和疑似残留进程也只列在弹层里。
    *
-   * 胶囊颜色由「页面 CPU 持续超阈值」或「Codex 本体内存超阈值」决定；点击打开弹层，
-   * 弹层里的「回收 JS 堆」让 Codex 页面执行一次 CDP `HeapProfiler.collectGarbage`（走
-   * `/memory/reclaim`），显示回收了多少 JS 堆。不自动回收，不结束任何进程。
+   * 胶囊颜色由「页面 CPU 持续超阈值」或「Codex 本体内存超阈值」决定；点击打开弹层：
+   * - 「回收」让页面做 JS 垃圾回收并通知 Chromium 丢掉图片 / 字体缓存（走 `/memory/reclaim`）；
+   * - 「深度回收」重新加载 Codex 页面（走 `/memory/reclaim-deep`，先问一次）；
+   * - 残留进程分组里的「结束这些进程」只对重新分类后仍匹配的进程发 SIGTERM（先问一次）。
+   * 不自动回收，不自动结束任何进程。
    *
    * 每 5 秒采样一次，页面不可见时跳过；停用拓展时定时器、节点、弹层和样式全部撤掉。
    */
@@ -20,13 +22,20 @@
   const codexPlusMemorySvgNs = "http://www.w3.org/2000/svg";
   const codexPlusMemoryGroupLabels = [
     ["codex", "Codex 本体", "当前没有检测到 Codex 进程"],
-    ["mcp", "MCP 工具", "当前没有运行中的 MCP 工具进程"],
+    ["mcp", "MCP / 插件", "当前没有运行中的 MCP 工具进程"],
     ["command", "运行命令", "当前没有模型正在运行的命令"],
+    ["orphans", "残留进程", "没有疑似残留进程"],
+    ["self", "codex-max", "没有 codex-max 进程"],
+    ["tunnel", "SSH 隧道", "没有 SSH 隧道守护进程"],
   ];
+  /** 这几组没有进程时不出标签（Codex 本体 / MCP / 命令保留，让用户知道采样成功）。 */
+  const codexPlusMemoryOptionalGroups = new Set(["orphans", "self", "tunnel"]);
 
-  /** main.js 在拓展装上时填好：取数、回收、读拓展配置。 */
+  /** main.js 在拓展装上时填好：取数、回收、提问、读拓展配置。 */
   const codexPlusMemoryHost = {
     call: (route, payload) => Promise.reject(new Error(`内存守护还没装上：${route}`)),
+    ask: () => Promise.resolve(null),
+    toast: () => {},
     config: () => ({}),
   };
 
@@ -46,11 +55,30 @@
     redSince: 0,
     level: "ok",
     reclaiming: false,
+    deepReclaiming: false,
+    terminating: false,
     reclaimResult: "",
     reclaimTone: "",
+    /** 已提示过的深度回收结果时间戳，避免每次采样都弹同一条提示。 */
+    lastDeepReclaimAt: 0,
     activeGroup: "codex",
     expandedGroups: new Set(),
   };
+
+  /** 「1.4 GB → 620 MB」；两端都没有数时不显示。 */
+  function codexPlusMemoryBytesChange(before, after) {
+    const beforeBytes = Math.max(0, Number(before) || 0);
+    const afterBytes = Math.max(0, Number(after) || 0);
+    if (!beforeBytes && !afterBytes) return "";
+    return `${codexPlusMemoryFormatBytes(beforeBytes)} → ${codexPlusMemoryFormatBytes(afterBytes)}`;
+  }
+
+  /** 普通回收的结果文案：JS 堆回收量 + 渲染进程 RSS 变化（能测到才写）。 */
+  function codexPlusMemoryReclaimSummary(result) {
+    const freed = Number(result?.freedBytes) || 0;
+    const rss = codexPlusMemoryBytesChange(result?.rssBeforeBytes, result?.rssAfterBytes);
+    return `已回收 ${codexPlusMemoryFormatBytes(freed)} JS 堆${rss ? ` · 渲染进程 ${rss}` : ""}`;
+  }
 
   function codexPlusMemoryConfigNumber(key, fallback) {
     const value = Number(codexPlusMemoryHost.config?.()?.[key]);
@@ -248,7 +276,7 @@
 
       /* 三组进程切换标签 */
       .codex-plus-mg-tabs{
-        display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;flex:0 0 auto;
+        display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:4px;flex:0 0 auto;
         margin:0 12px;padding:3px;border-radius:9px;background:var(--mg-well);
       }
       .codex-plus-mg-tab{
@@ -344,7 +372,8 @@
         background:transparent;color:currentColor;opacity:.7;cursor:pointer;
       }
       .codex-plus-mg-feedback-dismiss:hover{opacity:1;background:color-mix(in srgb,currentColor 12%,transparent)}
-      .codex-plus-mg-actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+      .codex-plus-mg-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+      .codex-plus-mg-group-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 12px 0;font-size:11px;color:var(--mg-subtle)}
       .codex-plus-memory-reclaim{
         display:inline-flex;align-items:center;gap:6px;padding:5.5px 11px;border-radius:8px;
         border:1px solid color-mix(in srgb,var(--mg-ink) 18%,transparent);
@@ -615,6 +644,7 @@
       for (const [key, label] of codexPlusMemoryGroupLabels) {
         const group = sample.groups?.[key] || {};
         const count = Array.isArray(group.processes) ? group.processes.length : 0;
+        if (!count && codexPlusMemoryOptionalGroups.has(key)) continue;
         const tab = codexPlusMemoryElement("button", "codex-plus-mg-tab");
         tab.type = "button";
         tab.setAttribute("role", "tab");
@@ -642,6 +672,27 @@
       const [activeKey, , emptyHint] = activeMeta;
       const activeGroup = sample.groups?.[activeKey] || {};
       const processes = Array.isArray(activeGroup.processes) ? activeGroup.processes : [];
+
+      // 残留进程 / SSH 隧道分组的动作条：结束残留进程、去服务器页删掉连不上的机器。
+      if (processes.length && (activeKey === "orphans" || activeKey === "tunnel")) {
+        const bar = codexPlusMemoryElement("div", "codex-plus-mg-group-bar");
+        const orphans = activeKey === "orphans";
+        bar.appendChild(codexPlusMemoryElement(
+          "span",
+          "",
+          orphans ? "父进程已退出、看起来是 Codex 留下的进程" : "每台服务器一个守护脚本；连不上的机器可在服务器页删除",
+        ));
+        const action = codexPlusMemoryElement(
+          "button",
+          "codex-plus-memory-reclaim",
+          orphans ? (codexPlusMemoryState.terminating ? "结束中…" : "结束这些进程") : "打开服务器页",
+        );
+        action.type = "button";
+        action.disabled = orphans && codexPlusMemoryState.terminating;
+        action.addEventListener("click", orphans ? codexPlusMemoryTerminateOrphans : codexPlusMemoryOpenServers);
+        bar.appendChild(action);
+        popover.appendChild(bar);
+      }
 
       if (processes.length) {
         const cols = codexPlusMemoryElement("div", "codex-plus-mg-cols");
@@ -751,19 +802,33 @@
     }
 
     const actions = codexPlusMemoryElement("div", "codex-plus-mg-actions");
+    const busy = codexPlusMemoryState.reclaiming || codexPlusMemoryState.deepReclaiming;
+    const buttons = codexPlusMemoryElement("div", "codex-plus-mg-title-wrap");
     const button = codexPlusMemoryElement("button", "codex-plus-memory-reclaim");
     button.type = "button";
-    button.disabled = codexPlusMemoryState.reclaiming;
+    button.disabled = busy;
     const icon = codexPlusMemoryIcon(
       ["M13.2 8a5.2 5.2 0 1 1-1.3-3.4", "M13.2 2.8v2.5h-2.5"],
       13,
     );
     if (codexPlusMemoryState.reclaiming) icon.classList.add("codex-plus-mg-spin");
     button.appendChild(icon);
-    button.appendChild(document.createTextNode(codexPlusMemoryState.reclaiming ? "回收中…" : "回收 JS 堆"));
+    button.appendChild(document.createTextNode(codexPlusMemoryState.reclaiming ? "回收中…" : "回收"));
+    button.title = "页面 JS 垃圾回收 + 让 Chromium 丢掉图片、字体等缓存，不打断任何东西";
     button.addEventListener("click", codexPlusMemoryReclaim);
-    actions.appendChild(button);
-    actions.appendChild(codexPlusMemoryElement("span", "codex-plus-memory-note", "仅触发页面 GC，不结束进程"));
+    buttons.appendChild(button);
+    const deepButton = codexPlusMemoryElement(
+      "button",
+      "codex-plus-memory-reclaim",
+      codexPlusMemoryState.deepReclaiming ? "深度回收中…" : "深度回收",
+    );
+    deepButton.type = "button";
+    deepButton.disabled = busy;
+    deepButton.title = "重新加载 Codex 页面，渲染进程内存降得最多";
+    deepButton.addEventListener("click", codexPlusMemoryDeepReclaim);
+    buttons.appendChild(deepButton);
+    actions.appendChild(buttons);
+    actions.appendChild(codexPlusMemoryElement("span", "codex-plus-memory-note", "不结束 Codex 进程；深度回收会重新加载页面"));
     foot.appendChild(actions);
 
     popover.appendChild(foot);
@@ -771,16 +836,15 @@
   }
 
   async function codexPlusMemoryReclaim() {
-    if (codexPlusMemoryState.reclaiming) return;
+    if (codexPlusMemoryState.reclaiming || codexPlusMemoryState.deepReclaiming) return;
     codexPlusMemoryState.reclaiming = true;
     codexPlusMemoryState.reclaimResult = "";
     codexPlusMemoryState.reclaimTone = "";
     codexPlusMemoryRenderPopover();
     try {
       const result = await codexPlusMemoryHost.call("/memory/reclaim", {});
-      const freed = Number(result?.freedBytes) || 0;
       codexPlusMemoryState.reclaimTone = "ok";
-      codexPlusMemoryState.reclaimResult = `已回收 ${codexPlusMemoryFormatBytes(freed)} JS 堆`;
+      codexPlusMemoryState.reclaimResult = codexPlusMemoryReclaimSummary(result);
     } catch (error) {
       codexPlusMemoryState.reclaimTone = "error";
       codexPlusMemoryState.reclaimResult = `回收失败：${error?.message || error}`;
@@ -788,6 +852,80 @@
       codexPlusMemoryState.reclaiming = false;
       codexPlusMemoryRenderPopover();
     }
+  }
+
+  async function codexPlusMemoryDeepReclaim() {
+    if (codexPlusMemoryState.reclaiming || codexPlusMemoryState.deepReclaiming) return;
+    const answer = await codexPlusMemoryHost.ask({
+      title: "深度回收会重新加载 Codex 页面：窗口会闪一下，后台任务继续运行；输入框里还没发送的草稿可能丢失。继续吗？",
+      options: [{ value: "no", label: "取消" }, { value: "yes", label: "继续" }],
+    });
+    if (answer?.value !== "yes") return;
+    codexPlusMemoryState.deepReclaiming = true;
+    codexPlusMemoryState.reclaimResult = "";
+    codexPlusMemoryState.reclaimTone = "";
+    codexPlusMemoryRenderPopover();
+    try {
+      const result = await codexPlusMemoryHost.call("/memory/reclaim-deep", {});
+      // 页面通常会在这条结果返回前就刷新掉；刷新后由 /memory/stats 的 lastDeepReclaim 补提示。
+      const rss = codexPlusMemoryBytesChange(result?.rssBeforeBytes, result?.rssAfterBytes);
+      codexPlusMemoryState.reclaimTone = "ok";
+      codexPlusMemoryState.reclaimResult = rss ? `已重新加载 · 渲染进程 ${rss}` : "已重新加载 Codex 页面";
+    } catch (error) {
+      codexPlusMemoryState.reclaimTone = "error";
+      codexPlusMemoryState.reclaimResult = `深度回收失败：${error?.message || error}`;
+    } finally {
+      codexPlusMemoryState.deepReclaiming = false;
+      codexPlusMemoryRenderPopover();
+    }
+  }
+
+  async function codexPlusMemoryTerminateOrphans() {
+    const count = Number(codexPlusMemoryState.sample?.groups?.orphans?.processes?.length) || 0;
+    if (!count || codexPlusMemoryState.terminating) return;
+    const answer = await codexPlusMemoryHost.ask({
+      title: `结束这 ${count} 个疑似残留进程？只发送 SIGTERM，Codex 正在使用的进程不受影响。`,
+      options: [{ value: "no", label: "取消" }, { value: "yes", label: "继续" }],
+    });
+    if (answer?.value !== "yes") return;
+    codexPlusMemoryState.terminating = true;
+    codexPlusMemoryState.reclaimResult = "";
+    codexPlusMemoryState.reclaimTone = "";
+    codexPlusMemoryRenderPopover();
+    try {
+      const result = await codexPlusMemoryHost.call("/memory/orphans/terminate", {});
+      codexPlusMemoryState.reclaimTone = "ok";
+      codexPlusMemoryState.reclaimResult = `已结束 ${Number(result?.terminated) || 0} 个进程`;
+      codexPlusMemorySchedule(0);
+    } catch (error) {
+      codexPlusMemoryState.reclaimTone = "error";
+      codexPlusMemoryState.reclaimResult = `结束进程失败：${error?.message || error}`;
+    } finally {
+      codexPlusMemoryState.terminating = false;
+      codexPlusMemoryRenderPopover();
+    }
+  }
+
+  async function codexPlusMemoryOpenServers() {
+    try {
+      const result = await codexPlusMemoryHost.call("/manager/open", { page: "servers" });
+      codexPlusMemoryHost.toast(result?.status === "ok" ? "已打开服务器页" : result?.message || "打开服务器页失败");
+    } catch (error) {
+      codexPlusMemoryHost.toast(`打开服务器页失败：${error?.message || error}`);
+    }
+  }
+
+  /** 页面刷新后拓展会重新注入，这里补一次深度回收结果提示；每个结果只提示一次。 */
+  function codexPlusMemoryNotifyDeepReclaim(sample) {
+    const last = sample?.lastDeepReclaim;
+    const at = Number(last?.at) || 0;
+    if (!at || at === codexPlusMemoryState.lastDeepReclaimAt) return;
+    codexPlusMemoryState.lastDeepReclaimAt = at;
+    const rss = codexPlusMemoryBytesChange(last?.rssBeforeBytes, last?.rssAfterBytes);
+    if (!rss) return;
+    codexPlusMemoryState.reclaimTone = "ok";
+    codexPlusMemoryState.reclaimResult = `上次深度回收：渲染进程 ${rss}`;
+    codexPlusMemoryHost.toast(`深度回收完成：渲染进程 ${rss}`);
   }
 
   function codexPlusMemorySchedule(delay) {
@@ -822,6 +960,7 @@
       codexPlusMemoryState.inFlight = false;
     }
     codexPlusMemoryEnsureNode();
+    codexPlusMemoryNotifyDeepReclaim(codexPlusMemoryState.sample);
     codexPlusMemoryRender();
     codexPlusMemorySchedule(codexPlusMemorySampleMs);
   }
@@ -852,8 +991,11 @@
     codexPlusMemoryState.redSince = 0;
     codexPlusMemoryState.inFlight = false;
     codexPlusMemoryState.reclaiming = false;
+    codexPlusMemoryState.deepReclaiming = false;
+    codexPlusMemoryState.terminating = false;
     codexPlusMemoryState.reclaimResult = "";
     codexPlusMemoryState.reclaimTone = "";
+    codexPlusMemoryState.lastDeepReclaimAt = 0;
     codexPlusMemoryState.activeGroup = "codex";
     codexPlusMemoryState.expandedGroups.clear();
     document.getElementById(codexPlusMemoryStyleId)?.remove();

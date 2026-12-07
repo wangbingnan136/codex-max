@@ -37,6 +37,8 @@ async fn bridge_routes_cover_all_current_paths() {
         ("/cdp/evaluate", json!({"kind":"avatar-overlay","expression":"1"})),
         ("/memory/stats", json!({})),
         ("/memory/reclaim", json!({})),
+        ("/memory/reclaim-deep", json!({})),
+        ("/memory/orphans/terminate", json!({})),
         ("/devtools/open", json!({})),
         ("/manager/open", json!({})),
         ("/manager/open-transient", json!({})),

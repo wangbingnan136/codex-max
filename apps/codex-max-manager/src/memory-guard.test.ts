@@ -70,3 +70,25 @@ test("内存阈值即时生效，不需要持续；CPU 与内存任一满足就�
   const custom = sandbox({ cpuYellowPercent: 10, memoryYellowMb: 100 });
   assert.equal(custom.level(sample(0, 100), 0), "warn", "阈值来自拓展配置");
 });
+
+const summarySource = [
+  declaration("codexPlusMemoryFormatBytes"),
+  declaration("codexPlusMemoryBytesChange"),
+  declaration("codexPlusMemoryReclaimSummary"),
+  "return { change: codexPlusMemoryBytesChange, summary: codexPlusMemoryReclaimSummary };",
+].join("\n");
+
+const summary = new Function("codexPlusMemoryHost", summarySource)({ config: () => ({}) }) as {
+  change: (before?: number, after?: number) => string;
+  summary: (result: unknown) => string;
+};
+
+test("回收结果同时报告 JS 堆回收量和渲染进程 RSS 前后", () => {
+  assert.equal(summary.change(1500 * 1024 * 1024, 800 * 1024 * 1024), "1.46 GB → 800 MB");
+  assert.equal(summary.change(undefined, undefined), "", "测不到 RSS 时不写这一段");
+  assert.match(
+    summary.summary({ freedBytes: 12 * 1024 * 1024, rssBeforeBytes: 1500 * 1024 * 1024, rssAfterBytes: 800 * 1024 * 1024 }),
+    /已回收 12 MB JS 堆 · 渲染进程 1\.46 GB → 800 MB/,
+  );
+  assert.equal(summary.summary({ freedBytes: 5 * 1024 * 1024 }), "已回收 5.0 MB JS 堆");
+});

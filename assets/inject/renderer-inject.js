@@ -12052,6 +12052,11 @@
     // 内存守护：本机进程采样只读；回收只让 Codex 页面做一次 JS 垃圾回收，不结束进程。
     "/memory/stats",
     "/memory/reclaim",
+    // 深度回收会重新加载 Codex 页面；结束残留进程只对 ppid 1 的可疑 Codex 子进程发 SIGTERM。
+    "/memory/reclaim-deep",
+    "/memory/orphans/terminate",
+    // 只打开 codex-max 界面并落到指定页（内存守护的 SSH 隧道分组跳到「服务器」）。
+    "/manager/open",
     // 只读：codex-max 版本与连接状态。
     "/backend/status",
     // 只读：设置的公开子集（codex-max 与 Codex 版本、增强总开关），不含整份设置。

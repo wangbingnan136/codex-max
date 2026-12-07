@@ -192,7 +192,7 @@ function codexPlusDerivePalette(sample, mode, accentOverride) {
 
 /**
  * 壁纸主题的表面变量：显影度越高，表面越透明，壁纸越明显。
- * 其余角色保持不透明，`--ct-wp-<模式>-<角色>` 由 main.js 写到 :root 上。
+ * 100% 时主区近乎全透明直出原图，侧栏保留极轻区分；其余角色保持不透明。
  */
 function codexPlusSurfaceVariables(palette, reveal) {
   const t = codexPlusClamp(Number(reveal) || 0, 0, 100) / 100;
@@ -201,9 +201,9 @@ function codexPlusSurfaceVariables(palette, reveal) {
     return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${(start + (end - start) * t).toFixed(3)})`;
   };
   return {
-    bg: rgba(palette.bg, 0.9, 0.24),
-    sidebar: rgba(palette.sidebar, 0.9, 0.28),
-    card: rgba(palette.card, 0.96, 0.72),
+    bg: rgba(palette.bg, 0.85, 0.02),
+    sidebar: rgba(palette.sidebar, 0.85, 0.08),
+    card: rgba(palette.card, 0.95, 0.68),
     popover: rgba(palette.popover, 0.99, 0.94),
     fg: palette.fg,
     muted: palette.muted,
@@ -214,11 +214,12 @@ function codexPlusSurfaceVariables(palette, reveal) {
   };
 }
 
-/** 壁纸层上的柔和遮罩：显影度低时更浓，帮助正文在图片上仍然可读。 */
+/** 壁纸层上的柔和遮罩：高显影度时不额外盖白纱，低显影度时温和加深以保证可读。 */
 function codexPlusWallpaperScrim(palette, reveal) {
   const t = codexPlusClamp(Number(reveal) || 0, 0, 100) / 100;
   const { r, g, b } = codexPlusHexToRgb(palette.bg);
-  return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${(0.04 + (1 - t) * 0.46).toFixed(3)})`;
+  const alpha = (1 - t) ** 2 * 0.3;
+  return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${alpha.toFixed(3)})`;
 }
 
 /** 智能吸色的预设；auto 用图片自己的强调色，其余只替换强调色。 */

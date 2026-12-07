@@ -37,11 +37,13 @@
 
   function codexMaxUsageDashboardExtension(ctx) {
     const title = codexMaxUi.text("用量统计", "Usage analytics");
+    // 开放式三柱图 SVG：与上方带外框的「任务面板」区分清晰，尺寸与原生 20px 图标栏一致。
+    const icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20v-6"/><path d="M12 20V4"/><path d="M19 20v-10"/></svg>';
     let cleanup = null, page = null;
     const dispose = () => { cleanup?.(); cleanup = null; };
     const sync = () => {
       if (codexPlusBackendSettings.enhancementsEnabled === false) { dispose(); page?.(); page = null; }
-      else if (!page) page = ctx.registerPage({ title, icon: "▥", render: ({ container }) => { dispose(); cleanup = codexMaxRenderUsage(container, ctx); }, onCleanup: dispose }, { id: "usage-dashboard", navLabel: title });
+      else if (!page) page = ctx.registerPage({ title, icon, render: ({ container }) => { dispose(); cleanup = codexMaxRenderUsage(container, ctx); }, onCleanup: dispose }, { id: "usage-dashboard", navLabel: title });
     };
     ctx.on("settings/loaded", sync); ctx.on("settings/changed", sync);
     ctx.effect(() => { sync(); return () => { dispose(); page?.(); page = null; }; });

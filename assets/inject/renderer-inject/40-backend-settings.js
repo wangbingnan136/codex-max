@@ -386,6 +386,15 @@
       if (on) railButton.setAttribute("data-selected", "");
       else railButton.removeAttribute("data-selected");
     });
+    // 关闭页面或切回内置入口时，一并清掉拓展入口残留的选中态，避免切回首页后图标栏仍亮灰底。
+    document.querySelectorAll?.('[data-codex-plus-ext-rail-active="true"]').forEach((node) => {
+      node.removeAttribute("data-codex-plus-ext-rail-active");
+      const extButton = node.querySelector("button") || node;
+      if (!extButton) return;
+      if (extButton.dataset) extButton.dataset.active = "false";
+      extButton.removeAttribute("data-selected");
+      extButton.removeAttribute("aria-current");
+    });
     syncCodexPlusRailNativeSelection();
   }
 

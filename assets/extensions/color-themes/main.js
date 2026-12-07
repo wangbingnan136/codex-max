@@ -583,8 +583,8 @@ codexPlus.extension((ctx) => {
     const fit = resolveObjectFit();
     const blur = state.settings.blur;
     const t = codexPlusClamp(Number(state.settings.reveal) || 0, 0, 100) / 100;
-    const winMix = `${Math.round(92 - t * 62)}%`;
-    const sideMix = `${Math.round(92 - t * 58)}%`;
+    const winMix = `${Math.round(85 - t * 81)}%`;
+    const sideMix = `${Math.round(85 - t * 73)}%`;
     container.querySelectorAll(".ctg-preview.is-wallpaper").forEach((preview) => {
       preview.style.setProperty("--pv-win-mix", winMix);
       preview.style.setProperty("--pv-side-mix", sideMix);
@@ -809,6 +809,8 @@ codexPlus.extension((ctx) => {
 .ctg-wallpaper>.ctg-wallpaper-ambient{display:none;opacity:.88;}
 .ctg-wallpaper-scrim{position:absolute;inset:0;pointer-events:none;}
 :root[data-codex-plus-theme="color-theme-wallpaper"] [data-app-shell-frame]:has([data-app-shell-surface-backing]) :is([data-app-shell-main-surface],[data-new-tab-scroll-root]){background-color:transparent;}
+html:root[data-codex-plus-theme="color-theme-wallpaper"] [data-app-shell-frame][data-app-shell-page-surface="true"]{background-image:none;}
+html:root[data-codex-plus-theme="color-theme-wallpaper"] [data-app-shell-frame][data-app-shell-page-surface="true"][data-app-shell-sidebar-open="true"] aside.app-shell-left-panel{background-color:var(--app-shell-sidebar-docked-background);}
 @media (max-width:520px){.ctg-grid{grid-template-columns:1fr;}}
 `;
   }

@@ -642,6 +642,11 @@
         align-items: center;
         justify-content: center;
       }
+      [data-codex-plus-rail] .codex-plus-rail-icon .codex-plus-ext-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
       [data-codex-plus-rail] .codex-plus-rail-icon svg {
         width: 19px;
         height: 19px;
@@ -755,6 +760,13 @@
        */
       html[data-codex-plus-page-open] [data-app-shell-titlebar] {
         z-index: 2147482001 !important;
+      }
+      /* 覆盖页展开时隐藏标题栏里属于右侧分栏的新标签页条与右侧控件，避免浮在设置页/用量统计页顶部。 */
+      html[data-codex-plus-page-open] [data-app-shell-titlebar] > [data-app-shell-header-slot="end"],
+      html[data-codex-plus-page-open] [data-app-shell-titlebar] > div:has([role="tab"]),
+      html[data-codex-plus-page-open] [data-app-shell-titlebar] > .border-t-hairline {
+        visibility: hidden !important;
+        pointer-events: none !important;
       }
       .${codexPlusPageClass}[data-codex-plus-titlebar="inset"],
       .${codexPlusPageClass}[data-codex-plus-titlebar="inset"] > .codex-plus-modal-content {

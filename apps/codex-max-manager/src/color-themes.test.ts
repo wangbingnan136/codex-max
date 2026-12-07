@@ -156,7 +156,12 @@ test("显影度越高表面越透明，下拉菜单仍接近不透明，遮罩�
   }
   assert.ok(alphaOf(clear.popover) >= 0.9, "下拉菜单不跟着变透明");
   assert.equal(clear.fg, palette.fg, "文字色保持不透明");
+  assert.ok(alphaOf(clear.bg) <= 0.05, "100% 显影度时主表面应近乎全透明，不再蒙白纱");
+  assert.ok(alphaOf(clear.sidebar) <= 0.12, "100% 显影度时侧栏只保留极轻区分");
+  assert.equal(alphaOf(scope.codexPlusWallpaperScrim(palette, 100)), 0, "100% 显影度时不额外叠加全屏蒙层");
   assert.ok(alphaOf(scope.codexPlusWallpaperScrim(palette, 100)) < alphaOf(scope.codexPlusWallpaperScrim(palette, 0)));
+  assert.match(main, /\[data-app-shell-frame\]\[data-app-shell-page-surface="true"\]\{background-image:none;\}/, "壁纸模式下必须清空铺满全屏的侧栏渐变，禁止叠加第二层纱");
+  assert.match(main, /aside\.app-shell-left-panel\{background-color:var\(--app-shell-sidebar-docked-background\);\}/, "侧栏底色应仅作用在左侧栏元素本身");
 });
 
 test("覆盖 Codex 外框壁纸底色、侧栏文字与嵌套 data-theme 代码块变量", () => {

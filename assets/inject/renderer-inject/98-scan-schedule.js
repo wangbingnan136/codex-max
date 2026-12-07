@@ -43,6 +43,8 @@
       "[data-codex-approval-surface]",
       // Codex 设置页导航出现时补上 settings.nav 插槽。
       "[data-settings-panel-slug]",
+      // 右侧新标签页出现时补上并排的「插件」原生卡片。
+      "[data-new-tab-scroll-root]",
     ].join(", ");
   }
 

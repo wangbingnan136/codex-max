@@ -532,7 +532,7 @@ test("selects the visible thread scroller when a hidden conversation remains mou
     querySelector: () => hidden,
     querySelectorAll: () => [hidden, visible],
   };
-  const context = vm.createContext({ document });
+  const context = vm.createContext({ document, window: {}, currentSessionRef: () => ({ session_id: "" }) });
   vm.runInContext(extract("currentThreadScroller"), context);
   assert.equal(context.currentThreadScroller(), visible);
   document.querySelectorAll = () => [hidden];
@@ -858,4 +858,50 @@ test("a user scroll before settings load is not overwritten by late restoration"
   flushTimers();
   assert.equal(scroller.scrollTop, 1500);
   assert.equal(scrollListeners.size, 1);
+});
+
+test("steady state on the same thread skips the second scroller lookup", () => {
+  const { context, scroller, flushTimers } = fixture(reading);
+  context.codexPlusBackendSettingsLoaded = true;
+  context.codexPlusBackendSettings.codexAppThreadScrollRestore = true;
+  Object.assign(scroller, { isConnected: true, matches: (selector: string) => selector === ".thread-scroll-container" });
+  let lookups = 0;
+  context.currentThreadScroller = () => { lookups += 1; return scroller; };
+  context.syncThreadScrollState();
+  flushTimers();
+  context.window.__codexThreadScrollRuntime.restoreLock = null;
+  const settled = lookups;
+  for (let index = 0; index < 20; index += 1) context.syncThreadScrollState();
+  // 每次只剩认会话 id 那一次（它本身走缓存），不再为绑定滚动区再找一遍。
+  assert.equal(lookups, settled + 20);
+  context.syncThreadScrollState(true);
+  assert.ok(lookups >= settled + 22, "强制恢复仍会重新找滚动区");
+});
+
+test("scroller lookup reuses the visible container until the containers or the session change", () => {
+  let reads = 0;
+  const node = (width: number) => ({
+    isConnected: true,
+    get clientWidth() { reads += 1; return width; },
+    get clientHeight() { return width ? 900 : 0; },
+  });
+  let nodes = [node(0), node(1200)];
+  let session = "thread-a";
+  const context = vm.createContext({
+    window: {} as Record<string, unknown>,
+    document: { querySelectorAll: () => nodes },
+    currentSessionRef: () => ({ session_id: session }),
+  });
+  vm.runInContext(extract("currentThreadScroller"), context);
+  assert.equal(context.currentThreadScroller(), nodes[1]);
+  const measured = reads;
+  for (let index = 0; index < 10; index += 1) assert.equal(context.currentThreadScroller(), nodes[1]);
+  assert.equal(reads, measured, "同一会话、容器没变时不再量尺寸");
+  session = "thread-b";
+  context.currentThreadScroller();
+  assert.ok(reads > measured, "换会话后重新找");
+  const settled = reads;
+  nodes = [node(0), node(0), node(1200)];
+  assert.equal(context.currentThreadScroller(), nodes[2], "容器集合变了也重新找");
+  assert.ok(reads > settled);
 });

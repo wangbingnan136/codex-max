@@ -67,6 +67,8 @@ function codexPlusReplySuggestionsHideMarkers() {
 /** 当前可见对话的滚动区；隐藏标签页的对话区宽度为 0。 */
 function codexPlusReplySuggestionsVisibleRoot() {
   const roots = [...document.querySelectorAll(".thread-scroll-container")];
+  // 只有一个时不量尺寸：量尺寸会强制重排，而这里每次页面扫描都会调用。
+  if (roots.length < 2) return roots[0] || null;
   return roots.find((root) => root.getBoundingClientRect?.().width > 0) || null;
 }
 

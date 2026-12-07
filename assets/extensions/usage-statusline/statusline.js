@@ -554,10 +554,11 @@
    * 可见 assistant 自己的 conversation id 是当前对话最直接的标识。
    */
   function codexPlusUsageVisibleConversationId() {
-    const nodes = [...(document.querySelectorAll?.("[data-response-annotation-conversation]") || [])]
-      .filter((node) => codexPlusUsageVisible(node))
-      .reverse();
-    for (const node of nodes) {
+    // 从最后一条往前找、找到就停：长对话里逐条量尺寸，每条都会触发一次排版读取。
+    const nodes = document.querySelectorAll?.("[data-response-annotation-conversation]") || [];
+    for (let index = nodes.length - 1; index >= 0; index -= 1) {
+      const node = nodes[index];
+      if (!codexPlusUsageVisible(node)) continue;
       const id = codexPlusUsageValidThreadId(node.getAttribute("data-response-annotation-conversation"));
       if (id) return id;
     }

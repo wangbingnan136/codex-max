@@ -440,7 +440,12 @@
   }
 
   function updateDeleteButtonOffsets() {
-    const offsets = sessionRows().filter((row) => row.dataset.codexDeleteRow === "true").map((row) => {
+    const offsets = sessionRows().filter((row) => row.dataset.codexDeleteRow === "true").flatMap((row) => {
+      // 行里按钮的标签与文字没变时沿用上次的判定：每次扫描逐个量按钮位置会反复强制重排。
+      const signature = Array.from(row.querySelectorAll("button"), (button) =>
+        `${button.getAttribute("aria-label") || ""}\u0001${(button.textContent || "").trim()}`).join("\u0002");
+      if (row.__codexArchiveConfirmSignature === signature) return [];
+      row.__codexArchiveConfirmSignature = signature;
       let right;
       const hasArchiveConfirm = Array.from(row.querySelectorAll("button")).some((button) => {
         if (button.hasAttribute("data-codex-plus-row-action")) return false;
@@ -452,7 +457,7 @@
         const rect = button.getBoundingClientRect();
         return rect.width > 0 && rect.width <= 36 && rect.x > (right ??= row.getBoundingClientRect().right) - 50;
       });
-      return [row, hasArchiveConfirm];
+      return [[row, hasArchiveConfirm]];
     });
     for (const [row, hasArchiveConfirm] of offsets) {
       row.classList.toggle("codex-archive-confirm-visible", hasArchiveConfirm);

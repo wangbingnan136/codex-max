@@ -6596,7 +6596,15 @@
   function currentThreadScroller() {
     const explicit = [...document.querySelectorAll(".thread-scroll-container")];
     if (explicit.length) {
-      return explicit.find((node) => node.isConnected && node.clientWidth > 0 && node.clientHeight > 0) || null;
+      // Codex 把切走的对话留在页面里隐藏，逐个量尺寸找可见的那个会强制重排；
+      // 容器集合和当前会话都没变时沿用上次找到的（这里在流式输出时每秒会被调用几十次）。
+      const sessionRef = currentSessionRef()?.session_id || "";
+      const cache = window.__codexThreadScrollerCache;
+      if (cache?.node?.isConnected && cache.sessionRef === sessionRef && cache.nodes.length === explicit.length
+        && cache.nodes.every((node, index) => node === explicit[index])) return cache.node;
+      const node = explicit.find((candidate) => candidate.isConnected && candidate.clientWidth > 0 && candidate.clientHeight > 0) || null;
+      window.__codexThreadScrollerCache = node ? { node, nodes: explicit, sessionRef } : null;
+      return node;
     }
     const root = conversationRoot();
     if (!root?.isConnected) return document.scrollingElement || document.documentElement;
@@ -7024,6 +7032,12 @@
     }
     if (document.visibilityState === "hidden") return;
     if (runtime.resumeSessionId && runtime.resumeSessionId !== nextSessionId) runtime.resumeSessionId = "";
+    // 稳态快路径：同一会话、已绑定的对话滚动区还在、没有待恢复的位置时直接返回。
+    // 这里挂在页面变动观察器上、不节流，流式输出时每秒几十次；每次都遍历容器读 clientWidth
+    // 会强制同步重排（实测占 codex-max 页面耗时约四成）。
+    if (!forceRestore && runtime.activeSessionId === nextSessionId && !runtime.resumeSessionId
+      && runtime.activeScroller?.isConnected && runtime.activeScroller.matches?.(".thread-scroll-container")
+      && !activeThreadScrollRestoreLock(nextSessionId)) return;
     const nextScroller = currentThreadScroller();
     bindThreadScrollListener(nextScroller);
     // 页面仍在挂载时保留导航待处理状态，容器出现后的补扫再恢复一次。
@@ -8625,7 +8639,12 @@
   }
 
   function updateDeleteButtonOffsets() {
-    const offsets = sessionRows().filter((row) => row.dataset.codexDeleteRow === "true").map((row) => {
+    const offsets = sessionRows().filter((row) => row.dataset.codexDeleteRow === "true").flatMap((row) => {
+      // 行里按钮的标签与文字没变时沿用上次的判定：每次扫描逐个量按钮位置会反复强制重排。
+      const signature = Array.from(row.querySelectorAll("button"), (button) =>
+        `${button.getAttribute("aria-label") || ""}\u0001${(button.textContent || "").trim()}`).join("\u0002");
+      if (row.__codexArchiveConfirmSignature === signature) return [];
+      row.__codexArchiveConfirmSignature = signature;
       let right;
       const hasArchiveConfirm = Array.from(row.querySelectorAll("button")).some((button) => {
         if (button.hasAttribute("data-codex-plus-row-action")) return false;
@@ -8637,7 +8656,7 @@
         const rect = button.getBoundingClientRect();
         return rect.width > 0 && rect.width <= 36 && rect.x > (right ??= row.getBoundingClientRect().right) - 50;
       });
-      return [row, hasArchiveConfirm];
+      return [[row, hasArchiveConfirm]];
     });
     for (const [row, hasArchiveConfirm] of offsets) {
       row.classList.toggle("codex-archive-confirm-visible", hasArchiveConfirm);

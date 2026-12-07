@@ -48,7 +48,7 @@
     {
       "name": "60-session-runtime.js",
       "description": "会话身份与行读取、滚动位置恢复、后端桥接等共用运行时",
-      "lines": 1427
+      "lines": 1441
     },
     {
       "name": "60-app-server-runtime.js",
@@ -58,7 +58,7 @@
     {
       "name": "80-session-share.js",
       "description": "会话运行时工具：提示条、会话删除与撤销、Markdown 导出",
-      "lines": 682
+      "lines": 687
     },
     {
       "name": "81-capacity-auto-retry.js",

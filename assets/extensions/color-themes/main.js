@@ -343,7 +343,7 @@ codexPlus.extension((ctx) => {
       state.record = record;
       state.loaded = true;
       state.palettes = currentPalettes();
-      selectTheme(WALLPAPER_THEME);
+      selectTheme(WALLPAPER_THEME, true);
       ctx.toast("壁纸已应用", { type: "success" });
     } catch (error) {
       ctx.toast(`图片处理失败：${error.message}`, { type: "error" });
@@ -360,12 +360,13 @@ codexPlus.extension((ctx) => {
     state.record = null;
     state.loaded = true;
     state.palettes = null;
-    selectTheme(null);
+    selectTheme(null, true);
     ctx.toast("已清除壁纸，恢复原生外观");
   }
 
   // ---------------------------------------------------------------- 选择与设置
-  function selectTheme(key) {
+  /** redraw：壁纸图片换了（上传 / 清除）才整块重画；只换选中项时原地改标记，免得重建整个画廊。 */
+  function selectTheme(key, redraw = false) {
     if (key === WALLPAPER_THEME && !(state.record && state.record.dataUrl)) {
       openPicker();
       return;
@@ -373,7 +374,28 @@ codexPlus.extension((ctx) => {
     state.current = key || null;
     if (ctx.themes) ctx.themes.apply(key || null);
     refreshWallpaper();
-    draw();
+    if (redraw) draw();
+    else markSelected();
+  }
+
+  function markSelected() {
+    const container = state.container;
+    if (!container || !container.isConnected) return;
+    const selected = state.current || "";
+    container.querySelectorAll("[data-ctg-key]").forEach((card) => {
+      const active = (card.getAttribute("data-ctg-key") || "") === selected;
+      card.classList.toggle("is-active", active);
+      card.setAttribute("aria-pressed", String(active));
+      const meta = card.querySelector(".ctg-meta");
+      const check = meta && meta.querySelector(".ctg-check");
+      if (active && meta && !check) {
+        const mark = document.createElement("span");
+        mark.className = "ctg-check";
+        mark.setAttribute("aria-hidden", "true");
+        mark.textContent = "✓";
+        meta.appendChild(mark);
+      } else if (!active && check) check.remove();
+    });
   }
 
   function setSetting(key, value) {

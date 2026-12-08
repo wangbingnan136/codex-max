@@ -212,6 +212,24 @@ Section "Install"
   main_binary_abort:
     Abort
   main_binary_removed:
+!ifdef BUNDLE_WEBVIEW2_LOADER
+  Delete "$INSTDIR\WebView2Loader.dll.*.old"
+  StrCpy $LegacyDeleteTries 0
+  webview_loader_replace_loop:
+  Delete "$INSTDIR\WebView2Loader.dll"
+  IfFileExists "$INSTDIR\WebView2Loader.dll" 0 webview_loader_removed
+    Rename "$INSTDIR\WebView2Loader.dll" "$INSTDIR\WebView2Loader.dll.$LegacyDeleteTries.old"
+    IfFileExists "$INSTDIR\WebView2Loader.dll" 0 webview_loader_removed
+    IntOp $LegacyDeleteTries $LegacyDeleteTries + 1
+    IntCmp $LegacyDeleteTries 20 webview_loader_replace_failed
+    Sleep 500
+    Goto webview_loader_replace_loop
+  webview_loader_replace_failed:
+    MessageBox MB_OK|MB_ICONSTOP "无法替换 WebView2Loader.dll。请退出 codex-max 后重新安装。" /SD IDOK
+    Abort
+  webview_loader_removed:
+  File "${ROOT}\dist\windows\app\WebView2Loader.dll"
+!endif
   File "${ROOT}\dist\windows\app\codex-max.exe"
   File "${ROOT}\LICENSE"
   File "${ROOT}\THIRD_PARTY_NOTICES.md"
@@ -287,6 +305,10 @@ Section "Uninstall"
   Delete "$INSTDIR\codex-max.exe"
   Delete "$INSTDIR\codex-max-manager.exe"
   Delete "$INSTDIR\codex-max.exe.*.old"
+!ifdef BUNDLE_WEBVIEW2_LOADER
+  Delete "$INSTDIR\WebView2Loader.dll"
+  Delete "$INSTDIR\WebView2Loader.dll.*.old"
+!endif
 
   ; NSIS 的 Delete 遇到被占用文件会静默失败，用户会误以为卸载干净。
   ; 残留检测提示用户先从托盘退出，避免“卸载后重装”继续失败（issue #2362）。

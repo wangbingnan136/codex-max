@@ -37,6 +37,8 @@ Choose **Start Codex**. If Codex is already running on its own, finish the curre
 | Manage SSH hosts | Inspect GPU, memory and disk usage. Select local skills to sync to a host. The connection guard can pause automatic reconnects after three consecutive failures. [Connection guard](docs/ssh-connection-guard.md) |
 | Tune the workspace | Choose a theme or wallpaper and enable memory monitoring, cache indicators or follow-up suggestions. The manager also provides diagnostics and startup recovery. |
 
+When follow-up suggestions are enabled, the extension appends a request for suggestions to the message sent to the model. Once the reply finishes, choose a suggestion above the composer to insert it into your draft. You decide when to send it. You can turn this off in the built-in extensions.
+
 Install 0.0.1 manually if your local development build was labeled 2.9.7. Private release assets require repository access. The in-app updater makes anonymous requests, so use a signed-in GitHub session for downloads.
 
 ## Build and test

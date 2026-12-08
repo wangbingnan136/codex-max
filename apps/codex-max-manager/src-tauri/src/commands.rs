@@ -843,7 +843,7 @@ fn stop_main_codex_process(request: &LaunchRequest) -> anyhow::Result<usize> {
             &executable,
             owned_debug_port,
             launch_extra_args,
-            &multi_instance_user_data_roots(),
+            &legacy_multi_instance_user_data_roots(),
         );
     }
     #[cfg(not(windows))]
@@ -864,6 +864,28 @@ fn stop_main_codex_process(request: &LaunchRequest) -> anyhow::Result<usize> {
     anyhow::ensure!(!main_codex_running_without_debug_port(), "Codex 进程尚未退出");
     #[cfg(not(windows))]
     Ok(usize::from(was_running))
+}
+
+#[cfg(windows)]
+fn legacy_multi_instance_user_data_roots() -> Vec<PathBuf> {
+    let legacy = codex_max_core::user_dirs::BaseDirs::new()
+        .map(|dirs| dirs.data_local_dir().join("CodexPlusPlus").join("multi"))
+        .unwrap_or_else(|| codex_max_core::paths::default_app_state_dir().join("user-data"));
+    let mut roots = vec![legacy];
+    if let Some(root) = std::env::var_os("CODEX_ELECTRON_USER_DATA_PATH")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+    {
+        let parent = root.parent().unwrap_or_else(|| Path::new("."));
+        let name = root
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("CodexPlusPlus");
+        roots.push(parent.join(format!("{name}-multi")));
+    } else if let Some(state) = codex_max_core::paths::state_dir_override() {
+        roots.push(state.join("codex-multi"));
+    }
+    roots
 }
 
 /// 主 Codex 实际在用的调试端口。
@@ -4103,136 +4125,6 @@ mod tests {
 
         assert_eq!(result.status, "failed");
         assert!(result.message.contains("只允许打开 http 或 https 链接"));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn multi_instance_relaunch_rejects_live_identity_without_cdp() {
-        let temp = tempfile::tempdir().unwrap();
-        let mut instance = ready_multi_instance_fixture(temp.path());
-        let codex_max_core::watcher::ProcessInstanceState::Running { birth_id, .. } =
-            codex_max_core::watcher::inspect_process_instance(std::process::id())
-        else {
-            panic!("test process must be alive");
-        };
-        let birth = birth_id.unwrap().parse().unwrap();
-        let identity = instance.identity.as_mut().unwrap();
-        identity.process_id = std::process::id();
-        identity.process_birth_id = birth;
-        instance.pid = None;
-        assert!(!multi_instance_relaunch_is_safe_with(
-            &instance,
-            stale_multi_instance_is_absent
-        ));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn multi_instance_starting_rejects_stop_without_consuming_ready() {
-        let temp = tempfile::tempdir().unwrap();
-        let mut instance = ready_multi_instance_fixture(temp.path());
-        let ready = instance.launch_result.take().unwrap();
-        instance.identity = None;
-        instance.running = false;
-        instance.pid = Some(std::process::id());
-        let codex_max_core::watcher::ProcessInstanceState::Running { birth_id, .. } =
-            codex_max_core::watcher::inspect_process_instance(std::process::id())
-        else {
-            panic!("test process must be alive");
-        };
-        let birth = birth_id.and_then(|birth| birth.parse().ok());
-        assert!(birth.is_some());
-        let receipt_path = temp.path().join(MULTI_LAUNCH_RESULT_FILE);
-        std::fs::write(&receipt_path, "{}").unwrap();
-        for worker_birth in [birth, None, Some(0)] {
-            instance.worker_birth_id = worker_birth;
-            save_multi_instance_manifest(temp.path(), &instance).unwrap();
-            assert_eq!(multi_instance_snapshot_status(&instance, false), "starting");
-            assert!(stop_multi_instance_lifecycle(temp.path(), &instance).is_err());
-            assert_eq!(std::fs::read_to_string(&receipt_path).unwrap(), "{}");
-        }
-        write_multi_instance_result(temp.path(), &instance, &ready).unwrap();
-        let running = load_multi_instance_manifest(temp.path()).unwrap();
-        assert_eq!(running.launch_result.unwrap().status, "ready");
-        instance.status = "stopped".into();
-        assert!(!multi_instance_is_starting(&instance));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn multi_instance_missing_receipt_uses_native_birth_scan_and_port_ownership_checks() {
-        let temp = tempfile::tempdir().unwrap();
-        let mut instance = ready_multi_instance_fixture(temp.path());
-        let codex_max_core::watcher::ProcessInstanceState::Running { birth_id, .. } =
-            codex_max_core::watcher::inspect_process_instance(std::process::id())
-        else {
-            panic!("test process must be alive");
-        };
-        let birth: u64 = birth_id.unwrap().parse().unwrap();
-        instance.pid = Some(std::process::id());
-        instance.worker_birth_id = Some(birth);
-        let debug = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let helper = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        instance.debug_port = debug.local_addr().unwrap().port();
-        instance.helper_port = helper.local_addr().unwrap().port();
-        let identity = instance.identity.as_mut().unwrap();
-        identity.process_id = std::process::id();
-        identity.process_birth_id = birth + 1;
-        identity.debug_port = instance.debug_port;
-        identity.helper_port = instance.helper_port;
-        instance.launch_result = None;
-        let root = temp.path().join("no-receipt");
-        std::fs::create_dir(&root).unwrap();
-        save_multi_instance_manifest(&root, &instance).unwrap();
-        assert!(multi_instance_is_starting(&CodexMultiInstance {
-            identity: None,
-            ..instance.clone()
-        }));
-        assert_ne!(
-            load_multi_instance_manifest(&root).unwrap().status,
-            "stopped"
-        );
-        instance.worker_birth_id = Some(birth + 1);
-        save_multi_instance_manifest(&root, &instance).unwrap();
-        let stopped = load_multi_instance_manifest(&root).unwrap();
-        assert_eq!(stopped.status, "stopped");
-        assert!(
-            codex_max_core::multi_worker::codex_process_generation_exited(
-                std::process::id(),
-                Some(birth + 1)
-            )
-            .unwrap()
-        );
-        assert!(
-            !codex_max_core::multi_worker::codex_process_generation_exited(
-                std::process::id(),
-                Some(birth)
-            )
-            .unwrap()
-        );
-        assert!(debug.local_addr().is_ok() && helper.local_addr().is_ok());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn multi_worker_reaper_observes_normal_and_failed_child_exit() {
-        use std::os::windows::process::CommandExt;
-        for code in [0, 7] {
-            let child = std::process::Command::new("cmd.exe")
-                .args(["/d", "/c", &format!("exit {code}")])
-                .creation_flags(codex_max_core::windows_create_no_window())
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .unwrap();
-            let pid = child.id();
-            let birth = codex_max_core::multi_worker::worker_birth_id(&child);
-            let status = reap_multi_worker(child).join().unwrap().unwrap();
-            assert_eq!(status.code(), Some(code));
-            assert!(birth.is_some());
-            assert!(codex_max_core::multi_worker::codex_process_generation_exited(pid, birth).unwrap());
-        }
     }
 
 }

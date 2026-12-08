@@ -25,6 +25,35 @@
 | **照看 SSH 算力服务器** | 管理器**服务器**页直接查看 Codex 已保存 SSH 主机的在线状态、GPU、内存和磁盘占用，勾选本机 Skill 单向同步到远端；内置 **SSH 连接守护**，同一主机连续 3 次重连失败会自动暂停原生自动连接，避免断网或关机后死循环刷屏。[连接守护](docs/ssh-connection-guard.md) |
 | **换套久看不累的主题** | 内置**极光琉璃、黑金暮影、神奈川浪、苍松雾林**四套深浅双模配色（自动跟随系统/客户端明暗），支持上传本地壁纸自动提取主色，并细调壁纸显影度、柔焦与铺放。 |
 
+## 界面实拍（演示数据）
+
+以下界面截图均使用脱敏演示数据渲染，不含真实项目或会话内容：
+
+<table>
+  <tr>
+    <th>对话内状态栏、内存守护与后续建议</th>
+    <th>本机 Token 用量与单价看板</th>
+  </tr>
+  <tr>
+    <td><img src="docs/images/in-chat-hud.png" alt="对话内状态栏与内存守护" width="100%" /><p>输入框下方常驻解码速度、首字延迟、缓存命中、缓存热度与内存守护胶囊；上方浮出后续建议草稿。</p></td>
+    <td><img src="docs/images/usage-dashboard.png" alt="本机 Token 用量看板" width="100%" /><p>按日、供应商与模型拆分 Token 与缓存趋势，支持自定义单价估算并展示近期请求样本与错误详情。</p></td>
+  </tr>
+  <tr>
+    <th>右侧原生插件工作台</th>
+    <th>配套管理器 SSH 服务器面板</th>
+  </tr>
+  <tr>
+    <td><img src="docs/images/plugin-sidebar.png" alt="右侧原生插件工作台" width="100%" /><p>集中检索官方插件、自定义市场插件与随附拓展，一键把技能或示例提示词追加到当前草稿。</p></td>
+    <td><img src="docs/images/ssh-server-panel.png" alt="SSH 服务器监控面板" width="100%" /><p>查看已保存 SSH 主机的在线状态、GPU、内存与磁盘空间，支持对比与单向同步本机 Skill。</p></td>
+  </tr>
+  <tr>
+    <th colspan="2">四套深浅双模主题与自定义壁纸吸色</th>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/color-themes-gallery.png" alt="配色主题画廊" width="78%" /><p>原生跟随之外内置四套深浅配色，支持上传本地壁纸自动提取主色并调节显影度与背景柔焦。</p></td>
+  </tr>
+</table>
+
 ## 快速安装
 
 先安装官方 **OpenAI Codex 桌面端**，用你现有的账号或网关配置完成一次正常对话，然后前往 [GitHub Releases](https://github.com/wangbingnan136/codex-max/releases) 下载对应系统的安装包（发布页提供 `SHA256SUMS.txt` 可核对校验值）。

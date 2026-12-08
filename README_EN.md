@@ -25,6 +25,35 @@
 | **Monitor SSH GPU servers** | Inspect online status, GPU, RAM, and disk usage for Codex SSH hosts in the manager, sync selected local Skills one-way to remote machines, and let the **SSH Connection Guard** pause auto-reconnect after 3 consecutive failures. [Connection guard](docs/ssh-connection-guard.md) |
 | **Customize themes &amp; wallpapers** | Choose from 4 dual-mode themes (**Aurora**, **Vesper**, **Kanagawa**, **Everforest**) that follow light/dark appearance, or upload a local wallpaper for automatic accent extraction, opacity, and blur tuning. |
 
+## Screenshots (Demo Data)
+
+All screenshots below are rendered with sanitized demo data and contain no real projects, hosts, or conversations:
+
+<table>
+  <tr>
+    <th>In-Chat Statusline, Memory Guard &amp; Suggestions</th>
+    <th>Local Token Usage &amp; Cost Dashboard</th>
+  </tr>
+  <tr>
+    <td><img src="docs/images/in-chat-hud.png" alt="In-chat statusline and memory guard" width="100%" /><p>Live decode speed, TTFT, cache hit rate, cache warmth, and memory/CPU pill under the composer, with clickable follow-up draft chips above.</p></td>
+    <td><img src="docs/images/usage-dashboard.png" alt="Local token usage dashboard" width="100%" /><p>Daily token &amp; cache trends by provider and model, editable rate estimates with price coverage, heatmaps, and recent request diagnostics.</p></td>
+  </tr>
+  <tr>
+    <th>Right-Hand Native Plugin Sidebar</th>
+    <th>Companion Manager SSH Server Panel</th>
+  </tr>
+  <tr>
+    <td><img src="docs/images/plugin-sidebar.png" alt="Right-hand plugin sidebar" width="100%" /><p>Search official plugins, custom marketplace plugins, and bundled extensions, then append skill prompts directly into your active draft.</p></td>
+    <td><img src="docs/images/ssh-server-panel.png" alt="SSH server panel" width="100%" /><p>Inspect online status, GPU, RAM, and disk usage for Codex SSH hosts and compare or sync local Skills one-way.</p></td>
+  </tr>
+  <tr>
+    <th colspan="2">Four Dual-Mode Themes &amp; Wallpaper Accent Extraction</th>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/color-themes-gallery.png" alt="Color themes gallery" width="78%" /><p>Four curated light/dark themes plus local wallpaper upload with automatic accent extraction, reveal opacity, and blur controls.</p></td>
+  </tr>
+</table>
+
 ## Quick Install
 
 Install the official **OpenAI Codex desktop app** first and complete one conversation using your existing login or model setup. Then download the package for your platform from [GitHub Releases](https://github.com/wangbingnan136/codex-max/releases) (`SHA256SUMS.txt` is attached for checksum verification).

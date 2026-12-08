@@ -1,49 +1,61 @@
 <div align="center">
-  <img src="assets/images/codex-max.png" width="80" height="80" alt="codex-max">
+  <img src="assets/images/codex-max.png" width="84" height="84" alt="codex-max">
   <h1>codex-max</h1>
-  <p>See where your tokens go, use plugins beside a chat, and manage SSH hosts from a companion app for Codex Desktop.</p>
-  <p><a href="README.md">简体中文</a> · <strong>English</strong> · <a href="CHANGELOG.md">v0.0.1 release notes</a> · <a href="site/en.html">Website source</a></p>
+  <p><strong>Open-source workbench for OpenAI Codex Desktop: live token &amp; cache telemetry, memory guard, plugin sidebar, long-thread tools, and SSH server panel</strong></p>
+  <p>
+    <a href="https://github.com/wangbingnan136/codex-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/codex-max?label=Release&color=6d28d9" height="20" alt="Release"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-0f766e" height="20" alt="AGPL-3.0"></a>
+    <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-1e293b" height="20" alt="Platform">
+  </p>
+  <p><a href="README.md">简体中文</a> / <strong>English</strong> / <a href="https://wangbingnan136.github.io/codex-max/en.html">Website</a> / <a href="https://github.com/wangbingnan136/codex-max/releases">Releases</a> / <a href="CHANGELOG.md">Changelog</a></p>
 </div>
 
-## First launch
+`codex-max` launches and attaches to the official OpenAI Codex desktop app from a lightweight companion manager, placing telemetry, session tools, plugins, and SSH host visibility right inside your daily chat window. It never hijacks your provider login, never overwrites `~/.codex/config.toml` or `auth.json`, and never repacks `app.asar`. Every built-in feature runs on the same extension kernel and can be turned off individually.
 
-First, install the official Codex desktop app and complete a chat with your existing account or model configuration. Sign in to GitHub with repository access, open [Releases](https://github.com/wangbingnan136/codex-max/releases), and expand **Assets** for the version you want. If only Linux packages are listed, the Windows and Mac installers for that release are still pending.
+## What You Get
+
+| Workflow | How `codex-max` helps |
+| --- | --- |
+| **Watch cache warmth &amp; speed live** | An under-composer **Usage Statusline** shows decoding speed (`tok/s`), TTFT, cache hit rate, context window usage, and per-turn token counts, with a live prompt-cache countdown and one-click compaction while the cache is still warm. |
+| **See where tokens actually go** | A local **Usage Dashboard** in the left rail (opt-in local history permission) breaks down input, output, and cached tokens by date, provider, and model, complete with daily heatmaps, recent request latencies, built-in official model rates, editable custom pricing, and explicit price-coverage ratios. [Details](docs/usage-and-plugin-panels.md) |
+| **Keep desktop memory in check** | An under-composer **Memory Guard** pill tracks Codex memory and CPU against configurable thresholds, opens a per-process ranking, reclaims JS heap or deep-reloads the renderer, and highlights SSH tunnel helpers or orphaned processes. |
+| **Use installed plugins beside chat** | A native-styled **Plugins** card in the right-hand new-tab strip lists official plugins, custom marketplace plugins, and `codex-max` extensions. Picking a skill appends its reference to your draft without clobbering what you already typed. |
+| **Pick up the next follow-up fast** | **Follow-up Suggestions** display 2 to 4 contextual draft chips above the composer after a reply finishes. Clicking inserts text into your draft so you can edit before sending; disabling removes prompt injection immediately. |
+| **Keep long sessions recoverable** | **Markdown export**, **session delete with undo**, **save side-chat as a regular thread**, **scroll position restore**, **history turn recovery**, **capacity error auto-retry**, a left-rail **Task Board**, and experimental **local turn rewind**. [Turn rewind](docs/turn-rewind.md) / [History recovery](docs/history-turn-recovery.md) |
+| **Monitor SSH GPU servers** | Inspect online status, GPU, RAM, and disk usage for Codex SSH hosts in the manager, sync selected local Skills one-way to remote machines, and let the **SSH Connection Guard** pause auto-reconnect after 3 consecutive failures. [Connection guard](docs/ssh-connection-guard.md) |
+| **Customize themes &amp; wallpapers** | Choose from 4 dual-mode themes (**Aurora**, **Vesper**, **Kanagawa**, **Everforest**) that follow light/dark appearance, or upload a local wallpaper for automatic accent extraction, opacity, and blur tuning. |
+
+## Quick Install
+
+Install the official **OpenAI Codex desktop app** first and complete one conversation using your existing login or model setup. Then download the package for your platform from [GitHub Releases](https://github.com/wangbingnan136/codex-max/releases) (`SHA256SUMS.txt` is attached for checksum verification).
 
 ### macOS
 
-1. Download `codex-max-0.0.1-macos-universal.dmg` for either Intel or Apple silicon. Open the disk image and drag **codex-max.app** to **Applications**.
-2. Open **Finder → Applications** and double-click **codex-max**. This test build has not been notarized by Apple. If it opens normally, installation is complete.
-3. If macOS says it cannot verify the developer or check the app for malicious software, dismiss the alert. Once you have confirmed that the file came from this project's release, open **Apple menu → System Settings → Privacy & Security**. Scroll to the codex-max notice, choose **Open Anyway**, authenticate if prompted, and confirm **Open**. The option appears after the first launch attempt. [Apple Support](https://support.apple.com/en-us/102445)
+1. Download `codex-max-0.0.1-macos-universal.dmg` (universal binary for both Intel and Apple Silicon), open the disk image, and drag **codex-max.app** into **Applications**.
+2. Launch **codex-max** from **Applications**. Because `v0.0.1` is ad-hoc signed and not yet notarized by Apple, macOS may show an unverified-developer alert on first launch; dismiss that dialog first.
+3. After verifying the download came from this repository's Releases page, open **System Settings -> Privacy &amp; Security**, scroll to the `codex-max` notice, click **Open Anyway**, and confirm **Open**. Subsequent launches open directly. [Apple Support](https://support.apple.com/en-us/102445)
 
 ### Windows
 
-1. Open **Settings → System → About** and read **System type**. For an x64-based processor, download `codex-max-0.0.1-windows-x64-setup.exe`. For an ARM-based processor, choose `codex-max-0.0.1-windows-arm64-setup.exe`.
-2. Double-click the installer. If SmartScreen shows **Windows protected your PC** and describes an **unrecognized app**, check the download source and filename. For the verified project installer, choose **More info → Run anyway**. If device policy does not offer that option, contact your administrator. [Microsoft Learn](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
-3. Follow the wizard with the default installation folder. It installs for the current user and normally needs no administrator privileges. Open **Start → codex-max** when it finishes.
+1. Check **Settings -> System -> About -> System type**: download `codex-max-0.0.1-windows-x64-setup.exe` for x64 processors, or `codex-max-0.0.1-windows-arm64-setup.exe` for ARM64 (portable `.zip` archives are also available).
+2. Run the installer. If Windows SmartScreen displays an **unrecognized app** warning, verify the release URL and SHA-256 checksum, then select **More info -> Run anyway** (if organization policy hides that option, contact your administrator; stop immediately if Windows reports an actual malware threat or corrupted binary). [Microsoft Learn](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
+3. Follow the per-user wizard (no administrator prompt typically needed) and open **Start -> codex-max**. *Note: `v0.0.1` Windows packages have been verified via archive unpacking and PE inspection; native machine feedback is welcome in Issues.*
 
-Stop if the system identifies a specific threat, reports a damaged file, or the checksum differs from the one supplied with the release. For Linux, see the [distribution requirements](docs/linux-packaging.md).
+### Linux
 
-### Once the manager opens
+Debian / Ubuntu `.deb` packages (`amd64` and `arm64`) and an Arch Linux `.pkg.tar.zst` package (`x86_64`) are provided on the release page. See [Linux packaging and dependencies](docs/linux-packaging.md).
 
-Choose **Start Codex**. If Codex is already running on its own, finish the current task before choosing the restart-and-attach action. To view usage, allow access to local usage history in the extension permissions, then open the usage panel from the left sidebar. For plugins, open a new right-hand tab, choose Plugins, and add a skill to your draft.
+### First Launch
 
-## Inside the workspace
+Click **Start Codex** in the `codex-max` manager (if Codex is already running standalone, let any active turn finish before clicking restart-and-attach):
 
-| Task | What you get |
-| --- | --- |
-| Review usage | Filter input, output and cached tokens by date, provider and model. Cost estimates use editable rates and show the share of tokens covered by pricing. [Usage and plugin panels](docs/usage-and-plugin-panels.md) |
-| Work with plugins | Search installed plugins, inspect skills and add a draft to the selected chat. Your existing text stays in the composer. |
-| Keep a useful thread | Export Markdown, save a side chat, return to an earlier turn or load more history in a long conversation. [Turn rewind](docs/turn-rewind.md) · [History recovery](docs/history-turn-recovery.md) |
-| Manage SSH hosts | Inspect GPU, memory and disk usage. Select local skills to sync to a host. The connection guard can pause automatic reconnects after three consecutive failures. [Connection guard](docs/ssh-connection-guard.md) |
-| Tune the workspace | Choose a theme or wallpaper and enable memory monitoring, cache indicators or follow-up suggestions. The manager also provides diagnostics and startup recovery. |
+- **Enable Usage Dashboard**: Open `codex-max` settings in the left sidebar, grant **Local usage history** under extension permissions, then open **Usage**.
+- **Open Plugin Sidebar**: Open a new right-hand tab in Codex and click the **Plugins** card alongside Files, Terminal, and Changes.
+- **Upgrading from dev `2.9.7`**: If you previously used a local development build versioned `2.9.7`, install `0.0.1` manually once; future higher versions will appear in the in-app updater.
 
-When follow-up suggestions are enabled, the extension appends a request for suggestions to the message sent to the model. Once the reply finishes, choose a suggestion above the composer to insert it into your draft. You decide when to send it. You can turn this off in the built-in extensions.
+## Build and Test from Source
 
-Install 0.0.1 manually if your local development build was labeled 2.9.7. Private release assets require repository access. The in-app updater makes anonymous requests, so use a signed-in GitHub session for downloads.
-
-## Build and test
-
-From the repository root, use Node.js 22.18+, npm, stable Rust with edition 2024 support, and the platform build dependencies for Tauri.
+Requires Node.js 22.18+, npm, stable Rust with edition 2024 support, and standard Tauri platform dependencies. Run from the repository root:
 
 ```sh
 npm ci --prefix apps/codex-max-manager
@@ -57,12 +69,12 @@ cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager
 ```
 
-To preview the website locally, open `site/en.html` or run `python3 -m http.server 8000 --bind 127.0.0.1 --directory site`. See the [local extension API](EXTENSIONS.md) to build an extension.
+To preview the project website locally, open `site/en.html` or run `python3 -m http.server 8000 --bind 127.0.0.1 --directory site`. To author custom extensions, see [EXTENSIONS.md](EXTENSIONS.md).
 
-## Credits
+## Credits &amp; License
 
-**Codex++** provided the desktop manager, launch and attach logic, and extension system from which codex-max is derived. This fork retains the AGPL-3.0-only license. [Codex++](https://github.com/BigPizzaV3/CodexPlusPlus)
+- **[Codex++](https://github.com/BigPizzaV3/CodexPlusPlus)**: Provided the desktop manager, launch/attach mechanism, and extension runtime from which `codex-max` is streamlined under the `AGPL-3.0-only` license.
+- **[agy-max](https://github.com/wangbingnan136/agy-max)**: Contributed the foundations and design lineage for memory monitoring, live cache-warmth statusline, follow-up suggestions, dual-mode themes and wallpapers, SSH server monitoring, and Skill sync.
+- Local turn rewind controller builds on [Teto](https://github.com/TetoTheNeko)'s open-source work (`#2686` / Codex Rewind).
 
-**agy-max** contributed the foundations for memory monitoring, cache indicators, follow-up suggestions, themes, SSH tools and skill sync. Its project page also inspired the presentation of this release. [agy-max](https://github.com/wangbingnan136/agy-max)
-
-This is an independently maintained community project. See the [license](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+`codex-max` is an independently maintained community project and is not affiliated with OpenAI. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

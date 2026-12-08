@@ -1,44 +1,54 @@
 # 更新日志
 
-## 0.0.1
+## 0.0.1 - 2026-12-08
 
-codex-max 首个独立版本。在管理器中启动官方 Codex，即可从会话旁边打开用量统计和插件面板。
+`codex-max` 首个公开版本。在配套管理器中启动并挂载官方 OpenAI Codex 桌面端，不改动 `~/.codex/config.toml`、`auth.json` 或官方安装包，直接复用现有登录态与模型配置。
 
-- 按日期、模型或供应商核对 Token 与缓存。模型费用按已覆盖的单价估算，可改为自己的费率。
-- 在右侧查看已安装插件，把技能加进当前草稿。会话支持 Markdown 导出、轮次回退和旁支保存。
-- 用内存守护查看进程占用，在服务器页查看 SSH 主机资源并同步选中的 Skill。连接连续失败三次时，可由连接守护暂停自动重连。
-- 后续建议显示在输入框上方，点一下只填草稿。修复了插话和滚动加载时旧建议残留、消息下方多出空行的问题，保留正文和代码里的格式示例。
-- 内置主题、自定义壁纸、缓存热度和后续建议均可在设置中开关。
-- 安装时按平台选择附件。使用标为 2.9.7 的本地开发构建的用户需要手动安装本版，内置更新只提示更高的版本号。
+### 对话内状态与交互
 
-感谢 [Codex++](https://github.com/BigPizzaV3/CodexPlusPlus) 提供桌面增强底座，感谢 [agy-max](https://github.com/wangbingnan136/agy-max) 对资源工具、主题和对话交互的贡献。
+- 用量状态栏显示解码速度、首字延迟（TTFT）、缓存命中率、上下文占用和单轮调用 Token，提供缓存热度倒计时与一键「趁热压缩」入口。
+- 内存守护在输入框下方显示 Codex 内存与 CPU 占用，超阈值变色提醒；点开可查看进程排行、回收页面 JS 堆或深度重载，并单独识别 SSH 隧道守护与疑似残留进程。
+- 后续建议在回复结束后于输入框上方给出 2 至 4 条跟进草稿，点击只填入输入框，由你决定何时发送。本版修复了插话与滚动加载时的指令隐藏及消息尾部空行问题，保留正文和代码块里的示例文本。
 
-### 安装
+### 用量看板、插件侧栏与会话工具
 
-请用有仓库权限的 GitHub 账号下载本版 Assets 中对应的安装包。平台附件缺席时，请等待上架。
+- 左侧新增「用量统计」与「任务面板」。授权读取本机用量历史后，可按日期、供应商和模型查看输入、输出、缓存趋势与近期请求样本；内置常见模型官方默认单价，也支持自定义费率估算成本并标明单价覆盖比例。
+- 右侧新标签页快捷区新增原生样式的「插件」入口，集中搜索已安装的官方插件、自定义市场插件与 `codex-max` 拓展，一键把技能引用追加到当前草稿，不覆盖已有输入。
+- 会话增强覆盖 Markdown 导出、会话删除与误删撤销、侧聊（旁支）保存为普通会话、滚动位置恢复、历史轮次补载、模型容量不足阶梯自动重试，以及默认关闭的实验性本地轮次回退。
 
-- **macOS**：打开通用 DMG，把 codex-max.app 拖到「应用程序」后双击。内测包未经 Apple 公证；若提示无法验证开发者，确认来源后到「系统设置 → 隐私与安全性」，找到 codex-max，点「仍要打开」，验证身份后确认「打开」。[完整安装说明](https://github.com/wangbingnan136/codex-max/blob/main/README.md#macos)
-- **Windows**：在「设置 → 系统 → 系统信息（关于）」查看处理器类型，双击对应的 x64 或 ARM64 setup.exe。若 SmartScreen 仅提示无法识别的应用，核对来源与文件名后点「更多信息 → 仍要运行」。按向导安装，从开始菜单启动。[Windows 安装说明](https://github.com/wangbingnan136/codex-max/blob/main/README.md#windows)
+### 远程主机与个性化外观
 
-遇到明确的威胁或文件损坏提示，请停止安装。设备策略阻止安装时，请联系管理员。
+- 管理器「服务器」页可查看 Codex 已保存 SSH 主机的在线状态、GPU、内存与磁盘，并将选中的本机 Skill 单向同步到远端；开启 SSH 连接守护后，同一主机连续三次连接失败会自动暂停原生自动重连。
+- 内置极光琉璃、黑金暮影、神奈川浪、苍松雾林四套深浅双模配色，支持上传本地壁纸自动取色并调节显影度与柔焦。所有内置功能均可在设置中独立开关。
+
+感谢 [Codex++](https://github.com/BigPizzaV3/CodexPlusPlus) 提供桌面管理器、启动挂载与拓展底座，感谢 [agy-max](https://github.com/wangbingnan136/agy-max) 在内存守护、缓存热度、后续建议、主题与 SSH 工具上的积累。
+
+### 安装提示
+
+先安装官方 Codex 桌面端并完成一次对话，再在下方 **Assets** 下载对应系统安装包（校验清单见 `SHA256SUMS.txt`）。此前装过版本号为 `2.9.7` 的本地开发构建时，首次切到 `0.0.1` 请手动覆盖安装。
+
+- **macOS**：下载通用包 `codex-max-0.0.1-macos-universal.dmg`（支持 Intel 与 Apple Silicon），拖入 `Applications` 后打开。当前包未做 Apple 公证；若提示无法验证开发者，确认下载自本发布页后前往「系统设置 -> 隐私与安全性」找到 `codex-max` 点击「仍要打开」。详见 [macOS 安装说明](https://github.com/wangbingnan136/codex-max/blob/main/README.md#macos)。
+- **Windows**：按处理器架构下载 `x64` 或 `arm64` 的 `setup.exe`（或便携版 `.zip`）。若 SmartScreen 提示无法识别的应用，核对来源与校验值后点击「更多信息 -> 仍要运行」。目前 Windows 包已完成解包校验，原生实机安装与卸载欢迎在 Issues 反馈。详见 [Windows 安装说明](https://github.com/wangbingnan136/codex-max/blob/main/README.md#windows)。
+- **Linux**：提供 Ubuntu / Debian `amd64`、`arm64` `.deb` 安装包与 Arch Linux `x86_64` `.pkg.tar.zst` 包，详见 [Linux 安装说明](https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md)。
 
 ### English
 
-The first independent release of codex-max adds local usage and plugin panels to Codex Desktop.
-Inspect token and cache trends, add an installed skill to a draft, export conversations, and manage SSH hosts from the companion app. Themes, memory monitoring and follow-up suggestions can be enabled individually. Cost estimates use editable model prices.
+First public release of `codex-max`, an open-source companion workbench for the official OpenAI Codex desktop app. Launch and attach from the manager without touching `~/.codex/config.toml`, `auth.json`, or official app files.
 
-Follow-up suggestions now refresh when a turn finishes or you interrupt it. Selecting one inserts text into the draft. Normal paragraphs and code examples remain visible.
+- **Under-composer telemetry and guards**: Live decoding speed, TTFT, cache hit rate, context usage, cache-warmth countdown with one-click timely compaction, per-turn token badges, and a memory/CPU pill with heap reclaim and orphan-process inspection.
+- **Follow-up suggestions**: Shows 2 to 4 clickable draft suggestions above the composer once a reply completes. Clicking inserts into your draft without auto-sending. Fixes prompt hiding and trailing blank lines during mid-turn steering and scroll mounting.
+- **Usage dashboard, task board, and plugin sidebar**: Local incremental usage breakdown by date, provider, and model with editable rate estimates and coverage indicators; built-in kanban task board; native right-hand Plugins tab to search installed plugins/skills and append references to your active draft.
+- **Session tools, SSH hosts, and themes**: Markdown export, session delete with undo, side-chat saving, scroll restore, history recovery, capacity auto-retry, experimental local turn rewind, SSH host GPU/RAM/disk monitor with one-way Skill sync and 3-failure auto-reconnect guard, plus 4 dual-mode themes and custom wallpaper color extraction. Every built-in extension can be toggled off independently.
 
-Choose the asset for your platform. If you used a local development build labeled 2.9.7, install 0.0.1 manually. Thanks to Codex++ for the desktop foundation and agy-max for its resource tools, themes and conversation features.
+Thanks to [Codex++](https://github.com/BigPizzaV3/CodexPlusPlus) for the desktop launcher and extension architecture, and to [agy-max](https://github.com/wangbingnan136/agy-max) for memory monitoring, cache warmth, follow-up suggestions, themes, and SSH tools.
 
 #### Installation
 
-Sign in to GitHub with repository access and choose your platform under Assets. A missing installer is still pending.
+Install the official Codex desktop app first, then pick your installer under **Assets** (`SHA256SUMS.txt` included). If you previously ran a local dev build labeled `2.9.7`, install `0.0.1` manually once.
 
-- **macOS**: Open the universal DMG, drag codex-max.app to Applications and double-click it there. This test build is not notarized. If macOS cannot verify the developer, confirm the source, then go to System Settings → Privacy & Security → Open Anyway for codex-max and confirm Open. [Mac guide](https://github.com/wangbingnan136/codex-max/blob/main/README_EN.md#macos)
-- **Windows**: Check Settings → System → About → System type and run the matching x64 or ARM64 setup.exe. For a SmartScreen unrecognized-app warning, verify the source and filename, then choose More info → Run anyway. Finish the wizard and open codex-max from Start. [Windows guide](https://github.com/wangbingnan136/codex-max/blob/main/README_EN.md#windows)
-
-Stop for a detected threat or a damaged file. Contact your administrator if device policy blocks installation.
+- **macOS**: Download `codex-max-0.0.1-macos-universal.dmg` (Intel & Apple Silicon) and drag `codex-max.app` to `Applications`. This build is ad-hoc signed and not notarized yet; if Gatekeeper warns about an unverified developer, confirm the release source and click **Open Anyway** in **System Settings -> Privacy & Security**. See the [macOS guide](https://github.com/wangbingnan136/codex-max/blob/main/README_EN.md#macos).
+- **Windows**: Download the `x64` or `arm64` `setup.exe` (or portable `.zip`). On a SmartScreen unrecognized-app prompt, verify the release URL and checksum, then choose **More info -> Run anyway**. Native Windows machine feedback is welcome in Issues. See the [Windows guide](https://github.com/wangbingnan136/codex-max/blob/main/README_EN.md#windows).
+- **Linux**: `.deb` packages (`amd64`, `arm64`) and Arch `.pkg.tar.zst` (`x86_64`) are attached. See [Linux packaging](https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md).
 
 ## 上游基线 · Codex++ 2.9.7
 

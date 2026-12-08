@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="codex-max 是 OpenAI Codex 桌面应用的社区增强器，提供本机用量统计、会话操作、SSH 服务器管理和右侧插件栏。">
-  <title>codex-max · Codex 桌面增强器</title>
+  <meta name="description" content="codex-max 是 OpenAI Codex 桌面端的开源增强工作台，提供实时用量与缓存热度状态栏、内存守护、本机用量看板、右侧插件栏、长会话工具箱与 SSH 服务器面板。">
+  <title>codex-max - OpenAI Codex 桌面端开源增强工作台</title>
   <link rel="icon" href="images/codex-max.png" type="image/png">
   <link rel="alternate" hreflang="en" href="en.html">
   <link rel="stylesheet" href="styles.css">
@@ -14,17 +14,18 @@
   <header class="site-header">
     <div class="wrap header-inner">
       <a class="brand" href="index.html" aria-label="codex-max 首页">
-        <img src="images/codex-max.png" width="34" height="34" alt="">
+        <img src="images/codex-max.png" width="32" height="32" alt="">
         codex-max
       </a>
       <nav class="main-nav" aria-label="页面导航">
-        <a href="#features">功能</a>
-        <a href="#install">安装</a>
-        <a href="#credits">致谢</a>
+        <a href="#features">核心功能</a>
+        <a href="#install">下载与安装</a>
+        <a href="#credits">开源致谢</a>
       </nav>
       <div class="header-actions">
+        <a class="header-link" href="https://github.com/wangbingnan136/codex-max">GitHub</a>
         <a class="language" href="en.html" hreflang="en" lang="en">English</a>
-        <a class="header-download" href="#install">首版说明</a>
+        <a class="header-download" href="https://github.com/wangbingnan136/codex-max/releases/latest">下载 v0.0.1</a>
       </div>
     </div>
   </header>
@@ -33,73 +34,269 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap hero-inner">
         <div class="hero-copy">
-          <h1 id="hero-title"><span>Codex 桌面端</span><span>用起来更顺手</span></h1>
-          <p class="hero-lead">在对话旁查 Token 用量，把已安装的技能加进草稿；打开管理器，就能查看 SSH 主机资源。</p>
-          <div class="hero-actions">
-            <a class="button button-primary" href="#install">了解首版 <span aria-hidden="true">↗</span></a>
-            <a class="button button-secondary" href="#features">浏览功能</a>
+          <div class="version-pill">
+            <span class="version-dot" aria-hidden="true"></span>
+            <span>v0.0.1 现已开源发布 / 支持 macOS、Windows、Linux</span>
           </div>
-          <p class="requirement">v0.0.1 发布候选 · 适用于 OpenAI Codex 桌面端</p>
+          <h1 id="hero-title">
+            <span>把 Codex 桌面端</span>
+            <span>补成趁手的工程台</span>
+          </h1>
+          <p class="hero-lead">在输入框下方实时盯住解码速度、缓存冷热与内存占用，点一下后续建议接着追问；左侧看本机 Token 账本，右侧调已装插件，配套管理器还能照看 SSH 算力主机与同步 Skill。</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="https://github.com/wangbingnan136/codex-max/releases/latest">前往 GitHub 下载安装包</a>
+            <a class="button button-secondary" href="#install">查看平台安装说明</a>
+          </div>
+          <div class="hero-notes">
+            <span>不改 ~/.codex/config.toml 与 auth.json</span>
+            <span>全部模块可独立开关</span>
+            <span>AGPL-3.0 开源</span>
+          </div>
         </div>
-        <div class="app-art" aria-hidden="true">
-          <img src="images/codex-max.png" width="300" height="300" alt="">
+
+        <div class="workbench" aria-label="codex-max 界面交互示意">
+          <div class="wb-topbar">
+            <div class="wb-window-title">
+              <img src="images/codex-max.png" alt="">
+              <span>Codex Desktop + codex-max</span>
+            </div>
+            <div class="wb-tabs" role="tablist" aria-label="工作台视图切换">
+              <button class="wb-tab" role="tab" id="tab-chat" aria-selected="true" aria-controls="panel-chat" type="button">对话与状态栏</button>
+              <button class="wb-tab" role="tab" id="tab-usage" aria-selected="false" aria-controls="panel-usage" type="button">本机用量看板</button>
+              <button class="wb-tab" role="tab" id="tab-ssh" aria-selected="false" aria-controls="panel-ssh" type="button">SSH 与主题</button>
+            </div>
+          </div>
+
+          <div class="wb-panel" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat">
+            <div class="wb-split">
+              <div class="wb-chat">
+                <div class="wb-msg-user">帮我核对 release-meta.mjs 的版本号读取逻辑，顺便跑一下单测</div>
+                <div class="wb-msg-bot">
+                  已核对 5 处版本清单文件，<code>Cargo.lock</code> 仅匹配工作区包，单测全部通过。
+                  <div class="wb-turn-token">本轮调用 18.4k 输入 (95% 缓存) / 620 输出</div>
+                </div>
+                <div class="wb-suggestions" aria-label="后续建议示例">
+                  <span class="wb-chip">生成 SHA256 校验清单</span>
+                  <span class="wb-chip">检查 Windows 安装脚本</span>
+                </div>
+                <div class="wb-composer">点击上方建议只填入草稿，确认后再发送...</div>
+              </div>
+              <div class="wb-drawer">
+                <div class="wb-drawer-title">
+                  <span>右侧插件面板</span>
+                  <span>已安装 6</span>
+                </div>
+                <div class="wb-plugin-item">
+                  <div class="wb-plugin-name">ponytail</div>
+                  <div class="wb-plugin-sub">最小改动原则与代码质量审查</div>
+                  <span class="wb-plugin-action">+ 插入当前草稿</span>
+                </div>
+                <div class="wb-plugin-item">
+                  <div class="wb-plugin-name">codex-ssh-repair</div>
+                  <div class="wb-plugin-sub">修复远端隧道与模型目录同步</div>
+                  <span class="wb-plugin-action">+ 插入当前草稿</span>
+                </div>
+              </div>
+            </div>
+            <div class="wb-statusline">
+              <span class="wb-pill">146 tok/s</span>
+              <span class="wb-pill">首字 1.3s</span>
+              <span class="wb-pill">缓存命中 95.8%</span>
+              <span class="wb-pill wb-pill-warm">缓存热 11m / 趁热压缩</span>
+              <span class="wb-pill wb-pill-ok">内存 1.18 GB / 回收</span>
+            </div>
+          </div>
+
+          <div class="wb-panel" id="panel-usage" role="tabpanel" aria-labelledby="tab-usage" hidden>
+            <div class="wb-metrics">
+              <div class="wb-card">
+                <div class="wb-metric-label">近 7 天输入 Token</div>
+                <div class="wb-metric-val">14.8M</div>
+                <div class="wb-metric-sub">含缓存复用 13.6M (91.9%)</div>
+              </div>
+              <div class="wb-card">
+                <div class="wb-metric-label">近 7 天输出 Token</div>
+                <div class="wb-metric-val">412K</div>
+                <div class="wb-metric-sub">本机历史增量只读索引</div>
+              </div>
+              <div class="wb-card">
+                <div class="wb-metric-label">按自定义单价估算</div>
+                <div class="wb-metric-val">$19.40</div>
+                <div class="wb-metric-sub">单价已覆盖 100% 记录</div>
+              </div>
+            </div>
+            <div class="wb-card">
+              <table class="wb-table">
+                <thead>
+                  <tr>
+                    <th>模型</th>
+                    <th>输入 / 缓存</th>
+                    <th>输出</th>
+                    <th>单价估算 (可编辑)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>gpt-5.2-codex</td>
+                    <td>11.2M / 93%</td>
+                    <td>298K</td>
+                    <td>$14.85</td>
+                  </tr>
+                  <tr>
+                    <td>o4-mini</td>
+                    <td>3.6M / 88%</td>
+                    <td>114K</td>
+                    <td>$4.55</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="wb-panel" id="panel-ssh" role="tabpanel" aria-labelledby="tab-ssh" hidden>
+            <div class="wb-card">
+              <div class="wb-drawer-title">
+                <span>SSH 服务器面板与连接守护</span>
+                <span>一键同步选中 Skill</span>
+              </div>
+              <div class="wb-host-row">
+                <div>
+                  <div class="wb-host-name">gpu-a100-node01 (在线)</div>
+                  <div class="wb-host-stats">A100 80GB 显存占用 34% / 内存 42 of 128 GB / 磁盘剩余 310 GB</div>
+                </div>
+                <span class="wb-pill wb-pill-ok">3 项缺少 Skill 可同步</span>
+              </div>
+              <div class="wb-host-row">
+                <div>
+                  <div class="wb-host-name">autodl-spot-02 (已暂停自动重连)</div>
+                  <div class="wb-host-stats">连续 3 次连接失败，连接守护已关闭原生自动重连防止刷屏</div>
+                </div>
+                <span class="wb-pill wb-pill-warm">待恢复</span>
+              </div>
+            </div>
+            <div class="wb-card">
+              <div class="wb-drawer-title">
+                <span>4 套深浅双模高定主题 + 本地壁纸自动吸色</span>
+                <span>跟随系统明暗</span>
+              </div>
+              <div class="wb-themes">
+                <div class="wb-theme-swatch swatch-aurora">极光琉璃</div>
+                <div class="wb-theme-swatch swatch-vesper">黑金暮影</div>
+                <div class="wb-theme-swatch swatch-kanagawa">神奈川浪</div>
+                <div class="wb-theme-swatch swatch-everforest">苍松雾林</div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="wrap features" id="features" aria-labelledby="features-title">
-      <h2 id="features-title">主要功能</h2>
+    <section class="wrap section-block" id="features" aria-labelledby="features-title">
+      <div class="section-head">
+        <h2 id="features-title">围绕长对话与远程开发打磨的六块能力</h2>
+        <p class="section-lead">保留官方 Codex 原生交互习惯，只把平时查不到、点不着、出了故障难恢复的环节补齐。</p>
+      </div>
       <div class="feature-grid">
         <article>
-          <h3>用量统计</h3>
-          <p>允许读取本机用量历史后，可在 Codex 里查看 Token 用量、缓存命中和近期请求，并按模型单价估算费用。</p>
+          <h3>实时状态栏与趁热压缩</h3>
+          <p>在输入框下方常驻显示解码速度、首字延迟、缓存命中率与上下文占用。自带 Prompt Cache 冷热倒计时，赶在缓存失效前一键压缩上下文。</p>
         </article>
         <article>
-          <h3>会话操作</h3>
-          <p>把会话导出为 Markdown，回退到之前的轮次，另存旁支，或撤销误删的会话。</p>
+          <h3>本机 Token 用量与估价看板</h3>
+          <p>授权读取本机历史后，按日期、供应商和模型拆分输入、输出与缓存趋势，查看近期请求耗时。内置常见模型单价，也支持改成自己的渠道费率并标明覆盖比例。</p>
         </article>
         <article>
-          <h3>SSH 服务器</h3>
-          <p>在管理器查看 Codex 已保存主机的在线状态、GPU、内存和磁盘，将本机 Skill 单向同步到远端。</p>
+          <h3>内存守护与残留进程清理</h3>
+          <p>实时监测 Codex 内存与 CPU 占用，超阈值自动变色提醒。点开即可查看子进程排行、回收页面 JS 堆或深度重载，还能单独识别 SSH 隧道守护与残留进程。</p>
         </article>
         <article>
-          <h3>右侧插件栏</h3>
-          <p>在 Codex 右侧栏浏览已安装的插件与技能，点一下就能把引用放进聊天草稿，由你发送。</p>
+          <h3>右侧插件栏与后续建议</h3>
+          <p>右侧新标签页原生并排打开插件面板，搜索已装插件与 Skill 并追加进草稿；回复完成后输入框上方浮出 2 至 4 条后续建议，点选只填草稿不抢发。</p>
         </article>
+        <article>
+          <h3>长会话整理与容错工具箱</h3>
+          <p>提供会话 Markdown 导出、误删撤销、侧聊（旁支）转正保存、滚动位置恢复、历史轮次自动补载、模型容量不足阶梯自动重试、左侧任务面板与实验性本地轮次回退。</p>
+        </article>
+        <article>
+          <h3>SSH 算力看板与高定壁纸主题</h3>
+          <p>在管理器查看 SSH 主机 GPU、内存和磁盘，单向同步本机 Skill，连续 3 次重连失败自动暂停防死循环；内置四套双模主题，支持上传本地壁纸自动取色。</p>
+        </article>
+      </div>
+      <div class="principles-bar">
+        <span><strong>零配置劫持</strong>：不改写 <code>~/.codex/config.toml</code> 与 <code>auth.json</code>，不解包篡改官方安装文件</span>
+        <span><strong>无特权拓展内核</strong>：所有内置功能均可在设置里单独停用，也可被自定义拓展替换</span>
       </div>
     </section>
 
     <section class="wrap install" id="install" aria-labelledby="install-title">
-      <div class="install-inner">
-        <div>
-          <h2 id="install-title">如何获取首版</h2>
-          <p>先装好官方 Codex 桌面端。登录有权限的 GitHub 账号，在发布页展开 Assets（附件）。如果只有 Linux 包，Mac 和 Windows 版仍待上架。</p>
-          <details>
-            <summary>macOS 安装</summary>
-            <ol>
-              <li>双击通用 DMG，把 codex-max.app 拖进「应用程序」，再从那里双击打开。</li>
-              <li>内测包未经 Apple 公证。若提示无法验证开发者，确认来自本项目后，到「系统设置 → 隐私与安全性」，在 codex-max 旁点「仍要打开」，再确认「打开」。</li>
-            </ol>
-          </details>
-          <details>
-            <summary>Windows 安装</summary>
-            <ol>
-              <li>在「设置 → 系统 → 系统信息（关于）」查看系统类型，按处理器选 x64 或 ARM64 的 setup.exe。</li>
-              <li>双击安装。若 SmartScreen 仅提示无法识别的应用，核对来源和文件名后点「更多信息 → 仍要运行」。按向导安装，从开始菜单打开 codex-max。</li>
-            </ol>
-          </details>
-          <p>若设备策略阻止安装，请联系管理员。若系统报告发现威胁或文件已损坏，请停止安装。</p>
+      <div class="install-box">
+        <div class="install-top">
+          <div>
+            <h2 id="install-title">下载与首次启动</h2>
+            <p>请先安装官方 OpenAI Codex 桌面端并用你原有的账号或配置完成一次对话，再从 GitHub Releases 下载对应平台的安装包。管理器打开后点击「启动 Codex」即可挂载生效。</p>
+          </div>
+          <a class="button install-cta" href="https://github.com/wangbingnan136/codex-max/releases/latest">打开 GitHub Releases</a>
         </div>
-        <a class="button button-primary" href="https://github.com/wangbingnan136/codex-max/releases">成员发布页 <span aria-hidden="true">↗</span></a>
+
+        <div class="platform-grid">
+          <div class="platform-col">
+            <h3>macOS (Intel / Apple Silicon)</h3>
+            <span class="platform-pkg">codex-max-0.0.1-macos-universal.dmg</span>
+            <ol>
+              <li>双击通用 DMG，将 <strong>codex-max.app</strong> 拖进「应用程序」后双击打开。</li>
+              <li>首版暂未做 Apple 公证；若提示无法验证开发者，确认下载自本项目发布页后，前往「系统设置 -&gt; 隐私与安全性」找到 codex-max 点击「仍要打开」即可。</li>
+            </ol>
+          </div>
+
+          <div class="platform-col">
+            <h3>Windows (x64 / ARM64)</h3>
+            <span class="platform-pkg">codex-max-0.0.1-windows-x64-setup.exe</span>
+            <ol>
+              <li>在「设置 -&gt; 系统 -&gt; 系统信息」确认架构，下载对应 x64 或 arm64 安装包（另附便携 <code>.zip</code>）。</li>
+              <li>若 SmartScreen 提示无法识别的应用，核对来源与 SHA-256 后点「更多信息 -&gt; 仍要运行」，装完从开始菜单启动。</li>
+            </ol>
+          </div>
+
+          <div class="platform-col">
+            <h3>Linux (Ubuntu / Debian / Arch)</h3>
+            <span class="platform-pkg">codex-max-0.0.1-linux-amd64.deb</span>
+            <ol>
+              <li>发布页同时提供 <code>amd64</code> / <code>arm64</code> 的 <code>.deb</code> 包与 Arch Linux <code>x86_64</code> 的 <code>.pkg.tar.zst</code> 包。</li>
+              <li>运行依赖与命令行安装方式请参阅仓库中的 <a href="https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md">Linux 安装文档</a>。</li>
+            </ol>
+          </div>
+        </div>
+
+        <p class="install-footnote">安全提示：发布页随附 <code>SHA256SUMS.txt</code> 供校验文件完整性；若系统报出明确恶意软件威胁或文件损坏，请立即停止安装。此前装过版本号为 <code>2.9.7</code> 的本地开发构建时，首次切到 <code>0.0.1</code> 请手动覆盖安装。</p>
       </div>
     </section>
   </main>
 
   <footer class="site-footer" id="credits">
     <div class="wrap footer-inner">
-      <p><strong>开源致谢</strong>　基于 <a href="https://github.com/BigPizzaV3/CodexPlusPlus">Codex++</a>。感谢 <a href="https://github.com/wangbingnan136/agy-max">wangbingnan136/agy-max</a> 的拓展和页面设计。</p>
-      <a href="https://github.com/wangbingnan136/codex-max">私有仓库 · AGPL-3.0</a>
+      <p><strong>开源致谢</strong>：桌面管理器、启动挂载与拓展体系源自 <a href="https://github.com/BigPizzaV3/CodexPlusPlus">Codex++</a>；内存守护、缓存热度、后续建议、主题与 SSH 工具移植自 <a href="https://github.com/wangbingnan136/agy-max">agy-max</a>。</p>
+      <div class="footer-links">
+        <a href="https://github.com/wangbingnan136/codex-max">源码仓库</a>
+        <a href="https://github.com/wangbingnan136/codex-max/releases">版本发布</a>
+        <a href="https://github.com/wangbingnan136/codex-max/blob/main/LICENSE">AGPL-3.0 许可</a>
+      </div>
     </div>
   </footer>
+
+  <script>
+    (function () {
+      var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          tabs.forEach(function (t) {
+            var active = t === tab;
+            t.setAttribute('aria-selected', active ? 'true' : 'false');
+            var panel = document.getElementById(t.getAttribute('aria-controls'));
+            if (panel) panel.hidden = !active;
+          });
+        });
+      });
+    })();
+  </script>
 </body>
 </html>

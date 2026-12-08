@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="codex-max adds local usage stats, chat controls, SSH host management, and a plugin sidebar to the OpenAI Codex desktop app.">
-  <title>codex-max · Tools for Codex desktop</title>
+  <meta name="description" content="codex-max is an open-source companion workbench for the OpenAI Codex desktop app with live token &amp; cache-warmth telemetry, memory guard, local usage dashboard, plugin sidebar, long-thread tools, and SSH server panel.">
+  <title>codex-max - Open-source workbench for OpenAI Codex Desktop</title>
   <link rel="icon" href="images/codex-max.png" type="image/png">
   <link rel="alternate" hreflang="zh-CN" href="index.html">
   <link rel="stylesheet" href="styles.css">
@@ -14,17 +14,18 @@
   <header class="site-header">
     <div class="wrap header-inner">
       <a class="brand" href="en.html" aria-label="codex-max home">
-        <img src="images/codex-max.png" width="34" height="34" alt="">
+        <img src="images/codex-max.png" width="32" height="32" alt="">
         codex-max
       </a>
       <nav class="main-nav" aria-label="Page navigation">
         <a href="#features">Features</a>
-        <a href="#install">Install</a>
+        <a href="#install">Download &amp; Install</a>
         <a href="#credits">Credits</a>
       </nav>
       <div class="header-actions">
+        <a class="header-link" href="https://github.com/wangbingnan136/codex-max">GitHub</a>
         <a class="language" href="index.html" hreflang="zh-CN" lang="zh-CN">简体中文</a>
-        <a class="header-download" href="#install">First release</a>
+        <a class="header-download" href="https://github.com/wangbingnan136/codex-max/releases/latest">Download v0.0.1</a>
       </div>
     </div>
   </header>
@@ -33,73 +34,269 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap hero-inner">
         <div class="hero-copy">
-          <h1 id="hero-title"><span>More tools for</span><span>Codex desktop</span></h1>
-          <p class="hero-lead">Inspect token usage beside a chat, add an installed skill to your draft, and check SSH resources in the companion manager.</p>
-          <div class="hero-actions">
-            <a class="button button-primary" href="#install">Release details <span aria-hidden="true">↗</span></a>
-            <a class="button button-secondary" href="#features">Explore features</a>
+          <div class="version-pill">
+            <span class="version-dot" aria-hidden="true"></span>
+            <span>v0.0.1 open-source release / macOS, Windows &amp; Linux</span>
           </div>
-          <p class="requirement">v0.0.1 release candidate for OpenAI Codex Desktop</p>
+          <h1 id="hero-title">
+            <span>Turn Codex Desktop into</span>
+            <span>a transparent workbench</span>
+          </h1>
+          <p class="hero-lead">Watch live decoding speed, prompt-cache warmth, and renderer memory right below the composer. Click a follow-up suggestion to start your next draft, audit local token usage on the left, pull installed skills from the right sidebar, and monitor SSH GPU hosts in the companion manager.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="https://github.com/wangbingnan136/codex-max/releases/latest">Download from GitHub Releases</a>
+            <a class="button button-secondary" href="#install">Platform install notes</a>
+          </div>
+          <div class="hero-notes">
+            <span>Never edits ~/.codex/config.toml or auth.json</span>
+            <span>Every module toggles off cleanly</span>
+            <span>AGPL-3.0 open source</span>
+          </div>
         </div>
-        <div class="app-art" aria-hidden="true">
-          <img src="images/codex-max.png" width="300" height="300" alt="">
+
+        <div class="workbench" aria-label="codex-max interactive preview">
+          <div class="wb-topbar">
+            <div class="wb-window-title">
+              <img src="images/codex-max.png" alt="">
+              <span>Codex Desktop + codex-max</span>
+            </div>
+            <div class="wb-tabs" role="tablist" aria-label="Workbench view">
+              <button class="wb-tab" role="tab" id="tab-chat" aria-selected="true" aria-controls="panel-chat" type="button">Chat &amp; Statusline</button>
+              <button class="wb-tab" role="tab" id="tab-usage" aria-selected="false" aria-controls="panel-usage" type="button">Usage Dashboard</button>
+              <button class="wb-tab" role="tab" id="tab-ssh" aria-selected="false" aria-controls="panel-ssh" type="button">SSH &amp; Themes</button>
+            </div>
+          </div>
+
+          <div class="wb-panel" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat">
+            <div class="wb-split">
+              <div class="wb-chat">
+                <div class="wb-msg-user">Check version parsing in release-meta.mjs and run the unit tests</div>
+                <div class="wb-msg-bot">
+                  Verified all 5 version files; Cargo.lock scopes strictly to workspace crates and tests pass.
+                  <div class="wb-turn-token">Turn usage: 18.4k input (95% cached) / 620 output</div>
+                </div>
+                <div class="wb-suggestions" aria-label="Follow-up suggestion chips">
+                  <span class="wb-chip">Generate SHA256 checksums</span>
+                  <span class="wb-chip">Inspect Windows NSIS script</span>
+                </div>
+                <div class="wb-composer">Click a suggestion above to insert into draft before sending...</div>
+              </div>
+              <div class="wb-drawer">
+                <div class="wb-drawer-title">
+                  <span>Plugins Sidebar</span>
+                  <span>6 installed</span>
+                </div>
+                <div class="wb-plugin-item">
+                  <div class="wb-plugin-name">ponytail</div>
+                  <div class="wb-plugin-sub">Minimal-diff workflow &amp; code quality audit</div>
+                  <span class="wb-plugin-action">+ Add to draft</span>
+                </div>
+                <div class="wb-plugin-item">
+                  <div class="wb-plugin-name">codex-ssh-repair</div>
+                  <div class="wb-plugin-sub">Repair remote tunnel &amp; model catalog sync</div>
+                  <span class="wb-plugin-action">+ Add to draft</span>
+                </div>
+              </div>
+            </div>
+            <div class="wb-statusline">
+              <span class="wb-pill">146 tok/s</span>
+              <span class="wb-pill">TTFT 1.3s</span>
+              <span class="wb-pill">Cache 95.8%</span>
+              <span class="wb-pill wb-pill-warm">Warm 11m / Compact</span>
+              <span class="wb-pill wb-pill-ok">RAM 1.18 GB / Reclaim</span>
+            </div>
+          </div>
+
+          <div class="wb-panel" id="panel-usage" role="tabpanel" aria-labelledby="tab-usage" hidden>
+            <div class="wb-metrics">
+              <div class="wb-card">
+                <div class="wb-metric-label">7-day input tokens</div>
+                <div class="wb-metric-val">14.8M</div>
+                <div class="wb-metric-sub">13.6M cached reuse (91.9%)</div>
+              </div>
+              <div class="wb-card">
+                <div class="wb-metric-label">7-day output tokens</div>
+                <div class="wb-metric-val">412K</div>
+                <div class="wb-metric-sub">Read-only local incremental index</div>
+              </div>
+              <div class="wb-card">
+                <div class="wb-metric-label">Estimated cost</div>
+                <div class="wb-metric-val">$19.40</div>
+                <div class="wb-metric-sub">100% of tokens covered by rates</div>
+              </div>
+            </div>
+            <div class="wb-card">
+              <table class="wb-table">
+                <thead>
+                  <tr>
+                    <th>Model</th>
+                    <th>Input / Cached</th>
+                    <th>Output</th>
+                    <th>Estimate (editable)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>gpt-5.2-codex</td>
+                    <td>11.2M / 93%</td>
+                    <td>298K</td>
+                    <td>$14.85</td>
+                  </tr>
+                  <tr>
+                    <td>o4-mini</td>
+                    <td>3.6M / 88%</td>
+                    <td>114K</td>
+                    <td>$4.55</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="wb-panel" id="panel-ssh" role="tabpanel" aria-labelledby="tab-ssh" hidden>
+            <div class="wb-card">
+              <div class="wb-drawer-title">
+                <span>SSH Server Monitor &amp; Connection Guard</span>
+                <span>One-way Skill sync</span>
+              </div>
+              <div class="wb-host-row">
+                <div>
+                  <div class="wb-host-name">gpu-a100-node01 (online)</div>
+                  <div class="wb-host-stats">A100 80GB VRAM 34% / RAM 42 of 128 GB / Disk 310 GB free</div>
+                </div>
+                <span class="wb-pill wb-pill-ok">3 missing Skills ready</span>
+              </div>
+              <div class="wb-host-row">
+                <div>
+                  <div class="wb-host-name">autodl-spot-02 (auto-connect paused)</div>
+                  <div class="wb-host-stats">Paused native auto-reconnect after 3 consecutive failures</div>
+                </div>
+                <span class="wb-pill wb-pill-warm">Guarded</span>
+              </div>
+            </div>
+            <div class="wb-card">
+              <div class="wb-drawer-title">
+                <span>4 Dual-mode Themes + Wallpaper Accent Extraction</span>
+                <span>Follows light / dark</span>
+              </div>
+              <div class="wb-themes">
+                <div class="wb-theme-swatch swatch-aurora">Aurora</div>
+                <div class="wb-theme-swatch swatch-vesper">Vesper</div>
+                <div class="wb-theme-swatch swatch-kanagawa">Kanagawa</div>
+                <div class="wb-theme-swatch swatch-everforest">Everforest</div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="wrap features" id="features" aria-labelledby="features-title">
-      <h2 id="features-title">Features</h2>
+    <section class="wrap section-block" id="features" aria-labelledby="features-title">
+      <div class="section-head">
+        <h2 id="features-title">Six focused upgrades for long threads and remote hosts</h2>
+        <p class="section-lead">Keeps the native Codex Desktop layout intact while filling in visibility, recovery, and daily workflow gaps.</p>
+      </div>
       <div class="feature-grid">
         <article>
-          <h3>Usage stats</h3>
-          <p>Allow access to local usage history to see token usage, cache hits, and recent requests in Codex, with cost estimates based on model prices.</p>
+          <h3>Live statusline &amp; warm compaction</h3>
+          <p>Displays decoding speed, TTFT, cache hit rate, and context occupancy below the composer, with a prompt-cache countdown so you can compact before the cache expires.</p>
         </article>
         <article>
-          <h3>Chat controls</h3>
-          <p>Export chats to Markdown, roll back to an earlier turn, save a branch, or undo a chat deletion.</p>
+          <h3>Local token ledger &amp; editable rates</h3>
+          <p>Opt in to read local usage history by date, provider, and model, complete with daily heatmaps, request latencies, built-in model prices, custom rate overrides, and coverage ratios.</p>
         </article>
         <article>
-          <h3>SSH servers</h3>
-          <p>Check the status, GPU, memory, and disk of SSH hosts saved in Codex. Sync local skills to a remote host from the manager.</p>
+          <h3>Memory guard &amp; orphan cleanup</h3>
+          <p>Tracks Codex memory and CPU against configurable warning thresholds. Open the process breakdown to reclaim JS heap, deep-reload the page, or inspect SSH tunnel and orphaned helpers.</p>
         </article>
         <article>
-          <h3>Plugin sidebar</h3>
-          <p>Browse installed plugins and skills in the right sidebar. Add a reference to your chat draft and send it when you’re ready.</p>
+          <h3>Plugin sidebar &amp; follow-up chips</h3>
+          <p>Browse installed official plugins, custom marketplace plugins, and extensions from a native right-hand tab; click follow-up suggestions above the composer to draft your next turn.</p>
         </article>
+        <article>
+          <h3>Long-thread recovery toolkit</h3>
+          <p>Export chats to Markdown, undo accidental deletions, save side-chats as regular threads, restore scroll position, recover missing turns, auto-retry capacity errors, and use the local task board.</p>
+        </article>
+        <article>
+          <h3>SSH GPU monitor &amp; dual-mode themes</h3>
+          <p>Inspect remote GPU, RAM, and disk usage, sync local Skills one-way, pause runaway SSH reconnect loops after 3 failures, and style Codex with 4 dual-mode themes or custom wallpapers.</p>
+        </article>
+      </div>
+      <div class="principles-bar">
+        <span><strong>Zero config hijacking</strong>: Never touches <code>~/.codex/config.toml</code>, <code>auth.json</code>, or <code>app.asar</code></span>
+        <span><strong>Unprivileged extension kernel</strong>: Every built-in feature can be disabled or replaced independently</span>
       </div>
     </section>
 
     <section class="wrap install" id="install" aria-labelledby="install-title">
-      <div class="install-inner">
-        <div>
-          <h2 id="install-title">Getting the first release</h2>
-          <p>Install the official Codex desktop app first. Sign in to GitHub with repository access and expand Assets on the release page. If only Linux packages are listed, the Mac and Windows installers are pending.</p>
-          <details>
-            <summary>Install on macOS</summary>
-            <ol>
-              <li>Open the universal DMG, drag codex-max.app into Applications, and double-click it there.</li>
-              <li>This test build is not notarized. If macOS cannot verify the developer, confirm the download came from this project. In System Settings → Privacy &amp; Security, find codex-max, choose Open Anyway, then confirm Open.</li>
-            </ol>
-          </details>
-          <details>
-            <summary>Install on Windows</summary>
-            <ol>
-              <li>In Settings → System → About, check System type and choose the x64 or ARM64 setup.exe for your processor.</li>
-              <li>Double-click the installer. If SmartScreen warns only about an unrecognized app, verify the source and filename, then choose More info → Run anyway. Complete the wizard and open codex-max from Start.</li>
-            </ol>
-          </details>
-          <p>For a device-policy block, contact your administrator. Stop if your system detects a threat or reports a damaged file.</p>
+      <div class="install-box">
+        <div class="install-top">
+          <div>
+            <h2 id="install-title">Download &amp; First Launch</h2>
+            <p>Install the official OpenAI Codex desktop app first and complete one conversation with your existing login or configuration. Then install <code>codex-max</code> for your OS and click <strong>Start Codex</strong> in the manager.</p>
+          </div>
+          <a class="button install-cta" href="https://github.com/wangbingnan136/codex-max/releases/latest">Open GitHub Releases</a>
         </div>
-        <a class="button button-primary" href="https://github.com/wangbingnan136/codex-max/releases">Member releases <span aria-hidden="true">↗</span></a>
+
+        <div class="platform-grid">
+          <div class="platform-col">
+            <h3>macOS (Intel / Apple Silicon)</h3>
+            <span class="platform-pkg">codex-max-0.0.1-macos-universal.dmg</span>
+            <ol>
+              <li>Open the universal DMG, drag <strong>codex-max.app</strong> to Applications, and launch it there.</li>
+              <li>This initial build is not notarized yet. If Gatekeeper warns about an unverified developer, verify the release source and click <strong>Open Anyway</strong> in <strong>System Settings -&gt; Privacy &amp; Security</strong>.</li>
+            </ol>
+          </div>
+
+          <div class="platform-col">
+            <h3>Windows (x64 / ARM64)</h3>
+            <span class="platform-pkg">codex-max-0.0.1-windows-x64-setup.exe</span>
+            <ol>
+              <li>Check your CPU type under <strong>Settings -&gt; System -&gt; About</strong> and pick the matching x64 or arm64 installer (portable <code>.zip</code> also attached).</li>
+              <li>On a SmartScreen unrecognized-app prompt, verify the URL and SHA-256 checksum, then choose <strong>More info -&gt; Run anyway</strong>.</li>
+            </ol>
+          </div>
+
+          <div class="platform-col">
+            <h3>Linux (Ubuntu / Debian / Arch)</h3>
+            <span class="platform-pkg">codex-max-0.0.1-linux-amd64.deb</span>
+            <ol>
+              <li>Debian / Ubuntu <code>.deb</code> packages (<code>amd64</code>, <code>arm64</code>) and an Arch <code>.pkg.tar.zst</code> package (<code>x86_64</code>) are included in Assets.</li>
+              <li>See <a href="https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md">Linux packaging notes</a> for dependencies and install commands.</li>
+            </ol>
+          </div>
+        </div>
+
+        <p class="install-footnote">Security note: Verify downloads against <code>SHA256SUMS.txt</code> on the release page; stop immediately if your OS reports an actual threat or damaged binary. Users upgrading from a local dev build labeled <code>2.9.7</code> should install <code>0.0.1</code> manually once.</p>
       </div>
     </section>
   </main>
 
   <footer class="site-footer" id="credits">
     <div class="wrap footer-inner">
-      <p><strong>Credits</strong>　Based on <a href="https://github.com/BigPizzaV3/CodexPlusPlus">Codex++</a>. Thanks to <a href="https://github.com/wangbingnan136/agy-max">wangbingnan136/agy-max</a> for its extensions and site design.</p>
-      <a href="https://github.com/wangbingnan136/codex-max">Private repo · AGPL-3.0</a>
+      <p><strong>Credits</strong>: Desktop launcher, attach runtime, and extension foundation derived from <a href="https://github.com/BigPizzaV3/CodexPlusPlus">Codex++</a>; memory guard, cache-warmth statusline, follow-up suggestions, themes, and SSH tools ported from <a href="https://github.com/wangbingnan136/agy-max">agy-max</a>.</p>
+      <div class="footer-links">
+        <a href="https://github.com/wangbingnan136/codex-max">Source repository</a>
+        <a href="https://github.com/wangbingnan136/codex-max/releases">Releases</a>
+        <a href="https://github.com/wangbingnan136/codex-max/blob/main/LICENSE">AGPL-3.0 License</a>
+      </div>
     </div>
   </footer>
+
+  <script>
+    (function () {
+      var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          tabs.forEach(function (t) {
+            var active = t === tab;
+            t.setAttribute('aria-selected', active ? 'true' : 'false');
+            var panel = document.getElementById(t.getAttribute('aria-controls'));
+            if (panel) panel.hidden = !active;
+          });
+        });
+      });
+    })();
+  </script>
 </body>
 </html>

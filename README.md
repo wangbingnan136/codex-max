@@ -1,49 +1,61 @@
 <div align="center">
-  <img src="assets/images/codex-max.png" width="80" height="80" alt="codex-max">
+  <img src="assets/images/codex-max.png" width="84" height="84" alt="codex-max">
   <h1>codex-max</h1>
-  <p>在 Codex 桌面端看用量、调用插件、整理会话，在配套管理器里照看 SSH 主机。</p>
-  <p><strong>简体中文</strong> · <a href="README_EN.md">English</a> · <a href="CHANGELOG.md">v0.0.1 更新说明</a> · <a href="site/index.html">宣传页源码</a></p>
+  <p><strong>OpenAI Codex 桌面端开源增强工作台：实时用量与缓存热度、内存守护、右侧插件栏、长会话工具箱与 SSH 服务器面板</strong></p>
+  <p>
+    <a href="https://github.com/wangbingnan136/codex-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/codex-max?label=Release&color=6d28d9" height="20" alt="Release"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-0f766e" height="20" alt="AGPL-3.0"></a>
+    <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-1e293b" height="20" alt="Platform">
+  </p>
+  <p><strong>简体中文</strong> / <a href="README_EN.md">English</a> / <a href="https://wangbingnan136.github.io/codex-max/">项目主页</a> / <a href="https://github.com/wangbingnan136/codex-max/releases">下载安装包</a> / <a href="CHANGELOG.md">更新日志</a></p>
 </div>
 
-## 第一次打开
+`codex-max` 通过配套管理器启动并挂载官方 OpenAI Codex 桌面应用，把高频工程辅助直接放进熟悉的聊天窗口。它不接管你的供应商登录，不改写 `~/.codex/config.toml` 与 `auth.json`，也不解包篡改官方 `app.asar`；所有内置增强都运行在统一的拓展内核上，用不上的模块可以随时单独关掉。
 
-先装好官方 Codex 桌面端，用自己的账号或现有配置完成一次对话。登录有仓库权限的 GitHub 账号，在 [Releases](https://github.com/wangbingnan136/codex-max/releases) 展开对应版本的 **Assets（附件）**。如果列表里只有 Linux 包，说明该版本的 Windows 和 macOS 安装包还没提供。
+## 核心能力一览
+
+| 场景 | 在 `codex-max` 里怎么解决 |
+| --- | --- |
+| **实时盯住缓存与速度** | 输入框下方常驻**用量状态栏**，实时显示解码速度（`tok/s`）、首字延迟（TTFT）、缓存命中率、上下文占用和单轮调用 Token；自带缓存热度倒计时，趁 Prompt Cache 还没过期可一键触发压缩。 |
+| **算清楚 Token 花在哪** | 左侧新增**用量统计**看板（需在设置中授权读取本机历史）。支持按今天、近 7 天、本月或全部历史，分供应商与模型查看输入/输出 Token、缓存占比、按日热力图及近期请求耗时。内置常见模型默认单价，也可改成自己的渠道费率估算金额，并清楚标出单价覆盖率。[统计说明](docs/usage-and-plugin-panels.md) |
+| **控制客户端内存膨胀** | 输入框下方集成**内存守护**胶囊，Codex 内存或 CPU 持续超阈值时自动变色预警；点开可查看子进程排行、一键回收 JS 堆或深度重载页面，还能单独识别 SSH 隧道守护与疑似残留进程。 |
+| **顺手调用已装插件与 Skill** | 右侧新标签页快捷区（与「文件」「终端」「变更」同排）新增原生样式的**插件**面板，集中搜索官方插件、自定义市场插件与 `codex-max` 拓展。点选技能只会把引用追加进当前草稿，保留你已打出的文字，检查后再发送。[插件侧栏](docs/usage-and-plugin-panels.md#插件侧栏) |
+| **接住下一轮追问** | 开启**后续建议**后，模型回复完成时会在输入框上方浮出 2 至 4 条贴合上下文的后续草稿气泡；点一下填入输入框，可自由增删后再发送，停用后立即停止注入提示词。 |
+| **长会话整理与急救** | 支持会话 **Markdown 导出**、**会话删除与误删撤销**、**侧聊（旁支）保存为普通会话**、**滚动位置恢复**、**历史轮次自动补载**、**容量不足阶梯自动重试**、左侧**任务面板**，以及实验性**本地轮次回退**。[轮次回退](docs/turn-rewind.md) / [历史补载](docs/history-turn-recovery.md) |
+| **照看 SSH 算力服务器** | 管理器**服务器**页直接查看 Codex 已保存 SSH 主机的在线状态、GPU、内存和磁盘占用，勾选本机 Skill 单向同步到远端；内置 **SSH 连接守护**，同一主机连续 3 次重连失败会自动暂停原生自动连接，避免断网或关机后死循环刷屏。[连接守护](docs/ssh-connection-guard.md) |
+| **换套久看不累的主题** | 内置**极光琉璃、黑金暮影、神奈川浪、苍松雾林**四套深浅双模配色（自动跟随系统/客户端明暗），支持上传本地壁纸自动提取主色，并细调壁纸显影度、柔焦与铺放。 |
+
+## 快速安装
+
+先安装官方 **OpenAI Codex 桌面端**，用你现有的账号或网关配置完成一次正常对话，然后前往 [GitHub Releases](https://github.com/wangbingnan136/codex-max/releases) 下载对应系统的安装包（发布页提供 `SHA256SUMS.txt` 可核对校验值）。
 
 ### macOS
 
-1. Intel 和 Apple 芯片都下载 `codex-max-0.0.1-macos-universal.dmg`。双击打开，把 **codex-max.app** 拖入 **Applications（应用程序）**。
-2. 在访达的「应用程序」里双击 **codex-max**。本次内测包未经 Apple 公证。如果正常打开，安装就完成了。
-3. 如果提示「无法验证开发者」或「Apple 无法检查其是否包含恶意软件」，先关闭提示。确认文件来自本项目发布页后，打开 ** → 系统设置 → 隐私与安全性**，向下找到 codex-max，点 **「仍要打开」**，按提示验证身份，再点 **「打开」**。这个按钮在尝试打开 App 后才会出现。[Apple 官方说明](https://support.apple.com/zh-cn/102445)
+1. Intel 与 Apple Silicon 机型均下载通用镜像 `codex-max-0.0.1-macos-universal.dmg`，双击挂载后将 **codex-max.app** 拖入 **Applications（应用程序）**。
+2. 在「应用程序」中双击打开 **codex-max**。当前版本采用本地签名、暂未经过 Apple 公证；若系统提示「无法验证开发者」或「无法检查其是否包含恶意软件」，先点关闭。
+3. 核对安装包来自本项目 Releases 后，打开 **系统设置 -> 隐私与安全性**，滑到底部找到 `codex-max` 提示，点击 **「仍要打开」** 并确认 **「打开」** 即可（后续启动无需重复操作）。参考 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。
 
 ### Windows
 
-1. 打开 **设置 → 系统 → 系统信息（关于）→ 系统类型**。显示「基于 x64 的处理器」就下载 `codex-max-0.0.1-windows-x64-setup.exe`；显示「基于 ARM 的处理器」就选 `codex-max-0.0.1-windows-arm64-setup.exe`。
-2. 双击下载的安装程序。如果 SmartScreen 提示「Windows 已保护你的电脑」，并说明这是**无法识别的应用**，先核对下载来源和文件名；确认是本项目的安装包后，点 **「更多信息」→「仍要运行」**。如果设备策略没有提供该按钮，请联系设备管理员。[微软说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/smartscreen-reputation)
-3. 跟随安装向导，保留默认目录即可，通常无需管理员权限。完成后，从 **开始菜单 → codex-max** 打开管理器。
+1. 在 **设置 -> 系统 -> 系统信息** 查看系统类型：`x64` 处理器下载 `codex-max-0.0.1-windows-x64-setup.exe`，`ARM` 处理器下载 `codex-max-0.0.1-windows-arm64-setup.exe`（发布页同时提供免安装便携 `.zip`）。
+2. 双击运行安装程序。若 Windows SmartScreen 提示「无法识别的应用」，核对下载来源与文件名/校验值后，点击 **「更多信息」->「仍要运行」**（若企业设备策略禁用了该选项，请联系管理员；若系统报出明确病毒威胁或文件损坏，请立即停止安装）。参考 [微软 SmartScreen 说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/smartscreen-reputation)。
+3. 按安装向导完成当前用户安装（通常无需管理员权限），从 **开始菜单 -> codex-max** 启动管理器。*注：`v0.0.1` 的 Windows 安装包与便携包已完成解包与二进制校验，欢迎原生 Windows 用户在 Issues 反馈实机体验。*
 
-如果系统明确报告发现威胁、文件已损坏，或文件校验值与发布页不一致，请停止安装。Linux 用户请参阅 [Linux 安装说明](docs/linux-packaging.md)。
+### Linux
 
-### 打开管理器后
+发布页已随附 Ubuntu / Debian 的 `amd64`、`arm64` `.deb` 安装包，以及 Arch Linux 的 `x86_64` `.pkg.tar.zst` 包。依赖说明与安装命令见 [Linux 打包与安装文档](docs/linux-packaging.md)。
 
-点 **「启动 Codex」**。如果官方客户端已经单独运行，先等当前任务结束，再点「重启并挂载」。想看用量，先在 codex-max 设置的拓展权限中允许「本机用量历史」，再点左侧「用量统计」。想用插件，在右侧新标签页点「插件」，选中技能后可以先检查草稿，再发送。
+### 首次启动指引
 
-## 能用它做什么
+打开 `codex-max` 管理器后点击 **「启动 Codex」**（若官方 Codex 已单独在后台运行，建议等手头对话跑完再点「重启并挂载」）：
 
-| 想做的事 | 入口与结果 |
-| --- | --- |
-| 知道 Token 花在哪 | 用量统计按日期、供应商和模型列出输入、输出与缓存。金额按可编辑单价估算，页面显示有多少 Token 有价格可算。[统计口径](docs/usage-and-plugin-panels.md) |
-| 用上已安装的插件 | 右侧插件面板支持搜索、检查技能和添加草稿，保留输入框里已有的内容。[插件侧栏](docs/usage-and-plugin-panels.md#插件侧栏) |
-| 留下有用的会话 | 导出 Markdown、保存旁支，或回到先前轮次继续。长会话可分批补载历史。[轮次回退](docs/turn-rewind.md) · [历史补载](docs/history-turn-recovery.md) |
-| 照看远程机器 | 管理器里查看 SSH 主机的 GPU、内存和磁盘，选择本机 Skill 同步到远端。开启连接守护后，同一主机连续三次连接失败会暂停自动重连。[恢复连接](docs/ssh-connection-guard.md) |
-| 调整工作区 | 在内置拓展里设置配色、壁纸、内存守护、缓存热度和后续建议。管理器还提供日志、诊断和启动急救。 |
+- **开启用量看板**：在 Codex 左侧点击 `codex-max` 设置 -> 拓展权限，允许读取「本机用量历史」，再点左侧「用量统计」。
+- **使用右侧插件栏**：在对话右侧打开新标签页，点击与「文件」「终端」并排的「插件」卡片即可检索技能并插入草稿。
+- **旧开发版升级说明**：若本机此前装过版本号标为 `2.9.7` 的早期开发构建，首次切到 `0.0.1` 请手动下载覆盖安装，后续新版本即可通过应用内检查更新正常提示。
 
-开启「后续建议」后，拓展会在发给模型的消息末尾附上生成建议的要求。回复完成后，建议出现在输入框上方；点选只把文字插入草稿，由你决定是否发送。需要关闭时，在内置拓展里停用「后续建议」。
+## 从源码构建与测试
 
-如果此前装过版本号为 2.9.7 的本地开发构建，首次切到 0.0.1 需手动安装。私有仓库的附件需要 GitHub 访问权限，应用内更新器使用匿名请求，请登录 GitHub 后手动下载。
-
-## 从源码运行检查
-
-需要 Node.js 22.18+、npm、支持 Rust 2024 edition 的稳定工具链，以及本机的 Tauri 系统构建依赖。以下命令从仓库根目录运行。
+环境要求：Node.js 22.18+、npm、支持 Rust 2024 edition 的稳定版工具链，以及当前系统的 Tauri 构建依赖。在仓库根目录执行：
 
 ```sh
 npm ci --prefix apps/codex-max-manager
@@ -57,12 +69,12 @@ cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager
 ```
 
-本地预览宣传页，直接打开 `site/index.html`，或在仓库根目录运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory site`。本地拓展 API 见 [EXTENSIONS.md](EXTENSIONS.md)。
+本地预览项目主页可直接打开 `site/index.html`，或运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory site`。编写自定义拓展请参阅 [本地拓展 API 文档](EXTENSIONS.md)。
 
-## 来源与致谢
+## 开源致谢与许可
 
-感谢 **Codex++**。codex-max 从它的桌面管理器、启动挂载和拓展系统精简而来，沿用 AGPL-3.0-only 许可。[Codex++ 源项目](https://github.com/BigPizzaV3/CodexPlusPlus)
+- **[Codex++](https://github.com/BigPizzaV3/CodexPlusPlus)**：`codex-max` 基于其桌面管理器、启动挂载与拓展内核精简重构，并沿用 `AGPL-3.0-only` 开源许可。
+- **[agy-max](https://github.com/wangbingnan136/agy-max)**：内存守护、用量状态栏与缓存热度、后续建议、高定配色与壁纸主题、SSH 服务器面板及 Skill 同步均源自 `agy-max` 的设计与工程实践。
+- 本地轮次回退控制器致谢 [Teto](https://github.com/TetoTheNeko) 的开源贡献（`#2686` / Codex Rewind）。
 
-感谢 **agy-max**。内存守护、缓存热度、后续建议、配色主题、服务器面板和 Skill 同步沿用了它的工作，也参考了它组织项目首页的方式。[agy-max 源项目](https://github.com/wangbingnan136/agy-max)
-
-codex-max 是独立维护的社区项目。许可和第三方声明见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+`codex-max` 是独立维护的开源社区项目，与 OpenAI 无隶属关系。许可证与第三方声明详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

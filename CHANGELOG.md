@@ -8,7 +8,7 @@
 
 - 用量状态栏显示解码速度、首字延迟（TTFT）、缓存命中率、上下文占用和单轮调用 Token，提供缓存热度倒计时与一键「趁热压缩」入口。
 - 内存守护在输入框下方显示 Codex 内存与 CPU 占用，超阈值变色提醒；点开可查看进程排行、回收页面 JS 堆或深度重载，并单独识别 SSH 隧道守护与疑似残留进程。
-- 后续建议在回复结束后于输入框上方给出 2 至 4 条跟进草稿，点击只填入输入框，由你决定何时发送。本版修复了插话与滚动加载时的指令隐藏及消息尾部空行问题，保留正文和代码块里的示例文本。
+- 后续建议在回复结束后于输入框上方给出 2 至 4 条跟进草稿，点击只填入输入框，由你决定何时发送。本版修复了提问卡片回包与官方结构化控制信封被追加指令导致原始 XML 裸露的问题，同时修复了插话与滚动加载时的指令隐藏及消息尾部空行问题，保留正文和代码块里的示例文本。
 
 ### 用量看板、插件侧栏与会话工具
 
@@ -36,7 +36,7 @@
 First public release of `codex-max`, an open-source companion workbench for the official OpenAI Codex desktop app. Launch and attach from the manager without touching `~/.codex/config.toml`, `auth.json`, or official app files.
 
 - **Under-composer telemetry and guards**: Live decoding speed, TTFT, cache hit rate, context usage, cache-warmth countdown with one-click timely compaction, per-turn token badges, and a memory/CPU pill with heap reclaim and orphan-process inspection.
-- **Follow-up suggestions**: Shows 2 to 4 clickable draft suggestions above the composer once a reply completes. Clicking inserts into your draft without auto-sending. Fixes prompt hiding and trailing blank lines during mid-turn steering and scroll mounting.
+- **Follow-up suggestions**: Shows 2 to 4 clickable draft suggestions above the composer once a reply completes. Clicking inserts into your draft without auto-sending. Skips structured question-card replies and control envelopes so raw XML never leaks into user bubbles, and fixes prompt hiding and trailing blank lines during mid-turn steering and scroll mounting.
 - **Usage dashboard, task board, and plugin sidebar**: Local incremental usage breakdown by date, provider, and model with editable rate estimates and coverage indicators; built-in kanban task board; native right-hand Plugins tab to search installed plugins/skills and append references to your active draft.
 - **Session tools, SSH hosts, and themes**: Markdown export, session delete with undo, side-chat saving, scroll restore, history recovery, capacity auto-retry, experimental local turn rewind, SSH host GPU/RAM/disk monitor with one-way Skill sync and 3-failure auto-reconnect guard, plus 4 dual-mode themes and custom wallpaper color extraction. Every built-in extension can be toggled off independently.
 

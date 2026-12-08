@@ -20,15 +20,59 @@ const codexPlusReplySuggestionsInstruction = `\n${codexPlusReplySuggestionsInstr
 
 const codexPlusReplySuggestionsHost = { toast: () => {} };
 
-/** 给 turn/start、turn/steer 的 input 末尾补上隐藏指令；已经补过就原样返回。 */
+/**
+ * 识别 Codex 官方依靠严格头尾闭合或固定标记解析的结构化控制消息（如提问卡片回包、
+ * 轮末引用式提问回复、自动化心跳与委派信封）。若在这些消息末尾追加隐藏指令，官方解析器
+ * 的 endsWith 校验会失败，导致原始 XML 裸露在用户气泡中并丢失「已回答」归属。
+ */
+function codexPlusReplySuggestionsIsStructuredControlInput(input) {
+  const textParts = [];
+  for (const item of input) {
+    if (Array.isArray(item?.text_elements)
+      && item.text_elements.some((el) => typeof el?.placeholder === "string" && el.placeholder.startsWith("codex-question-reply:"))) {
+      return true;
+    }
+    if (item?.type === "text" && typeof item.text === "string") textParts.push(item.text);
+  }
+  if (!textParts.length) return false;
+  const joined = textParts.join("\n");
+  const requestHeader = /(?:^|\r?\n)## My request(?: for Codex)?:\r?\n/g;
+  let requestOffset = 0;
+  let headerMatch;
+  while ((headerMatch = requestHeader.exec(joined))) {
+    requestOffset = headerMatch.index + headerMatch[0].length;
+  }
+  let body = joined.slice(requestOffset).trim();
+  const multiStart = body.lastIndexOf("<codex_multi_user_message>");
+  const multiEnd = multiStart >= 0 ? body.indexOf("</codex_multi_user_message>", multiStart) : -1;
+  if (multiStart >= 0 && multiEnd > multiStart) {
+    const inner = /<body>([\s\S]*?)<\/body>/i.exec(
+      body.slice(multiStart, multiEnd + "</codex_multi_user_message>".length),
+    )?.[1];
+    if (inner != null) {
+      body = inner
+        .replaceAll("&lt;", "<")
+        .replaceAll("&gt;", ">")
+        .replaceAll("&quot;", '"')
+        .replaceAll("&apos;", "'")
+        .replaceAll("&amp;", "&")
+        .trim();
+    }
+  }
+  return /^<(send_user_message_question_reply|heartbeat|realtime_delegation|codex_delegation|codex_delegation_content)\b[^>]*>[\s\S]*<\/\1>$/.test(body)
+    || /^<(?:external_event|codex_automation_message)\b/.test(body);
+}
+
+/** 给 turn/start、turn/steer 的 input 末尾补上隐藏指令；已经补过或属于官方结构化控制信封时原样返回。 */
 function codexPlusReplySuggestionsInject(params) {
-  if (!Array.isArray(params?.input)) return params;
+  if (!Array.isArray(params?.input) || !params.input.length) return params;
   let lastText = "";
   for (const item of params.input) {
     if (item?.type !== "text" || typeof item.text !== "string") continue;
     if (item.text.includes(codexPlusReplySuggestionsInstructionMarker)) return params;
     lastText = item.text;
   }
+  if (codexPlusReplySuggestionsIsStructuredControlInput(params.input)) return params;
   const text = lastText.endsWith("\n")
     ? codexPlusReplySuggestionsInstructionBody
     : codexPlusReplySuggestionsInstruction;

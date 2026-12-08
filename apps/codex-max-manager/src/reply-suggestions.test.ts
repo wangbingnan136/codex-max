@@ -152,6 +152,79 @@ test("后续建议：清单登记为 reply-suggestions，默认注入 turn/start
   assert.deepEqual(noInput.params, {}, "没有 input 时原样放行");
 });
 
+test("后续建议：遇到提问卡片回包与官方结构化控制信封时原样放行，不破坏头尾闭合解析", () => {
+  const h = harness();
+  const handler = h.intercepts.get("codex/request")!;
+  const next = (value: any) => value;
+
+  const questionReplyXml = `<send_user_message_question_reply>\n${JSON.stringify([{
+    questionItemId: JSON.stringify(["request_user_input_async", "call_GHZULajjR3ZGkmjq3hCFkSOL", 0]),
+    question: "RealSRSet 没有配对高清原图，是否先用 19 张训练？",
+    answer: "你去gogole上给我找啊",
+  }])}\n</send_user_message_question_reply>`;
+
+  const escapedQuestionReplyXml = questionReplyXml
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+
+  const structuredInputs = [
+    // 1. 纯提问卡片回包（turn/start 与 turn/steer）
+    [{ type: "text", text: questionReplyXml, text_elements: [] }],
+    // 2. 前置 IDE / 文件上下文头 + "## My request:" 或 "## My request for Codex:"
+    [{ type: "text", text: `# Files mentioned by the user:\nfoo.ts\n\n## My request:\n${questionReplyXml}\n`, text_elements: [] }],
+    [{ type: "text", text: `# Diff comments:\nbar\n\n## My request for Codex:\n${questionReplyXml}`, text_elements: [] }],
+    // 3. 多人消息包裹体内嵌提问卡片回包
+    [{
+      type: "text",
+      text: `<codex_multi_user_message>\n<account_user_id>u1</account_user_id>\n<name>Z</name>\n<email>z@example.com</email>\n<profile_picture_url></profile_picture_url>\n<body>${escapedQuestionReplyXml}</body>\n</codex_multi_user_message>`,
+      text_elements: [],
+    }],
+    // 4. 轮末引用式提问回复（text_elements 含 codex-question-reply: 占位符）
+    [{
+      type: "text",
+      text: "> 是否继续执行？\n\n继续执行",
+      text_elements: [{ byteRange: { start: 0, end: 23 }, placeholder: 'codex-question-reply:{"sourceMessageId":"msg_1"}' }],
+    }],
+    // 5. 其它官方头尾闭合或前缀控制信封（心跳、实时/子任务委派、自动化事件）
+    [{ type: "text", text: "<heartbeat>\n<current_time_iso>2026-12-08T12:00:00Z</current_time_iso>\n<instructions>check</instructions>\n</heartbeat>", text_elements: [] }],
+    [{ type: "text", text: "<realtime_delegation>\n<input>run tests</input>\n</realtime_delegation>", text_elements: [] }],
+    [{ type: "text", text: "<codex_delegation>\n<source_thread_id>t1</source_thread_id>\n<input>fix</input>\n</codex_delegation>", text_elements: [] }],
+    [{ type: "text", text: '<codex_delegation_content version="1">\n<source_orbit_id>o1</source_orbit_id>\n<task>check</task>\n</codex_delegation_content>', text_elements: [] }],
+    [{ type: "text", text: "<external_event type=\"webhook\">payload</external_event>", text_elements: [] }],
+    [{ type: "text", text: "<codex_automation_message>run daily</codex_automation_message>", text_elements: [] }],
+  ];
+
+  for (const method of ["turn/start", "turn/steer"]) {
+    for (const input of structuredInputs) {
+      const params = { input };
+      const out: any = handler({ method, params }, next);
+      assert.equal(out.params, params, `${method} 结构化信封不应追加隐藏指令: ${input[0].text.slice(0, 40)}`);
+      assert.equal(out.params.input.length, 1);
+    }
+  }
+
+  // 对照：普通多人聊天消息、以及用户在自然语言里讨论该 XML 标签时，仍应正常注入后续建议指令。
+  const multiUserChat: any = handler({
+    method: "turn/start",
+    params: {
+      input: [{
+        type: "text",
+        text: "<codex_multi_user_message>\n<account_user_id>u1</account_user_id>\n<name>Z</name>\n<email>z@example.com</email>\n<profile_picture_url></profile_picture_url>\n<body>帮我看一下日志</body>\n</codex_multi_user_message>",
+        text_elements: [],
+      }],
+    },
+  }, next);
+  assert.equal(multiUserChat.params.input.length, 2, "多人包裹里的普通聊天正文仍正常注入");
+
+  const proseMention: any = handler({
+    method: "turn/start",
+    params: { input: [{ type: "text", text: "为什么气泡里会出现 <send_user_message_question_reply> 这个标签？" }] },
+  }, next);
+  assert.equal(proseMention.params.input.length, 2, "普通提问提及标签名时仍正常注入");
+});
+
 test("后续建议：解析 [[next:…]]，去重并最多 4 条", () => {
   const h = harness();
   assert.deepEqual(

@@ -7,10 +7,25 @@
 
 ## 第一次打开
 
-1. 先安装官方 Codex 桌面端，用自己的账号或现有模型配置完成一次对话。
-2. 有仓库访问权限的成员可在首版发布后，从 [GitHub Releases](https://github.com/wangbingnan136/codex-max/releases) 选择对应系统的附件。macOS 使用通用 DMG，把 codex-max 拖入「应用程序」。Windows 选择与处理器架构匹配的安装程序。Linux 软件包要求见 [Linux 安装说明](docs/linux-packaging.md)。
-3. 打开 codex-max，在管理器中点「启动 Codex」。如果官方客户端已经单独运行，先等当前任务结束，再点「重启并挂载」。
-4. 回到 Codex。想看用量，先在 codex-max 设置的拓展权限中允许「本机用量历史」，再点左侧「用量统计」。想用插件，在右侧新标签页点「插件」，选中技能后可以先检查草稿，再发送。
+先装好官方 Codex 桌面端，用自己的账号或现有配置完成一次对话。登录有仓库权限的 GitHub 账号，在 [Releases](https://github.com/wangbingnan136/codex-max/releases) 展开对应版本的 **Assets（附件）**。如果列表里只有 Linux 包，说明该版本的 Windows 和 macOS 安装包还没提供。
+
+### macOS
+
+1. Intel 和 Apple 芯片都下载 `codex-max-0.0.1-macos-universal.dmg`。双击打开，把 **codex-max.app** 拖入 **Applications（应用程序）**。
+2. 在访达的「应用程序」里双击 **codex-max**。本次内测包未经 Apple 公证。如果正常打开，安装就完成了。
+3. 如果提示「无法验证开发者」或「Apple 无法检查其是否包含恶意软件」，先关闭提示。确认文件来自本项目发布页后，打开 ** → 系统设置 → 隐私与安全性**，向下找到 codex-max，点 **「仍要打开」**，按提示验证身份，再点 **「打开」**。这个按钮在尝试打开 App 后才会出现。[Apple 官方说明](https://support.apple.com/zh-cn/102445)
+
+### Windows
+
+1. 打开 **设置 → 系统 → 系统信息（关于）→ 系统类型**。显示「基于 x64 的处理器」就下载 `codex-max-0.0.1-windows-x64-setup.exe`；显示「基于 ARM 的处理器」就选 `codex-max-0.0.1-windows-arm64-setup.exe`。
+2. 双击下载的安装程序。如果 SmartScreen 提示「Windows 已保护你的电脑」，并说明这是**无法识别的应用**，先核对下载来源和文件名；确认是本项目的安装包后，点 **「更多信息」→「仍要运行」**。如果设备策略没有提供该按钮，请联系设备管理员。[微软说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/smartscreen-reputation)
+3. 跟随安装向导，保留默认目录即可，通常无需管理员权限。完成后，从 **开始菜单 → codex-max** 打开管理器。
+
+如果系统明确报告发现威胁、文件已损坏，或文件校验值与发布页不一致，请停止安装。Linux 用户请参阅 [Linux 安装说明](docs/linux-packaging.md)。
+
+### 打开管理器后
+
+点 **「启动 Codex」**。如果官方客户端已经单独运行，先等当前任务结束，再点「重启并挂载」。想看用量，先在 codex-max 设置的拓展权限中允许「本机用量历史」，再点左侧「用量统计」。想用插件，在右侧新标签页点「插件」，选中技能后可以先检查草稿，再发送。
 
 ## 能用它做什么
 

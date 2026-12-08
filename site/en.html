@@ -73,7 +73,22 @@
       <div class="install-inner">
         <div>
           <h2 id="install-title">Getting the first release</h2>
-          <p>With repository access, you can download the package for your system once it’s released. Open the codex-max manager and use it to launch Codex. Codex keeps using your existing sign-in, model, and provider settings.</p>
+          <p>Install the official Codex desktop app first. Sign in to GitHub with repository access and expand Assets on the release page. If only Linux packages are listed, the Mac and Windows installers are pending.</p>
+          <details>
+            <summary>Install on macOS</summary>
+            <ol>
+              <li>Open the universal DMG, drag codex-max.app into Applications, and double-click it there.</li>
+              <li>This test build is not notarized. If macOS cannot verify the developer, confirm the download came from this project. In System Settings → Privacy &amp; Security, find codex-max, choose Open Anyway, then confirm Open.</li>
+            </ol>
+          </details>
+          <details>
+            <summary>Install on Windows</summary>
+            <ol>
+              <li>In Settings → System → About, check System type and choose the x64 or ARM64 setup.exe for your processor.</li>
+              <li>Double-click the installer. If SmartScreen warns only about an unrecognized app, verify the source and filename, then choose More info → Run anyway. Complete the wizard and open codex-max from Start.</li>
+            </ol>
+          </details>
+          <p>For a device-policy block, contact your administrator. Stop if your system detects a threat or reports a damaged file.</p>
         </div>
         <a class="button button-primary" href="https://github.com/wangbingnan136/codex-max/releases">Member releases <span aria-hidden="true">↗</span></a>
       </div>

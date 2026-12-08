@@ -157,6 +157,11 @@ h2 { font-size: clamp(27px, 3vw, 38px); line-height: 1.2; letter-spacing: -.035e
 }
 
 .install p { margin-top: 10px; max-width: 62ch; }
+.install details { margin-top: 12px; max-width: 62ch; }
+.install summary { padding-block: 5px; color: #493486; font-weight: 700; cursor: pointer; }
+.install summary:focus-visible { outline: 3px solid #927dff; outline-offset: 2px; }
+.install ol { margin: 4px 0 12px; padding-inline-start: 1.6em; color: var(--muted); }
+.install li + li { margin-top: 6px; }
 .install .button { flex: none; background: #493486; color: white; }
 .install .button:hover { background: #382569; }
 .site-footer { border-top: 1px solid var(--rule); }

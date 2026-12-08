@@ -7,10 +7,25 @@
 
 ## First launch
 
-1. Install the official Codex desktop app and complete a chat using your existing account or model configuration.
-2. After release, members with repository access can pick a package from [GitHub Releases](https://github.com/wangbingnan136/codex-max/releases). On macOS, open the universal DMG and drag codex-max to Applications. On Windows, choose the installer for your processor. Linux users can check [distribution requirements](docs/linux-packaging.md).
-3. Open codex-max and use the manager's start button. If Codex is already running on its own, finish the current task before choosing the restart-and-attach action.
-4. In Codex, allow access to local usage history in the extension permissions, then open the usage panel from the left sidebar. To use an installed plugin, open a new right-hand tab, choose Plugins, and add a skill to your draft.
+First, install the official Codex desktop app and complete a chat with your existing account or model configuration. Sign in to GitHub with repository access, open [Releases](https://github.com/wangbingnan136/codex-max/releases), and expand **Assets** for the version you want. If only Linux packages are listed, the Windows and Mac installers for that release are still pending.
+
+### macOS
+
+1. Download `codex-max-0.0.1-macos-universal.dmg` for either Intel or Apple silicon. Open the disk image and drag **codex-max.app** to **Applications**.
+2. Open **Finder → Applications** and double-click **codex-max**. This test build has not been notarized by Apple. If it opens normally, installation is complete.
+3. If macOS says it cannot verify the developer or check the app for malicious software, dismiss the alert. Once you have confirmed that the file came from this project's release, open **Apple menu → System Settings → Privacy & Security**. Scroll to the codex-max notice, choose **Open Anyway**, authenticate if prompted, and confirm **Open**. The option appears after the first launch attempt. [Apple Support](https://support.apple.com/en-us/102445)
+
+### Windows
+
+1. Open **Settings → System → About** and read **System type**. For an x64-based processor, download `codex-max-0.0.1-windows-x64-setup.exe`. For an ARM-based processor, choose `codex-max-0.0.1-windows-arm64-setup.exe`.
+2. Double-click the installer. If SmartScreen shows **Windows protected your PC** and describes an **unrecognized app**, check the download source and filename. For the verified project installer, choose **More info → Run anyway**. If device policy does not offer that option, contact your administrator. [Microsoft Learn](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
+3. Follow the wizard with the default installation folder. It installs for the current user and normally needs no administrator privileges. Open **Start → codex-max** when it finishes.
+
+Stop if the system identifies a specific threat, reports a damaged file, or the checksum differs from the one supplied with the release. For Linux, see the [distribution requirements](docs/linux-packaging.md).
+
+### Once the manager opens
+
+Choose **Start Codex**. If Codex is already running on its own, finish the current task before choosing the restart-and-attach action. To view usage, allow access to local usage history in the extension permissions, then open the usage panel from the left sidebar. For plugins, open a new right-hand tab, choose Plugins, and add a skill to your draft.
 
 ## Inside the workspace
 

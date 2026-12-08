@@ -56,21 +56,35 @@ All screenshots below are rendered with sanitized demo data and contain no real 
 
 ## Quick Install
 
-Install the official **OpenAI Codex desktop app** first and complete one conversation using your existing login or model setup. Then download the package for your platform from [GitHub Releases](https://github.com/wangbingnan136/codex-max/releases) (`SHA256SUMS.txt` is attached for checksum verification).
+Install the official **OpenAI Codex desktop app** first and complete one conversation using your existing login or model setup, then install `codex-max` using either method below.
 
-### macOS
+### Option 1: One-line prompt for your Agent (recommended)
+
+Click the copy button on the right and paste this into Codex, Claude Code, or Antigravity:
+
+```text
+Please install codex-max from https://github.com/wangbingnan136/codex-max: read docs/INSTALL_AGENT.md in the repo first, download the latest release package for my OS and architecture, verify it against SHA256SUMS.txt, and install it without modifying ~/.codex/config.toml, auth.json, or the official Codex app files. Do not force-close my active chat window; verify the installed version and remind me how to launch codex-max when done.
+```
+
+See [Agent installation guide](docs/INSTALL_AGENT.md) for full details and safety boundaries.
+
+### Option 2: Manual installer download
+
+Download the package for your platform from [GitHub Releases](https://github.com/wangbingnan136/codex-max/releases) (`SHA256SUMS.txt` is attached for checksum verification).
+
+#### macOS
 
 1. Download `codex-max-0.0.1-macos-universal.dmg` (universal binary for both Intel and Apple Silicon), open the disk image, and drag **codex-max.app** into **Applications**.
 2. Launch **codex-max** from **Applications**. Because `v0.0.1` is ad-hoc signed and not yet notarized by Apple, macOS may show an unverified-developer alert on first launch; dismiss that dialog first.
 3. After verifying the download came from this repository's Releases page, open **System Settings -> Privacy &amp; Security**, scroll to the `codex-max` notice, click **Open Anyway**, and confirm **Open**. Subsequent launches open directly. [Apple Support](https://support.apple.com/en-us/102445)
 
-### Windows
+#### Windows
 
 1. Check **Settings -> System -> About -> System type**: download `codex-max-0.0.1-windows-x64-setup.exe` for x64 processors, or `codex-max-0.0.1-windows-arm64-setup.exe` for ARM64 (portable `.zip` archives are also available).
 2. Run the installer. If Windows SmartScreen displays an **unrecognized app** warning, verify the release URL and SHA-256 checksum, then select **More info -> Run anyway** (if organization policy hides that option, contact your administrator; stop immediately if Windows reports an actual malware threat or corrupted binary). [Microsoft Learn](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
 3. Follow the per-user wizard (no administrator prompt typically needed) and open **Start -> codex-max**. *Note: `v0.0.1` Windows packages have been verified via archive unpacking and PE inspection; native machine feedback is welcome in Issues.*
 
-### Linux
+#### Linux
 
 Debian / Ubuntu `.deb` packages (`amd64` and `arm64`) and an Arch Linux `.pkg.tar.zst` package (`x86_64`) are provided on the release page. See [Linux packaging and dependencies](docs/linux-packaging.md).
 

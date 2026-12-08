@@ -56,21 +56,35 @@
 
 ## 快速安装
 
-先安装官方 **OpenAI Codex 桌面端**，用你现有的账号或网关配置完成一次正常对话，然后前往 [GitHub Releases](https://github.com/wangbingnan136/codex-max/releases) 下载对应系统的安装包（发布页提供 `SHA256SUMS.txt` 可核对校验值）。
+先安装官方 **OpenAI Codex 桌面端**，用你现有的账号或网关配置完成一次正常对话，再按下面任意一种方式安装 `codex-max`。
 
-### macOS
+### 方式一：一句话发给 Agent 自动安装（最推荐）
+
+点代码块右上角复制按钮，直接发给 Codex、Claude Code 或 Antigravity 即可自动下载、核对 `SHA256SUMS.txt` 并完成安装：
+
+```text
+请帮我安装 codex-max（https://github.com/wangbingnan136/codex-max）：先阅读仓库里的 docs/INSTALL_AGENT.md，从 Releases 下载我当前系统对应的最新安装包并核对 SHA256SUMS.txt 校验值后完成安装；不要修改 ~/.codex/config.toml、auth.json 或官方客户端本体，也不要强关我当前正在对话的窗口，装完核对版本号并提醒我打开 codex-max 启动挂载即可。
+```
+
+完整安装边界与分平台命令见 [Agent 安装指南](docs/INSTALL_AGENT.md)。
+
+### 方式二：手动下载安装包
+
+前往 [GitHub Releases](https://github.com/wangbingnan136/codex-max/releases) 下载对应系统的安装包（发布页提供 `SHA256SUMS.txt` 可核对校验值）。
+
+#### macOS
 
 1. Intel 与 Apple Silicon 机型均下载通用镜像 `codex-max-0.0.1-macos-universal.dmg`，双击挂载后将 **codex-max.app** 拖入 **Applications（应用程序）**。
 2. 在「应用程序」中双击打开 **codex-max**。当前版本采用本地签名、暂未经过 Apple 公证；若系统提示「无法验证开发者」或「无法检查其是否包含恶意软件」，先点关闭。
 3. 核对安装包来自本项目 Releases 后，打开 **系统设置 -> 隐私与安全性**，滑到底部找到 `codex-max` 提示，点击 **「仍要打开」** 并确认 **「打开」** 即可（后续启动无需重复操作）。参考 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。
 
-### Windows
+#### Windows
 
 1. 在 **设置 -> 系统 -> 系统信息** 查看系统类型：`x64` 处理器下载 `codex-max-0.0.1-windows-x64-setup.exe`，`ARM` 处理器下载 `codex-max-0.0.1-windows-arm64-setup.exe`（发布页同时提供免安装便携 `.zip`）。
 2. 双击运行安装程序。若 Windows SmartScreen 提示「无法识别的应用」，核对下载来源与文件名/校验值后，点击 **「更多信息」->「仍要运行」**（若企业设备策略禁用了该选项，请联系管理员；若系统报出明确病毒威胁或文件损坏，请立即停止安装）。参考 [微软 SmartScreen 说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/smartscreen-reputation)。
 3. 按安装向导完成当前用户安装（通常无需管理员权限），从 **开始菜单 -> codex-max** 启动管理器。*注：`v0.0.1` 的 Windows 安装包与便携包已完成解包与二进制校验，欢迎原生 Windows 用户在 Issues 反馈实机体验。*
 
-### Linux
+#### Linux
 
 发布页已随附 Ubuntu / Debian 的 `amd64`、`arm64` `.deb` 安装包，以及 Arch Linux 的 `x86_64` `.pkg.tar.zst` 包。依赖说明与安装命令见 [Linux 打包与安装文档](docs/linux-packaging.md)。
 

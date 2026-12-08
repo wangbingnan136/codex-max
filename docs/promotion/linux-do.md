@@ -46,7 +46,15 @@
 
    ![四套深浅双模配色主题与自定义壁纸自动吸色（设置页预览）](https://raw.githubusercontent.com/wangbingnan136/codex-max/main/docs/images/color-themes-gallery.png)
 
-### 安装包与目前已知边界
+### 一句话让 Agent 帮你装好
+
+懒得自己去 Releases 挑架构和核对校验值的话，可以直接把下面这句发给 Codex、Claude Code 或 Antigravity：
+
+```text
+请帮我安装 codex-max（https://github.com/wangbingnan136/codex-max）：先阅读仓库里的 docs/INSTALL_AGENT.md，从 Releases 下载我当前系统对应的最新安装包并核对 SHA256SUMS.txt 校验值后完成安装；不要修改 ~/.codex/config.toml、auth.json 或官方客户端本体，也不要强关我当前正在对话的窗口，装完核对版本号并提醒我打开 codex-max 启动挂载即可。
+```
+
+### 手动下载与目前已知边界
 
 Release 里一次打包好了 8 个附件（附 `SHA256SUMS.txt`）：
 - **macOS**：Intel 与 Apple Silicon 通用 `.dmg`。首版用了本地签名、还没做 Apple 公证，第一次打开如果提示无法验证开发者，到「系统设置 -> 隐私与安全性」点一下「仍要打开」即可。

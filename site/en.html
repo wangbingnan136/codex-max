@@ -44,8 +44,8 @@
           </h1>
           <p class="hero-lead">Watch live decoding speed, prompt-cache warmth, and renderer memory right below the composer. Click a follow-up suggestion to start your next draft, audit local token usage on the left, pull installed skills from the right sidebar, and monitor SSH GPU hosts in the companion manager.</p>
           <div class="hero-actions">
-            <a class="button button-primary" href="https://github.com/wangbingnan136/codex-max/releases/latest">Download from GitHub Releases</a>
-            <a class="button button-secondary" href="#install">Platform install notes</a>
+            <button class="button button-primary" type="button" data-copy-prompt data-copied-label="Copied prompt, paste to Codex / Agent">Copy one-line Agent install prompt</button>
+            <a class="button button-secondary" href="#install">Manual platform installers</a>
           </div>
           <div class="hero-notes">
             <span>Never edits ~/.codex/config.toml or auth.json</span>
@@ -238,6 +238,21 @@
           <a class="button install-cta" href="https://github.com/wangbingnan136/codex-max/releases/latest">Open GitHub Releases</a>
         </div>
 
+        <div class="agent-install-card">
+          <div class="agent-install-head">
+            <div class="agent-install-title">
+              <h3>Option 1: One-line prompt for your Agent</h3>
+              <span class="agent-badge">Recommended</span>
+            </div>
+            <div class="agent-install-actions">
+              <a class="agent-guide-link" href="https://github.com/wangbingnan136/codex-max/blob/main/docs/INSTALL_AGENT.md">Agent install guide</a>
+              <button class="copy-prompt-btn" type="button" data-copy-prompt data-copied-label="Copied prompt">Copy prompt</button>
+            </div>
+          </div>
+          <pre class="agent-prompt-box" id="agent-install-prompt">Please install codex-max from https://github.com/wangbingnan136/codex-max: read docs/INSTALL_AGENT.md in the repo first, download the latest release package for my OS and architecture, verify it against SHA256SUMS.txt, and install it without modifying ~/.codex/config.toml, auth.json, or the official Codex app files. Do not force-close my active chat window; verify the installed version and remind me how to launch codex-max when done.</pre>
+        </div>
+
+        <h3 class="install-subhead">Option 2: Manual installer download</h3>
         <div class="platform-grid">
           <div class="platform-col">
             <h3>macOS (Intel / Apple Silicon)</h3>
@@ -293,6 +308,44 @@
             t.setAttribute('aria-selected', active ? 'true' : 'false');
             var panel = document.getElementById(t.getAttribute('aria-controls'));
             if (panel) panel.hidden = !active;
+          });
+        });
+      });
+
+      function copyText(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+          return navigator.clipboard.writeText(text).catch(function () {
+            return fallbackCopy(text);
+          });
+        }
+        return Promise.resolve(fallbackCopy(text));
+      }
+
+      function fallbackCopy(text) {
+        var area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        try { document.execCommand('copy'); } finally { document.body.removeChild(area); }
+      }
+
+      var promptEl = document.getElementById('agent-install-prompt');
+      var copyButtons = Array.prototype.slice.call(document.querySelectorAll('[data-copy-prompt]'));
+      copyButtons.forEach(function (btn) {
+        btn.dataset.defaultLabel = btn.textContent;
+        btn.addEventListener('click', function () {
+          if (!promptEl) return;
+          copyText(promptEl.textContent.trim()).then(function () {
+            btn.classList.add('is-copied');
+            btn.textContent = btn.dataset.copiedLabel || btn.dataset.defaultLabel;
+            window.clearTimeout(btn._copyTimer);
+            btn._copyTimer = window.setTimeout(function () {
+              btn.classList.remove('is-copied');
+              btn.textContent = btn.dataset.defaultLabel;
+            }, 2600);
           });
         });
       });

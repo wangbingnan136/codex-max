@@ -44,8 +44,8 @@
           </h1>
           <p class="hero-lead">在输入框下方实时盯住解码速度、缓存冷热与内存占用，点一下后续建议接着追问；左侧看本机 Token 账本，右侧调已装插件，配套管理器还能照看 SSH 算力主机与同步 Skill。</p>
           <div class="hero-actions">
-            <a class="button button-primary" href="https://github.com/wangbingnan136/codex-max/releases/latest">前往 GitHub 下载安装包</a>
-            <a class="button button-secondary" href="#install">查看平台安装说明</a>
+            <button class="button button-primary" type="button" data-copy-prompt data-copied-label="已复制安装提示词，发给 Codex / Agent">复制一句话，让 Agent 自动安装</button>
+            <a class="button button-secondary" href="#install">查看平台安装包</a>
           </div>
           <div class="hero-notes">
             <span>不改 ~/.codex/config.toml 与 auth.json</span>
@@ -238,6 +238,21 @@
           <a class="button install-cta" href="https://github.com/wangbingnan136/codex-max/releases/latest">打开 GitHub Releases</a>
         </div>
 
+        <div class="agent-install-card">
+          <div class="agent-install-head">
+            <div class="agent-install-title">
+              <h3>方式一：发给 Agent 自动安装</h3>
+              <span class="agent-badge">最省心</span>
+            </div>
+            <div class="agent-install-actions">
+              <a class="agent-guide-link" href="https://github.com/wangbingnan136/codex-max/blob/main/docs/INSTALL_AGENT.md">查看 Agent 安装规范</a>
+              <button class="copy-prompt-btn" type="button" data-copy-prompt data-copied-label="已复制提示词">复制提示词</button>
+            </div>
+          </div>
+          <pre class="agent-prompt-box" id="agent-install-prompt">请帮我安装 codex-max（https://github.com/wangbingnan136/codex-max）：先阅读仓库里的 docs/INSTALL_AGENT.md，从 Releases 下载我当前系统对应的最新安装包并核对 SHA256SUMS.txt 校验值后完成安装；不要修改 ~/.codex/config.toml、auth.json 或官方客户端本体，也不要强关我当前正在对话的窗口，装完核对版本号并提醒我打开 codex-max 启动挂载即可。</pre>
+        </div>
+
+        <h3 class="install-subhead">方式二：手动下载安装包</h3>
         <div class="platform-grid">
           <div class="platform-col">
             <h3>macOS (Intel / Apple Silicon)</h3>
@@ -293,6 +308,44 @@
             t.setAttribute('aria-selected', active ? 'true' : 'false');
             var panel = document.getElementById(t.getAttribute('aria-controls'));
             if (panel) panel.hidden = !active;
+          });
+        });
+      });
+
+      function copyText(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+          return navigator.clipboard.writeText(text).catch(function () {
+            return fallbackCopy(text);
+          });
+        }
+        return Promise.resolve(fallbackCopy(text));
+      }
+
+      function fallbackCopy(text) {
+        var area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        try { document.execCommand('copy'); } finally { document.body.removeChild(area); }
+      }
+
+      var promptEl = document.getElementById('agent-install-prompt');
+      var copyButtons = Array.prototype.slice.call(document.querySelectorAll('[data-copy-prompt]'));
+      copyButtons.forEach(function (btn) {
+        btn.dataset.defaultLabel = btn.textContent;
+        btn.addEventListener('click', function () {
+          if (!promptEl) return;
+          copyText(promptEl.textContent.trim()).then(function () {
+            btn.classList.add('is-copied');
+            btn.textContent = btn.dataset.copiedLabel || btn.dataset.defaultLabel;
+            window.clearTimeout(btn._copyTimer);
+            btn._copyTimer = window.setTimeout(function () {
+              btn.classList.remove('is-copied');
+              btn.textContent = btn.dataset.defaultLabel;
+            }, 2600);
           });
         });
       });

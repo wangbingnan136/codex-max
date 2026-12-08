@@ -20,9 +20,11 @@
 # 样式文件同理：lazy-pages、extension-manager-pages-ui 等测试按 LF 匹配 CSS 全文（#3286）。
 *.css text eol=lf
 
-# First-party scripts are embedded with include_str! and inspected by source-contract tests.
+# First-party scripts and bundled extensions are embedded with include_str! and inspected by source-contract tests.
 assets/inject/*.js text eol=lf
 assets/inject/**/*.js text eol=lf
+assets/extensions/**/*.js text eol=lf
+assets/extensions/**/*.json text eol=lf
 
 # Keep every byte-exact upstream theme asset stable on all checkout platforms.
 assets/inject/upstream/**/*.js text eol=lf

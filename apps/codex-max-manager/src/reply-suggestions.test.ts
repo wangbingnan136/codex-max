@@ -17,6 +17,7 @@ function fakeNode(tag = "div") {
     appendChild(child: any) { node.children.push(child); child.parentElement = node; return child; },
     setAttribute(name: string, value: string) { node.attributes[name] = value; },
     getAttribute(name: string) { return Object.hasOwn(node.attributes, name) ? node.attributes[name] : null; },
+    removeAttribute(name: string) { delete node.attributes[name]; },
     hasAttribute(name: string) { return Object.hasOwn(node.attributes, name); },
     addEventListener(name: string, handler: Function) { node.handlers[name] = handler; },
     remove() {},
@@ -25,6 +26,7 @@ function fakeNode(tag = "div") {
   };
   let text = "";
   Object.defineProperty(node, "textContent", {
+    configurable: true,
     get: () => text,
     set: (value: string) => { text = value; if (value === "") node.children.length = 0; },
   });
@@ -40,9 +42,16 @@ function assistantNode(text: string, final?: boolean) {
   return node;
 }
 
-function harness(messages: any[] = [], paragraphs: any[] = []) {
+function harness(
+  messages: any[] = [],
+  paragraphs: any[] = [],
+  bubbles: any[] = [],
+  options: { withMutationObserver?: boolean } = {},
+) {
   const intercepts = new Map<string, Function>();
   const scans: Array<() => void> = [];
+  const intervals: Array<() => void> = [];
+  const observers: Array<{ callback: (mutations: any[]) => void; disconnected: boolean; targets: any[] }> = [];
   const appended: any[] = [];
   const slots: any[] = [];
   const container = fakeNode();
@@ -61,11 +70,23 @@ function harness(messages: any[] = [], paragraphs: any[] = []) {
     querySelectorAll: (selector: string) => {
       if (selector.includes("data-codex-composer-root")) return [editor];
       if (selector === ".thread-scroll-container") return [root];
+      if (selector === "[data-user-message-bubble]") return bubbles;
       if (selector.endsWith(" p")) return paragraphs;
+      if (selector === "[data-codex-plus-reply-hidden]") return [...paragraphs, ...bubbles].filter(n => n.hasAttribute("data-codex-plus-reply-hidden"));
       return [];
     },
     execCommand: (command: string, _ui: boolean, text: string) => { execCalls.push([command, text]); return true; },
   };
+  class FakeMutationObserver {
+    record: { callback: (mutations: any[]) => void; disconnected: boolean; targets: any[] };
+    constructor(callback: (mutations: any[]) => void) {
+      this.record = { callback, disconnected: false, targets: [] };
+      observers.push(this.record);
+    }
+    observe(target: any) { this.record.targets.push(target); }
+    disconnect() { this.record.disconnected = true; }
+  }
+  const disposers: Array<() => void> = [];
   const ctx = {
     toast: () => {},
     intercept: (name: string, handler: Function) => intercepts.set(name, handler),
@@ -75,21 +96,31 @@ function harness(messages: any[] = [], paragraphs: any[] = []) {
       return () => {};
     },
     onScan: (handler: () => void) => { scans.push(handler); return Object.assign(() => {}, { run: handler }); },
-    setInterval: () => () => {},
-    effect: (fn: () => (() => void) | void) => fn(),
+    setInterval: (handler: () => void) => { intervals.push(handler); return () => {}; },
+    effect: (fn: () => (() => void) | void) => {
+      const cleanup = fn();
+      if (typeof cleanup === "function") disposers.push(cleanup);
+    },
   };
   const expose = new Function(
-    "codexPlus", "document",
+    "codexPlus", "document", "MutationObserver", "requestAnimationFrame", "cancelAnimationFrame",
     `${source}\nreturn { codexPlusReplySuggestionsInject, codexPlusReplySuggestionsParse, codexPlusReplySuggestionsHideMarkers };`,
-  )({ extension: (apply: (value: typeof ctx) => void) => apply(ctx) }, document) as {
+  )(
+    { extension: (apply: (value: typeof ctx) => void) => apply(ctx) },
+    document,
+    options.withMutationObserver ? FakeMutationObserver : undefined,
+    (fn: () => void) => { fn(); return 0; },
+    () => {},
+  ) as {
     codexPlusReplySuggestionsInject: (params: any) => any;
     codexPlusReplySuggestionsParse: (text: string) => string[];
-    codexPlusReplySuggestionsHideMarkers: () => void;
+    codexPlusReplySuggestionsHideMarkers: (root?: any) => void;
   };
   return {
-    expose, intercepts, scans, slots, container, editor, execCalls, appended,
+    document, expose, intercepts, scans, intervals, observers, slots, container, editor, execCalls, appended,
     focused: () => focused,
     refresh: () => scans[0](),
+    dispose: () => disposers.forEach((fn) => fn()),
   };
 }
 
@@ -108,6 +139,11 @@ test("后续建议：清单登记为 reply-suggestions，默认注入 turn/start
     assert.match(out.params.input[1].text, /^\n\[\[codex-max-next-instruction\]\]/);
     // 同一份参数再走一次不会重复追加。
     assert.equal(h.expose.codexPlusReplySuggestionsInject(out.params).input.length, 2);
+
+    // 输入末尾已带换行（ProseMirror 默认行为）时不再多补 "\n"，避免拼出三连换行。
+    const withNewline: any = handler!({ method, params: { input: [{ type: "text", text: "继续吧\n" }] } }, next);
+    assert.equal(withNewline.params.input.length, 2);
+    assert.match(withNewline.params.input[1].text, /^\[\[codex-max-next-instruction\]\]/);
   }
 
   const other: any = handler!({ method: "thread/start", params: { input: [] } }, next);
@@ -131,17 +167,85 @@ test("后续建议：解析 [[next:…]]，去重并最多 4 条", () => {
   assert.deepEqual(h.expose.codexPlusReplySuggestionsParse(""), []);
 });
 
-test("后续建议：只藏独立的注入段落和 [[next:…]] 行，不碰正常正文", () => {
-  const instruction = { style: {} as Record<string, string>, textContent: "\n[[codex-max-next-instruction]] 隐藏指令" };
-  const suggestion = { style: {} as Record<string, string>, textContent: "[[next:继续]] [[next:看结果]]" };
-  const body = { style: {} as Record<string, string>, textContent: "正常正文" };
-  const prose = { style: {} as Record<string, string>, textContent: "可以写 [[next:示例]] 这种格式" };
-  const h = harness([], [instruction, suggestion, body, prose]);
+function instructionText() {
+  const { input } = harness().expose.codexPlusReplySuggestionsInject({ input: [{ type: "text", text: "测试" }] });
+  return input[1].text.trim();
+}
+
+test("保留用户引用的标记、以示例开头的普通段落和代码片段", () => {
+  const example = fakeNode("p");
+  example.textContent = "[[next:继续]] 这一行也是正文，请解释。";
+  const marker = fakeNode("p");
+  marker.textContent = "[[codex-max-next-instruction]] 只是示例";
+  const code = fakeNode("p");
+  code.textContent = "[[next:一段代码]]";
+  code.querySelector = (s: string) => s.includes("code") ? {} : null;
+  const user = fakeNode("p");
+  user.textContent = "[[next:这是用户的文本]]";
+  user.closest = (s: string) => s.includes("data-user-message-bubble") ? {} : null;
+  const bubble = fakeNode();
+  const text = { nodeType: 3, nodeValue: "自己写的内容\n[[codex-max-next-instruction]] 原样保留" };
+  bubble.textContent = text.nodeValue;
+  bubble.childNodes = [text];
+  harness([], [example, marker, code, user], [bubble]).expose.codexPlusReplySuggestionsHideMarkers();
+  for (const p of [example, marker, code, user]) {
+    assert.notEqual(p.style.display, "none");
+    assert.equal(p.hasAttribute("data-codex-plus-reply-hidden"), false);
+  }
+  assert.match(text.nodeValue, /原样保留$/);
+});
+
+test("后续建议：只藏独立的注入段落、它前面的空行块和纯文本气泡尾行，不碰正常正文", () => {
+  const userParagraph = fakeNode("p");
+  userParagraph.textContent = "wifi切换到之前的环境了，继续吧";
+  const betweenUserParagraphsSpacer = fakeNode("span");
+  betweenUserParagraphsSpacer.setAttribute("data-markdown-copy", "blank-lines");
+  betweenUserParagraphsSpacer.textContent = "\n";
+  betweenUserParagraphsSpacer.previousElementSibling = userParagraph;
+  const userParagraph2 = fakeNode("p");
+  userParagraph2.textContent = "第二段正文";
+  userParagraph2.previousElementSibling = betweenUserParagraphsSpacer;
+  const trailingSpacer = fakeNode("span");
+  trailingSpacer.setAttribute("data-markdown-copy", "blank-lines");
+  trailingSpacer.textContent = "\n\n";
+  trailingSpacer.previousElementSibling = userParagraph2;
+  const instruction = fakeNode("p");
+  instruction.textContent = "\n" + instructionText();
+  instruction.previousElementSibling = trailingSpacer;
+
+  const suggestion = fakeNode("p");
+  suggestion.textContent = "[[next:继续]] [[next:看结果]]";
+  const body = fakeNode("p");
+  body.textContent = "正常正文";
+  const prose = fakeNode("p");
+  prose.textContent = "可以写 [[next:示例]] 这种格式";
+
+  // 纯文本模式（composerPlainTextMode / plain）气泡没有 <p>，只有 Text 节点。
+  const plainBubble = fakeNode("div");
+  plainBubble.setAttribute("data-user-message-bubble", "true");
+  const plainTextNode = {
+    nodeType: 3,
+    nodeValue: "wifi切换到之前的环境了，继续吧\n\n\n" + instructionText(),
+  };
+  plainBubble.childNodes = [plainTextNode];
+  Object.defineProperty(plainBubble, "textContent", {
+    get: () => plainTextNode.nodeValue,
+  });
+
+  const h = harness([], [userParagraph, userParagraph2, instruction, suggestion, body, prose], [plainBubble]);
   h.expose.codexPlusReplySuggestionsHideMarkers();
-  assert.equal(instruction.style.display, "none");
-  assert.equal(suggestion.style.display, "none");
+  assert.equal(instruction.hasAttribute("data-codex-plus-reply-hidden"), true);
+  assert.equal(trailingSpacer.hasAttribute("data-codex-plus-reply-hidden"), true, "注入指令前的段落空行块一并藏掉，不留底部空白");
+  assert.equal(betweenUserParagraphsSpacer.style.display, undefined, "用户自己两段之间的空行块保留");
+  assert.equal(suggestion.hasAttribute("data-codex-plus-reply-hidden"), true);
   assert.equal(body.style.display, undefined, "正常正文不动");
   assert.equal(prose.style.display, undefined, "正文中间提到格式也不整段藏");
+  assert.equal(plainTextNode.nodeValue, "wifi切换到之前的环境了，继续吧", "纯文本气泡剥掉尾部隐藏指令与空行");
+  instruction.textContent = "虚拟列表复用这个段落时的新正文";
+  h.refresh();
+  assert.equal(instruction.hasAttribute("data-codex-plus-reply-hidden"), false);
+  h.dispose();
+  assert.match(plainTextNode.nodeValue, /codex-max-next-instruction/);
 });
 
 test("后续建议：显示在输入框上方，最后一条完整助手回复才出现，点击填入草稿", () => {
@@ -171,9 +275,74 @@ test("后续建议：流式输出、最后一条是用户消息或没有建议�
 
   const user = fakeNode();
   user.setAttribute("data-local-conversation-user-anchor", "user");
-  const h2 = harness([assistantNode("正文", true), user]);
+  const h2 = harness([assistantNode("正文 [[next:旧建议]]", true), user]);
   assert.equal(h2.container.children.length, 0, "新一轮用户消息出现后不显示上一轮建议");
+
+  // turn/steer 插话期间气泡还没有 data-local-conversation-user-anchor，只有 data-user-message-bubble。
+  const steerBubble = fakeNode();
+  steerBubble.setAttribute("data-user-message-bubble", "true");
+  const hSteer = harness([assistantNode("正文 [[next:旧建议]]", true), steerBubble]);
+  assert.equal(hSteer.container.children.length, 0, "中途插话气泡出现后同样清掉旧建议");
 
   const none = harness([assistantNode("只有正文", true)]);
   assert.equal(none.container.children.length, 0, "没有合法建议时不画空行");
+});
+
+test("后续建议：对话区新挂载气泡或流式完成时，无需等全局 onScan 也会立即隐藏标记并刷新建议", () => {
+  const streaming = assistantNode("正文\n\n[[next:立即显示]]", false);
+  const h = harness([streaming], [], [], { withMutationObserver: true });
+  assert.equal(h.observers.length, 1, "直接观察 .thread-scroll-container");
+  assert.equal(h.container.children.length, 0);
+
+  const spacer = fakeNode("span");
+  spacer.setAttribute("data-markdown-copy", "blank-lines");
+  spacer.textContent = "\n\n";
+  const injectedP = fakeNode("p");
+  injectedP.textContent = instructionText();
+  injectedP.previousElementSibling = spacer;
+  const addedTurn = fakeNode("div");
+  addedTurn.nodeType = 1;
+  addedTurn.querySelectorAll = (selector: string) => (selector.endsWith(" p") ? [injectedP] : []);
+
+  h.observers[0].callback([{ type: "childList", target: addedTurn, addedNodes: [addedTurn], removedNodes: [] }]);
+  assert.equal(injectedP.hasAttribute("data-codex-plus-reply-hidden"), true, "turn/steer 或虚拟滚动新挂载的气泡在绘制前立即隐藏指令");
+  assert.equal(spacer.hasAttribute("data-codex-plus-reply-hidden"), true, "新挂载气泡里的前置空行块同步隐藏");
+
+  streaming.setAttribute("data-final-response", "true");
+  h.observers[0].callback([{ type: "attributes", target: streaming, addedNodes: [], removedNodes: [] }]);
+  assert.equal(h.container.children.length, 1, "data-final-response 变为 true 时立即补上建议");
+
+  h.dispose();
+  assert.equal(h.observers[0].disconnected, true, "卸载时断开观察器");
+});
+
+test("回复中的格式示例不变成建议，隐藏输入框收不到草稿", () => {
+  const example = assistantNode("这是一段代码示例：[[next:文字]]", true);
+  const paragraph = fakeNode("p");
+  paragraph.textContent = "[[next:文字]]";
+  paragraph.closest = () => null;
+  paragraph.querySelector = (selector: string) => selector.includes("code") ? {} : null;
+  example.querySelectorAll = () => [paragraph];
+  const h = harness([example]);
+  assert.equal(h.container.children.length, 0);
+
+  const normal = harness([assistantNode("正文\n\n[[next:继续]]", true)]);
+  normal.editor.getBoundingClientRect = () => ({ width: 0, height: 0 });
+  normal.container.children[0].children[0].handlers.click({ preventDefault() {}, stopPropagation() {} });
+  assert.deepEqual(normal.execCalls, []);
+});
+
+test("缺少结束状态时不提前显示；插入草稿时保留用户选中的文字", () => {
+  assert.equal(harness([assistantNode("正文\n\n[[next:继续]]")]).container.children.length, 0);
+  const h = harness([assistantNode("正文\n\n[[next:继续]]", true)]);
+  const order: string[] = [];
+  const anchor = {};
+  h.editor.contains = (node: unknown) => node === anchor;
+  Object.assign(h.document, { getSelection: () => ({
+    rangeCount: 1, isCollapsed: false, anchorNode: anchor, focusNode: anchor,
+    collapseToEnd: () => order.push("collapse"),
+  }) });
+  h.document.execCommand = () => { order.push("insert"); return true; };
+  h.container.children[0].children[0].handlers.click({ preventDefault() {}, stopPropagation() {} });
+  assert.deepEqual(order, ["collapse", "insert"]);
 });

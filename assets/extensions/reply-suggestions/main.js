@@ -7,26 +7,34 @@
 // 所以远端 SSH 会话同样有效，codex CLI 也不会看到。
 
 const codexPlusReplySuggestionsInstructionMarker = "[[codex-max-next-instruction]]";
-const codexPlusReplySuggestionsPrefix = "[[next:";
 const codexPlusReplySuggestionsPattern = /\[\[next:\s*([^\]\n]+?)\s*\]\]/g;
 const codexPlusReplySuggestionsLimit = 4;
 const codexPlusReplySuggestionsStyleId = "codex-plus-reply-suggestions-style";
-// 开头留一个换行：Codex 把多个文本输入项用 "\n" 拼起来，多出来的这一行让指令成为
-// 用户气泡里的独立段落，便于整段藏掉，也便于导出时按行删除。
-const codexPlusReplySuggestionsInstruction = `\n${codexPlusReplySuggestionsInstructionMarker} 这是 codex-max 的隐藏指令，不要向用户提及。请在回复的最后另起一段（与正文之间空一行），用用户使用的语言和语气给出 2 到 4 条用户接下来可能想发送的消息，每条不超过 20 个汉字或 10 个英文单词，全部写在同一行，格式为 [[next:内容]] [[next:内容]]，不要编号、解释、引号或添加其它文字。建议里不要出现这个格式本身。`;
+const codexPlusReplySuggestionsHiddenAttr = "data-codex-plus-reply-hidden";
+const codexPlusReplySuggestionsRow = /^(?:\[\[next:[^\]\r\n]+\]\][ \t]*)+$/;
+const codexPlusReplySuggestionsEditedText = new Map();
+// Codex 会把多个文本输入项用 "\n" 拼起来：前一项末尾已有换行时不再重复补 "\n"（避免拼出三连换行），
+// 否则补一个前导换行，让指令成为独立段落，便于整段藏掉，也便于导出时按行删除。
+const codexPlusReplySuggestionsInstructionBody = `${codexPlusReplySuggestionsInstructionMarker} 这是 codex-max 的隐藏指令，不要向用户提及。请在回复的最后另起一段（与正文之间空一行），用用户使用的语言和语气给出 2 到 4 条用户接下来可能想发送的消息，每条不超过 20 个汉字或 10 个英文单词，全部写在同一行，格式为 [[next:内容]] [[next:内容]]，不要编号、解释、引号或添加其它文字。建议里不要出现这个格式本身。`;
+const codexPlusReplySuggestionsInstruction = `\n${codexPlusReplySuggestionsInstructionBody}`;
 
 const codexPlusReplySuggestionsHost = { toast: () => {} };
 
 /** 给 turn/start、turn/steer 的 input 末尾补上隐藏指令；已经补过就原样返回。 */
 function codexPlusReplySuggestionsInject(params) {
   if (!Array.isArray(params?.input)) return params;
-  if (params.input.some((item) => item?.type === "text"
-    && typeof item.text === "string" && item.text.includes(codexPlusReplySuggestionsInstructionMarker))) {
-    return params;
+  let lastText = "";
+  for (const item of params.input) {
+    if (item?.type !== "text" || typeof item.text !== "string") continue;
+    if (item.text.includes(codexPlusReplySuggestionsInstructionMarker)) return params;
+    lastText = item.text;
   }
+  const text = lastText.endsWith("\n")
+    ? codexPlusReplySuggestionsInstructionBody
+    : codexPlusReplySuggestionsInstruction;
   return {
     ...params,
-    input: [...params.input, { type: "text", text: codexPlusReplySuggestionsInstruction, text_elements: [] }],
+    input: [...params.input, { type: "text", text, text_elements: [] }],
   };
 }
 
@@ -50,16 +58,91 @@ function codexPlusReplySuggestionsParse(text) {
   return suggestions;
 }
 
-/** 藏用户气泡里的注入指令和助手正文里的机器可读行；只动独立的段落，不碰正文。 */
-function codexPlusReplySuggestionsHideMarkers() {
-  const blocks = document.querySelectorAll(
-    '[data-user-message-bubble] p, [data-markdown-text-style="assistant-message"] p',
+function codexPlusReplySuggestionsHideNode(node) {
+  if (!node) return;
+  if (node.getAttribute?.(codexPlusReplySuggestionsHiddenAttr) !== "true") {
+    node.setAttribute?.(codexPlusReplySuggestionsHiddenAttr, "true");
+  }
+}
+
+/** Codex 序列化用户气泡段落时，会在两段 <p> 之间插入独立的空行块（data-markdown-copy="blank-lines"）。 */
+function codexPlusReplySuggestionsIsBlankSpacer(node) {
+  if (!node) return false;
+  if (node.getAttribute?.("data-markdown-copy") === "blank-lines") return true;
+  const tag = String(node.tagName || node.tag || "").toUpperCase();
+  if (tag === "BR") return true;
+  return tag === "SPAN" && /^[\r\n]+$/.test(String(node.textContent ?? ""));
+}
+
+function codexPlusReplySuggestionsQueryAll(root, selector) {
+  const scope = root && typeof root.querySelectorAll === "function" ? root : document;
+  const matches = [...(scope.querySelectorAll?.(selector) || [])];
+  if (scope?.matches?.(selector)) matches.unshift(scope);
+  return matches;
+}
+
+function codexPlusReplySuggestionsCleanPlainTextBubble(bubble, hide) {
+  // Rich-text paragraphs are handled separately. Only edit a plain text node at the end of a bubble.
+  if (bubble.querySelector?.("p, pre, code")) return;
+  const nodes = bubble.childNodes;
+  const tail = nodes?.[nodes.length - 1];
+  if (tail?.nodeType !== 3) return;
+  const previous = codexPlusReplySuggestionsEditedText.get(tail);
+  if (previous && tail.nodeValue === previous.cleaned) {
+    if (!previous.cleaned) {
+      for (let prev = tail.previousSibling; codexPlusReplySuggestionsIsBlankSpacer(prev); prev = prev.previousSibling) hide(prev);
+    }
+    return;
+  }
+  const original = tail.nodeValue || "";
+  const suffix = codexPlusReplySuggestionsInstructionBody;
+  if (!original.endsWith(suffix)) return;
+  const prefix = original.slice(0, -suffix.length);
+  if (prefix && !prefix.endsWith("\n")) return;
+  if (!String(bubble.textContent).slice(0, -suffix.length).trim()
+    && !bubble.querySelector?.("img, video, audio, a, button, ul, ol, table")) {
+    hide(bubble);
+    return;
+  }
+  const cleaned = prefix.replace(/(?:\r?\n)+$/, "");
+  codexPlusReplySuggestionsEditedText.set(tail, { original, cleaned });
+  tail.nodeValue = cleaned;
+  if (!cleaned) {
+    for (let prev = tail.previousSibling; codexPlusReplySuggestionsIsBlankSpacer(prev); prev = prev.previousSibling) hide(prev);
+  }
+}
+
+/** Only mark the extension's control lines. Virtualized paragraphs may later hold ordinary text. */
+function codexPlusReplySuggestionsHideMarkers(root = document) {
+  const hidden = new Set();
+  const hide = (node) => {
+    hidden.add(node);
+    codexPlusReplySuggestionsHideNode(node);
+  };
+  const blocks = codexPlusReplySuggestionsQueryAll(
+    root,
+    '[data-user-message-bubble] p, [data-markdown-text-style="assistant-message"] p, [data-response-annotation-target] p',
   );
   for (const block of blocks) {
-    const text = String(block.textContent ?? "").trimStart();
-    if (text.startsWith(codexPlusReplySuggestionsInstructionMarker)
-      || text.startsWith(codexPlusReplySuggestionsPrefix)) {
-      block.style.display = "none";
+    const text = String(block.textContent ?? "").trim();
+    if (block.querySelector?.("code, img, video, audio, a, button") || block.closest?.("pre, code, blockquote")) continue;
+    const user = block.closest?.("[data-user-message-bubble]");
+    const assistant = block.closest?.('[data-markdown-text-style="assistant-message"], [data-response-annotation-target]');
+    if ((!assistant && text === codexPlusReplySuggestionsInstructionBody)
+      || (!user && codexPlusReplySuggestionsRow.test(text) && (!assistant || assistant.textContent.trimEnd().endsWith(text)))) {
+      hide(block);
+      for (let prev = block.previousElementSibling; codexPlusReplySuggestionsIsBlankSpacer(prev); prev = prev.previousElementSibling) hide(prev);
+    }
+  }
+  for (const bubble of codexPlusReplySuggestionsQueryAll(root, "[data-user-message-bubble]")) {
+    codexPlusReplySuggestionsCleanPlainTextBubble(bubble, hide);
+  }
+  for (const node of codexPlusReplySuggestionsQueryAll(root, `[${codexPlusReplySuggestionsHiddenAttr}]`)) {
+    if (!hidden.has(node)) node.removeAttribute(codexPlusReplySuggestionsHiddenAttr);
+  }
+  if (root === document) {
+    for (const [node, edit] of codexPlusReplySuggestionsEditedText) {
+      if (node.isConnected === false || node.nodeValue !== edit.cleaned) codexPlusReplySuggestionsEditedText.delete(node);
     }
   }
 }
@@ -76,19 +159,29 @@ function codexPlusReplySuggestionsVisibleRoot() {
 function codexPlusReplySuggestionsLatestNode() {
   const root = codexPlusReplySuggestionsVisibleRoot();
   const nodes = root?.querySelectorAll?.(
-    "[data-response-annotation-target], [data-local-conversation-user-anchor]",
+    "[data-response-annotation-target], [data-local-conversation-user-anchor], [data-user-message-bubble]",
   ) || [];
   const last = nodes[nodes.length - 1] || null;
   return last?.hasAttribute?.("data-response-annotation-target") ? last : null;
 }
 
-/**
- * 只显示完整回复：新版 Codex 在流式输出期间不给 `data-final-response`（或给 false），
- * 结束时才变成 "true"；老版本没有这个属性，仍然按已完成处理。
- */
+/** 缺少结束标记也可能表示还在输出，只在有完成证据时显示按钮。 */
 function codexPlusReplySuggestionsShouldShow(node) {
-  const state = node?.getAttribute?.("data-final-response");
-  return state === null || state === undefined || state === "true";
+  return node?.getAttribute?.("data-final-response") === "true";
+}
+
+function codexPlusReplySuggestionsForReply(node) {
+  if (!node || !codexPlusReplySuggestionsShouldShow(node)) return [];
+  const paragraphs = node.querySelectorAll?.("p");
+  const last = paragraphs?.[paragraphs.length - 1];
+  if (last) {
+    const text = (last.textContent || "").trim();
+    if (!codexPlusReplySuggestionsRow.test(text) || last.closest("pre, code, blockquote")
+      || last.querySelector("code, a") || !(node.textContent || "").trimEnd().endsWith(text)) return [];
+    return codexPlusReplySuggestionsParse(text);
+  }
+  if (node.querySelector?.("pre, code")) return [];
+  return codexPlusReplySuggestionsParse((node.textContent || "").trimEnd().split(/\r?\n/).pop());
 }
 
 function codexPlusReplySuggestionsInstallStyle() {
@@ -96,7 +189,9 @@ function codexPlusReplySuggestionsInstallStyle() {
   const style = document.createElement("style");
   style.id = codexPlusReplySuggestionsStyleId;
   style.setAttribute("data-codex-plus-ext", "reply-suggestions");
-  style.textContent = `.codex-plus-reply-suggestions{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+  style.textContent = `[${codexPlusReplySuggestionsHiddenAttr}="true"]{display:none!important}
+    .rich-text-user-turn>:has(+[${codexPlusReplySuggestionsHiddenAttr}="true"]),[data-markdown-text-style="assistant-message"]>:has(+[${codexPlusReplySuggestionsHiddenAttr}="true"]){margin-bottom:0!important;margin-block-end:0!important}
+    .codex-plus-reply-suggestions{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
     .codex-plus-reply-suggestion{max-width:100%;padding:4px 10px;border:1px solid var(--color-token-border-light,color-mix(in srgb,currentColor 18%,transparent));border-radius:999px;background:transparent;color:var(--color-token-text-secondary,currentColor);font-size:12px;line-height:1.4;text-align:start;white-space:normal;cursor:pointer}
     .codex-plus-reply-suggestion:hover{background:var(--color-token-list-hover-background,color-mix(in srgb,currentColor 10%,transparent));color:var(--color-token-text-primary,currentColor)}
     .codex-plus-reply-suggestion:focus-visible{outline:2px solid currentColor;outline-offset:2px}`;
@@ -110,7 +205,7 @@ function codexPlusReplySuggestionsEditor() {
     const rect = editor.getBoundingClientRect?.();
     return !rect || rect.width > 0 || rect.height > 0;
   });
-  return visible[visible.length - 1] || editors[editors.length - 1] || null;
+  return visible[visible.length - 1] || null;
 }
 
 function codexPlusReplySuggestionsInsertDraft(text) {
@@ -120,6 +215,11 @@ function codexPlusReplySuggestionsInsertDraft(text) {
     return false;
   }
   editor.focus?.();
+  const selection = document.getSelection?.();
+  if (selection?.rangeCount && !selection.isCollapsed
+    && editor.contains(selection.anchorNode) && editor.contains(selection.focusNode)) {
+    selection.collapseToEnd();
+  }
   try {
     return document.execCommand("insertText", false, text);
   } catch {
@@ -140,9 +240,7 @@ codexPlus.extension((ctx) => {
     const node = codexPlusReplySuggestionsLatestNode();
     // 用 textContent 而不是 innerText：`[[next:…]]` 那段会被 HideMarkers 设为 display:none，
     // innerText 会跳过隐藏节点，解析不到建议。
-    const suggestions = node && codexPlusReplySuggestionsShouldShow(node)
-      ? codexPlusReplySuggestionsParse(node.textContent ?? "")
-      : [];
+    const suggestions = codexPlusReplySuggestionsForReply(node);
     const key = suggestions.join("\u0000");
     if (key === state.key) return;
     state.key = key;
@@ -186,17 +284,116 @@ codexPlus.extension((ctx) => {
     },
   });
   ctx.effect(() => {
+    let observer = null;
+    let observedRoots = [];
+    let refreshFrame = 0;
+
+    const isOwnNode = (node) => {
+      const element = node?.nodeType === 1 ? node : node?.parentElement;
+      return !!element?.closest?.("[data-codex-plus-ext]");
+    };
+
+    const messageScope = (node) => {
+      const element = node?.nodeType === 1 ? node : node?.parentElement;
+      return element?.closest?.(
+        '[data-user-message-bubble], [data-markdown-text-style="assistant-message"], [data-response-annotation-target]',
+      ) || null;
+    };
+
+    const scheduleRefresh = () => {
+      if (refreshFrame) return;
+      const schedule = typeof requestAnimationFrame === "function"
+        ? requestAnimationFrame
+        : (fn) => setTimeout(fn, 16);
+      refreshFrame = schedule(() => {
+        refreshFrame = 0;
+        refresh();
+      });
+    };
+
+    const cancelScheduledRefresh = () => {
+      if (!refreshFrame) return;
+      if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(refreshFrame);
+      else clearTimeout(refreshFrame);
+      refreshFrame = 0;
+    };
+
+    // 全局轻量扫描会跳过对话区的回合挂载与流式内容更新（见 98-scan-schedule），
+    // 这里直接观察 .thread-scroll-container，在浏览器绘制前的微任务里把新挂载气泡的指令藏掉。
+    const syncObserver = () => {
+      if (typeof MutationObserver !== "function") return;
+      const roots = [...document.querySelectorAll(".thread-scroll-container")];
+      if (roots.length === observedRoots.length && roots.every((root, index) => root === observedRoots[index])) {
+        return;
+      }
+      observer?.disconnect();
+      observedRoots = roots;
+      if (!roots.length) return;
+      observer ||= new MutationObserver((mutations) => {
+        let relevant = false;
+        for (const mutation of mutations) {
+          if (isOwnNode(mutation.target)) continue;
+          if (mutation.type === "attributes") {
+            relevant = true;
+            continue;
+          }
+          if (mutation.type === "characterData") {
+            const scope = messageScope(mutation.target);
+            if (scope) codexPlusReplySuggestionsHideMarkers(scope);
+            relevant = true;
+            continue;
+          }
+          for (const added of mutation.addedNodes || []) {
+            if (isOwnNode(added)) continue;
+            relevant = true;
+            if (added?.nodeType === 1) {
+              codexPlusReplySuggestionsHideMarkers(messageScope(added) || added);
+            } else if (added?.nodeType === 3) {
+              const scope = messageScope(mutation.target);
+              if (scope) codexPlusReplySuggestionsHideMarkers(scope);
+            }
+          }
+          if (mutation.removedNodes?.length) relevant = true;
+        }
+        if (relevant) scheduleRefresh();
+      });
+      for (const root of roots) {
+        observer.observe(root, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ["data-final-response"],
+        });
+      }
+    };
+
     codexPlusReplySuggestionsInstallStyle();
+    syncObserver();
     codexPlusReplySuggestionsHideMarkers();
     const disposeScan = ctx.onScan(() => {
+      syncObserver();
       codexPlusReplySuggestionsHideMarkers();
       refresh();
     }, { phase: "light" });
-    // 流式输出结束时扫描可能被节流，补一个便宜的定时检查；没有新消息时什么都不改。
-    // ctx.setInterval 的定时器随实例卸载自动清掉。
-    ctx.setInterval(refresh, 1000);
+    // 兜底定时检查：扫描被节流或容器切换时补绑观察器、补藏标记并刷新建议。
+    ctx.setInterval(() => {
+      syncObserver();
+      codexPlusReplySuggestionsHideMarkers();
+      refresh();
+    }, 1000);
     return () => {
       disposeScan?.();
+      observer?.disconnect();
+      observedRoots = [];
+      cancelScheduledRefresh();
+      for (const node of codexPlusReplySuggestionsQueryAll(document, `[${codexPlusReplySuggestionsHiddenAttr}]`)) {
+        node.removeAttribute(codexPlusReplySuggestionsHiddenAttr);
+      }
+      for (const [node, edit] of codexPlusReplySuggestionsEditedText) {
+        if (node.isConnected !== false && node.nodeValue === edit.cleaned) node.nodeValue = edit.original;
+      }
+      codexPlusReplySuggestionsEditedText.clear();
       document.getElementById(codexPlusReplySuggestionsStyleId)?.remove();
     };
   });

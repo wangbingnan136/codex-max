@@ -1,0 +1,137 @@
+:root .shell .studio-side {
+  --accent: var(--sidebar-muted);
+  position: relative;
+  gap: 8px;
+  padding-inline: 14px;
+}
+
+.studio-side-brand {
+  align-self: flex-end;
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+:root.mac-titlebar .studio-side-brand {
+  position: absolute;
+  top: 11px;
+  right: 14px;
+}
+
+:root.mac-titlebar .shell .studio-side .cx-titlebar-drag {
+  margin-inline: -14px;
+}
+
+.studio-status-card {
+  display: grid;
+  flex: none;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--card));
+  font-size: 12px;
+}
+
+.studio-status-row,
+.studio-status-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.studio-status-row {
+  justify-content: space-between;
+}
+
+.studio-status-label {
+  font-weight: 600;
+}
+
+.studio-status-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: hsl(var(--muted-foreground));
+}
+
+.studio-status-dot[data-running="true"] {
+  background: hsl(var(--status-success));
+}
+
+.studio-status-dot[data-unattached="true"] {
+  background: hsl(var(--status-warning));
+}
+
+.studio-status-action {
+  display: grid;
+  min-height: 26px;
+  min-width: 44px;
+  place-items: center;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--studio-soft, hsl(var(--accent)));
+  color: var(--studio-ink, hsl(var(--foreground)));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.studio-status-action:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.studio-status-action:disabled,
+.studio-takeover-row input:disabled ~ .toggle-switch-visual {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.studio-takeover-row {
+  padding-top: 8px;
+  border-top: 1px solid hsl(var(--border));
+  color: hsl(var(--muted-foreground));
+}
+
+.studio-takeover-label small {
+  display: block;
+}
+
+.studio-takeover-label small[data-status="warning"] {
+  color: hsl(var(--status-warning));
+}
+
+.studio-takeover-label small[data-status="failed"] {
+  color: hsl(var(--status-error));
+}
+
+:root .shell .studio-side .cx-side-nav {
+  gap: 8px;
+  margin-top: 0;
+}
+
+:root .shell .studio-primary-nav {
+  gap: 4px;
+}
+
+:root .shell .studio-primary-nav .cx-side-item {
+  height: 34px;
+}
+
+:root .shell .studio-side .cx-side-item.active,
+:root .shell .studio-side .cx-side-item.active .cx-side-icon {
+  color: var(--studio-ink, hsl(var(--foreground)));
+}
+
+:root .shell .studio-side-footer {
+  padding: 8px 0 0;
+  border-top: 1px solid hsl(var(--border));
+}
+
+:root .shell .studio-settings-button {
+  width: auto;
+  gap: 5px;
+  padding-inline: 6px;
+  font-size: 12px;
+}

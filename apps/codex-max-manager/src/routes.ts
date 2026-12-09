@@ -3,7 +3,7 @@ import {
   GitBranch,
   LifeBuoy,
   House,
-  FileCode2,
+  Layers3,
   Smartphone,
   ScanLine,
   Server,
@@ -34,13 +34,12 @@ export const isKnownRoute = (target: string): target is Route => routes.some((it
  *
  */
 export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: string; tools?: readonly string[] }> = [
-  // 首页：整个程序的落脚页，放 Codex 的运行状态与快捷入口。
+  // 旧首页仍可从命令面板或深链打开。
   { id: "home", get label() { return t("首页"); }, icon: House },
   { id: "weixin", get label() { return t("微信连接"); }, icon: ScanLine, tool: "codex" },
   // 启动急救：增强总开关、本地拓展总开关、下次启动跳过拓展都在这一页。
   { id: "enhance", get label() { return t("启动急救"); }, icon: LifeBuoy, tool: "codex" },
-  // Codex 的「万物皆拓展」：codex-max 拓展，在 Codex 的页签里。
-  { id: "userScripts", get label() { return t("万物皆拓展"); }, icon: FileCode2, tool: "codex" },
+  { id: "userScripts", get label() { return t("功能增强"); }, icon: Layers3, tool: "codex" },
   // Codex 官方插件目录（和 codex-max 自己的「万物皆拓展」是两回事）。
   { id: "pluginMarket", get label() { return t("Codex 插件"); }, icon: Store, tool: "codex" },
   // 缓存清理覆盖多个 AI 应用，属于应用级页面，在各工具下均可访问。
@@ -59,14 +58,12 @@ export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: 
   { id: "extension", get label() { return t("拓展页面"); }, icon: AppWindow },
 ];
 
-/**
- * Agent 的页面分组：侧栏只列 Agent，点开后它的全部页面都在内容区顶部的页签里，分组之间用细线隔开。
- * 每个页面仍按 `routes` 里的 `tool` 归属过滤；只有一个页面的 Agent 不显示页签。
- */
+export const defaultRoute = "userScripts";
+export const studioNavigationRoutes = [defaultRoute, "weixin", "remoteControl", "enhance"] as const;
+
+/** 命令面板与旧入口可访问的 Codex 页面，包括官方插件目录。 */
 export const navigationSections: Array<{ id: string; routes: Route[] }> = [
-  // Codex 的启动 / 重启并挂载在侧栏 Codex 行的播放键上；供应商由外部工具管理，codex-max 不再配置。
-  { id: "enhance", routes: ["userScripts", "pluginMarket", "weixin", "remoteControl", "enhance"] },
-  // Codex 设置（含安装维护）在齿轮的设置模式里，不再占 Agent 的页签。
+  { id: "enhance", routes: [...studioNavigationRoutes, "pluginMarket"] },
 ];
 export const routeTool = (routeId: Route) => routes.find((candidate) => candidate.id === routeId)?.tool;
 /** 某个 Agent 能看到的全部页面，按页签顺序。 */
@@ -80,7 +77,7 @@ export const lastAgentRoute = new Map<string, Route>();
 export const globalNavigationRoutes: Route[] = ["home", "extension", "agentCollaboration", "agentCache", "servers", "settings"];
 /** 每个 Agent 在侧栏里的落脚页：点 Agent 名字先到这里。 */
 export const agentHomeRoute: Record<string, Route> = {
-  codex: "userScripts",
+  codex: defaultRoute,
 };
 /** 管理器里只剩 Codex：设置里还存着旧版的 Claude Code / Claude Desktop / Grok 时回到 Codex。 */
 export const visibleActiveTool = (_toolId: string | null | undefined) => "codex";

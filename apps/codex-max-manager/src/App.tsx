@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { Languages, Moon, Rocket, Sun, AppWindow } from "lucide-react";
+import { Languages, Moon, Rocket, Sun, AppWindow, Square } from "lucide-react";
 import { keepUserScriptRuntime, managerExtensionPages, managerPageOverrideConflicts, managerPageOverrides, type ManagerExtensionPage } from "./extension-manager-pages";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,6 @@ import { pageVisibleForTool } from "./page-groups";
 import { keepIfSame, usePolling } from "./use-polling";
 import { useStableCallbacks } from "./use-stable-callbacks";
 import { isRouteAlias, resolveRouteAlias } from "./route-aliases";
-import { CodexLaunchButton, type CodexLaunchState } from "./CodexLaunchButton";
 import "./ToolPages.css";
 import { UPDATE_CHECK_INTERVAL_MS, UpdateNotifications, updatePreferencesFrom } from "./update-notification";
 import type { LocalSessionFilter } from "./management-model";
@@ -65,6 +64,7 @@ import {
   agentEntryRoute,
   agentHomeRoute,
   agentRoutes,
+  defaultRoute,
   globalNavigationRoutes,
   isKnownRoute,
   lastAgentRoute,
@@ -73,7 +73,6 @@ import {
   routeSubtitle,
   type RouteTarget,
   routeTitle,
-  routeTool,
   settingsModeRoutes,
   type ToolId,
   visibleActiveTool,
@@ -163,7 +162,7 @@ export function App() {
   const [settingsSections, setSettingsSections] = useState<string[]>(() => settingsSectionsFor(initialSettingsFocus() ?? "app-settings-general"));
   const setRoute = setRouteState;
   /** 进设置模式前停的页面：侧栏「返回」回到这里。 */
-  const lastMainRoute = useRef<Route>("home");
+  const lastMainRoute = useRef<Route>(defaultRoute);
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [overview, setOverview] = useState<OverviewResult | null>(null);
   const [settings, setSettingsWithRuntime] = useState<SettingsResult | null>(null);
@@ -586,10 +585,10 @@ export function App() {
     }
   };
 
-  // 首页和设置页都显示接管状态：开着时轮询，接管、跳过、出错都能马上看到（原先只在进页面时读一次）。
+  // 主侧栏和 Codex 设置都显示接管状态：开着时轮询，接管、跳过、出错都能马上看到。
   // 首页的「codex-max 没开机自启」提示要用到 watcher，进首页时顺带读一次。
   const autoTakeoverOn = Boolean(settings?.settings.codexAppAutoTakeover);
-  const autoTakeoverVisible = route === "home" || route === "agentSettings";
+  const autoTakeoverVisible = !settingsModeRoutes.has(route) || route === "agentSettings";
   const autoTakeoverPolling = autoTakeoverVisible && autoTakeoverOn;
   // 关掉开关或离开页面后，还在路上的那一轮结果不再写回（关开关时状态已清空）。
   const autoTakeoverPollingRef = useRef(autoTakeoverPolling);
@@ -1255,6 +1254,9 @@ export function App() {
         void checkUpdate(true);
       }
       await localLoads;
+      if (!handledNavigation && !startup?.showUpdate && routeRef.current === "userScripts") {
+        void refreshUserScriptInventory();
+      }
       // 登录启动时窗口是隐藏的：启动流程走完后按轻量模式释放（#2677）。
       releaseMainWindowWhenHidden();
     })();
@@ -1611,7 +1613,9 @@ export function App() {
     <div className="empty">{t("这个拓展页面已经停用或不存在。")}</div>
   ) : null;
   const restorableOverride = route !== "extension" && builtinPagesShown.has(route) ? pageOverrides[route] ?? null : null;
-  const codexAppRunning = overview?.runtime_health?.codex_app?.status === "running";
+  const codexAppStatus = overview?.runtime_health?.codex_app?.status;
+  const codexRunningState = codexAppStatus === "running" ? true : codexAppStatus === "stopped" ? false : null;
+  const codexAppRunning = codexRunningState === true;
   // Codex 可能在它自己的窗口里被退出，既不经过 codex-max 也不触发窗口聚焦（#2778）。
   // 窗口可见时每 5 秒只查一次进程是否还在，和当前显示不一致再完整刷新概览。
   useEffect(() => {
@@ -1620,7 +1624,7 @@ export function App() {
       if (document.visibilityState !== "visible") return;
       void invoke<boolean | null>("codex_app_running")
         .then((running) => {
-          if (!disposed && typeof running === "boolean" && running !== codexAppRunning) void refreshOverview(true);
+          if (!disposed && typeof running === "boolean" && running !== codexRunningState) void refreshOverview(true);
         })
         .catch(() => undefined);
     }, codexRunningPollMs);
@@ -1628,32 +1632,20 @@ export function App() {
       disposed = true;
       window.clearInterval(timer);
     };
-  }, [codexAppRunning]);
-  // 「启动 / 重启 Codex」：Codex 页面的顶栏按钮和侧栏播放键共用一份状态，都走 actions.launch / actions.restart。
+  }, [codexRunningState]);
   const codexToolEntry = toolEntries.find((entry) => entry.id === "codex");
-  const codexLaunch: CodexLaunchState = {
-    running: codexAppRunning,
+  const codexRun = {
+    running: codexRunningState,
+    unattached: Boolean(overview?.runtime_health?.codex_unattached),
     busy: launchPending,
     unavailableReason: overview?.codex_app?.status === "missing"
       ? t("没有找到 Codex 应用，请先安装 Codex")
       : codexToolEntry && !codexToolEntry.switchable
         ? t("Codex 暂未接入，无法从这里启动")
         : null,
-    onLaunch: () => void actions.launch(),
+    onStart: () => void actions.launch(),
     onRestart: () => void actions.restart(),
   };
-  // 侧栏 Codex 行和「Agent 接入」里的 Codex 行共用这一份运行时对象：两边都是启动 / 停止同一个进程。
-  const codexRun = {
-    running: codexAppRunning,
-    unattached: Boolean(overview?.runtime_health?.codex_unattached),
-    busy: launchPending,
-    unavailableReason: codexLaunch.unavailableReason,
-    onStart: codexLaunch.onLaunch,
-    onStop: () => void actions.stopCodex(),
-    onRestart: () => void actions.restart(),
-  };
-  // Codex 专属页面提供启动入口。
-  const onCodexPage = routeTool(route) === "codex";
   // 「Codex 插件」页「本机配置」：config.toml 里的 [plugins.*] 条目（原来在 MCP 页的「管理插件配置」里）。
   const pluginConfigEntries = useMemo(
     () => (liveContextEntries ? contextEntriesByKind(liveContextEntries, "plugin") : []),
@@ -1679,7 +1671,10 @@ export function App() {
   const pushCommand = (command: PaletteCommand | null) => { if (command) paletteCommands.push(command); };
   pushCommand(routeCommand("home", t("全局管理"), () => void navigate("home"), "home"));
   for (const tool of toolEntries.filter((entry) => entry.switchable)) {
-    agentRoutes(tool.id).forEach((routeId) => pushCommand(routeCommand(routeId, tool.name, () => void switchTool(tool.id, routeId), tool.id)));
+    for (const routeId of agentRoutes(tool.id)) {
+      const keywords = routeId === "userScripts" ? `${tool.id} ${t("万物皆拓展")}` : tool.id;
+      pushCommand(routeCommand(routeId, tool.name, () => void switchTool(tool.id, routeId), keywords));
+    }
   }
   // 设置的各个分类（含缓存清理、Computer Use 等设置模式里的页面）都能搜到：「更新」「日志」「配置体检」……
   // 网关设置已在「网关」一组里，不重复列。
@@ -1719,8 +1714,11 @@ export function App() {
     { id: "action:theme", group: t("操作"), label: theme === "dark" ? t("切换到浅色") : t("切换到深色"), keywords: "theme", icon: theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />, run: actions.toggleTheme },
     { id: "action:language", group: t("操作"), label: getLanguage() === "en" ? t("切换到中文") : t("切换到英文"), keywords: "language", icon: <Languages className="h-4 w-4" />, run: () => void toggleLanguage() },
   );
+  if (codexAppRunning && !launchPending) {
+    paletteCommands.push({ id: "action:stop-codex", group: t("操作"), label: t("停止 Codex"), keywords: "codex stop", icon: <Square className="h-4 w-4" />, run: () => void actions.stopCodex() });
+  }
 
-  // 标题：Agent 自己的页面用 Agent 名字（页面在下面的胶囊里），设置模式用分类名，其余用页面名。
+  // 设置模式用分类名，其余用页面名。
   const settingsEntries = settingsNavEntries(true);
   const settingsEntryKey = settingsModeRoutes.has(route) ? activeSettingsEntry(settingsEntries, route, settingsSections) : null;
   const pageTitle = route === "extension"
@@ -1733,11 +1731,9 @@ export function App() {
     <div className={`shell ${theme}`}>
       <AppSidebar
         tools={toolEntries}
-        activeTool={activeTool}
         route={route}
         theme={theme}
         version={overview?.current_version ?? update?.currentVersion ?? ""}
-        onOpenAgent={(toolId, destination) => void switchTool(toolId, destination ?? agentEntryRoute(toolId))}
         onNavigate={(next) => void navigate(next)}
         extensionPages={extensionPages}
         activeExtensionKey={route === "extension" ? extensionPageKey : null}
@@ -1756,6 +1752,9 @@ export function App() {
         }}
         onExitSettings={() => void navigate(lastMainRoute.current)}
         codexRun={codexRun}
+        autoTakeover={autoTakeover}
+        autoTakeoverOn={settings ? autoTakeoverOn : null}
+        onToggleAutoTakeover={actions.setAutoTakeover}
       />
       <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} open={paletteOpen} />
       <main className="workspace">
@@ -1776,12 +1775,8 @@ export function App() {
             <div className="topbar-actions">
               {/* data-topbar-actions：页面级操作的挂载点（TopbarActions / PageHeader）。 */}
               <div className="topbar-page-actions" data-topbar-actions />
-              {/* 「启动 / 重启 Codex」：只在 Codex 的页面里放在标题右侧（#2744 / #2745）；
-                  其它页面靠侧栏 Codex 行常驻的播放键启动，停止也在那里。 */}
-              {onCodexPage ? <CodexLaunchButton className="topbar-codex-launch" size="sm" state={codexLaunch} /> : null}
             </div>
           </header>
-          {/* Agent 的页面在侧栏里它那一行下面。 */}
           {/* 「用量」「本地服务」的页签条和上面的胶囊一样放在页面内容之外：其中一页被拓展顶替时页签条照常显示，
               同组的其它页还能直接切过去；「此页由拓展提供 / 查看内置页面」的横幅跟着页面，在页签条下面。 */}
           {restorableOverride ? (
@@ -1968,9 +1963,9 @@ function initialPreviewRoute(): string | null {
   return new URLSearchParams(window.location.search).get("previewRoute");
 }
 
-/** 启动落在首页；`?previewRoute=` 指定页面（旧 id 换成现在的页面），要看更新时落在设置页。 */
+/** 默认打开功能增强；预览路由与更新深链仍可指定页面。 */
 function loadInitialRoute(): Route {
-  if (typeof window === "undefined") return "home";
+  if (typeof window === "undefined") return defaultRoute;
   const params = new URLSearchParams(window.location.search);
   const previewRoute = initialPreviewRoute();
   const previewTarget = previewRoute ? resolveRouteAlias<string>(previewRoute) : null;
@@ -1980,7 +1975,7 @@ function loadInitialRoute(): Route {
   if (params.get("showUpdate") === "1" || window.location.hash === "#about") {
     return "settings";
   }
-  return "home";
+  return defaultRoute;
 }
 
 /** 「关于」已经并进「设置」：启动时要看更新，就滚到版本与更新。 */

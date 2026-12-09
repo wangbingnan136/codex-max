@@ -1,7 +1,7 @@
 // 拓展页（本地拓展、内置拓展）与启动急救页。
 import { invoke } from "@tauri-apps/api/core";
-import { Blocks, Check, PowerOff, RefreshCw, Settings, Sparkles, Trash2, AppWindow } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Blocks, Check, PowerOff, RefreshCw, Settings, Sparkles, Trash2, AppWindow, Cpu, Palette, MessageSquare, Activity, ArrowUp } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { ExtensionConfigForm } from "./extension-config-form";
 import { ExtensionManagerPanel } from "./ExtensionManagerPanel";
 import { TopbarActions } from "./TopbarActions";
@@ -11,7 +11,7 @@ import {
   enhancementItem,
 } from "./enhancement-catalog";
 import { getLanguage, t, tf } from "@/i18n";
-import { CxBadge, CxBanner, CxCard, CxEmpty, CxRow, CxSection, CxStatusIcon, CxToolbar } from "./cx-layout";
+import { CxBadge, CxBanner, CxCard, CxEmpty, CxSection, CxToolbar } from "./cx-layout";
 import { Puzzle } from "lucide-react";
 import * as AgentCx from "./cx-layout"; // cx-pages:agents：Agent 页面在函数内解构，避免和别的分组的具名导入重名
 import type { Actions, BackendSettings, BuiltinExtension, SettingsResult, UserScriptInventory } from "./app-types";
@@ -120,16 +120,24 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
   };
   const inventory = settings?.user_scripts;
   const scripts = inventory?.scripts ?? [];
-  // 一个搜索框过滤本地拓展；列表按「已启用」「未启用」分节。
+  // 搜索与详情共用同一份清单。
   const [search, setSearch] = useState("");
   const query = search.trim().toLocaleLowerCase();
   const localEnabled = inventory?.enabled !== false;
   const skipNextStart = Boolean(inventory?.skip_next_start);
   const localScripts = (query
-    ? scripts.filter((script) => [script.name, script.key, script.package?.id, script.package?.description].filter(Boolean).join(" ").toLocaleLowerCase().includes(query))
+    ? scripts.filter((script) => [script.name, script.key, script.package?.id, script.package?.description,
+      localizedPackageText(script.package?.locales, "title", ""), localizedPackageText(script.package?.locales, "description", "")].filter(Boolean).join(" ").toLocaleLowerCase().includes(query))
     : scripts);
-  const enabledScripts = localScripts.filter((script) => script.enabled);
-  const idleScripts = localScripts.filter((script) => !script.enabled);
+  const [selection, setSelection] = useState<string | null>(null);
+  const selected = localScripts.find((item) => item.key === selection)
+    ?? localScripts.find((item) => item.package?.id === "memory-guard") ?? localScripts[0];
+  const inspector = useRef<HTMLElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const select = (key: string) => {
+    setSelection(key);
+    if (window.matchMedia("(max-width: 900px)").matches) inspector.current?.focus();
+  };
   // 抢先顶替的拓展按本地列表里显示的名字说，找不到（不该发生）时退回它的页面标题。
   const overrideConflictsFor = (key: string) => (managerPageConflicts[key] ?? []).map((conflict) => {
     const winner = (inventory?.scripts ?? []).find((item) => item.key === conflict.by.key);
@@ -161,43 +169,55 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
           <MenuItem onClick={onOpenRescue}>{t("打开启动急救")}</MenuItem>
         </Menu>
       </TopbarActions>
-      <ExtensionsHero onOpenPluginMarket={onOpenPluginMarket} />
-      <CxToolbar onQuery={setSearch} placeholder={t("搜索拓展：名称、作者、描述或标签")} query={search}>
-        <ExtensionCreatorCard />
-      </CxToolbar>
-      {/* 顶部最多一条状态提示：整体关闭优先，其次是「下次启动跳过」。 */}
-      {inventory && !localEnabled ? (
-        <CxBanner
-          detail={t("拓展开着，但「启用本地拓展」整体开关关着，暂不注入")}
-          icon={<PowerOff />}
-          title={t("本地拓展已整体关闭")}
-          tone="warn"
-        >
-          <button className="cx-secondary" onClick={() => void actions.setUserScriptsEnabled(true)} type="button">{t("启用")}</button>
-        </CxBanner>
-      ) : skipNextStart ? (
-        <CxBanner detail={t("拓展导致黑屏或卡死时，下一次启动先跳过拓展；各拓展的启停设置不会改变")} icon={<PowerOff />} title={t("下次启动会跳过拓展")} tone="warn">
-          <button className="cx-secondary" onClick={() => void actions.setUserScriptsSkipNextStart(false)} type="button">{t("取消跳过")}</button>
-        </CxBanner>
-      ) : null}
-      {enabledScripts.length ? (
-        <CxSection count={enabledScripts.length} title={t("已启用")}>
-          <CxCard>{enabledScripts.map(scriptRow)}</CxCard>
-        </CxSection>
-      ) : null}
-      {idleScripts.length ? (
-        <CxSection count={idleScripts.length} title={t("未启用")}>
-          <CxCard>{idleScripts.map(scriptRow)}</CxCard>
-        </CxSection>
-      ) : null}
-      {!localScripts.length ? (
-        <CxCard>
-          <CxEmpty title={query ? t("没有匹配的拓展。") : t("还没有本地拓展。")}>
-            {query ? <button className="cx-secondary" onClick={() => setSearch("")} type="button">{t("清除搜索")}</button> : null}
-          </CxEmpty>
-        </CxCard>
-      ) : null}
-      {inventory?.builtins?.length ? <BuiltinExtensionsSummary builtins={inventory.builtins} /> : null}
+      <div className="studio-columns">
+        <div className="studio-list" ref={list} tabIndex={-1}>
+          <p className="studio-hint">{t("选择功能，查看说明与参数。")}</p>
+          <CxToolbar onQuery={setSearch} placeholder={t("搜索拓展")} query={search} />
+          {/* 顶部最多一条状态提示：整体关闭优先，其次是「下次启动跳过」。 */}
+          {inventory && !localEnabled ? (
+            <CxBanner
+              detail={t("拓展开着，但「启用本地拓展」整体开关关着，暂不注入")}
+              icon={<PowerOff />}
+              title={t("本地拓展已整体关闭")}
+              tone="warn"
+            >
+              <button className="cx-secondary" onClick={() => void actions.setUserScriptsEnabled(true)} type="button">{t("启用")}</button>
+            </CxBanner>
+          ) : skipNextStart ? (
+            <CxBanner detail={t("拓展导致黑屏或卡死时，下一次启动先跳过拓展；各拓展的启停设置不会改变")} icon={<PowerOff />} title={t("下次启动会跳过拓展")} tone="warn">
+              <button className="cx-secondary" onClick={() => void actions.setUserScriptsSkipNextStart(false)} type="button">{t("取消跳过")}</button>
+            </CxBanner>
+          ) : null}
+          {localScripts.map((script) => {
+            const active = script.key === selected?.key;
+            const title = localizedPackageText(script.package?.locales, "title", script.name);
+            const desc = localizedPackageText(script.package?.locales, "description", script.package?.description ?? "");
+            return <div className="studio-feature" key={script.key} data-selected={active}>
+              <button type="button" aria-pressed={active} aria-controls="studio-inspector" onClick={() => select(script.key)}>
+                <FeatureGlyph id={script.package?.id} />
+                <span className="studio-feature-copy"><strong>{title}</strong><small>{featureSummary(script.package?.id) || desc || script.key}</small></span>
+              </button>
+              <label className="relay-bare-switch">
+                <input type="checkbox" aria-label={tf("启用 {0}", [title])} checked={script.enabled} onChange={() => void actions.setUserScriptEnabled(script.key, !script.enabled)} />
+                <ToggleVisual />
+              </label>
+            </div>;
+          })}
+          {!inventory ? <p role="status" className="studio-hint">{t("正在读取拓展…")}</p> : !localScripts.length ? (
+            <CxCard>
+              <CxEmpty title={query ? t("没有匹配的拓展。") : t("还没有本地拓展。")}>
+                {query ? <button className="cx-secondary" onClick={() => setSearch("")} type="button">{t("清除搜索")}</button> : null}
+              </CxEmpty>
+            </CxCard>
+          ) : null}
+          {inventory?.builtins?.length ? <BuiltinExtensionsSummary builtins={inventory.builtins} /> : null}
+          <div className="studio-links"><ExtensionCreatorCard />{onOpenPluginMarket && <button type="button" className="cx-link" onClick={onOpenPluginMarket}>{t("Codex 插件")}</button>}</div>
+        </div>
+        {selected && <aside id="studio-inspector" className="studio-inspector" ref={inspector} tabIndex={-1} aria-label={t("功能详情")}>
+          {scriptRow(selected)}
+          <button type="button" className="cx-link studio-back" onClick={() => list.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus()}><ArrowUp size={14}/>{t("返回功能列表")}</button>
+        </aside>}
+      </div>
     </div>
   );
 }
@@ -270,28 +290,31 @@ type ExtensionCreatorStatus = {
   extensionsDirectory?: string;
 };
 
-/// 「对话造拓展」：把拓展创作 MCP 接入 Codex 后，用户在 Codex 对话里描述需求，agent 直接写出拓展并热重载。
-/// 拓展页顶部的理念：codex-max 的增强能力都以拓展的形式开放，下面列出拓展能改到的地方（放在悬停里）。
-const extensionCapabilities = [
-  "界面与页面", "斜杠命令", "消息与面板", "模型工具", "Codex 钩子", "网关中间件", "常驻后台", "会话历史", "拓展间服务", "多语言",
-] as const;
+function FeatureGlyph({ id }: { id?: string }) {
+  const Icon = id === "memory-guard" ? Cpu : id === "color-themes" ? Palette : id === "reply-suggestions" ? MessageSquare : id === "usage-statusline" ? Activity : Puzzle;
+  return <span className="studio-glyph"><Icon aria-hidden="true" size={18} /></span>;
+}
 
-function ExtensionsHero({ onOpenPluginMarket }: { onOpenPluginMarket?: () => void }) {
-  // 页面标题就是「万物皆拓展」：这里只留一句理念（能改到的地方放在悬停里）。
-  return (
-    <section className="ext-hero" aria-label={t("万物皆拓展")}>
-      <p className="ext-hero-lead" title={`${t("codex-max 构建于万物皆拓展的架构之上：界面、命令、模型能用的工具、agent 循环的钩子、发往模型的请求与回复，都能由拓展接管。在 Codex 对话里说一句，就能造一个属于自己的拓展。")}\n${extensionCapabilities.map((label) => t(label)).join(" · ")}`}>
-        {t("界面、命令、工具、钩子、模型请求都能由拓展接管；在 Codex 对话里说一句就能造一个。")}
-        {/* 和 Codex 官方插件分开：一句话里带个链接，不再单独占一行。 */}
-        {onOpenPluginMarket ? (
-          <>
-            {" "}
-            <button className="cx-link" onClick={onOpenPluginMarket} title={t("这里是 codex-max 拓展；Codex 官方目录里的插件在「Codex 插件」页。")} type="button">{t("官方插件在「Codex 插件」")}</button>
-          </>
-        ) : null}
-      </p>
-    </section>
-  );
+function featureSummary(id?: string) {
+  switch (id) {
+    case "color-themes": return t("切换配色与壁纸");
+    case "memory-guard": return t("监测内存与 CPU 占用");
+    case "reply-suggestions": return t("在输入框上方显示后续建议");
+    case "usage-statusline": return t("查看生成速度与缓存命中率");
+    default: return "";
+  }
+}
+
+function FeaturePreview({ id }: { id?: string }) {
+  let sample;
+  switch (id) {
+    case "color-themes": sample = <div className="studio-swatches">{["#529cbd","#bb9351","#587bab","#628c72"].map(color => <i key={color} style={{background:color}} />)}</div>; break;
+    case "memory-guard": sample = <code>RAM 642 MB <b>CPU 4%</b></code>; break;
+    case "usage-statusline": sample = <code>68 tok/s <b>{t("缓存")} 92%</b></code>; break;
+    case "reply-suggestions": sample = <div className="studio-chips"><span>{t("先跑一下测试")}</span><span>{t("解释这段改动")}</span></div>; break;
+    default: return null;
+  }
+  return <figure className="studio-preview"><figcaption>{t("在 Codex 里的样式示例")}</figcaption>{sample}</figure>;
 }
 
 /// 工具条右侧的主按钮「对话造拓展」：一键把拓展创作 MCP 接入 Codex；接入后按钮变成「已接入」，再点一次取消接入。
@@ -357,19 +380,11 @@ function BuiltinExtensionsSummary({ builtins }: { builtins: BuiltinExtension[] }
   const enabled = builtins.filter((builtin) => builtin.enabled && !builtin.replacedBy).length;
   const replaced = builtins.filter((builtin) => builtin.replacedBy);
   return (
-    <CxSection title={t("内置")}>
-      <CxCard>
-        <CxRow
-          badges={<CxBadge tone={enabled ? "ok" : "neutral"}>{tf("已启用 {0} / 共 {1} 项", [String(enabled), String(builtins.length)])}</CxBadge>}
-          detail={replaced.length
-            ? tf("已被顶替：{0}", [replaced.map((builtin) => `${t(builtin.name)} → ${String(builtin.replacedBy).replace(/^user:/, "")}`).join("、")])
-            : t("codex-max 自带的功能，开关与参数在 Codex 里的「codex-max」设置页管理")}
-          icon={<Blocks />}
-          title={t("内置拓展")}
-          tooltip={tf("codex-max 自带的功能都是内置拓展：已启用 {0} / 共 {1} 项。可以被声明 replaces 的拓展顶替。", [String(enabled), String(builtins.length)])}
-        />
-      </CxCard>
-    </CxSection>
+    <div className="studio-builtins">
+      <span><Blocks aria-hidden="true" size={14} />{t("内置拓展")} <strong>{enabled} / {builtins.length}</strong></span>
+      <small>{t("在 Codex 内管理")}</small>
+      {replaced.length > 0 && <small>{tf("已被顶替：{0}", [replaced.map((builtin) => `${t(builtin.name)} → ${String(builtin.replacedBy).replace(/^user:/, "")}`).join("、")])}</small>}
+    </div>
   );
 }
 
@@ -380,9 +395,7 @@ function managerRouteLabel(id: string): string {
   return routeTitle(id);
 }
 
-/// 本地脚本一行：名称 / 来源 / 开关 + 状态 / 操作。
-/// 以前「启用 / 关闭」和 loaded / disabled 各占一列、还另有启用按钮，三处说同一件事（#2781）；
-/// 现在开关直接放进状态列，状态只补充开关之外的信息（是否真正加载、失败原因）。
+/// 当前选中拓展的状态、参数和管理操作。
 function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = false, overrideConflicts = [] }: {
   script: NonNullable<UserScriptInventory["scripts"]>[number]; globalEnabled: boolean; actions: Actions;
   /** 这个拓展的管理器页面当前可用（启用中、清单无误、总开关开着；和侧栏入口同一个判断）。 */
@@ -404,7 +417,7 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
   // 拓展自己的设置页（settings.page）优先，没有时用按清单 config 生成的通用表单。
   const settingsPage = !!script.package?.settingsPage;
   const hasSettings = settingsPage || configSchema.length > 0;
-  const [configOpen, setConfigOpen] = useState(false);
+  const [configOpen, setConfigOpen] = useState(true);
   // 拓展自己的管理器面板（manager.page）：和侧栏入口、顶替同一个条件才能打开（启用中、清单无误）。
   // 拓展在 Codex 页面里运行出错（script.error）不影响它的面板，两处不会一个有一个没有。
   const managerPage = enabled && managerPageAvailable ? script.package?.managerPage ?? null : null;
@@ -455,26 +468,16 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
   const warnTags = capabilityTags.filter((tag) => tag.tone === "warn");
   const detailText = displayDescription || plainTags.map((tag) => tag.text).join(" · ");
   const detailHover = [displayDescription, ...plainTags.map((tag) => tag.text)].filter(Boolean).join("\n");
-  // 状态点：已加载 = 绿，加载失败 = 红，整体关闭 / 未加载 = 橙，关着 = 灰。
-  const stateTone = state === "loaded" ? "ok" : state === "failed" ? "danger" : state === "off" ? "off" : "warn";
-  // 开关本身已经说明「开 / 关」，状态文字只在开关之外还有话说时显示（未加载、失败、整体关闭）。
-  const quietState = state === "loaded" || state === "off";
   return (
     <>
-    <CxRow
-      badges={
-        <>
-          <CxBadge>{source}</CxBadge>
-          {warnTags.map((tag) => <CxBadge key={tag.text} title={tag.title ?? tag.text} tone="warn">{tag.badge ?? tag.text}</CxBadge>)}
-        </>
-      }
-      className="ext-local-row"
-      detail={detailText ? <span title={detailHover}>{detailText}</span> : undefined}
-      icon={<CxStatusIcon tone={stateTone}><Puzzle /></CxStatusIcon>}
-      muted={!enabled}
-      title={displayName}
-    >
-      <span className="user-script-state-label" data-state={state} hidden={quietState || undefined} title={stateHint}>{label}</span>
+      <header className="studio-detail-head"><FeatureGlyph id={pkg?.id} /><div>
+        <h2>{displayName}</h2><small title={stateHint}>{pkg?.version ? `v${pkg.version}` : source} · {label}</small>
+      </div></header>
+      <p className="studio-description"><span title={detailHover}>{detailText || script.key}</span></p>
+      {warnTags.map((tag) => <CxBadge key={tag.text} title={tag.title ?? tag.text} tone="warn">{tag.badge ?? tag.text}</CxBadge>)}
+      {script.error && <p className="studio-error" role="status">{script.error}</p>}
+      <FeaturePreview id={pkg?.id} />
+      <div className="studio-detail-tools"><strong>{t("参数设置")}</strong>
       {hasSettings ? (
         <button
           type="button"
@@ -488,15 +491,6 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
           <Settings size={16} />
         </button>
       ) : null}
-      <label className="relay-bare-switch" title={enabled ? t("关闭该拓展") : t("启用该拓展")}>
-        <input
-          aria-label={tf("启用 {0}", [script.name])}
-          checked={enabled}
-          onChange={() => void actions.setUserScriptEnabled(script.key, !enabled)}
-          type="checkbox"
-        />
-        <ToggleVisual />
-      </label>
       {canDelete || managerPage ? (
         <Menu label={tf("{0} 的更多操作", [displayName])}>
           {managerPage ? (
@@ -511,9 +505,10 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
           ) : null}
         </Menu>
       ) : <span className="user-script-menu-spacer" aria-hidden="true" />}
-    </CxRow>
+    </div>
+    {!hasSettings && <p className="studio-description">{pkg?.id === "color-themes" ? t("在 Codex 的 codex-max 设置页选择配色与壁纸。") : t("该功能没有额外参数。")}</p>}
     {panelOpen && managerPage ? (
-      <div className="cx-row-expand"><ExtensionManagerPanel
+      <ExtensionManagerPanel
         scriptKey={script.key}
         config={script.package?.config ?? {}}
         onSaveConfig={(values) => actions.setExtensionConfig(script.key, values, { merge: true })}
@@ -521,27 +516,30 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
         // 行内展开和整页打开是同一个面板：清单声明的只读数据、跳转都要能用（只声明 page 的拓展只有这一个入口）。
         dataSources={managerPage.data ?? []}
         onNavigate={actions.navigateFromExtension}
-      /></div>
+      />
     ) : null}
     {configOpen && settingsPage ? (
-      <div className="cx-row-expand"><ExtensionManagerPanel
+      <ExtensionManagerPanel
         kind="settings"
         scriptKey={script.key}
         config={script.package?.config ?? {}}
         onSaveConfig={(values) => actions.setExtensionConfig(script.key, values, { silent: true, merge: true })}
         onToast={(message) => actions.showExtensionNotice(displayName, message)}
-      /></div>
+      />
     ) : null}
     {configOpen && !settingsPage && configSchema.length ? (
-      <div className="cx-row-expand"><ExtensionConfigForm
+      <ExtensionConfigForm
         fields={configSchema}
         values={script.package?.config ?? {}}
         onCancel={() => setConfigOpen(false)}
         onSave={async (values) => {
           if (await actions.setExtensionConfig(script.key, values)) setConfigOpen(false);
         }}
-      /></div>
+      />
     ) : null}
+    <button type="button" className="studio-feature-action" data-enabled={enabled} onClick={() => void actions.setUserScriptEnabled(script.key, !enabled)}>
+      {enabled ? t("停用此功能") : t("启用此功能")}
+    </button>
     </>
   );
 }

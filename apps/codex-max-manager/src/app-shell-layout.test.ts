@@ -1,9 +1,11 @@
-/** 外壳布局：一条侧栏（网关 / Agent / 工具），⌘K 面板，右下角提示卡。直接扫源码，防止结构被无意改回。 */
+/** 外壳布局：状态卡、四项主导航、命令面板和页面操作。 */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import vm from "node:vm";
 import ts from "typescript";
 import { appDeclarationSource, readAppSource } from "./app-source.test-helper.ts";
+import { resolveRouteAlias } from "./route-aliases.ts";
 
 // 源码契约与 checkout 行尾无关，统一后仍保留全部结构与空白断言。
 function readSource(path: string) {
@@ -29,7 +31,7 @@ test("只保留一条侧栏，旧的图标栏和 Agent 子侧栏都已移除", (
   assert.doesNotMatch(styles, /\.app-rail\b|\.tool-chip\b|\.rail-brand\b/);
 });
 
-test("侧栏没有本地服务入口；Agent 点名字回到上次看的页面，没有就到各自的落脚页", () => {
+test("侧栏没有本地服务入口，旧入口仍可回到上次打开的 Codex 页面", () => {
   const sidebar = functionSource("AppSidebar");
   assert.doesNotMatch(sidebar, /className=\{`cx-side-card[^`]*`\} data-tour="hub"/);
   // 主侧栏没有本地服务（原聚合网关）一组。
@@ -37,49 +39,29 @@ test("侧栏没有本地服务入口；Agent 点名字回到上次看的页面�
   // 供应商与本地服务已移除：侧栏没有「本地服务」入口，也不读网关数据。
   assert.doesNotMatch(sidebar, /localService|useGatewayPayload|gatewayInUse/);
   assert.doesNotMatch(sidebar, /aria-label=\{t\("接入 Agent"\)\}/);
-  assert.match(text, /const agentHomeRoute: Record<string, Route> = \{\s*codex: "userScripts",?\s*\}/);
+  assert.match(text, /const agentHomeRoute: Record<string, Route> = \{\s*codex: defaultRoute,?\s*\}/);
   assert.match(text, /const agentEntryRoute = \(toolId: ToolId\) => agentTarget\(agentRoutes\(toolId\), lastAgentRoute\.get\(toolId\), agentHomeRoute\[toolId\] \?\? "userScripts"\)/);
-  assert.match(functionSource("App"), /onOpenAgent=\{\(toolId, destination\) => void switchTool\(toolId, destination \?\? agentEntryRoute\(toolId\)\)\}/);
+  assert.match(functionSource("App"), /onOpenAgent=\{\(agent, destination\) => void switchTool\(agent, destination \?\? agentEntryRoute\(agent\)\)\}/);
   assert.match(functionSource("App"), /if \(!globalNavigationRoutes\.includes\(route\)\) lastAgentRoute\.set\(activeTool, route\);/);
 });
 
-test("Agent 一行一个始终可见（与设计图一致）；点开 Agent 后它的全部页面都在内容区顶部的页签里", () => {
+test("状态卡在四项主导航上方，官方插件和拓展贡献的页面另行保留", () => {
   const sidebar = functionSource("AppSidebar");
-  // 在网关、全局管理、工具这些通用页面时 Agent 行不显示选中，侧栏同一时间只有一个选中项。
-  assert.match(sidebar, /const current = tool\.id === activeTool && !onGlobalPage;/);
-  assert.match(sidebar, /className=\{`cx-side-item \$\{current \? "active" : ""\} \$\{expanded && agentTabGroups/);
-  // 当前 Agent 的页面缩进列在侧栏里它那一行下面，不再是内容区顶部的胶囊。
-  assert.match(sidebar, /className="cx-side-subnav" role="group" aria-label=\{t\("Agent 页面"\)\}/);
-  // 每个 Agent 的页面列表都挂着，收起的高度为 0（切换时才有高度过渡），不可聚焦。
-  assert.match(sidebar, /\{\(\(\) => \{\n\s*const pages = agentTabGroups\(navigationSections, routeTool, tool\.id\)/);
-  assert.match(sidebar, /<div className="cx-side-subnav-wrap" data-open=\{expanded\} inert=\{!expanded\}>/);
-  // #2913：再点当前 Agent 收起 / 展开它的页面列表，不跳页；切到别的 Agent 时重新展开。
-  assert.match(sidebar, /const expanded = current && collapsedAgent !== tool\.id;/);
-  assert.match(sidebar, /if \(current\) \{\n\s*setCollapsedAgent\(\(value\) => \(value === tool\.id \? null : tool\.id\)\);\n\s*return;/);
-  assert.match(sidebar, /aria-expanded=\{current \? expanded : undefined\}/);
-  // 接入方式的状态点随本地服务一起移除。
-  assert.doesNotMatch(sidebar, /const access =|side-dot" data-tone=\{access/);
-  // Codex 行有播放 / 停止。
-  assert.match(sidebar, /\{tool\.id === "codex" && tool\.switchable \? \(\(\) => \{/);
-  assert.match(sidebar, /const label = unattached \? t\("重启并挂载"\) : codexRun\.running \? t\("停止 Codex"\) : t\("启动 Codex"\);/);
-  assert.match(sidebar, /aria-label=\{label\}/);
-  assert.match(sidebar, /onClick=\{unattached \? codexRun\.onRestart : codexRun\.running \? codexRun\.onStop : codexRun\.onStart\}/);
-  assert.doesNotMatch(sidebar, /claudeRun|claude-desktop/);
-  // 主动停止写 user_stopped，崩溃检测不把它当成意外停止。
-  assert.match(text, /const stoppedByUser = result\.latest_launch\?\.phase === "user_stopped";/);
-  const lib = readSource("../src-tauri/src/lib.rs");
-  assert.match(lib, /commands::stop_codex_plus,/);
-  // 侧栏里当前 Agent 下面缩进列出它的页面（连接与供应商 / 增强 / 皮肤 / 插件市场 / 微信 / 多开），按页面的 tool 归属过滤。
-  assert.match(sidebar, /const pages = agentTabGroups\(navigationSections, routeTool, tool\.id\)\.flatMap\(\(entry\) => entry\.routes\);\n\s*if \(pages\.length < 2\) return null;/);
-  // Agent 没有概览页；Codex 的页面只有一组，万物皆拓展排第一；Codex 设置（启动参数、维护）在设置模式里。
-  const sections = text.slice(text.indexOf("const navigationSections"), text.indexOf("const globalNavigationRoutes"));
-  assert.match(sections, /\{ id: "enhance", routes: \["userScripts", "pluginMarket", "weixin", "remoteControl", "enhance"\] \}/);
+  assert.match(sidebar, /className="studio-status-card"[\s\S]*?<nav[\s\S]*?className="cx-side-group studio-primary-nav">\{studioNavigationRoutes\.map\(renderRoute\)\}/);
+  assert.match(text, /const studioNavigationRoutes = \[defaultRoute, "weixin", "remoteControl", "enhance"\] as const;/);
+  assert.match(sidebar, /const selected = route === routeId;[\s\S]*?aria-current=\{selected \? "page" : undefined\}[\s\S]*?onClick=\{\(\) => onNavigate\(routeId\)\}/);
+  assert.doesNotMatch(sidebar, /\{renderRoute\("pluginMarket"\)\}/);
+  assert.match(readSource("./ExtensionsPage.tsx"), /onClick=\{onOpenPluginMarket\}/);
+  assert.match(text, /routes: \[\.\.\.studioNavigationRoutes, "pluginMarket"\]/);
+  assert.match(sidebar, /\["gateway", "management", "tools"\][^\n]*managerNavPages\(extensionPages, group\)/);
+  assert.match(sidebar, /\{extensionItems\.map\(renderExtensionPage\)\}/);
+  assert.match(sidebar, /onClick=\{\(\) => onOpenExtensionPage\?\.\(page\.key\)\}/);
+  assert.match(sidebar, /onClick=\{onOpenUpdate\}/);
+  assert.doesNotMatch(sidebar, /cx-side-agent|cx-side-subnav|collapsedAgent|renderRoute\("home"\)/);
   assert.doesNotMatch(text, /id: "overview"/);
-  assert.doesNotMatch(sections, /"agentSettings"|"relayEnvironment"/);
   assert.match(text, /const settingsModeRoutes = new Set<Route>\(\["settings", "agentSettings", "agentCache", "agentCollaboration", "servers"\]\);/);
   assert.doesNotMatch(text, /key: "codexConnection"|key: "legacyProxy"|key: "legacyRelay"/);
   assert.doesNotMatch(text, /id: "relay"|id: "multiLaunch"/);
-  // 内容区顶部不再画 Agent 页签。
   assert.doesNotMatch(functionSource("App"), /<AgentPageTabs\b/);
 });
 
@@ -89,46 +71,36 @@ test("⌘K 打开命令面板", () => {
   assert.match(entry, /<CommandPalette commands=\{paletteCommands\}/);
 });
 
-test("启动 Codex 一眼可见：Codex 页面顶栏最右侧一个主按钮，侧栏播放键常显，都复用 launch / restart（#2744 / #2745）", () => {
+test("状态卡接入真实状态与启动操作，顶栏保留页面操作，命令面板仍可停止 Codex", () => {
   const entry = functionSource("App");
-  const button = readSource("./CodexLaunchButton.tsx");
-  // 一份状态喂给顶栏、侧栏：运行中是「重启 Codex」，没找到 Codex 时置灰并说明原因。
-  assert.match(entry, /const codexLaunch: CodexLaunchState = \{\n\s*running: codexAppRunning,\n\s*busy: launchPending,/);
-  assert.match(entry, /overview\?\.codex_app\?\.status === "missing"\n\s*\? t\("没有找到 Codex 应用，请先安装 Codex"\)/);
-  assert.match(entry, /onLaunch: \(\) => void actions\.launch\(\),\n\s*onRestart: \(\) => void actions\.restart\(\),/);
-  // ⌘K 里的「启动 / 重启 Codex」保留。
-  assert.match(entry, /label: codexAppRunning \? t\("重启 Codex"\) : t\("启动 Codex"\)/);
-  // 按钮本身：文字随运行状态切换；置灰时提示挂在外层 span 上，悬停仍能看到原因。
-  assert.match(button, /const label = state\.busy \? t\("处理中…"\) : state\.running \? t\("重启 Codex"\) : t\("启动 Codex"\);/);
-  assert.match(button, /onClick=\{state\.running \? state\.onRestart : state\.onLaunch\}/);
-  assert.match(button, /disabled=\{state\.busy \|\| unavailable\}/);
-  assert.match(button, /<span className=\{`codex-launch \$\{className\}`\.trim\(\)\} data-running=\{state\.running\} data-unavailable=\{unavailable\} title=\{hint\}>/);
-  assert.match(button, /variant="default"/);
-  // 顶栏：只在 Codex 的页面里、排在页面操作挂载点之后。codex-max 不只服务 Codex，
-  // 网关、全局管理、工具类页面和 Claude Code / Grok 的页面都不放。
-  // 万物皆拓展按 Agent 拆开后，Codex 的那一页本来就属于 Codex，不再要额外判断宿主。
-  assert.match(entry, /const onCodexPage = routeTool\(route\) === "codex";/);
-  assert.match(
-    entry,
-    /<div className="topbar-page-actions" data-topbar-actions \/>\n[\s\S]{0,400}\{onCodexPage \? <CodexLaunchButton className="topbar-codex-launch" size="sm" state=\{codexLaunch\} \/> : null\}/,
-  );
-  assert.equal(entry.match(/<CodexLaunchButton\b/g)?.length, 1, "启动按钮只在顶栏出现一次");
-  const codexRoutes = text.slice(text.indexOf("const routes: Array"), text.indexOf("const navigationSections")).split("\n")
-    .filter((line) => line.includes('tool: "codex"')).map((line) => /id: "(\w+)"/.exec(line)?.[1]);
-  for (const id of ["enhance", "userScripts", "pluginMarket", "weixin", "agentSettings"]) {
-    assert.ok(codexRoutes.includes(id), `${id} 属于 Codex，顶栏要显示启动按钮`);
-  }
-  for (const id of ["home", "settings"]) {
-    assert.ok(!codexRoutes.includes(id), `${id} 不属于 Codex，顶栏不放启动按钮`);
-  }
-  assert.doesNotMatch(entry, /codexLaunch=\{codexLaunch\}/);
-  // 侧栏播放键：常显、点击区放大、不依赖悬停；没找到 Codex 时置灰。
   const sidebar = functionSource("AppSidebar");
-  assert.match(sidebar, /tool\.id === "codex" && tool\.switchable \? "has-run" : ""/);
-  assert.match(sidebar, /disabled=\{codexRun\.busy \|\| \(!codexRun\.running && Boolean\(codexRun\.unavailableReason\)\)\}/);
-  // 侧栏播放键用同一份运行时对象。
-  assert.match(entry, /const codexRun = \{\n\s*running: codexAppRunning,\n\s*unattached: Boolean\(overview\?\.runtime_health\?\.codex_unattached\),\n\s*busy: launchPending,\n\s*unavailableReason: codexLaunch\.unavailableReason,\n\s*onStart: codexLaunch\.onLaunch,/);
+  assert.match(entry, /const codexAppStatus = overview\?\.runtime_health\?\.codex_app\?\.status;/);
+  assert.match(entry, /const codexRunningState = codexAppStatus === "running" \? true : codexAppStatus === "stopped" \? false : null;/);
+  assert.match(entry, /running: codexRunningState,[\s\S]*?busy: launchPending,/);
+  assert.match(entry, /overview\?\.codex_app\?\.status === "missing"\n\s*\? t\("没有找到 Codex 应用，请先安装 Codex"\)/);
+  assert.match(entry, /onStart: \(\) => void actions\.launch\(\),\n\s*onRestart: \(\) => void actions\.restart\(\),/);
   assert.match(entry, /codexRun=\{codexRun\}/);
+  assert.match(sidebar, /t\("重启"\) : t\("启动"\)/);
+  assert.match(sidebar, /codexRun\.running === null \? `Codex \$\{t\("状态未知"\)\}` : codexRun\.running \? t\("Codex 运行中"\) : t\("Codex 未运行"\)/);
+  assert.match(sidebar, /const runUnavailable = !codexRun\.running && Boolean\(codexRun\.unavailableReason\);/);
+  assert.match(sidebar, /disabled=\{codexRun\.busy \|\| runUnavailable\}\s*onClick=\{codexRun\.running \? codexRun\.onRestart : codexRun\.onStart\}/);
+  assert.match(entry, /<div className="topbar-page-actions" data-topbar-actions \/>/);
+  assert.doesNotMatch(entry, /CodexLaunchButton|topbar-codex-launch/);
+  assert.match(entry, /label: codexAppRunning \? t\("重启 Codex"\) : t\("启动 Codex"\)/);
+  assert.match(entry, /if \(codexAppRunning && !launchPending\) \{\s*paletteCommands\.push\(\{ id: "action:stop-codex",[^\n]*actions\.stopCodex\(\)/);
+  assert.match(text, /const stoppedByUser = result\.latest_launch\?\.phase === "user_stopped";/);
+  assert.match(readSource("../src-tauri/src/lib.rs"), /commands::stop_codex_plus,/);
+});
+
+test("状态卡的自动接管开关读取后端设置，沿用持久化和状态刷新", () => {
+  const entry = functionSource("App");
+  const sidebar = functionSource("AppSidebar");
+  assert.match(entry, /const autoTakeoverOn = Boolean\(settings\?\.settings\.codexAppAutoTakeover\);/);
+  assert.match(entry, /const autoTakeoverVisible = !settingsModeRoutes\.has\(route\) \|\| route === "agentSettings";/);
+  assert.match(entry, /autoTakeover=\{autoTakeover\}\s*autoTakeoverOn=\{settings \? autoTakeoverOn : null\}\s*onToggleAutoTakeover=\{actions\.setAutoTakeover\}/);
+  assert.match(sidebar, /autoTakeoverOn && autoTakeover \? autoTakeoverView\(autoTakeover\) : null/);
+  assert.match(sidebar, /checked=\{autoTakeoverOn === true\}\s*disabled=\{autoTakeoverOn === null\}\s*onChange=\{\(event\) => onToggleAutoTakeover\(event\.currentTarget\.checked\)\}\s*role="switch"/);
+  assert.match(entry, /saveSettingsValue\(\{ \.\.\.settings\.settings, codexAppAutoTakeover: enabled \}, false\)/);
 });
 
 test("提示卡按语气分色、悬停暂停、不显示进度条，失败可复制详情", () => {
@@ -154,7 +126,7 @@ test("页面不再画第二条标题栏：PageHeader 和工具页的操作都送
   assert.doesNotMatch(management, /className="mg-header"/);
   assert.match(cache, /<TopbarActions>/);
   assert.doesNotMatch(cache, /CardHeader|className="panel agent-cache-panel"/);
-  // 顶栏里给页面操作留了单独的挂载点，排在「启动 / 重启 Codex」按钮左边。
+  // 页面操作仍挂载到顶栏。
   assert.match(text, /<div className="topbar-page-actions" data-topbar-actions \/>/);
 });
 
@@ -232,22 +204,26 @@ test("插件市场的规则都带 .shell 前缀：正式版 styles.css 后加载
   assert.match(css, /\.shell\.dark \.plugin-market-icon img\[data-variant="light"\],\s*\.shell:not\(\.dark\) \.plugin-market-icon img\[data-variant="dark"\] \{\s*display: none;/);
 });
 
-test("首页：Codex 状态卡与万物皆拓展入口；首页是侧栏第一项和启动落脚页", () => {
+test("默认打开功能增强和实时拓展清单，保留更新与旧首页深链", () => {
   const app = functionSource("App");
+  assert.match(app, /useState<Route>\(\(\) => loadInitialRoute\(\)\)/);
+  assert.match(app, /useRef<Route>\(defaultRoute\)/);
+  assert.match(app, /await localLoads;\s*if \(!handledNavigation && !startup\?\.showUpdate && routeRef\.current === "userScripts"\) \{\s*void refreshUserScriptInventory\(\);/);
   assert.match(app, /\{route === "home" \? \(\n\s*<HomeScreen\n\s*actions=\{actions\}/);
-  assert.equal((text.match(/<HomeScreen\b/g) ?? []).length, 1);
-  assert.doesNotMatch(text, /SponsorBoard|FloatingSponsor/);
-  // 侧栏主模式第一项；旧「推荐内容」路由跳到首页，设置模式里不再有这一项。
-  assert.match(functionSource("AppSidebar"), /const general: SideEntry\[\] = \[\n\s*\{ key: "home", route: "home", label: t\("首页"\), icon: House, match: \["home"\] \},/);
-  assert.doesNotMatch(text.slice(text.indexOf("const settingsModeRoutes"), text.indexOf("const customizeRoutes")), /"recommendations"/);
-  const home = functionSource("HomeScreen");
-  const order = ['title={t("状态")}', 'className="home-metrics"'].map((needle) => home.indexOf(needle));
-  assert.ok(order.every((index, position) => index > 0 && (position === 0 || index > order[position - 1])), String(order));
-  assert.match(home, /className="home-agent-grid"/);
-  // 供应商与本地服务已移除：首页不读网关数据，也没有「连接与供应商」入口。
-  assert.doesNotMatch(home, /useGatewayPayload|"relay"|"gateway"/);
-  assert.match(app, /onOpenAgent=\{\(agent, destination\) => void switchTool\(agent, destination \?\? agentEntryRoute\(agent\)\)\}/);
-  assert.doesNotMatch(home, /home-sponsor|home-hero|featuredAds|refreshAds/);
+  assert.match(app, /routeCommand\("home", t\("全局管理"\), \(\) => void navigate\("home"\)/);
+  const knownRoutes = new Set([...readSource("./routes.ts").matchAll(/^\s*\{ id: "(\w+)", get label/gm)].map((entry) => entry[1]));
+  const source = [appDeclarationSource("defaultRoute").replace(/^export /, ""), functionSource("initialPreviewRoute"), functionSource("loadInitialRoute"), "loadInitialRoute()"].join("\n");
+  const script = new vm.Script(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText);
+  const initialRoute = (location?: { search: string; hash?: string }) => script.runInNewContext({
+    window: location && { location }, URLSearchParams, resolveRouteAlias, isKnownRoute: (route: string) => knownRoutes.has(route),
+  });
+  assert.equal(initialRoute(), "userScripts");
+  assert.equal(initialRoute({ search: "" }), "userScripts");
+  assert.equal(initialRoute({ search: "?previewRoute=missing" }), "userScripts");
+  assert.equal(initialRoute({ search: "?previewRoute=recommendations" }), "home");
+  assert.equal(initialRoute({ search: "?previewRoute=pluginMarket" }), "pluginMarket");
+  assert.equal(initialRoute({ search: "?showUpdate=1" }), "settings");
+  assert.equal(initialRoute({ search: "", hash: "#about" }), "settings");
 });
 
 test("Agent 没有概览页：页签里没有、内容区不再渲染，旧的 overview 跳到当前 Agent 的落脚页", () => {
@@ -255,12 +231,12 @@ test("Agent 没有概览页：页签里没有、内容区不再渲染，旧的 o
   assert.doesNotMatch(app, /<OverviewScreen|route === "overview"/);
   assert.doesNotMatch(readSource("./routes.ts"), /id: "overview"/);
   assert.match(app, /const next = target === "overview" \? agentEntryRoute\(activeTool\) : resolveRouteAlias<Route>\(target\);/);
-  // 从侧栏点当前 Agent 回到它上次停的页面，不再去概览。
+  // 旧入口仍能回到最近的 Codex 页面。
   assert.match(app, /else if \(globalNavigationRoutes\.includes\(route\)\) await navigate\(agentEntryRoute\(toolId\), \{ fromSwitch: true \}\);/);
   assert.match(readSource("./route-aliases.ts"), /overview: "userScripts",/);
 });
 
-test("「关于」并进「设置」：侧栏底部只留齿轮，设置模式一个分类一页，旧的关于入口换到版本与更新", () => {
+test("侧栏底部可进入设置，设置模式一个分类一页，旧的关于入口换到版本与更新", () => {
   const sidebar = functionSource("AppSidebar");
   assert.match(sidebar, /onClick=\{\(\) => openSettings\("settings", \["app-settings-general"\]\)\}/);
   const app = functionSource("App");
@@ -299,35 +275,34 @@ test("内层滚动的页面（网关各页、Computer Use）滚动区延伸到�
   assert.match(css, /\.shell :is\(\.gw-content, \.cu-content\) \{[^}]*width: calc\(100% \+ 20px\);[^}]*margin-right: -20px;[^}]*padding-right: 20px;/);
 });
 
-test("侧栏一级分组标题比子项醒目，快速跳转的快捷键按平台显示且弱化（#2778）", () => {
+test("侧栏保留快速跳转，快捷键按平台显示且弱化（#2778）", () => {
   assert.match(functionSource("AppSidebar"), /<kbd>\{paletteShortcut\}<\/kbd>/);
   assert.doesNotMatch(functionSource("AppSidebar"), /<kbd>⌘K<\/kbd>/);
   // 快捷键弱化成次要文字色（现行侧栏是 cursor-ui.css 的 cx-side-*，旧 .side-* 样式已删）。
   assert.match(readSource("./cursor-ui.css"), /:root \.shell \.cx-side-search kbd \{[^}]*color: hsl\(var\(--muted-foreground\)\);/);
 });
 
-test("Codex 在它自己的窗口里退出后，侧栏 / 顶栏的运行状态能跟上（#2778）", () => {
+test("Codex 在它自己的窗口里退出后，状态卡能更新（#2778）", () => {
   const entry = functionSource("App");
   assert.match(entry, /invoke<boolean \| null>\("codex_app_running"\)/);
   assert.match(entry, /if \(document\.visibilityState !== "visible"\) return;/);
-  assert.match(entry, /running !== codexAppRunning\) void refreshOverview\(true\)/);
+  assert.match(entry, /running !== codexRunningState\) void refreshOverview\(true\)/);
   assert.match(text, /const codexRunningPollMs = 5_000;/);
 });
 
 test("外部启动、没挂载增强脚本的 Codex：侧栏按钮变成「重启并挂载」并染色", () => {
   assert.match(functionSource("statusLabel"), /unattached: t\("未挂载"\)/);
   assert.match(functionSource("App"), /unattached: Boolean\(overview\?\.runtime_health\?\.codex_unattached\)/);
-  assert.match(text, /const unattached = codexRun\.running && codexRun\.unattached;/);
-  assert.match(text, /onClick=\{unattached \? codexRun\.onRestart : codexRun\.running \? codexRun\.onStop : codexRun\.onStart\}/);
-  assert.match(text, /unattached \? <RotateCcw aria-hidden="true" \/>/);
-  assert.match(readSource("./cursor-ui.css"), /\.cx-side-run\[data-unattached="true"\]:not\(:disabled\) \{\n  color: hsl\(var\(--status-warning\)\);/);
+  assert.match(text, /const unattached = codexRun\.running === true && codexRun\.unattached;/);
+  assert.match(text, /unattached \? t\("重启并挂载"\)/);
+  assert.match(text, /unattached \? ` · \$\{t\("未挂载"\)\}` : null/);
+  assert.match(readSource("./studio-sidebar.css"), /\.studio-status-dot\[data-unattached="true"\] \{\n  background: hsl\(var\(--status-warning\)\);/);
 });
 
-test("万物皆拓展在 Codex 的页签里，不是侧栏一级入口；侧栏只有 Codex", () => {
-  const sections = text.slice(text.indexOf("const navigationSections"), text.indexOf("const routeTool"));
-  assert.match(sections, /"userScripts", "pluginMarket"/);
+test("主导航把 Codex 的拓展页显示为功能增强，旧名称仍可在命令面板里搜索", () => {
   assert.doesNotMatch(text.match(/const globalNavigationRoutes: Route\[\] = \[[^\]]*\]/)![0], /"userScripts"/);
-  assert.match(text, /\{ id: "userScripts", get label\(\) \{ return t\("万物皆拓展"\); \}, icon: FileCode2, tool: "codex" \}/);
+  assert.match(text, /\{ id: "userScripts", get label\(\) \{ return t\("功能增强"\); \}, icon: Layers3, tool: "codex" \}/);
+  assert.match(text, /routeId === "userScripts" \? `\$\{tool\.id\} \$\{t\("万物皆拓展"\)\}` : tool\.id/);
   assert.match(text, /setToolEntries\(result\.tools \?\? \[\]\);/);
   // 设置里还存着旧版的 Claude / Grok 时回到 Codex。
   assert.match(text, /setActiveTool\(visibleActiveTool\(result\.activeTool\)\);/);
@@ -364,30 +339,24 @@ test("切换页面时正文在原地淡入、不位移，标题行和页签不�
   assert.match(styles, /\.shell :is\(\.topbar, \.screen\) \{\n  animation: none;\n  transition: none;\n\}/);
 });
 
-test("侧栏切换不生硬：子页面列表展开 / 收起有高度过渡，选中底色是一块滑动的色块", () => {
+test("主导航和设置目录保留滑动选中底色与减弱动态效果", () => {
   const sidebar = functionSource("AppSidebar");
   const cursorUi = readSource("./cursor-ui.css");
-  // 高度过渡：外层 grid 行高 0fr ↔ 1fr，内层裁切；收起后才隐藏（visibility 延后到过渡结束）。
-  assert.match(cursorUi, /:root \.shell \.cx-side-subnav-wrap \{\n  display: grid;\n  grid-template-rows: 0fr;[\s\S]*?visibility: hidden;\n  transition:\n    grid-template-rows 220ms var\(--motion-ease\),\n    visibility 0s linear 220ms;\n\}/);
-  assert.match(cursorUi, /:root \.shell \.cx-side-subnav-wrap\[data-open="true"\] \{\n  grid-template-rows: 1fr;\n  visibility: visible;/);
-  assert.match(cursorUi, /:root \.shell \.cx-side-subnav-clip \{\n  min-height: 0;\n  overflow: hidden;\n\}/);
-  // 色块：主导航和设置目录各一个，跟着选中项、Agent 和展开状态走。
   assert.equal(sidebar.match(/<i aria-hidden="true" className="cx-side-indicator" \/>/g)?.length, 2);
   assert.equal(sidebar.match(/className="cx-side-nav"[^>]*ref=\{navRef\}/g)?.length, 2);
-  assert.match(sidebar, /useSideIndicator\(navRef, \[settingsMode, route, settingsSections\.join\(","\), activeTool, collapsedAgent \?\? "", activeExtensionKey \?\? ""\]\.join\("\|"\)\);/);
+  assert.match(sidebar, /useSideIndicator\(navRef, \[settingsMode, route, settingsSections\.join\(","\), activeExtensionKey \?\? ""\]\.join\("\|"\)\);/);
+  assert.match(readSource("./AppSidebar.tsx"), /import "\.\/studio-sidebar\.css";/);
   // 色块垫在条目下面；接管后条目自己不铺选中底色（没接管时照旧自己铺，所以原规则保留）。
   assert.match(cursorUi, /:root \.shell \.cx-side-indicator \{\n  position: absolute;[\s\S]*?z-index: -1;[\s\S]*?background: hsl\(var\(--accent\)\);[\s\S]*?pointer-events: none;/);
   assert.match(cursorUi, /:root \.shell \.cx-side-nav\[data-indicator\] :is\(\.cx-side-item\.active:not\(\.has-subnav\), \.cx-side-subitem\.active\):hover \{\n  background: transparent;\n\}/);
   assert.match(cursorUi, /:root \.shell \.cx-side-item\.active \{\n  background: hsl\(var\(--accent\)\);/);
-  // 收起的列表里的选中项不算目标；系统「减弱动态效果」时直接对齐。
   const indicator = readSource("./side-indicator.ts");
-  assert.match(indicator, /element\.closest\('\.cx-side-subnav-wrap\[data-open="false"\]'\)/);
   assert.match(indicator, /prefers-reduced-motion: reduce/);
 });
 
 test("标题行右侧的按钮同一种外形：30px 高、8px 圆角、12.5px 字，主按钮实底、次按钮描边", () => {
   const cursorUi = readSource("./cursor-ui.css");
-  // 主按钮、次按钮、通用 Button（启动 Codex / 启动 Claude）一起收到同一个外形。
+  // 顶栏页面操作沿用同一个外形。
   const shape = cursorUi.match(/:root \.shell \.cx-page-head \.topbar-actions :is\(\.cx-primary, \.cx-secondary, button\.bg-primary\) \{\n([^}]*)\}/);
   assert.ok(shape, "page head button shape rule should exist");
   for (const declaration of ["height: 30px;", "padding: 0 12px;", "border-radius: 8px;", "box-shadow: none;", "font-size: 12.5px;"]) {
@@ -396,8 +365,6 @@ test("标题行右侧的按钮同一种外形：30px 高、8px 圆角、12.5px �
   // 只统一外形，不动底色和描边：主次之分保留。
   assert.doesNotMatch(shape[1], /background|border:|border-color|color:/);
   assert.match(cursorUi, /:root \.shell \.cx-page-head \.topbar-actions :is\(\.mg-icon-button, \.gw-icon-button\) \{\n  width: 30px;\n  height: 30px;\n  border-radius: 8px;\n\}/);
-  // 启动 Codex 是通用 Button 的实底样式，靠 bg-primary 这个类被上面的规则选中。
-  assert.match(readSource("./CodexLaunchButton.tsx"), /className="codex-launch-button"[\s\S]*?variant="default"/);
 });
 
 test("程序内全部弹框统一到管理页居中弹窗风格：毛玻璃遮罩、四周留白、14px 圆角、统一标题栏 / 输入框 / 底栏按钮", () => {

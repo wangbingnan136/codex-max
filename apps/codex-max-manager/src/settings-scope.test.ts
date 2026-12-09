@@ -62,9 +62,9 @@ test("标题：设置模式用分类名，Agent 自己的页面和其余页面�
 });
 
 test("使用模式已经取消：页面不再按模式隐藏，也没有顺带关掉供应商配置切换的逻辑", () => {
-  // 侧栏、页签、命令面板都不再过滤路由；停在不属于当前 Agent 的页面上时才回落脚页。
+  // 侧栏四项导航不按旧模式隐藏；不属于当前 Agent 的页面仍回落脚页。
   assert.doesNotMatch(text, /routeVisible|visibleRoutes|providerRoutes|multiAgentRoutes|providersHidden|singleAgent/);
-  assert.match(functionSource("AppSidebar"), /\.flatMap\(\(entry\) => entry\.routes\)/);
+  assert.match(functionSource("AppSidebar"), /studioNavigationRoutes\.map\(renderRoute\)/);
   assert.match(text, /if \(!item\) return null;\n\s*if \(item\.tools && !pageVisibleForTool\(item, activeTool\)\) return null;/);
   assert.match(text, /if \(currentRoute\?\.tools && !pageVisibleForTool\(currentRoute, activeTool\)\) void navigate\(agentHomeRoute\[activeTool\] \?\? "userScripts"\);/);
   // 「只用增强功能」会在提交前关闭 relayProfilesEnabled；模式没了，这条写设置的路径也没了。

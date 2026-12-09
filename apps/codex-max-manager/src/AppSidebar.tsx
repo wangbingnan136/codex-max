@@ -8,19 +8,15 @@ import {
   GitBranch,
   Layers3,
   Languages,
-  House,
   List,
   Loader2,
   Palette,
-  Play,
   FileCode2,
   Moon,
   PawPrint,
   Network,
-  RotateCcw,
   Search,
   Settings,
-  Square,
   Store,
   Sun,
   Trash2,
@@ -36,23 +32,15 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { managerNavPages, type ManagerExtensionPage, type ManagerNavGroup } from "./extension-manager-pages";
-import { Fragment, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { AgentGlyph } from "./shared-ui";
 import { paletteShortcut } from "./command-palette-model";
-import { agentTabGroups} from "./page-groups";
 import { getLanguage, t, tf, toggleLanguage } from "@/i18n";
-import type { Theme, ToolEntry } from "./app-types";
-import { APP_LOGO_URL } from "./app-shared";
+import type { AutoTakeoverResult, Theme, ToolEntry } from "./app-types";
+import { autoTakeoverView, ToggleVisual } from "./app-shared";
 import { useSideIndicator } from "./side-indicator";
-import {
-  globalNavigationRoutes,
-  navigationSections,
-  type Route,
-  routes,
-  routeTool,
-  settingsModeRoutes,
-  type ToolId,
-} from "./routes";
+import { type Route, routes, settingsModeRoutes, studioNavigationRoutes } from "./routes";
+import "./studio-sidebar.css";
 
 /**
  * 设置模式（参照 Cursor）：侧栏换成「返回 + 搜索设置 + 平铺分类」，每个分类单独成页。
@@ -90,23 +78,11 @@ export function activeSettingsEntry(entries: SettingsNavEntry[], route: Route, s
   return entries.find((entry) => entry.route === route)?.key ?? null;
 }
 
-/**
- * 唯一的侧栏（参照 Cursor 的布局）。
- *
- * 主模式：
- * - 顶部是 ⌘K 搜索；其后几个常用入口：总览、供应商、Agent 接入、用量、自定义（拓展 / MCP / Skills）、会话；
- * - 「Agent」：每个 Agent 一行（状态点表示接入方式），它自己的页面在内容区顶部的胶囊里；
- * - 底部是网关状态卡和「codex-max 版本 · 齿轮」。
- *
- * 设置模式（停在设置类页面时）：「返回」+ 搜索设置 + 平铺的设置分类，语言与主题在底部。
- */
 export function AppSidebar({
   tools,
-  activeTool,
   route,
   theme,
   version,
-  onOpenAgent,
   onNavigate,
   onToggleTheme,
   onOpenPalette,
@@ -115,6 +91,9 @@ export function AppSidebar({
   pendingUpdateProgress = null,
   onOpenUpdate,
   codexRun,
+  autoTakeover,
+  autoTakeoverOn,
+  onToggleAutoTakeover,
   extensionPages = [],
   activeExtensionKey = null,
   onOpenExtensionPage,
@@ -126,16 +105,14 @@ export function AppSidebar({
   extensionPages?: ManagerExtensionPage[];
   activeExtensionKey?: string | null;
   onOpenExtensionPage?: (key: string) => void;
-  /** Codex 行的播放 / 停止：只有桌面应用的 Codex 有，命令行 Agent 没有常驻进程可启停。
-      unavailableReason 非空（如没找到 Codex 应用）时播放键置灰，悬停显示原因。 */
-  codexRun: { running: boolean; unattached: boolean; busy: boolean; unavailableReason: string | null; onStart: () => void; onStop: () => void; onRestart: () => void };
+  codexRun: { running: boolean | null; unattached: boolean; busy: boolean; unavailableReason: string | null; onStart: () => void; onRestart: () => void };
+  autoTakeover: AutoTakeoverResult | null;
+  autoTakeoverOn: boolean | null;
+  onToggleAutoTakeover: (enabled: boolean) => void;
   tools: ToolEntry[];
-  activeTool: ToolId;
   route: Route;
   theme: Theme;
   version: string;
-  /** 切到某个 Agent 并打开 `destination`（缺省为它的落脚页）。 */
-  onOpenAgent: (toolId: ToolId, destination?: Route) => void;
   onNavigate: (route: Route) => void;
   onToggleTheme: () => void;
   onOpenPalette: () => void;
@@ -154,16 +131,12 @@ export function AppSidebar({
   onExitSettings?: () => void;
 }) {
   const [settingsQuery, setSettingsQuery] = useState("");
-  // 收起了页面列表的 Agent：再点一次当前 Agent 收起 / 展开它下面的页面（#2913）。切到别的 Agent 时清掉。
-  const [collapsedAgent, setCollapsedAgent] = useState<string | null>(null);
   const settingsMode = settingsModeRoutes.has(route);
-  const onGlobalPage = globalNavigationRoutes.includes(route);
   const languageLabel = getLanguage() === "en" ? t("切换到中文") : t("切换到英文");
   const themeLabel = theme === "dark" ? t("切换到浅色") : t("切换到深色");
   const openSettings = (entryRoute: Route, sections?: string[]) => (onOpenSettings ? onOpenSettings(entryRoute, sections) : onNavigate(entryRoute));
-  // 选中底色是一块在条目之间滑动的色块：选中项或展开状态变了就滑过去。
   const navRef = useRef<HTMLElement>(null);
-  useSideIndicator(navRef, [settingsMode, route, settingsSections.join(","), activeTool, collapsedAgent ?? "", activeExtensionKey ?? ""].join("|"));
+  useSideIndicator(navRef, [settingsMode, route, settingsSections.join(","), activeExtensionKey ?? ""].join("|"));
 
   if (settingsMode) {
     const codexAvailable = tools.some((tool) => tool.id === "codex" && tool.switchable);
@@ -237,24 +210,20 @@ export function AppSidebar({
     );
   }
 
-  // 主模式的入口：每项对应一条路由，match 里的路由都算选中。第一组是首页。
-  type SideEntry = { key: string; route: Route; label: string; icon: LucideIcon; match: Route[]; tour?: string };
-  const general: SideEntry[] = [
-    { key: "home", route: "home", label: t("首页"), icon: House, match: ["home"] },
-  ];
   // 声明在 gateway 分组的拓展页面并进其余拓展页面那一节：`gateway` 是已发布的清单分组名，照旧认。
   const extensionItems = (["gateway", "management", "tools"] as ManagerNavGroup[]).flatMap((group) => managerNavPages(extensionPages, group));
-  const renderEntry = (item: SideEntry) => {
+  const renderRoute = (routeId: Route) => {
+    const item = routes.find((candidate) => candidate.id === routeId);
+    if (!item) return null;
     const Icon = item.icon;
-    const selected = item.match.includes(route);
+    const selected = route === routeId;
     return (
       <button
         aria-current={selected ? "page" : undefined}
         className={`cx-side-item ${selected ? "active" : ""}`}
-        data-nav={item.key}
-        data-tour={item.tour}
-        key={item.key}
-        onClick={() => onNavigate(item.route)}
+        data-nav={routeId}
+        key={routeId}
+        onClick={() => onNavigate(routeId)}
         title={item.label}
         type="button"
       >
@@ -282,9 +251,54 @@ export function AppSidebar({
     );
   };
 
+  const unattached = codexRun.running === true && codexRun.unattached;
+  const runLabel = codexRun.busy ? t("处理中…") : unattached ? t("重启并挂载") : codexRun.running ? t("重启") : t("启动");
+  const runUnavailable = !codexRun.running && Boolean(codexRun.unavailableReason);
+  const takeoverStatus = autoTakeoverOn && autoTakeover ? autoTakeoverView(autoTakeover) : null;
+
   return (
-    <aside className="side cx-side" data-mode="main">
+    <aside className="side cx-side studio-side" data-mode="main">
       <div aria-hidden="true" className="cx-titlebar-drag" data-tauri-drag-region />
+      <span className="studio-side-brand">codex-max</span>
+      <section aria-label="Codex" className="studio-status-card" data-tour="agents">
+        <div className="studio-status-row">
+          <span className="studio-status-label" role="status">
+            <i aria-hidden="true" className="studio-status-dot" data-running={codexRun.running === true} data-unattached={unattached} />
+            <span>
+              {codexRun.running === null ? `Codex ${t("状态未知")}` : codexRun.running ? t("Codex 运行中") : t("Codex 未运行")}
+              {unattached ? ` · ${t("未挂载")}` : null}
+            </span>
+          </span>
+          <span title={unattached ? t("Codex 不是经 codex-max 启动的，增强脚本未挂载 · 点此重启并挂载") : runUnavailable ? codexRun.unavailableReason ?? undefined : undefined}>
+            <button
+              aria-label={codexRun.busy || unattached ? runLabel : codexRun.running ? t("重启 Codex") : t("启动 Codex")}
+              className="studio-status-action"
+              disabled={codexRun.busy || runUnavailable}
+              onClick={codexRun.running ? codexRun.onRestart : codexRun.onStart}
+              type="button"
+            >
+              {codexRun.busy ? <Loader2 aria-hidden="true" className="animate-spin" size={14} /> : runLabel}
+            </button>
+          </span>
+        </div>
+        <div className="studio-status-row studio-takeover-row">
+          <span className="studio-takeover-label" title={takeoverStatus?.detail}>
+            {t("自动接管")}
+            {takeoverStatus ? <small data-status={takeoverStatus.status}>{takeoverStatus.label}</small> : null}
+          </span>
+          <label className="relay-bare-switch" title={t("开启后，你自己启动官方 App 时 codex-max 会自动接管。官方 App 已在运行且没有调试端口时，会先退出再带参数重开（可能中断正在进行的操作）。")}>
+            <input
+              aria-label={t("自动接管")}
+              checked={autoTakeoverOn === true}
+              disabled={autoTakeoverOn === null}
+              onChange={(event) => onToggleAutoTakeover(event.currentTarget.checked)}
+              role="switch"
+              type="checkbox"
+            />
+            <ToggleVisual />
+          </label>
+        </div>
+      </section>
       <button className="cx-side-search cx-side-search-button" data-tour="palette" onClick={onOpenPalette} type="button">
         <Search aria-hidden="true" />
         <span>{t("搜索页面和操作")}</span>
@@ -293,98 +307,7 @@ export function AppSidebar({
 
       <nav aria-label={t("主导航")} className="cx-side-nav" ref={navRef}>
         <i aria-hidden="true" className="cx-side-indicator" />
-        <div className="cx-side-group">{general.map(renderEntry)}</div>
-
-        <div className="cx-side-group" data-tour="agents">
-          <div className="cx-side-heading">
-            <span>{t("Agent")}</span>
-          </div>
-          {/* 每个 Agent 一行；点一下切到它，回到上次看的页面（没有就是落脚页）。它的页面在内容区顶部的胶囊里。 */}
-          {tools.map((tool) => {
-            const current = tool.id === activeTool && !onGlobalPage;
-            const expanded = current && collapsedAgent !== tool.id;
-            const displayName = tool.name;
-            const title = tf("{0}｜{1}", [displayName, tool.homeDir || t("未配置目录")]);
-            return (
-              <Fragment key={tool.id}>
-              <div className={`cx-side-agent ${tool.id === "codex" && tool.switchable ? "has-run" : ""}`.trim()}>
-                <button
-                  aria-current={current ? "true" : undefined}
-                  aria-expanded={current ? expanded : undefined}
-                  aria-label={tool.switchable ? displayName : `${displayName} · ${t("待接入")}`}
-                  className={`cx-side-item ${current ? "active" : ""} ${expanded && agentTabGroups(navigationSections, routeTool, tool.id).flatMap((entry) => entry.routes).length > 1 ? "has-subnav" : ""}`.trim()}
-                  disabled={!tool.switchable}
-                  onClick={() => {
-                    // 再点当前 Agent：只收起 / 展开它的页面列表，不跳页；点别的 Agent 照常切过去并展开。
-                    if (current) {
-                      setCollapsedAgent((value) => (value === tool.id ? null : tool.id));
-                      return;
-                    }
-                    setCollapsedAgent(null);
-                    onOpenAgent(tool.id);
-                  }}
-                  title={title}
-                  type="button"
-                >
-                  <AgentGlyph agent={tool.id} className="cx-side-icon" />
-                  <span className="cx-side-label">{displayName}</span>
-                </button>
-                {tool.id === "codex" && tool.switchable ? (() => {
-                  // 外部启动、没挂载增强脚本的 Codex：按钮直接变成「重启并挂载」，一步到位。
-                  const unattached = codexRun.running && codexRun.unattached;
-                  const label = unattached ? t("重启并挂载") : codexRun.running ? t("停止 Codex") : t("启动 Codex");
-                  return (
-                    <button
-                      aria-label={label}
-                      className="cx-side-run"
-                      data-running={codexRun.running}
-                      data-unattached={unattached}
-                      data-unavailable={!codexRun.running && Boolean(codexRun.unavailableReason)}
-                      disabled={codexRun.busy || (!codexRun.running && Boolean(codexRun.unavailableReason))}
-                      onClick={unattached ? codexRun.onRestart : codexRun.running ? codexRun.onStop : codexRun.onStart}
-                      title={codexRun.busy ? t("处理中…") : unattached ? t("Codex 不是经 codex-max 启动的，增强脚本未挂载 · 点此重启并挂载") : codexRun.running ? t("停止 Codex") : codexRun.unavailableReason ?? t("启动 Codex")}
-                      type="button"
-                    >
-                      {codexRun.busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : unattached ? <RotateCcw aria-hidden="true" /> : codexRun.running ? <Square aria-hidden="true" /> : <Play aria-hidden="true" />}
-                    </button>
-                  );
-                })() : null}
-              </div>
-              {/* 当前 Agent 的页面：缩进列在它那一行下面（参照 Cursor 侧栏里仓库下面的会话列表），不再占内容区顶部一排胶囊。
-                  每个 Agent 的列表都一直挂着，收起的那些高度为 0：切 Agent、收起 / 展开时才有高度过渡，不是瞬间出现 / 消失。 */}
-{(() => {
-            const pages = agentTabGroups(navigationSections, routeTool, tool.id).flatMap((entry) => entry.routes);
-            if (pages.length < 2) return null;
-            return (
-              <div className="cx-side-subnav-wrap" data-open={expanded} inert={!expanded}>
-              <div className="cx-side-subnav-clip">
-              <div className="cx-side-subnav" role="group" aria-label={t("Agent 页面")}>
-                {pages.map((routeId) => {
-                  const item = routes.find((candidate) => candidate.id === routeId);
-                  if (!item) return null;
-                  const selected = route === routeId;
-                  return (
-                    <button
-                      aria-current={selected ? "page" : undefined}
-                      className={`cx-side-subitem ${selected ? "active" : ""}`}
-                      data-agent-page={routeId}
-                      key={routeId}
-                      onClick={() => onNavigate(routeId)}
-                      type="button"
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-              </div>
-              </div>
-            );
-})()}
-              </Fragment>
-            );
-          })}
-        </div>
+        <div className="cx-side-group studio-primary-nav">{studioNavigationRoutes.map(renderRoute)}</div>
 
         {extensionItems.length ? (
           <div className="cx-side-group">
@@ -394,8 +317,6 @@ export function AppSidebar({
         ) : null}
       </nav>
 
-      {/* 底部状态卡（对应 Cursor 的 Getting Started）：启动引导没完成时是它的进度卡；有新版本时是更新提示。
-          网关状态不再单独占一张卡：有 Agent 接入时侧栏已经有「本地服务」一组，它的「总览」就是同一个入口。 */}
       {pendingUpdateVersion ? (
         <button className="cx-side-card" onClick={onOpenUpdate} type="button">
           <span className="cx-side-card-title"><ArrowUp aria-hidden="true" />{pendingUpdateReady ? tf("新版本 {0} 已下载", [pendingUpdateVersion]) : pendingUpdateProgress !== null ? tf("正在下载新版本 {0}", [pendingUpdateVersion]) : tf("新版本 {0}", [pendingUpdateVersion])}</span>
@@ -404,18 +325,18 @@ export function AppSidebar({
           </span>
         </button>
       ) : null}
-      <footer className="cx-side-foot">
-        <img alt="" className="cx-side-logo" draggable={false} src={APP_LOGO_URL} />
-        <span className="cx-side-version">{version ? `codex-max ${version}` : "codex-max"}</span>
+      <footer className="cx-side-foot studio-side-footer">
+        <span className="cx-side-version">{version ? `v${version}` : ""}</span>
         <button
           aria-label={t("设置")}
-          className="cx-icon-button"
+          className="cx-icon-button studio-settings-button"
           data-tour="settings"
           onClick={() => openSettings("settings", ["app-settings-general"])}
           title={t("设置")}
           type="button"
         >
           <Settings aria-hidden="true" />
+          {t("设置")}
         </button>
       </footer>
     </aside>

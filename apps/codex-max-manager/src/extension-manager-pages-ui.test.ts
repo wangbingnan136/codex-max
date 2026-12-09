@@ -48,8 +48,8 @@ const textOf = (node: any): string => (node == null || typeof node === "boolean"
 const routeLabels: Record<string, string> = { gatewayUsage: "用量", gatewaySettings: "设置", hub: "本地服务总览", sessions: "会话" };
 
 /** 执行真实的 ScriptRow（React 换成只记录元素树的桩），返回它渲染出来的元素。 */
-function renderRow(props: Record<string, unknown>) {
-  const source = ["ScriptRow", "localScriptStateLabel", "localizedPackageText", "managerRouteLabel"].map(functionSource).join("\n");
+function renderRow(props: Record<string, unknown>, component = "ScriptRow") {
+  const source = [component, "featureSummary", "localScriptStateLabel", "localizedPackageText", "managerRouteLabel"].map(functionSource).join("\n");
   const componentNames = [...source.matchAll(/<([A-Z]\w*)\b/g)].map((match) => match[1]);
   const states: unknown[] = [];
   let cursor = 0;
@@ -64,13 +64,15 @@ function renderRow(props: Record<string, unknown>) {
       if (!(index in states)) states[index] = initial;
       return [states[index], (next: unknown) => { states[index] = typeof next === "function" ? (next as (value: unknown) => unknown)(states[index]) : next; }];
     },
+    useRef: () => ({ current: null }),
+    window: { matchMedia: () => ({ matches: false }) },
     localScriptState,
     isKnownRoute: (id: string) => Object.hasOwn(routeLabels, id),
     routeTitle: (id: string) => routeLabels[id],
     localServiceRoutes: ["gatewayProviders", "gatewayRouting", "gateway", "gatewaySettings"],
   });
   vm.runInContext(ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 } }).outputText, context);
-  const render = () => { cursor = 0; return elements(context.ScriptRow(props)); };
+  const render = () => { cursor = 0; return elements(context[component](props)); };
   return { render };
 }
 
@@ -149,4 +151,43 @@ test("被顶替的页面有横幅：可以切回内置页面，也能再换回�
   assert.ok(restorable > head && restorable < replaced);
   assert.match(appText, /<div className="extension-page-host">\n\s*\{overridingPage \? \(\n\s*<div className="extension-page-banner">/);
   assert.match(appText, /\$\{restorableOverride \? "has-override-banner" : ""\}/);
+});
+
+test("工作室选中功能只切换详情，搜索无匹配时不保留过期配置", () => {
+  const first = extension();
+  const memory = { ...first, key: "user:memory", name: "Memory", package: { ...first.package, id: "memory-guard" } };
+  const changes: unknown[] = [];
+  const screen = renderRow({
+    settings: { user_scripts: { scripts: [first, memory] } },
+    actions: { setUserScriptEnabled: (...args: unknown[]) => changes.push(args) },
+  }, "UserScriptsScreen");
+  const detail = () => screen.render().find((node) => node.type === "ScriptRow");
+  assert.equal(detail()?.props.script, memory);
+  screen.render().find((node) => node.props["aria-pressed"] === false)!.props.onClick();
+  assert.equal(detail()?.props.script, first);
+  assert.deepEqual(changes, []);
+  screen.render().find((node) => node.type === "input" && node.props.type === "checkbox")!.props.onChange();
+  assert.deepEqual(changes, [[first.key, false]]);
+  screen.render().find((node) => node.type === "CxToolbar")!.props.onQuery("nonexistent");
+  assert.equal(detail(), undefined);
+});
+
+test("详情默认打开所选拓展的参数，保存交给该拓展，失败时仍可重试", async () => {
+  const cfg = { threshold: 120 };
+  const pkg = { ...extension().package, config: cfg, configSchema: [{ key: "threshold", type: "number" }] };
+  const writes: unknown[] = [];
+  let ok = false;
+  const row = renderRow({
+    script: extension({ package: pkg }), globalEnabled: true,
+    actions: { setExtensionConfig: async (...args: unknown[]) => { writes.push(args); return ok; } },
+  });
+  const form = () => row.render().find(node => node.type === "ExtensionConfigForm");
+  assert.equal(form()?.props.values, cfg);
+  const draft = { threshold: 200 };
+  await form()!.props.onSave(draft);
+  assert.ok(form());
+  ok = true;
+  await form()!.props.onSave(draft);
+  assert.deepEqual(writes, [["user:board", draft], ["user:board", draft]]);
+  assert.equal(form(), undefined);
 });

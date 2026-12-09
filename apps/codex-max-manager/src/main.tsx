@@ -19,6 +19,7 @@ import "./cx-pages-resources.css";
 import "./cx-pages-agents.css";
 import "./cx-pages-settings.css";
 import "./display-preferences.css";
+import "./studio.css";
 import { loadDisplayPreferences } from "./display-preferences";
 import { applyManagerDisplay } from "./DisplaySettings";
 import { installSwitchOnlyClicks } from "./switch-only";

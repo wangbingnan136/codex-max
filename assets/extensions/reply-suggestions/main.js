@@ -324,16 +324,18 @@ function codexPlusReplySuggestionsShouldShow(node) {
 
 function codexPlusReplySuggestionsForReply(node) {
   if (!node || !codexPlusReplySuggestionsShouldShow(node)) return [];
-  const paragraphs = node.querySelectorAll?.("p");
+  // 外层还包含时间和操作栏，建议行只需位于助手正文末尾。
+  const body = node.querySelector?.('[data-markdown-text-style="assistant-message"]') || node;
+  const paragraphs = body.querySelectorAll?.("p");
   const last = paragraphs?.[paragraphs.length - 1];
   if (last) {
     const text = (last.textContent || "").trim();
     if (!codexPlusReplySuggestionsRow.test(text) || last.closest("pre, code, blockquote")
-      || last.querySelector("code, a") || !(node.textContent || "").trimEnd().endsWith(text)) return [];
+      || last.querySelector("code, a") || !(body.textContent || "").trimEnd().endsWith(text)) return [];
     return codexPlusReplySuggestionsParse(text);
   }
-  if (node.querySelector?.("pre, code")) return [];
-  return codexPlusReplySuggestionsParse((node.textContent || "").trimEnd().split(/\r?\n/).pop());
+  if (body.querySelector?.("pre, code")) return [];
+  return codexPlusReplySuggestionsParse((body.textContent || "").trimEnd().split(/\r?\n/).pop());
 }
 
 function codexPlusReplySuggestionsInstallStyle() {

@@ -343,6 +343,24 @@ test("后续建议：显示在输入框上方，最后一条完整助手回复�
   assert.equal(h.scans.length, 1, "轻量扫描负责补藏用户气泡里的注入指令");
 });
 
+test("回复下方有操作栏和时间时，仍从正文末段显示建议", () => {
+  const marker = fakeNode("p");
+  marker.textContent = "[[next:继续实验]] [[next:整理结果]]";
+  marker.closest = marker.querySelector = () => null;
+  const body = fakeNode("div");
+  body.textContent = "实验完成。\n" + marker.textContent;
+  body.querySelectorAll = (s: string) => s === "p" ? [marker] : [];
+  const reply = assistantNode(body.textContent + "    22:40", true);
+  reply.querySelector = (s: string) => s === '[data-markdown-text-style="assistant-message"]' ? body : null;
+  reply.querySelectorAll = body.querySelectorAll;
+  const h = harness([reply]);
+  assert.deepEqual(h.container.children[0]?.children.map((button: any) => button.textContent),
+    ["继续实验", "整理结果"]);
+  body.textContent += "\n这段正文还没结束";
+  h.refresh();
+  assert.equal(h.container.children.length, 0);
+});
+
 test("后续建议：流式输出、最后一条是用户消息或没有建议时不占位", () => {
   const streaming = assistantNode("正文 [[next:先别显示]]", false);
   const h = harness([streaming]);

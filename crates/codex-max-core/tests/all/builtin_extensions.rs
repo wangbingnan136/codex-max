@@ -183,14 +183,11 @@ fn replaces_must_name_a_known_builtin() {
     assert_eq!(manager.builtin_extension_state().unwrap()["replacedBy"], json!({}));
 }
 
-/// Rust 侧生效的内置拓展也能被顶替（Rust 侧经 builtin_takeover 让位）。
 #[test]
-fn rust_side_builtins_can_be_replaced() {
+fn retired_history_recovery_still_accepts_existing_replacements() {
     let temp = tempfile::tempdir().unwrap();
     let manager = manager(temp.path());
-    for id in codex_max_core::builtin_takeover::RUST_SIDE_BUILTINS {
-        assert_eq!(builtin(&manager, id)["replaceable"], true, "{id}");
-    }
+    assert!(codex_max_core::settings_catalog::builtin_extension_def("history-turn-recovery").is_none());
     write_package(temp.path(), "compact", json!({ "id": "compact", "renderer": "renderer.js", "replaces": ["history-turn-recovery"] }));
     let inventory = manager.inventory().unwrap();
     let find = |key: &str| inventory["scripts"].as_array().unwrap().iter().find(|item| item["key"] == key).cloned().unwrap();

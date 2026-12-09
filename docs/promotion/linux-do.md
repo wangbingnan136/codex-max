@@ -36,7 +36,7 @@
    ![右侧原生插件工作台：集中搜索插件与 Skill 并插入草稿（脱敏演示数据）](https://raw.githubusercontent.com/wangbingnan136/codex-max/main/docs/images/plugin-sidebar.png)
 
 4. **长会话小工具箱与 SSH 服务器面板**
-   顺手带上了会话 Markdown 导出、会话删除与误删撤销、把侧聊（旁支）保存成普通会话、滚动位置恢复、历史轮次限量补载、容量不足阶梯自动重试、左侧任务看板，以及默认关闭的实验性本地轮次回退。
+   顺手带上了会话 Markdown 导出、会话删除与误删撤销、把侧聊（旁支）保存成普通会话、滚动位置恢复、容量不足阶梯自动重试、左侧任务看板，以及默认关闭的实验性本地轮次回退。
    常连远程算力卡的话，管理器「服务器」页能直接看 Codex 里存好的 SSH 主机在线状态、GPU、内存和磁盘，勾选本机 Skill 单向同步过去。另加了一个 SSH 连接守护：同一台主机连续 3 次连接失败就自动关掉它的原生自动重连开关，省得机器关机后一直弹窗刷屏，恢复后再去 Codex 原生 SSH 设置里打开就行。
 
    ![配套管理器 SSH 服务器面板：GPU / 内存 / 磁盘监控与 Skill 同步（脱敏演示数据）](https://raw.githubusercontent.com/wangbingnan136/codex-max/main/docs/images/ssh-server-panel.png)

@@ -332,16 +332,17 @@
         text-align: center;
       }
       .${threadIdBadgeClass} {
-        flex: 0 0 auto;
-        display: inline-flex;
-        align-items: center;
-        max-width: 152px;
+        flex: 0 1 auto;
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: min(52%, 22ch);
         margin-right: 8px;
         color: var(--text-secondary, var(--color-token-text-secondary, var(--codex-plus-text-secondary, rgba(142,142,160,.95))));
         font: 11px/1.1 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
         letter-spacing: .01em;
         opacity: .9;
-        white-space: nowrap;
+        white-space: pre;
         user-select: text;
       }
       ${selectors.sidebarThread} [data-codex-thread-id-badge-wrap="true"] {
@@ -1482,6 +1483,7 @@
       .codex-plus-settings .codex-plus-toggle[data-enabled="true"] span { transform: translateX(12px); }
       .codex-plus-settings .codex-plus-toggle[data-pending="true"],
       .codex-plus-settings .codex-plus-toggle:disabled { cursor: not-allowed; opacity: .55; }
+      .codex-plus-settings .codex-plus-retry-field { display: grid; gap: 3px; font-size: 12px; }
       .codex-plus-settings .codex-plus-width-control {
         flex: 0 1 auto;
         min-width: 0;
@@ -1761,7 +1763,7 @@
     // 引用 prelude 常量会直接 ReferenceError。与 00-prelude.js 里
     // capacityAutoRetryDefaultMaxAttempts / capacityAutoRetryDefaultIntervalSeconds 的一致性
     // 由 capacity-auto-retry.test.ts 的防漂移用例守住。
-    return { sideChatSave: true, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, historyTurnRecovery: false, nativeMenuPlacement: true, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
+    return { sideChatSave: true, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, nativeMenuPlacement: true, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
   }
 
   const codexPlusBackendSettingMap = {
@@ -1772,7 +1774,6 @@
     threadIdBadge: "codexAppThreadIdBadge",
     conversationView: "codexAppConversationView",
     threadScrollRestore: "codexAppThreadScrollRestore",
-    historyTurnRecovery: "codexAppHistoryTurnRecovery",
     nativeMenuPlacement: "codexAppNativeMenuPlacement",
     capacityAutoRetry: "codexAppCapacityAutoRetry",
     turnRewind: "codexAppTurnRewind",
@@ -1821,7 +1822,6 @@
         conversationView: false,
         conversationViewMaxWidth: conversationViewDefaultWidth,
         threadScrollRestore: false,
-        historyTurnRecovery: false,
         nativeMenuPlacement: false,
         capacityAutoRetry: false,
         turnRewind: false,

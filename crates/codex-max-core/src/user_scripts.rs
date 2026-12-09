@@ -2403,7 +2403,7 @@ fn parse_extension_replaces(value: Option<&Value>) -> anyhow::Result<Vec<String>
         let id = item.as_str().context("replaces 只能是内置拓展 id 的字符串数组")?;
         let id = id.strip_prefix("builtin:").unwrap_or(id);
         // 改成官方拓展包的内置拓展：原 id 仍可写，启用时让对应的官方拓展包让位。
-        if crate::bundled_extensions::retired_builtin_key(id).is_some() {
+        if id == "history-turn-recovery" || crate::bundled_extensions::retired_builtin_key(id).is_some() {
             if !replaces.iter().any(|existing| existing == id) {
                 replaces.push(id.to_string());
             }

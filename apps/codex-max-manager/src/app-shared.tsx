@@ -41,7 +41,6 @@ export const defaultSettings: BackendSettings = {
   codexAppThreadIdBadge: false,
   codexAppConversationView: false,
   codexAppThreadScrollRestore: true,
-  codexAppHistoryTurnRecovery: false,
   codexAppNativeMenuPlacement: true,
   codexAppSkipCloudSession: false,
   codexAppCapacityAutoRetry: false,

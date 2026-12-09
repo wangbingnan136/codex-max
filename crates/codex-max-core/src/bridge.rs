@@ -673,7 +673,7 @@ async fn run_app_server_client_capture(
     already_claimed: bool,
 ) -> anyhow::Result<()> {
     // 会话删除仍可能需要捕获。
-    let settings = crate::builtin_takeover::load_effective_settings().unwrap_or_default();
+    let settings = crate::settings::SettingsStore::default().load().unwrap_or_default();
     if !force && !settings.codex_app_session_delete {
         return Ok(());
     }

@@ -144,7 +144,7 @@ pub trait BridgeDataService: Send + Sync {
     async fn repair_session_index(&self) -> anyhow::Result<Value> {
         Ok(json!({"status": "unavailable", "message": "会话索引修复暂不可用"}))
     }
-    /// 最近一次会话索引修复报告（含历史轮次补载状态），没修过时 `report` 为 null。
+    /// 最近一次会话索引修复报告，没修过时 `report` 为 null。
     async fn session_index_repair_report(&self) -> anyhow::Result<Value> {
         Ok(json!({"status": "unavailable", "message": "会话索引修复报告暂不可用"}))
     }

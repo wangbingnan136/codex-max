@@ -1271,7 +1271,7 @@
 
   /**
    * 只在 Codex 设置页出现的行内输入框（值存在本页 localStorage，管理器读不到）。
-   * 清单只给读屏标签与悬停提示；取值范围、当前值仍由运行时常量和读写函数决定。
+   * 清单提供标签与悬停提示；取值范围、当前值仍由运行时常量和读写函数决定。
    */
   function renderCodexPlusSettingsCatalogInput(input) {
     const specs = {
@@ -1283,7 +1283,8 @@
     if (!spec) return "";
     const { attribute, min, max, step, value } = spec();
     const label = escapeHtml(input.label || "");
-    return `<input class="codex-plus-width-input" ${attribute}="true" min="${min}" max="${max}" step="${step}" type="number" value="${value}" title="${escapeHtml(input.hint || input.label || "")}" aria-label="${label}">`;
+    const field = `<input class="codex-plus-width-input" ${attribute}="true" min="${min}" max="${max}" step="${step}" type="number" value="${value}" title="${escapeHtml(input.hint || input.label || "")}" aria-label="${label}">`;
+    return input.id.startsWith("capacityAutoRetry") ? `<label class="codex-plus-retry-field">${label}${field}</label>` : field;
   }
 
   /** 清单 key 是 BackendSettings 字段；能映射到本页设置 key 的走 setCodexPlusSetting（带即时副作用）。 */

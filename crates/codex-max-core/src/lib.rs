@@ -19,7 +19,7 @@ pub mod disclaimed_spawn;
 pub mod connect;
 pub mod diagnostic_log;
 pub mod diagnostic_redaction;
-pub mod history_turn_recovery;
+pub mod session_index_event;
 pub mod http_client;
 pub mod install;
 pub mod launcher;

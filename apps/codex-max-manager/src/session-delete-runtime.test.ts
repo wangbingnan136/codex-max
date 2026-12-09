@@ -615,3 +615,17 @@ test("quick delete skips confirmation only for local sessions (#48)", async () =
   await remote.begin();
   assert.equal(remote.confirmations.length, 1, "远端会话仍需确认");
 });
+
+
+test("project badges use the project header or matching thread metadata, never a neighbouring thread", () => {
+  const lookup = vm.runInNewContext(singleFunction(refs, "threadBadgeProject") + ";threadBadgeProject");
+  const labels = new Map([["repo", "自定义项目名"]]);
+  const fixture = (id: string | null, props: object) => ({
+    closest: () => id ? { getAttribute: () => id } : null,
+    __reactFiber$test: { memoizedProps: props },
+  });
+  assert.equal(lookup(fixture("repo", {}), uuid, labels), "自定义项目名");
+  assert.equal(lookup(fixture(null, { conversationId: uuid, hoverCardSource: { projectId: "repo" } }), uuid, labels), "自定义项目名");
+  assert.equal(lookup(fixture(null, { conversationId: uuid, hoverCardProjectLabel: "置顶项目" }), uuid, labels), "置顶项目");
+  assert.equal(lookup(fixture(null, { conversationId: otherUuid, hoverCardProjectLabel: "其他项目" }), uuid, labels), "");
+});

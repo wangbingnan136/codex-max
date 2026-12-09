@@ -34,13 +34,11 @@
       { id: "installed-plugins", name: "插件侧栏", apply: codexMaxPluginsExtension },
       { id: "turn-rewind", name: "轮次回退", apply: codexPlusTurnRewindExtension },
       { id: "side-chat-save", name: "侧聊保存", apply: codexPlusSideChatSaveExtension },
-      // 由 Rust 经 CDP 驱动，页面侧只登记；被顶替时 Rust 侧不再补载，顶替它的拓展订阅 codexpp/session-index-repaired 自己做。
-      { id: "history-turn-recovery", name: "历史轮次补全" },
       { id: "capacity-auto-retry", name: "容量不足自动重试", apply: codexPlusCapacityAutoRetryExtension },
       { id: "session-title-hook", name: "会话标题中间件", apply: codexPlusSessionTitleExtension },
       { id: "session-delete", name: "会话删除", apply: codexPlusSessionDeleteExtension },
       { id: "markdown-export", name: "Markdown 导出", apply: codexPlusMarkdownExportExtension },
-      { id: "thread-id-badge", name: "会话 ID 角标", apply: codexPlusThreadIdBadgeExtension },
+      { id: "thread-id-badge", name: "会话创建时间与项目", apply: codexPlusThreadIdBadgeExtension },
       { id: "thread-scroll-restore", name: "滚动位置恢复", apply: codexPlusThreadScrollRestoreExtension },
       { id: "conversation-view", name: "对话宽度", apply: codexPlusConversationViewExtension },
       { id: "weixin-desktop-sync", name: "微信会话同步", apply: codexPlusWeixinDesktopSyncExtension },
@@ -216,7 +214,7 @@
     });
   }
 
-  /** 会话 ID 角标。 */
+  /** 会话创建时间与项目。 */
   function codexPlusThreadIdBadgeExtension(ctx) {
     codexPlusAlignWith(ctx, refreshThreadIdBadges, { scan: "deferred" });
   }

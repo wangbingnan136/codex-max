@@ -34,7 +34,6 @@ mod extension_codex;
 mod extension_manager_page;
 mod extension_manager_sources;
 mod extension_launch;
-mod history_turn_recovery;
 mod installers;
 mod issue_renderer_regressions;
 mod jiajia;

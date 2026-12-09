@@ -754,16 +754,17 @@
         text-align: center;
       }
       .${threadIdBadgeClass} {
-        flex: 0 0 auto;
-        display: inline-flex;
-        align-items: center;
-        max-width: 152px;
+        flex: 0 1 auto;
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: min(52%, 22ch);
         margin-right: 8px;
         color: var(--text-secondary, var(--color-token-text-secondary, var(--codex-plus-text-secondary, rgba(142,142,160,.95))));
         font: 11px/1.1 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
         letter-spacing: .01em;
         opacity: .9;
-        white-space: nowrap;
+        white-space: pre;
         user-select: text;
       }
       ${selectors.sidebarThread} [data-codex-thread-id-badge-wrap="true"] {
@@ -1904,6 +1905,7 @@
       .codex-plus-settings .codex-plus-toggle[data-enabled="true"] span { transform: translateX(12px); }
       .codex-plus-settings .codex-plus-toggle[data-pending="true"],
       .codex-plus-settings .codex-plus-toggle:disabled { cursor: not-allowed; opacity: .55; }
+      .codex-plus-settings .codex-plus-retry-field { display: grid; gap: 3px; font-size: 12px; }
       .codex-plus-settings .codex-plus-width-control {
         flex: 0 1 auto;
         min-width: 0;
@@ -2183,7 +2185,7 @@
     // 引用 prelude 常量会直接 ReferenceError。与 00-prelude.js 里
     // capacityAutoRetryDefaultMaxAttempts / capacityAutoRetryDefaultIntervalSeconds 的一致性
     // 由 capacity-auto-retry.test.ts 的防漂移用例守住。
-    return { sideChatSave: true, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, historyTurnRecovery: false, nativeMenuPlacement: true, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
+    return { sideChatSave: true, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, nativeMenuPlacement: true, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
   }
 
   const codexPlusBackendSettingMap = {
@@ -2194,7 +2196,6 @@
     threadIdBadge: "codexAppThreadIdBadge",
     conversationView: "codexAppConversationView",
     threadScrollRestore: "codexAppThreadScrollRestore",
-    historyTurnRecovery: "codexAppHistoryTurnRecovery",
     nativeMenuPlacement: "codexAppNativeMenuPlacement",
     capacityAutoRetry: "codexAppCapacityAutoRetry",
     turnRewind: "codexAppTurnRewind",
@@ -2243,7 +2244,6 @@
         conversationView: false,
         conversationViewMaxWidth: conversationViewDefaultWidth,
         threadScrollRestore: false,
-        historyTurnRecovery: false,
         nativeMenuPlacement: false,
         capacityAutoRetry: false,
         turnRewind: false,
@@ -4354,7 +4354,7 @@
 
   /**
    * 只在 Codex 设置页出现的行内输入框（值存在本页 localStorage，管理器读不到）。
-   * 清单只给读屏标签与悬停提示；取值范围、当前值仍由运行时常量和读写函数决定。
+   * 清单提供标签与悬停提示；取值范围、当前值仍由运行时常量和读写函数决定。
    */
   function renderCodexPlusSettingsCatalogInput(input) {
     const specs = {
@@ -4366,7 +4366,8 @@
     if (!spec) return "";
     const { attribute, min, max, step, value } = spec();
     const label = escapeHtml(input.label || "");
-    return `<input class="codex-plus-width-input" ${attribute}="true" min="${min}" max="${max}" step="${step}" type="number" value="${value}" title="${escapeHtml(input.hint || input.label || "")}" aria-label="${label}">`;
+    const field = `<input class="codex-plus-width-input" ${attribute}="true" min="${min}" max="${max}" step="${step}" type="number" value="${value}" title="${escapeHtml(input.hint || input.label || "")}" aria-label="${label}">`;
+    return input.id.startsWith("capacityAutoRetry") ? `<label class="codex-plus-retry-field">${label}${field}</label>` : field;
   }
 
   /** 清单 key 是 BackendSettings 字段；能映射到本页设置 key 的走 setCodexPlusSetting（带即时副作用）。 */
@@ -7729,18 +7730,21 @@
     return `${padThreadIdBadgePart(date.getMonth() + 1)}-${padThreadIdBadgePart(date.getDate())} ${padThreadIdBadgePart(date.getHours())}:${padThreadIdBadgePart(date.getMinutes())}`;
   }
 
-  function threadIdBadgeMeta(sessionId) {
-    const id = sessionKey(sessionId);
-    const compact = id.replaceAll("-", "");
-    const shortId = compact.slice(0, 8);
-    const createdAt = threadIdBadgeCreatedAt(sessionId);
-    const createdLabel = formatThreadIdBadgeCreatedAt(createdAt);
-    return {
-      id,
-      shortId,
-      createdAt,
-      label: shortId ? `[${shortId}${createdLabel ? ` ${createdLabel}` : ""}]` : "",
-    };
+  function threadBadgeProject(row, sessionId, projectLabels) {
+    const listId = row.closest?.("[data-app-action-sidebar-project-list-id]")?.getAttribute("data-app-action-sidebar-project-list-id");
+    if (projectLabels.has(listId)) return projectLabels.get(listId);
+    // 固定或最近列表没有项目分组。只用属于本行会话的原生项目元数据。
+    const key = Object.getOwnPropertyNames(row).find((name) => name.startsWith("__reactFiber$"));
+    let fiber = key ? row[key] : null;
+    for (let depth = 0; fiber && depth < 16; depth++, fiber = fiber.return) {
+      const props = fiber.memoizedProps;
+      if (props?.conversationId !== sessionId) continue;
+      const source = props.hoverCardSource;
+      const label = props.hoverCardProjectLabel || source?.projectLabel ||
+        projectLabels.get(props.hoverCardProjectId || source?.projectId || props.threadSummary?.projectId);
+      if (typeof label === "string" && label.trim()) return label.trim();
+    }
+    return "";
   }
 
   // issue #2180：过去这里把官方 React 管理的标题节点塞进自建的 wrapper 里
@@ -7775,15 +7779,17 @@
     });
   }
 
-  function installThreadIdBadge(row) {
+  function installThreadIdBadge(row, projectLabels) {
     const ref = sessionRefFromRow(row);
     if (!ref.session_id) {
       removeThreadIdBadges(row);
       return;
     }
-    const meta = threadIdBadgeMeta(ref.session_id);
+    const createdAt = threadIdBadgeCreatedAt(ref.session_id);
+    const project = threadBadgeProject(row, ref.session_id, projectLabels);
+    const label = [formatThreadIdBadgeCreatedAt(createdAt), project].filter(Boolean).join("\n");
     const titleNode = threadIdBadgeTitleNode(row);
-    if (!meta.label || !titleNode) {
+    if (!label || !titleNode) {
       removeThreadIdBadges(row);
       return;
     }
@@ -7804,13 +7810,11 @@
     }
 
     badge.dataset.codexThreadIdBadgeVersion = codexThreadIdBadgeVersion;
-    if (badge.textContent !== meta.label) badge.textContent = meta.label;
-    const fullTitle = meta.createdAt
-      ? `${meta.label}\nSession ID: ${meta.id}\nCreated: ${meta.createdAt.toLocaleString()}`
-      : `${meta.label}\nSession ID: ${meta.id}`;
+    if (badge.textContent !== label) badge.textContent = label;
+    const fullTitle = [createdAt?.toLocaleString(), project].filter(Boolean).join(" · ");
     badge.setAttribute("title", fullTitle);
     badge.setAttribute("aria-label", fullTitle);
-    row.dataset.codexThreadIdBadge = meta.label;
+    row.dataset.codexThreadIdBadge = label;
     row.dataset.codexThreadIdBadgeVersion = codexThreadIdBadgeVersion;
   }
 
@@ -7823,7 +7827,13 @@
       return;
     }
     threadIdBadgeActive = true;
-    sessionRows().forEach(installThreadIdBadge);
+    const projectLabels = new Map();
+    for (const header of document.querySelectorAll("[data-app-action-sidebar-project-id][data-app-action-sidebar-project-label]")) {
+      const id = header.getAttribute("data-app-action-sidebar-project-id");
+      const label = header.getAttribute("data-app-action-sidebar-project-label");
+      if (id && label) projectLabels.set(id, label);
+    }
+    sessionRows().forEach((row) => installThreadIdBadge(row, projectLabels));
   }
 
   function codexPlusDiagnosticPayload(event, detail) {
@@ -10866,309 +10876,6 @@
     ctx.effect(() => () => { disposed = true; controller?.abort(); });
     sync();
   }
-  // 补齐已经登记的终态轮次；非空或已有用户输入不代表消息分页完整。
-  const previousHistoryTurnRecovery = window.__codexPlusHistoryTurnRecoveryRuntime;
-  previousHistoryTurnRecovery?.dispose?.();
-  // 仅由原有会话索引检查完成后调用；重注入保留去重记录与正在进行的原生读取。
-  const historyTurnRecoveryLedger = previousHistoryTurnRecovery?.ledger || {
-    flight: null, api: null,
-  };
-  historyTurnRecoveryLedger.requests ||= new Set();
-  const historyTurnRecoveryState = { disposed: false };
-
-  function historyTurnRecoveryEnabled() {
-    return codexPlusBackendSettingsLoaded && codexPlusBackendSettings.enhancementsEnabled !== false
-      && codexPlusBackendSettings.codexAppHistoryTurnRecovery === true
-      && !globalThis.__codexPlusBuiltinInactive?.has("history-turn-recovery");
-  }
-
-  function historyTurnRecoveryTarget() {
-    if (document.hidden || /[?&]initialRoute=/.test(window.location.search)) return null;
-    const ref = currentSessionRef();
-    const id = normalizedCodexThreadUuid(ref?.session_id);
-    // 原生使用内存路由，地址栏可以一直是 index.html；以侧栏归属与已挂载 composer 交叉核对。
-    if (!id || ref.host_id !== "local") return null;
-    const marker = document.querySelector('[data-codex-composer-root][data-composer-placement="thread"] [data-above-composer-conversation-id]');
-    const mountedId = marker?.getAttribute("data-above-composer-conversation-id")?.replace(/^local:/, "");
-    if (normalizedCodexThreadUuid(mountedId) !== id) return null;
-    return { id, marker };
-  }
-
-  function historyTurnRecoverySignal(module, source) {
-    // AppScope families 没有公开标签；不能盲调用每个 family 的 scope.get（可能创建资源）。
-    // 由原生默认管理器的空值守卫定位 raw manager family；hostState.client 是 RPC 包装，
-    // 没有本地 pagination。按 named exports 取对象，不执行源码，也不硬编码压缩导出名。
-    const definition = /\(\{get:([\w$]+)\}\)=>\{let ([\w$]+)=\1\(([\w$]+),[\w$]+\);if\(\2==null\)throw Error\((?:`Missing default AppServerManager`|"Missing default AppServerManager"|'Missing default AppServerManager')\);return \2\}/g;
-    const definitions = [...source.matchAll(definition)];
-    if (definitions.length !== 1) return null;
-    const localName = definitions[0][3];
-    const aliases = [];
-    for (const block of source.matchAll(/\bexport\s*\{([^}]*)\}/g)) {
-      for (const binding of block[1].split(",")) {
-        const parts = binding.trim().match(/^([\w$]+)(?:\s+as\s+([\w$]+))?$/);
-        if (parts?.[1] === localName) aliases.push(parts[2] || parts[1]);
-      }
-    }
-    if (aliases.length !== 1) return null;
-    const signal = module?.[aliases[0]];
-    return signal?.kind === "signal-family" && signal.scope?.__scopeBrand === "AppScope"
-      && typeof signal.resolve === "function" && typeof signal.read === "function" ? signal : null;
-  }
-
-  async function discoverHistoryTurnRecoveryApi() {
-    const module = await loadOptionalCodexAppModule("app-initial-");
-    if (!module) return null;
-    const url = codexAppAssetUrl("app-initial-") || await codexAppAssetUrlFromScriptText("app-initial-");
-    const parsed = new URL(url);
-    if (parsed.protocol !== "app:" || parsed.hostname !== "-" || !/^\/assets\/app-initial-[^/]+\.js$/.test(parsed.pathname)) return null;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 8000);
-    try {
-      const response = await fetch(url, { signal: controller.signal });
-      if (!response.ok) return null;
-      const source = await response.text();
-      if (source.length > 16 * 1024 * 1024) return null;
-      return historyTurnRecoverySignal(module, source);
-    } finally {
-      window.clearTimeout(timer);
-    }
-  }
-
-  function historyTurnRecoveryManager(signal, marker) {
-    const roots = [marker, document.querySelector("main"), document.getElementById("root")].filter(Boolean);
-    for (const root of roots) {
-      const key = Object.getOwnPropertyNames(root).find((name) => name.startsWith("__reactFiber$"));
-      let fiber = key ? root[key] : null;
-      for (let depth = 0; fiber && depth < 40; depth += 1, fiber = fiber.return) {
-        let hook = fiber.memoizedState;
-        const scopes = [fiber.memoizedProps?.value];
-        for (let index = 0; hook && index < 96; index += 1, hook = hook.next) {
-          scopes.push(Array.isArray(hook.memoizedState) ? hook.memoizedState[0] : hook.memoizedState?.current);
-        }
-        for (const scope of scopes) {
-          if (scope?.scope !== signal.scope || typeof scope.get !== "function"
-              || !(scope.node?.familyBindings instanceof Map)
-              || !scope.node.familyBindings.get(signal)?.has("local")) continue;
-          try {
-            const manager = scope.get(signal, "local");
-            if (manager?.hostId === "local" && manager.getHostId?.() === "local"
-                && typeof manager.getConversation === "function"
-                && typeof manager.pagination?.itemPagination?.loadTurnItems === "function") return manager;
-          } catch {}
-        }
-      }
-    }
-    return null;
-  }
-
-  function historyTurnRecoveryIslands(conversation) {
-    const history = conversation?.turnHistory?.history;
-    if (conversation?.turnHistory?.kind !== "canonical" || !Array.isArray(history?.islands)
-        || !history.entitiesByKey || !Number.isSafeInteger(history.generation) || history.generation < 0
-        || history.islands.length > 100) return null;
-    const islands = [];
-    const seen = new Set();
-    for (const island of history.islands) {
-      if (!Array.isArray(island?.entries)) return null;
-      const turns = [];
-      for (const entry of island.entries) {
-        const turn = history.entitiesByKey[entry?.value];
-        if (!turn || !normalizedCodexThreadUuid(turn.turnId) || seen.has(turn.turnId) || seen.size >= 2000
-            || !Array.isArray(turn.items) || !Array.isArray(turn.params?.input)) return null;
-        seen.add(turn.turnId);
-        turns.push(turn);
-      }
-      islands.push(turns);
-    }
-    return islands;
-  }
-
-  function historyTurnRecoveryBusy(conversation, islands) {
-    return conversation.resumeState !== "resumed"
-      || conversation.threadRuntimeStatus?.type === "active"
-      || (conversation.unconfirmedTurnSubmissions != null && (!Array.isArray(conversation.unconfirmedTurnSubmissions)
-        || conversation.unconfirmedTurnSubmissions.length > 0))
-      || !Array.isArray(conversation.requests) || conversation.requests.length > 0
-      || conversation.turnsPagination?.isLoadingOlder !== false
-      || islands.some((turns) => turns.some((turn) => turn.status === "inProgress"
-        || turn.itemsPagination?.isLoadingOlder !== false));
-  }
-
-  function historyTurnRecoveryCandidates(islands) {
-    // 不跨页发现新轮次，也不复活被原生内存策略驱逐的内容；连续非空缺页同样要补。
-    return islands.flat().filter((turn) => ["completed", "interrupted", "failed"].includes(turn.status)
-      && turn.itemsPagination.hasLoadedOldest === false && turn.itemsPagination.evicted !== true
-      && turn.itemsPagination.reconnect == null);
-  }
-
-  function historyTurnRecoveryNeedsMetadata(turn) {
-    return ["completed", "interrupted", "failed"].includes(turn.status)
-      && (turn.durationMs == null || turn.turnStartedAtMs == null || turn.finalAssistantStartedAtMs == null);
-  }
-
-  async function recoverHistoryTurnMetadata(manager, target, ids, current, result, deadline) {
-    const initial = current();
-    const pending = new Set(initial?.islands.flat().filter((turn) => ids.has(turn.turnId)
-      && historyTurnRecoveryNeedsMetadata(turn)).map((turn) => turn.turnId));
-    if (!pending.size) return true;
-    // 原生单页 item loader 不更新这些字段。只查 metadata，不整体 hydrate/rebuild islands。
-    const writable = (snapshot) => snapshot && manager.getStreamRole?.(target.id)?.role === "owner"
-      && (snapshot.conversation.unconfirmedTurnSubmissions == null
-        || snapshot.conversation.unconfirmedTurnSubmissions.length === 0);
-    if (typeof manager.sendRequest !== "function" || typeof manager.updateConversationState !== "function"
-        || typeof manager.broadcastConversationSnapshot !== "function" || !writable(initial)) return false;
-    let cursor = null;
-    const seen = new Set();
-    try {
-      do {
-        if (!writable(current()) || Date.now() >= deadline || result.metadataPages >= 64
-            || result.metadataPages + result.loadedPages >= 128 || seen.has(cursor)) return false;
-        seen.add(cursor);
-        result.metadataPages += 1;
-        const page = await manager.sendRequest("thread/turns/list", {
-          threadId: target.id, cursor, limit: 32, sortDirection: "desc", itemsView: "notLoaded",
-        }, { priority: "interactive", source: "thread_hydration" });
-        if (!writable(current()) || !Array.isArray(page?.data) || page.data.length > 32
-            || (page.nextCursor != null && typeof page.nextCursor !== "string")) return false;
-        const rows = new Map();
-        for (const row of page.data) {
-          if (!normalizedCodexThreadUuid(row?.id) || rows.has(row.id)) return false;
-          rows.set(row.id, row);
-        }
-        let changed = false;
-        manager.updateConversationState(target.id, (draft) => {
-          // setter 本身不检查 disposed；且原生会处理未确认提交，不能与它争用。
-          if (!writable(current()) || draft.turnHistory?.history?.generation
-              !== initial.conversation.turnHistory.history.generation
-              || (draft.unconfirmedTurnSubmissions?.length || 0) > 0) return;
-          const islands = historyTurnRecoveryIslands(draft);
-          if (!islands || historyTurnRecoveryBusy(draft, islands)) return;
-          for (const turn of islands.flat()) {
-            const row = rows.get(turn.turnId);
-            if (!pending.has(turn.turnId) || !row || row.status !== turn.status) continue;
-            pending.delete(turn.turnId);
-            // 与原生 L8t/B8t 一致；只填真实缺值，不覆盖现有 0、状态或消息。
-            const values = {
-              durationMs: row.durationMs,
-              turnStartedAtMs: typeof row.startedAt === "number" ? row.startedAt * 1000 : null,
-              finalAssistantStartedAtMs: typeof row.completedAt === "number" ? row.completedAt * 1000 : null,
-            };
-            for (const [key, value] of Object.entries(values)) {
-              if (turn[key] == null && typeof value === "number" && Number.isFinite(value) && value >= 0) {
-                turn[key] = value;
-                changed = true;
-              }
-            }
-          }
-        }, false);
-        if (changed && writable(current())) manager.broadcastConversationSnapshot(target.id);
-        cursor = page.nextCursor ?? null;
-      } while (pending.size && cursor != null);
-      const snapshot = current();
-      return !!snapshot && !pending.size && !snapshot.islands.flat().some((turn) => ids.has(turn.turnId)
-        && historyTurnRecoveryNeedsMetadata(turn));
-    } catch {
-      // 不记录原生异常正文；元数据阶段失败不阻止仍可安全进行的消息分页。
-      return false;
-    }
-  }
-
-  async function runHistoryTurnRecovery(requestId) {
-    const state = historyTurnRecoveryState;
-    const ledger = historyTurnRecoveryLedger;
-    const result = { status: "skipped", reason: "context_changed", loadedPages: 0, metadataPages: 0 };
-    if (state.disposed || !historyTurnRecoveryEnabled()
-        || !normalizedCodexThreadUuid(requestId) || ledger.requests.has(requestId)) {
-      return { ...result, reason: state.disposed ? "disposed" : !historyTurnRecoveryEnabled() ? "disabled" : "duplicate_request" };
-    }
-    ledger.requests.add(requestId);
-    if (ledger.requests.size > 64) ledger.requests.delete(ledger.requests.values().next().value);
-    if (ledger.flight) return { ...result, status: "busy", reason: "recovery_busy" };
-    ledger.flight = state;
-    const deadline = Date.now() + 12000;
-    try {
-      const target = historyTurnRecoveryTarget();
-      if (!target) return { ...result, reason: document.hidden ? "window_hidden"
-        : /[?&]initialRoute=/.test(window.location.search) ? "unsupported_window" : "no_local_thread" };
-      if (!ledger.api) {
-        ledger.api = await discoverHistoryTurnRecoveryApi().catch(() => null);
-        if (!ledger.api) return { ...result, status: "unavailable", reason: "native_api_unavailable" };
-      }
-      if (state.disposed || !historyTurnRecoveryEnabled()) return result;
-      const owner = historyTurnRecoveryManager(ledger.api, target.marker);
-      const initial = owner?.getConversation(target.id);
-      const initialIslands = historyTurnRecoveryIslands(initial);
-      if (!initialIslands) return { ...result, status: "unavailable", reason: "native_state_unavailable" };
-      if (historyTurnRecoveryBusy(initial, initialIslands)) return { ...result, reason: "thread_busy" };
-      const generation = initial.turnHistory.history.generation;
-      const current = () => {
-        if (state.disposed || !historyTurnRecoveryEnabled()) return null;
-        const mounted = historyTurnRecoveryTarget();
-        if (state.disposed || owner.disposed === true || mounted?.id !== target.id
-            || historyTurnRecoveryManager(ledger.api, mounted.marker) !== owner
-            || owner.getStreamRole?.(target.id)?.role === "follower") return null;
-        const conversation = owner.getConversation(target.id);
-        const islands = historyTurnRecoveryIslands(conversation);
-        return islands && conversation.turnHistory.history.generation === generation
-          && !historyTurnRecoveryBusy(conversation, islands) ? { conversation, islands } : null;
-      };
-      if (!current()) return result;
-      const eligible = [...new Set([
-        ...historyTurnRecoveryCandidates(initialIslands).map((turn) => turn.turnId),
-        ...initialIslands.flat().filter(historyTurnRecoveryNeedsMetadata).map((turn) => turn.turnId),
-      ])];
-      const ids = new Set(eligible.slice(0, 32));
-      // 没有常驻扫描或延迟重试；消息与元数据共享 128 页预算。
-      while (!state.disposed) {
-        const snapshot = current();
-        if (!snapshot) return result;
-        const turn = historyTurnRecoveryCandidates(snapshot.islands).find((turn) => ids.has(turn.turnId));
-        if (!turn) {
-          // 先补正文/文件；慢元数据查询不能耗尽预算后让消息补载一次都无法开始。
-          const metadataComplete = await recoverHistoryTurnMetadata(owner, target, ids, current, result, deadline);
-          if (result.metadataPages) result.status = "partial";
-          const updated = current();
-          if (!updated) return result;
-          const itemsComplete = !historyTurnRecoveryCandidates(updated.islands).some((turn) => ids.has(turn.turnId));
-          const complete = metadataComplete && itemsComplete && eligible.length <= 32;
-          return { ...result, status: complete ? "completed" : "partial", reason: complete ? null : "incomplete" };
-        }
-        if (Date.now() >= deadline || result.loadedPages + result.metadataPages >= 128) return { ...result, status: "partial", reason: "budget_exhausted" };
-        const previousCount = turn.items.length;
-        const previousCursor = JSON.stringify(turn.itemsPagination.olderCursor);
-        result.status = "partial";
-        let rejected = false;
-        try {
-          // all=false 保证只读一页；不能让原生 all=true 在一次调用里无限追页。
-          await owner.pagination.itemPagination.loadTurnItems(target.id, turn.turnId, false, {
-            priority: "interactive", source: "thread_hydration",
-          });
-        } catch { rejected = true; }
-        if (!rejected) result.loadedPages += 1;
-        const updated = current();
-        if (!updated) return result;
-        const loaded = updated.islands.flat().find((candidate) => candidate.turnId === turn.turnId);
-        const done = loaded?.itemsPagination?.hasLoadedOldest === true;
-        const failed = rejected || !loaded || (!done && loaded.items.length <= previousCount
-          && JSON.stringify(loaded.itemsPagination?.olderCursor) === previousCursor);
-        if (failed) return { ...result, status: "partial", reason: "native_read_failed" };
-      }
-      return { ...result, status: "partial" };
-    } catch {
-      // 不记录聊天内容、会话 ID 或原生异常正文。
-      return { ...result, status: "unavailable", reason: "native_api_unavailable" };
-    } finally {
-      if (ledger.flight === state) ledger.flight = null;
-    }
-  }
-
-  window.__codexPlusHistoryTurnRecoveryRuntime = {
-    ledger: historyTurnRecoveryLedger,
-    run: runHistoryTurnRecovery,
-    dispose() {
-      historyTurnRecoveryState.disposed = true;
-    },
-  };
 // 本地轮次回退控制器；与 DOM 接入分离，重注入时保留在途任务。
   function createCodexPlusTurnRewindController(root) {
     'use strict';
@@ -20091,13 +19798,11 @@
       { id: "installed-plugins", name: "插件侧栏", apply: codexMaxPluginsExtension },
       { id: "turn-rewind", name: "轮次回退", apply: codexPlusTurnRewindExtension },
       { id: "side-chat-save", name: "侧聊保存", apply: codexPlusSideChatSaveExtension },
-      // 由 Rust 经 CDP 驱动，页面侧只登记；被顶替时 Rust 侧不再补载，顶替它的拓展订阅 codexpp/session-index-repaired 自己做。
-      { id: "history-turn-recovery", name: "历史轮次补全" },
       { id: "capacity-auto-retry", name: "容量不足自动重试", apply: codexPlusCapacityAutoRetryExtension },
       { id: "session-title-hook", name: "会话标题中间件", apply: codexPlusSessionTitleExtension },
       { id: "session-delete", name: "会话删除", apply: codexPlusSessionDeleteExtension },
       { id: "markdown-export", name: "Markdown 导出", apply: codexPlusMarkdownExportExtension },
-      { id: "thread-id-badge", name: "会话 ID 角标", apply: codexPlusThreadIdBadgeExtension },
+      { id: "thread-id-badge", name: "会话创建时间与项目", apply: codexPlusThreadIdBadgeExtension },
       { id: "thread-scroll-restore", name: "滚动位置恢复", apply: codexPlusThreadScrollRestoreExtension },
       { id: "conversation-view", name: "对话宽度", apply: codexPlusConversationViewExtension },
       { id: "weixin-desktop-sync", name: "微信会话同步", apply: codexPlusWeixinDesktopSyncExtension },
@@ -20273,7 +19978,7 @@
     });
   }
 
-  /** 会话 ID 角标。 */
+  /** 会话创建时间与项目。 */
   function codexPlusThreadIdBadgeExtension(ctx) {
     codexPlusAlignWith(ctx, refreshThreadIdBadges, { scan: "deferred" });
   }

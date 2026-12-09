@@ -2451,6 +2451,7 @@ describe("codex-max 设置页按设置项清单生成", () => {
         assert.match(row.control, /data-codex-plus-setting="[^"]+"|data-codex-backend-setting="[^"]+"/);
       }
       for (const input of item.codexInputs ?? []) {
+        if (item.key === "codexAppCapacityAutoRetry") assert.ok(row.control.includes(`>${input.label}<input`), `${input.id} 缺少常显标签`);
         assert.ok(row.control.includes(`aria-label="${input.label}"`), `${item.key} 缺少行内输入框 ${input.id}`);
       }
     }

@@ -75,7 +75,6 @@ export type BackendSettings = {
   codexAppThreadIdBadge: boolean;
   codexAppConversationView: boolean;
   codexAppThreadScrollRestore: boolean;
-  codexAppHistoryTurnRecovery: boolean;
   codexAppNativeMenuPlacement: boolean;
   /** 启动 Codex 时透传 CODEX_APP_SERVER_FORCE_CLI=1，跳过云会话连接（#3435）。 */
   codexAppSkipCloudSession: boolean;

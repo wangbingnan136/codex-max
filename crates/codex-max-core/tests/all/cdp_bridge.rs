@@ -360,15 +360,15 @@ fn injection_script_exposes_sidebar_thread_id_badge_control() {
 
     assert!(script.contains("threadIdBadge: false"));
     let item = assert_codex_setting_row(&script, "codexAppThreadIdBadge", "threadIdBadge");
-    assert_eq!(item["title"], "会话 ID 标识");
+    assert_eq!(item["title"], "会话创建时间与项目");
     assert!(script.contains("codex-thread-id-badge"));
     assert!(script.contains("data-codex-thread-id-badge-wrap=\"true\""));
     assert!(script.contains("let threadIdBadgeActive = false"));
     assert!(script.contains("if (threadIdBadgeActive)"));
     assert!(script.contains("function refreshThreadIdBadges()"));
     assert!(script.contains("uuidV7TimestampMs(sessionId)"));
-    // 由内置拓展「会话 ID 角标」经公开的 ctx.onScan 登记扫描步骤（卸下时再对齐一次把角标撤掉）。
-    assert!(script.contains(r#"{ id: "thread-id-badge", name: "会话 ID 角标", apply: codexPlusThreadIdBadgeExtension }"#));
+    // 由内置拓展「会话创建时间与项目」经公开的 ctx.onScan 登记扫描步骤（卸下时再对齐一次把角标撤掉）。
+    assert!(script.contains(r#"{ id: "thread-id-badge", name: "会话创建时间与项目", apply: codexPlusThreadIdBadgeExtension }"#));
     assert!(script.contains(r#"codexPlusAlignWith(ctx, refreshThreadIdBadges, { scan: "deferred" });"#));
 }
 

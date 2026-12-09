@@ -283,7 +283,6 @@ export const EN_PLAIN: Record<string, string> = {
   "在浏览器里查看和操控 Codex 桌面的会话：发消息、停止、审批命令、回答提问": "View and control Codex desktop sessions from a browser: send messages, stop runs, approve commands, answer questions",
   "轮次回退": "Turn rewind",
   "侧聊保存": "Side chat save",
-  "历史轮次补全": "History turn recovery",
   "容量不足自动重试": "Auto-retry on capacity errors",
   "请求状态条": "Request status bar",
   "多开身份提示": "Instance identity badge",
@@ -602,7 +601,7 @@ export const EN_PLAIN: Record<string, string> = {
   "SKRouteTag": "SKRouteTag",
   "输入与发送": "Input and sending",
   "发送失败后的自动重试。": "Automatic retries when sending fails.",
-  "会话的删除、导出、回退、补载与同步。": "Deleting, exporting, rewinding, backfilling and syncing conversations.",
+  "会话的删除、导出、回退与同步。": "Deleting, exporting, rewinding and syncing conversations.",
   "外观与阅读": "Appearance and reading",
   "对话宽度、回答折叠与多开标识。": "Conversation width, answer folding and instance badge.",
   "内置拓展总开关。": "Master switch for built-in extensions.",
@@ -712,7 +711,7 @@ export const EN_PLAIN: Record<string, string> = {
     "Pull models from environment variables and config.toml's /v1/models and add them to the model list.",
   "从第三方导入": "Import from third party",
   "会话": "Session",
-  "会话 ID 标识": "Session ID badge",
+  "会话创建时间与项目": "Conversation creation time and project",
   "会话删除": "Session deletion",
   "会话管理": "Session management",
   "使用": "Use",
@@ -880,8 +879,6 @@ export const EN_PLAIN: Record<string, string> = {
   "切换到浅色": "Switch to light",
   "切换到深色": "Switch to dark",
   "切换对话保留位置": "Preserve scroll position across threads",
-  "历史轮次补载（实验）": "Historical turn recovery (experimental)",
-  "索引检查后补齐当前会话的历史消息和用时，默认关闭。": "Recover historical messages and timing in the current conversation after an index check. Off by default.",
   "用量状态栏": "Usage status line",
   "在输入框下方显示解码速度、首 token 延迟、缓存命中率和上下文占用，并在已完成消息旁显示该轮最后一次模型调用的 token 用量。数据来自本机 Codex 会话与请求记录，不改变请求内容。": "Show decode speed, first-token latency, cache hit rate, and context usage below the composer, plus the token usage of each completed message's final model call. Read from local Codex session and request logs; requests are not modified.",
   "删除": "Delete",
@@ -982,8 +979,8 @@ export const EN_PLAIN: Record<string, string> = {
   "开启后删除本机会话不再弹出确认框，删除后仍可在提示里撤销。远端 / SSH 会话无法撤销，仍会要求确认。":
     "When on, deleting a local session skips the confirmation dialog; you can still undo from the notice. Remote / SSH sessions cannot be undone and still ask for confirmation.",
   "在会话列表显示导出按钮，导出带时间戳的 Markdown。": "Show an export button in the session list to export timestamped Markdown.",
-  "在侧边栏会话标题前显示短 ID 和 UUIDv7 创建时间，方便定位历史会话。":
-    "Show a short ID and UUIDv7 creation time before session titles in the sidebar to help locate past sessions.",
+  "在侧边栏标题前显示会话创建时间和所属项目。无法确认项目时仅显示时间。":
+    "Show the creation time and project before sidebar titles. If the project is unknown, show only the time.",
   "官方登录 + API 会保留官方账号，同时使用下方 API 连接；不需要再到其他面板勾选。":
     "Official login + API keeps the official account and uses the API connection below; there is no extra checkbox in another panel.",
   "当前使用官方账号登录；切换到“官方登录 + API”或“纯 API”后，API 连接字段会在这里展开。":
@@ -1132,7 +1129,7 @@ export const EN_PLAIN: Record<string, string> = {
   "类型": "Type",
   "粘贴修复": "Paste fix",
   "容量错误自动重试": "Auto-retry on capacity errors",
-  "模型容量不足（Selected model is at capacity）时自动点「重试」。Codex 原生只会自动重试 4 次且带 10/30/120/300 秒倒计时，之后只剩手动按钮；开启后由 codex-max 立刻接管，原生倒计时也不等。": "Automatically clicks Retry when the selected model is at capacity. Codex only auto-retries four times on its own, spaced by a 10/30/120/300 second countdown, and then leaves a manual button; when enabled, codex-max takes over immediately without waiting for that countdown.",
+  "模型繁忙时自动点「重试」。间隔可设 0–600 秒，0 表示尽快重试。次数上限可设 1–200 次，达到上限后停止自动重试。": "Retry when the model is at capacity. Set the interval to 0–600 seconds (0 retries as soon as possible) and the limit to 1–200 attempts. Automatic retries stop at the limit.",
   "索引": "Index",
   "纯 API": "Pure API",
   "纯 API 模式": "Pure API mode",

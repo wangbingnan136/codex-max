@@ -1426,10 +1426,6 @@ impl LaunchHooks for DefaultLaunchHooks {
         retry_injection(debug_port, helper_port).await
     }
 
-    fn effective_settings(&self, settings: BackendSettings) -> BackendSettings {
-        crate::builtin_takeover::mask_settings(settings)
-    }
-
     fn begin_extension_session(&self) {
         // Codex 还开着就不是新的一场会话（多开、补回桥接）：那个页面要是带着「跳过拓展」启动的，现在仍然没有拓展。
         if crate::watcher::find_session_index_cleanup_blocking_processes().is_empty() {
@@ -3458,7 +3454,7 @@ mod extension_launch_gate_tests {
 /// 这里的注入和启动器自己的注入（`apps/codex-max-launcher`，带用户脚本服务的那条，发布版走的就是它）共用这一份：
 /// 以前两边各拼各的，启动器那边漏了 preload 和顶替，清单里声明了也不生效。
 pub fn injection_document_scripts(helper_port: u16) -> Vec<String> {
-    let settings = crate::builtin_takeover::mask_settings(SettingsStore::default().load().unwrap_or_default());
+    let settings = SettingsStore::default().load().unwrap_or_default();
     let mut scripts = vec![crate::assets::injection_script_with_settings(helper_port, &settings)];
     if settings.enhancements_enabled
         && let Ok((entries, _)) = crate::user_scripts::default_user_script_manager().enabled_preloads()

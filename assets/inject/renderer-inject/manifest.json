@@ -28,7 +28,7 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页与用户脚本状态",
-      "lines": 2158
+      "lines": 2159
     },
     {
       "name": "46-service-settings.js",
@@ -63,7 +63,7 @@
     {
       "name": "60-session-runtime.js",
       "description": "会话身份与行读取、滚动位置恢复、后端桥接等共用运行时",
-      "lines": 1443
+      "lines": 1452
     },
     {
       "name": "60-app-server-runtime.js",
@@ -89,11 +89,6 @@
       "name": "83-ssh-connection-guard.js",
       "description": "SSH 主机连续三次连接失败后暂停原生自动连接",
       "lines": 146
-    },
-    {
-      "name": "85-history-turn-recovery.js",
-      "description": "会话索引检查完成后的单次限量原生补载",
-      "lines": 303
     },
     {
       "name": "85-turn-rewind-controller.js",
@@ -163,7 +158,7 @@
     {
       "name": "96-builtin-extensions.js",
       "description": "内置拓展：自带功能挂到拓展内核（可停用、可被 replaces 顶替）、多开身份提示、会话标题中间件",
-      "lines": 350
+      "lines": 348
     },
     {
       "name": "98-scan-schedule.js",

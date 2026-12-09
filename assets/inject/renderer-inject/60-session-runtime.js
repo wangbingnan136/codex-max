@@ -298,18 +298,21 @@
     return `${padThreadIdBadgePart(date.getMonth() + 1)}-${padThreadIdBadgePart(date.getDate())} ${padThreadIdBadgePart(date.getHours())}:${padThreadIdBadgePart(date.getMinutes())}`;
   }
 
-  function threadIdBadgeMeta(sessionId) {
-    const id = sessionKey(sessionId);
-    const compact = id.replaceAll("-", "");
-    const shortId = compact.slice(0, 8);
-    const createdAt = threadIdBadgeCreatedAt(sessionId);
-    const createdLabel = formatThreadIdBadgeCreatedAt(createdAt);
-    return {
-      id,
-      shortId,
-      createdAt,
-      label: shortId ? `[${shortId}${createdLabel ? ` ${createdLabel}` : ""}]` : "",
-    };
+  function threadBadgeProject(row, sessionId, projectLabels) {
+    const listId = row.closest?.("[data-app-action-sidebar-project-list-id]")?.getAttribute("data-app-action-sidebar-project-list-id");
+    if (projectLabels.has(listId)) return projectLabels.get(listId);
+    // 固定或最近列表没有项目分组。只用属于本行会话的原生项目元数据。
+    const key = Object.getOwnPropertyNames(row).find((name) => name.startsWith("__reactFiber$"));
+    let fiber = key ? row[key] : null;
+    for (let depth = 0; fiber && depth < 16; depth++, fiber = fiber.return) {
+      const props = fiber.memoizedProps;
+      if (props?.conversationId !== sessionId) continue;
+      const source = props.hoverCardSource;
+      const label = props.hoverCardProjectLabel || source?.projectLabel ||
+        projectLabels.get(props.hoverCardProjectId || source?.projectId || props.threadSummary?.projectId);
+      if (typeof label === "string" && label.trim()) return label.trim();
+    }
+    return "";
   }
 
   // issue #2180：过去这里把官方 React 管理的标题节点塞进自建的 wrapper 里
@@ -344,15 +347,17 @@
     });
   }
 
-  function installThreadIdBadge(row) {
+  function installThreadIdBadge(row, projectLabels) {
     const ref = sessionRefFromRow(row);
     if (!ref.session_id) {
       removeThreadIdBadges(row);
       return;
     }
-    const meta = threadIdBadgeMeta(ref.session_id);
+    const createdAt = threadIdBadgeCreatedAt(ref.session_id);
+    const project = threadBadgeProject(row, ref.session_id, projectLabels);
+    const label = [formatThreadIdBadgeCreatedAt(createdAt), project].filter(Boolean).join("\n");
     const titleNode = threadIdBadgeTitleNode(row);
-    if (!meta.label || !titleNode) {
+    if (!label || !titleNode) {
       removeThreadIdBadges(row);
       return;
     }
@@ -373,13 +378,11 @@
     }
 
     badge.dataset.codexThreadIdBadgeVersion = codexThreadIdBadgeVersion;
-    if (badge.textContent !== meta.label) badge.textContent = meta.label;
-    const fullTitle = meta.createdAt
-      ? `${meta.label}\nSession ID: ${meta.id}\nCreated: ${meta.createdAt.toLocaleString()}`
-      : `${meta.label}\nSession ID: ${meta.id}`;
+    if (badge.textContent !== label) badge.textContent = label;
+    const fullTitle = [createdAt?.toLocaleString(), project].filter(Boolean).join(" · ");
     badge.setAttribute("title", fullTitle);
     badge.setAttribute("aria-label", fullTitle);
-    row.dataset.codexThreadIdBadge = meta.label;
+    row.dataset.codexThreadIdBadge = label;
     row.dataset.codexThreadIdBadgeVersion = codexThreadIdBadgeVersion;
   }
 
@@ -392,7 +395,13 @@
       return;
     }
     threadIdBadgeActive = true;
-    sessionRows().forEach(installThreadIdBadge);
+    const projectLabels = new Map();
+    for (const header of document.querySelectorAll("[data-app-action-sidebar-project-id][data-app-action-sidebar-project-label]")) {
+      const id = header.getAttribute("data-app-action-sidebar-project-id");
+      const label = header.getAttribute("data-app-action-sidebar-project-label");
+      if (id && label) projectLabels.set(id, label);
+    }
+    sessionRows().forEach((row) => installThreadIdBadge(row, projectLabels));
   }
 
   function codexPlusDiagnosticPayload(event, detail) {

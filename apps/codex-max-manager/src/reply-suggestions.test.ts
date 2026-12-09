@@ -62,7 +62,9 @@ function harness(
   const root = fakeNode();
   root.querySelectorAll = (selector: string) =>
     selector.includes("data-response-annotation-target") ? messages : [];
+  const copyWindow = new EventTarget();
   const document = {
+    defaultView: copyWindow,
     head: { append: (node: any) => appended.push(node) },
     body: {},
     getElementById: () => null,
@@ -88,6 +90,10 @@ function harness(
   }
   const disposers: Array<() => void> = [];
   const ctx = {
+    listen(target: EventTarget, name: string, handler: EventListener, capture: boolean) {
+      target.addEventListener(name, handler, capture);
+      disposers.push(() => target.removeEventListener(name, handler, { capture }));
+    },
     toast: () => {},
     intercept: (name: string, handler: Function) => intercepts.set(name, handler),
     registerSlot: (definition: any) => {
@@ -418,4 +424,58 @@ test("缺少结束状态时不提前显示；插入草稿时保留用户选中�
   h.document.execCommand = () => { order.push("insert"); return true; };
   h.container.children[0].children[0].handlers.click({ preventDefault() {}, stopPropagation() {} });
   assert.deepEqual(order, ["collapse", "insert"]);
+});
+
+test("原生复制单条消息或整段 Markdown 时保留正文和代码示例", () => {
+  const h = harness();
+  const body = instructionText();
+  const copy = (text: string) => {
+    const output = new Map<string, string>();
+    const data = { setData(type: string, value: string) { output.set(type, value); } };
+    const event = Object.assign(new Event("copy"), { clipboardData: data });
+    h.document.defaultView.addEventListener("copy", () => data.setData("text/plain", text), { once: true });
+    h.document.defaultView.dispatchEvent(event);
+    return output.get("text/plain");
+  };
+  assert.equal(copy("第一段\n\n第二段\n\n" + body), "第一段\n\n第二段");
+  assert.equal(copy("## User\n\n问题\n\n" + body + "\n\n## Assistant\n\n回答"), "## User\n\n问题\n\n## Assistant\n\n回答");
+  assert.equal(copy("好的谢谢\n\n" + body + "\n" + body), "好的谢谢");
+  const example = ["代码示例", "```text", body, "```", "普通标记 [[next:示例]]"].join("\n");
+  assert.equal(copy(example), example);
+  h.dispose();
+  assert.equal(copy("正文\n" + body), "正文\n" + body);
+});
+
+test("重新编辑历史消息时从编辑器文档删除重复尾行，保留正文空段和代码示例", () => {
+  const h = harness([], [], [], { withMutationObserver: true });
+  const body = instructionText();
+  function openEditor(lines: string[], code = false) {
+    const editor = fakeNode();
+    editor.closest = (selector: string) => selector === ".thread-scroll-container" ? {} : null;
+    editor.textContent = lines.join("");
+    const blocks = lines.map(text => ({
+      isTextblock: true, type: { spec: { code } }, lastChild: { marks: [] },
+      content: { size: text.length }, nodeSize: text.length + 2, textBetween: () => text,
+    }));
+    const size = blocks.reduce((sum, block) => sum + block.nodeSize, 0);
+    const deleted: number[][] = [];
+    const tr = {
+      delete(from: number, to: number) { deleted.push([from, to]); return this; },
+      setMeta(key: string, value: boolean) { assert.deepEqual([key, value], ["addToHistory", false]); return this; },
+    };
+    const view = { dom: editor, state: { doc: { content: { size }, childCount: blocks.length, child: (i: number) => blocks[i] }, tr },
+      dispatch(transaction: any) { assert.equal(transaction, tr); } };
+    editor.__reactFiber$test = { return: { memoizedProps: { composerController: { view } } } };
+    const form = fakeNode("form");
+    form.nodeType = 1;
+    form.querySelectorAll = (s: string) => s.includes("data-codex-escape-boundary") ? [editor] : [];
+    h.observers[0].callback([{ type: "childList", target: form, addedNodes: [form] }]);
+    return { deleted, size };
+  }
+  const paragraphs = openEditor(["正文", "", "", body, body, ""]);
+  assert.deepEqual(paragraphs.deleted, [[6, paragraphs.size]], "保留正文和用户原有的一个空段");
+  const hardBreaks = openEditor(["正文\n\n" + body]);
+  assert.deepEqual(hardBreaks.deleted, [[3, hardBreaks.size]]);
+  assert.deepEqual(openEditor(["示例", body, "后文"]).deleted, []);
+  assert.deepEqual(openEditor([body], true).deleted, []);
 });

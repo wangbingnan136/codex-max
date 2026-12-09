@@ -102,6 +102,111 @@ function codexPlusReplySuggestionsParse(text) {
   return suggestions;
 }
 
+// 旧消息偶尔有多个连续指令。只认文末完整的独立行，保留用户手写的标记示例。
+function codexPlusReplySuggestionsVisiblePrefix(text) {
+  let prefix = text;
+  const body = codexPlusReplySuggestionsInstructionBody;
+  while (prefix.endsWith(body)) {
+    const start = prefix.length - body.length;
+    if (start && prefix[start - 1] !== "\n") break;
+    prefix = prefix.slice(0, start).replace(/(?:\r?\n){1,2}$/, "");
+  }
+  return prefix;
+}
+
+// 原生“复制为 Markdown”从历史记录取纯文本，不经过气泡 DOM。
+function codexPlusReplySuggestionsCopyText(text) {
+  if (!text.includes(codexPlusReplySuggestionsInstructionBody)) return text;
+  let fence = "";
+  let result = "";
+  for (const line of text.match(/[^\n]*\n|[^\n]+$/g) || []) {
+    const body = line.replace(/\r?\n$/, "");
+    const delimiter = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(body);
+    if (delimiter) {
+      if (!fence) fence = delimiter[1];
+      else if (delimiter[1].startsWith(fence) && !delimiter[2].trim()) fence = "";
+    }
+    if (!fence && body === codexPlusReplySuggestionsInstructionBody) {
+      result = result.replace(/(?:\r?\n){1,2}$/, "");
+      if (line.endsWith("\n") && result) result += line.slice(body.length);
+    } else {
+      result += line;
+    }
+  }
+  return result;
+}
+
+// Codex 的复制帮助函数先发 copy 事件，再写入各 MIME 类型。只过滤这一次事件的数据。
+function codexPlusReplySuggestionsOnCopy(event) {
+  const data = event.clipboardData;
+  if (!data) return;
+  const set = data.setData.bind(data);
+  data.setData = (type, text) => {
+    if (type === "text/plain") text = codexPlusReplySuggestionsCopyText(text);
+    else if (type === "text/html" && text.includes(codexPlusReplySuggestionsInstructionMarker)) {
+      const template = document.createElement("template");
+      template.innerHTML = text;
+      for (const p of template.content.querySelectorAll("p, div, span")) {
+        if (p.closest("pre, code, blockquote") || p.querySelector("code, img, a")) continue;
+        if (p.textContent === codexPlusReplySuggestionsInstructionBody) p.remove();
+      }
+      const walker = document.createTreeWalker(template.content, 4);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (!node.parentElement?.closest("pre, code, blockquote")) {
+          node.nodeValue = codexPlusReplySuggestionsCopyText(node.nodeValue);
+        }
+      }
+      text = template.innerHTML;
+    } else if (type === "slack/texty" && text.includes(codexPlusReplySuggestionsInstructionBody)) {
+      // 这份可选格式由原始 HTML 派生；让粘贴方使用已经清理的 HTML。
+      return;
+    }
+    return set(type, text);
+  };
+}
+
+const codexPlusReplySuggestionsEditSelector = 'form [data-codex-escape-boundary] [contenteditable="true"]';
+
+// 原生编辑器从历史原文初始化。用它自己的事务只删文末指令，附件、格式和撤销历史保留。
+function codexPlusReplySuggestionsCleanEditor(editor) {
+  if (!editor.closest(".thread-scroll-container") || !editor.textContent.includes(codexPlusReplySuggestionsInstructionBody)) return;
+  for (let el = editor; el; el = el.parentElement) {
+    const key = Object.keys(el).find(k => k.startsWith("__reactFiber$"));
+    if (!key) continue;
+    for (let fiber = el[key]; fiber; fiber = fiber.return) {
+      const view = fiber.memoizedProps?.composerController?.view;
+      if (view?.dom !== editor) continue;
+      const { doc } = view.state;
+      let pos = doc.content.size;
+      let from = pos;
+      let removeSeparator = false;
+      for (let index = doc.childCount - 1; index >= 0; index--) {
+        const block = doc.child(index);
+        pos -= block.nodeSize;
+        if (!block.isTextblock || block.type.spec.code) break;
+        if (!block.content.size) {
+          // 最多带走指令前的一个段落分隔，保留用户原有的空段。
+          if (removeSeparator) {
+            from = pos;
+            removeSeparator = false;
+          }
+          continue;
+        }
+        const text = block.textBetween(0, block.content.size, "", n => /^(hard_?break)$/i.test(n.type.name) ? "\n" : "\uFFFC");
+        const prefix = codexPlusReplySuggestionsVisiblePrefix(text);
+        if (prefix === text || block.lastChild?.marks.some(mark => mark.type.spec.code)) break;
+        from = prefix ? pos + 1 + block.content.size - (text.length - prefix.length) : pos;
+        if (prefix) break;
+        removeSeparator = true;
+      }
+      if (from < doc.content.size) view.dispatch(view.state.tr.delete(from, doc.content.size).setMeta("addToHistory", false));
+      return;
+    }
+    return;
+  }
+}
+
 function codexPlusReplySuggestionsHideNode(node) {
   if (!node) return;
   if (node.getAttribute?.(codexPlusReplySuggestionsHiddenAttr) !== "true") {
@@ -139,16 +244,14 @@ function codexPlusReplySuggestionsCleanPlainTextBubble(bubble, hide) {
     return;
   }
   const original = tail.nodeValue || "";
-  const suffix = codexPlusReplySuggestionsInstructionBody;
-  if (!original.endsWith(suffix)) return;
-  const prefix = original.slice(0, -suffix.length);
-  if (prefix && !prefix.endsWith("\n")) return;
-  if (!String(bubble.textContent).slice(0, -suffix.length).trim()
+  const prefix = codexPlusReplySuggestionsVisiblePrefix(original);
+  if (prefix === original) return;
+  const cleaned = prefix.replace(/(?:\r?\n)+$/, "");
+  if (!codexPlusReplySuggestionsVisiblePrefix(String(bubble.textContent)).trim()
     && !bubble.querySelector?.("img, video, audio, a, button, ul, ol, table")) {
     hide(bubble);
     return;
   }
-  const cleaned = prefix.replace(/(?:\r?\n)+$/, "");
   codexPlusReplySuggestionsEditedText.set(tail, { original, cleaned });
   tail.nodeValue = cleaned;
   if (!cleaned) {
@@ -158,6 +261,9 @@ function codexPlusReplySuggestionsCleanPlainTextBubble(bubble, hide) {
 
 /** Only mark the extension's control lines. Virtualized paragraphs may later hold ordinary text. */
 function codexPlusReplySuggestionsHideMarkers(root = document) {
+  for (const editor of codexPlusReplySuggestionsQueryAll(root, codexPlusReplySuggestionsEditSelector)) {
+    codexPlusReplySuggestionsCleanEditor(editor);
+  }
   const hidden = new Set();
   const hide = (node) => {
     hidden.add(node);
@@ -172,7 +278,9 @@ function codexPlusReplySuggestionsHideMarkers(root = document) {
     if (block.querySelector?.("code, img, video, audio, a, button") || block.closest?.("pre, code, blockquote")) continue;
     const user = block.closest?.("[data-user-message-bubble]");
     const assistant = block.closest?.('[data-markdown-text-style="assistant-message"], [data-response-annotation-target]');
-    if ((!assistant && text === codexPlusReplySuggestionsInstructionBody)
+    const instruction = text.startsWith(codexPlusReplySuggestionsInstructionBody)
+      && text.split(codexPlusReplySuggestionsInstructionBody).every(part => !part.trim());
+    if ((!assistant && instruction)
       || (!user && codexPlusReplySuggestionsRow.test(text) && (!assistant || assistant.textContent.trimEnd().endsWith(text)))) {
       hide(block);
       for (let prev = block.previousElementSibling; codexPlusReplySuggestionsIsBlankSpacer(prev); prev = prev.previousElementSibling) hide(prev);
@@ -313,6 +421,7 @@ codexPlus.extension((ctx) => {
     host.appendChild(row);
   };
 
+  ctx.listen(document.defaultView, "copy", codexPlusReplySuggestionsOnCopy, true);
   ctx.registerSlot({
     slot: "composer.above",
     render: ({ container }) => {

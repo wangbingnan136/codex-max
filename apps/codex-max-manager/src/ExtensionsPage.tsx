@@ -292,7 +292,7 @@ type ExtensionCreatorStatus = {
 
 function FeatureGlyph({ id }: { id?: string }) {
   const Icon = id === "memory-guard" ? Cpu : id === "color-themes" ? Palette : id === "reply-suggestions" ? MessageSquare : id === "usage-statusline" ? Activity : Puzzle;
-  return <span className="studio-glyph"><Icon aria-hidden="true" size={18} /></span>;
+  return <span className="studio-glyph" data-feature={id}><Icon aria-hidden="true" size={17} /></span>;
 }
 
 function featureSummary(id?: string) {

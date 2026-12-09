@@ -29,6 +29,7 @@ import {
   Split,
   BarChart3,
   MessagesSquare,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import { managerNavPages, type ManagerExtensionPage, type ManagerNavGroup } from "./extension-manager-pages";
@@ -37,7 +38,7 @@ import { AgentGlyph } from "./shared-ui";
 import { paletteShortcut } from "./command-palette-model";
 import { getLanguage, t, tf, toggleLanguage } from "@/i18n";
 import type { AutoTakeoverResult, Theme, ToolEntry } from "./app-types";
-import { autoTakeoverView, ToggleVisual } from "./app-shared";
+import { APP_LOGO_URL, autoTakeoverView, ToggleVisual } from "./app-shared";
 import { useSideIndicator } from "./side-indicator";
 import { type Route, routes, settingsModeRoutes, studioNavigationRoutes } from "./routes";
 import "./studio-sidebar.css";
@@ -259,7 +260,10 @@ export function AppSidebar({
   return (
     <aside className="side cx-side studio-side" data-mode="main">
       <div aria-hidden="true" className="cx-titlebar-drag" data-tauri-drag-region />
-      <span className="studio-side-brand">codex-max</span>
+      <span className="studio-side-brand">
+        <img alt="" aria-hidden="true" className="studio-side-logo" src={APP_LOGO_URL} />
+        <span>codex-max</span>
+      </span>
       <section aria-label="Codex" className="studio-status-card" data-tour="agents">
         <div className="studio-status-row">
           <span className="studio-status-label" role="status">
@@ -283,7 +287,10 @@ export function AppSidebar({
         </div>
         <div className="studio-status-row studio-takeover-row">
           <span className="studio-takeover-label" title={takeoverStatus?.detail}>
-            {t("自动接管")}
+            <span className="studio-takeover-title">
+              <Zap aria-hidden="true" className="studio-takeover-bolt" data-on={autoTakeoverOn === true ? "true" : undefined} />
+              <span>{t("自动接管")}</span>
+            </span>
             {takeoverStatus ? <small data-status={takeoverStatus.status}>{takeoverStatus.label}</small> : null}
           </span>
           <label className="relay-bare-switch" title={t("开启后，你自己启动官方 App 时 codex-max 会自动接管。官方 App 已在运行且没有调试端口时，会先退出再带参数重开（可能中断正在进行的操作）。")}>

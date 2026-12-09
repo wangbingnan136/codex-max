@@ -6,17 +6,29 @@
 }
 
 .studio-side-brand {
+  display: inline-flex;
+  align-items: center;
   align-self: flex-end;
-  color: hsl(var(--muted-foreground));
-  font-size: 12px;
-  font-weight: 500;
+  gap: 6px;
+  color: hsl(var(--foreground));
+  font-size: 12.5px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
   pointer-events: none;
+}
+
+.studio-side-logo {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgba(109, 40, 255, 0.18));
 }
 
 :root.mac-titlebar .studio-side-brand {
   position: absolute;
-  top: 11px;
-  right: 14px;
+  top: 9px;
+  right: 12px;
 }
 
 :root.mac-titlebar .shell .studio-side .cx-titlebar-drag {
@@ -27,8 +39,11 @@
   display: grid;
   flex: none;
   gap: 8px;
-  padding: 10px;
-  border-bottom: 1px solid hsl(var(--sidebar-border));
+  padding: 10px 11px;
+  border: 1px solid var(--studio-card-border, hsl(var(--sidebar-border)));
+  border-radius: 10px;
+  background: var(--studio-card, hsl(var(--card)));
+  box-shadow: var(--studio-card-shadow, none);
   font-size: 12px;
 }
 
@@ -57,6 +72,7 @@
 
 .studio-status-dot[data-running="true"] {
   background: hsl(var(--status-success));
+  box-shadow: 0 0 0 3px hsl(var(--status-success) / 0.18);
 }
 
 .studio-status-dot[data-unattached="true"] {
@@ -68,8 +84,9 @@
   min-height: 26px;
   min-width: 44px;
   place-items: center;
-  padding: 3px 8px;
-  border-radius: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--studio-card-border, transparent);
+  border-radius: 7px;
   background: var(--studio-soft, hsl(var(--accent)));
   color: var(--studio-ink, hsl(var(--foreground)));
   font-weight: 600;
@@ -77,6 +94,7 @@
 }
 
 .studio-status-action:hover:not(:disabled) {
+  border-color: hsl(var(--primary) / 0.3);
   background: hsl(var(--sidebar-muted));
 }
 
@@ -87,12 +105,35 @@
 }
 
 .studio-takeover-row {
-  padding-top: 2px;
+  padding-top: 4px;
+  border-top: 1px solid var(--studio-card-border, hsl(var(--sidebar-border)));
   color: hsl(var(--muted-foreground));
+}
+
+.studio-takeover-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: hsl(var(--foreground) / 0.88);
+  font-weight: 500;
+}
+
+.studio-takeover-bolt {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: hsl(var(--muted-foreground));
+  transition: color var(--motion-fast) var(--motion-ease);
+}
+
+.studio-takeover-bolt[data-on="true"] {
+  color: var(--studio-bolt, #f59e0b);
+  fill: var(--studio-bolt, #f59e0b);
 }
 
 .studio-takeover-label small {
   display: block;
+  padding-left: 18px;
 }
 
 .studio-takeover-label small[data-status="warning"] {
@@ -101,6 +142,15 @@
 
 .studio-takeover-label small[data-status="failed"] {
   color: hsl(var(--status-error));
+}
+
+:root .shell .studio-side .cx-side-search {
+  border-color: var(--studio-card-border, hsl(var(--border)));
+  background: var(--studio-card, hsl(var(--card)));
+}
+
+:root .shell .studio-side .cx-side-search-button:hover {
+  border-color: hsl(var(--primary) / 0.35);
 }
 
 :root .shell .studio-side .cx-side-nav {
@@ -113,17 +163,34 @@
 }
 
 :root .shell .studio-primary-nav .cx-side-item {
+  position: relative;
   height: 34px;
 }
 
-:root .shell .studio-side .cx-side-item.active,
-:root .shell .studio-side .cx-side-item.active .cx-side-icon {
-  color: var(--studio-ink, hsl(var(--foreground)));
+:root .shell .cx-side .cx-side-item.active {
+  font-weight: 560;
+}
+
+:root .shell .cx-side .cx-side-item.active,
+:root .shell .cx-side .cx-side-item.active .cx-side-icon {
+  color: var(--studio-nav-active-ink, hsl(var(--foreground)));
+}
+
+:root .shell .studio-primary-nav .cx-side-item.active::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  width: 3px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--studio-prism-bar, hsl(var(--primary)));
+  transform: translateY(-50%);
 }
 
 :root .shell .studio-side-footer {
-  padding: 8px 0 0;
-  border-top: 1px solid hsl(var(--border));
+  padding: 8px 2px 0;
+  border-top: 1px solid hsl(var(--sidebar-border));
 }
 
 :root .shell .studio-settings-button {

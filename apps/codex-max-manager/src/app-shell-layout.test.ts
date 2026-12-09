@@ -395,3 +395,38 @@ test("首页卡片的文字和落点一致：Codex 的 enhance 页叫「启动�
   assert.match(home, /onOpenAgent\("codex", "enhance"\)[\s\S]{0,400}?t\("启动急救"\)/);
   assert.doesNotMatch(home, /拓展与增强|桌面增强|claude/i);
 });
+
+test("白瓷流光主题：三栏底色分层、图标徽标与流光主钮就位，深浅文字均满足 WCAG AA", () => {
+  const studioCss = readSource("./studio.css");
+  const sidebarTsx = readSource("./AppSidebar.tsx");
+  assert.match(sidebarTsx, /className="studio-side-logo" src=\{APP_LOGO_URL\}/);
+  assert.match(sidebarTsx, /className="studio-takeover-bolt"/);
+  assert.match(studioCss, /--studio-prism: linear-gradient\(135deg, #169bff 0%, #6e3aff 52%, #e61c8d 100%\);/);
+  assert.match(studioCss, /:root \.shell \.cx-primary\.ext-creator:not\(:disabled\)/);
+
+  const hslToLum = (raw: string) => {
+    const [h, sPct, lPct] = raw.trim().split(/\s+/).map((v) => parseFloat(v));
+    const s = sPct / 100;
+    const l = lPct / 100;
+    const k = (n: number) => (n + h / 30) % 12;
+    const a = s * Math.min(l, 1 - l);
+    const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * lin(f(0)) + 0.7152 * lin(f(8)) + 0.0722 * lin(f(4));
+  };
+  const ratio = (a: string, b: string) => {
+    const [hi, lo] = [hslToLum(a), hslToLum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  for (const mode of ["light", "dark"] as const) {
+    const block = studioCss.match(new RegExp(`:root\\.${mode},\\n:root \\.shell\\.${mode} \\{([\\s\\S]*?)\\n\\}`))?.[1] ?? "";
+    const token = (name: string) => block.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1] ?? "";
+    assert.notEqual(token("sidebar-bg"), token("background"), `${mode} 侧栏与主舞台底色需分层`);
+    assert.notEqual(token("card"), token("background"), `${mode} 卡片与主舞台底色需分层`);
+    for (const surface of ["background", "card", "sidebar-bg"]) {
+      assert.ok(ratio(token("foreground"), token(surface)) >= 4.5, `${mode} foreground vs ${surface}`);
+      assert.ok(ratio(token("muted-foreground"), token(surface)) >= 4.5, `${mode} muted vs ${surface}`);
+    }
+    assert.ok(ratio(token("primary-foreground"), token("primary")) >= 4.5, `${mode} primary button contrast`);
+  }
+});

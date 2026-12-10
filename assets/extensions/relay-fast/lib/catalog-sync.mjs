@@ -1,20 +1,26 @@
-// 反代与中转站模型目录补齐工具（供 launch/before.mjs 与 backend/main.mjs 共用）。
+// 模型目录加速档位同步工具（供 launch/before.mjs 与 backend/main.mjs 共用）。
 //
-// 背景：codex app-server 在向反代/中转发送 /v1/responses 请求前，会核对生效模型目录
-// （config.toml 的 model_catalog_json）中该模型的 service_tiers：
-//   - 若未声明 "ultrafast"，app-server 会在本机静默丢弃 serviceTier="ultrafast"；
-//   - 若未声明 "priority"，app-server 会在本机静默丢弃 serviceTier="fast" / "priority"。
-// 因此必须在启动前与目录文件（如 magpie-models.json）被重写后，幂等地为匹配的 GPT 模型补齐
-// priority 与 ultrafast 两档声明。
+// 只要模型名（去掉 `<provider>/` 渠道前缀后）属于 GPT 系列，就在目录里幂等补齐
+// priority（Fast）与 ultrafast 两档声明；非 GPT 模型一律不碰。
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 export const DEFAULT_MODEL_PATTERN =
-  "(?:^|[\\s/:_·.-])(?:gpt-|o[134](?:$|[\\s/:_·.-])|codex-auto-review)|(?:sol|astra|terra|luna)(?:$|[\\s/:_·.-])";
+  "(?:^|[^a-z0-9])(?:chat)?gpt(?:$|[^a-z0-9]|\\d)|^(?:5\\.[2-9]|6(?:\\.[0-9])?)(?:\\s+(?:sol|astra|terra|luna|codex|mini)|\\s*·|$)|(?:^|[\\s/:_·.-])codex-auto-review(?:$|[\\s/:_·.-])";
+
+const NON_GPT_FAMILY_REGEX =
+  /(?:^|[\s/:_·.-])(?:claude|anthropic|deepseek|gemini|gemma|kimi|moonshot|qwen|tongyi|glm|chatglm|zhipu|minimax|abab|doubao|ernie|hunyuan|hy\d+|grok|llama|mistral|mixtral|baichuan|step)(?:$|[\s/:_·.\d-])/i;
 
 const RESERVED_OFFICIAL_PROVIDERS = new Set(["", "openai", "amazon-bedrock", "amazonbedrock"]);
+
+export function stripProviderPrefix(modelId) {
+  const value = String(modelId || "").trim();
+  if (!value || /\s/.test(value)) return value;
+  const slash = value.lastIndexOf("/");
+  return slash >= 0 ? value.slice(slash + 1) : value;
+}
 
 export function compileModelRegex(pattern) {
   const source = typeof pattern === "string" && pattern.trim() ? pattern.trim() : DEFAULT_MODEL_PATTERN;
@@ -25,10 +31,11 @@ export function compileModelRegex(pattern) {
   }
 }
 
-export function matchesTargetModel(slug, pattern) {
-  const value = String(slug || "").trim();
-  if (!value) return false;
-  return compileModelRegex(pattern).test(value);
+export function matchesTargetModel(slugOrLabel, pattern) {
+  const base = stripProviderPrefix(slugOrLabel);
+  if (!base) return false;
+  if (NON_GPT_FAMILY_REGEX.test(base)) return false;
+  return compileModelRegex(pattern).test(base);
 }
 
 /** 轻量解析 config.toml 顶层与当前生效 profile 的 model / model_provider / model_catalog_json。 */
@@ -75,7 +82,8 @@ export function parseCodexConfigSummary(tomlText) {
   const model = String(activeProfile.model ?? root.model ?? "").trim();
   const catalogRaw = String(activeProfile.model_catalog_json ?? root.model_catalog_json ?? "").trim();
   const providerConfig = modelProvider ? providers.get(modelProvider) || {} : {};
-  const isRelay = !RESERVED_OFFICIAL_PROVIDERS.has(modelProvider.toLowerCase());
+  const hasCustomBaseUrl = typeof providerConfig.base_url === "string" && providerConfig.base_url.trim().length > 0;
+  const isRelay = !RESERVED_OFFICIAL_PROVIDERS.has(modelProvider.toLowerCase()) || hasCustomBaseUrl || Boolean(catalogRaw);
 
   return {
     activeProfile: activeProfileName,
@@ -135,25 +143,24 @@ function findClosingQuote(text, quote) {
   return -1;
 }
 
-/** 幂等补齐单个目录对象里匹配模型的 priority + ultrafast 与 additional_speed_tiers=["fast"]。 */
+/** 幂等补齐单个目录对象里 GPT 系列模型的 priority + ultrafast 与 additional_speed_tiers=["fast"]。 */
 export function patchCatalogPayload(payload, { modelPattern, extraModelSlug = "" } = {}) {
   if (!payload || typeof payload !== "object" || !Array.isArray(payload.models)) {
     return { changed: false, patchedModels: [] };
   }
   let changed = false;
   const patchedModels = [];
-  const regex = compileModelRegex(modelPattern);
 
-  // 若配置里的默认模型是匹配模型且不在目录里，用目录里第一个结构完整的 GPT 模型做模板克隆一条。
   const normalizedExtra = String(extraModelSlug || "").trim();
   if (
     normalizedExtra &&
-    regex.test(normalizedExtra) &&
+    matchesTargetModel(normalizedExtra, modelPattern) &&
     !payload.models.some((item) => String(item?.slug || "").trim().toLowerCase() === normalizedExtra.toLowerCase())
   ) {
     const template =
-      payload.models.find((item) => item && typeof item === "object" && regex.test(String(item.slug || "")) && typeof item.base_instructions === "string") ||
-      payload.models.find((item) => item && typeof item === "object" && typeof item.base_instructions === "string");
+      payload.models.find(
+        (item) => item && typeof item === "object" && matchesTargetModel(String(item.slug || ""), modelPattern) && typeof item.base_instructions === "string",
+      ) || payload.models.find((item) => item && typeof item === "object" && typeof item.base_instructions === "string");
     if (template) {
       payload.models.unshift({
         ...structuredClone(template),
@@ -169,7 +176,7 @@ export function patchCatalogPayload(payload, { modelPattern, extraModelSlug = ""
   for (const entry of payload.models) {
     if (!entry || typeof entry !== "object") continue;
     const slug = String(entry.slug || "").trim();
-    if (!slug || !regex.test(slug)) continue;
+    if (!slug || !matchesTargetModel(slug, modelPattern)) continue;
 
     let entryChanged = false;
     const tiers = Array.isArray(entry.service_tiers) ? [...entry.service_tiers] : [];
@@ -232,11 +239,6 @@ function buildFallbackCatalogFromCache(codexHome) {
   return null;
 }
 
-/**
- * 同步当前 Codex 目录中的加速档位声明。
- * - 已有 model_catalog_json（如 Magpie / CCR）：原地幂等补齐 priority + ultrafast，不改 config.toml；
- * - 未配置 model_catalog_json 的纯反代：若存在 models_cache.json，在 dataDir 生成补丁目录并挂载。
- */
 export function syncRelayFastCatalog({ codexHome, dataDir, config = {} } = {}) {
   const home = codexHome || process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
   const configPath = path.join(home, "config.toml");
@@ -248,20 +250,19 @@ export function syncRelayFastCatalog({ codexHome, dataDir, config = {} } = {}) {
   const summary = parseCodexConfigSummary(tomlText);
   const modelPattern = typeof config?.modelPattern === "string" ? config.modelPattern : DEFAULT_MODEL_PATTERN;
 
+  let catalogPath = resolveCatalogPath(home, summary.modelCatalogJson);
+
   if (!summary.isRelay) {
     return {
       ok: true,
       isRelay: false,
       modelProvider: summary.modelProvider,
       model: summary.model,
-      catalogPath: resolveCatalogPath(home, summary.modelCatalogJson),
+      catalogPath,
       patchedModels: [],
     };
   }
 
-  let catalogPath = resolveCatalogPath(home, summary.modelCatalogJson);
-
-  // 未配置 model_catalog_json 时，尝试基于本机 models_cache.json 生成独立目录文件并写入顶层配置。
   if (!catalogPath && dataDir) {
     const seed = buildFallbackCatalogFromCache(home);
     if (seed) {

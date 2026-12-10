@@ -1,5 +1,5 @@
-// 闪电加速拓展主入口：在输入框模型按钮旁提供闪电档位切换，在 RPC 层强制注入加速档位，
-// 并在非 Pro100 / Pro200 套餐拒绝 Ultrafast 时自动降级为 Fast（priority）无缝重发。
+// 闪电加速拓展主入口：只要当前选中模型是 GPT 系列即显示闪电开关并注入加速档位；
+// 对话中途切换到任何非 GPT 模型时立即收起闪电开关并在下一轮自动清除会话粘性 serviceTier。
 
 const RELAY_FAST_STYLE_ID = "codex-plus-ext-relay-fast-style";
 const RELAY_FAST_STORAGE_TIER = "desiredTier";
@@ -18,8 +18,12 @@ codexPlus.extension({
     let catalogSnapshot = null;
     const cachedRelayState = ctx.storage.get(RELAY_FAST_STORAGE_RELAY_STATE, null);
     let backendStatus = cachedRelayState && typeof cachedRelayState === "object"
-      ? { isRelay: Boolean(cachedRelayState.isRelay), modelProvider: String(cachedRelayState.modelProvider || ""), model: String(cachedRelayState.model || "") }
-      : { isRelay: false, modelProvider: "", model: "" };
+      ? {
+          isRelay: cachedRelayState.isRelay !== false,
+          modelProvider: String(cachedRelayState.modelProvider || ""),
+          model: String(cachedRelayState.model || ""),
+        }
+      : { isRelay: true, modelProvider: "", model: "" };
     const threadModels = new Map();
     const injectedThreads = new Set();
     let pendingProbe = null;
@@ -28,7 +32,7 @@ codexPlus.extension({
       ctx.storage.get(RELAY_FAST_STORAGE_MANUAL, false)
         ? ctx.storage.get(RELAY_FAST_STORAGE_TIER, runtimeConfig.defaultTier)
         : runtimeConfig.defaultTier,
-      "ultrafast",
+      "fast",
     );
     let downgradedScopes = pruneExpiredDowngrades(ctx.storage.get(RELAY_FAST_STORAGE_DOWNGRADED, {}));
     const verifiedScopes = new Set(
@@ -72,13 +76,55 @@ codexPlus.extension({
     }
 
     function isRelayActive() {
-      if (backendStatus?.isRelay) return true;
-      return relayFastIsRelayProvider(catalogSnapshot?.model_provider);
+      if (backendStatus?.isRelay === false) {
+        const provider = String(catalogSnapshot?.model_provider || "").trim().toLowerCase();
+        return Boolean(provider) && !RELAY_FAST_RESERVED_PROVIDERS.has(provider);
+      }
+      return true;
+    }
+
+    function persistRelayState() {
+      ctx.storage.set(RELAY_FAST_STORAGE_RELAY_STATE, {
+        isRelay: isRelayActive(),
+        modelProvider: currentProviderName(),
+        model: String(backendStatus?.model || catalogSnapshot?.model || catalogSnapshot?.default_model || "").trim(),
+      });
+    }
+
+    function readModelButtonLabel(modelBtn) {
+      if (!modelBtn) return "";
+      return String(modelBtn.textContent || modelBtn.getAttribute?.("aria-label") || "").trim();
+    }
+
+    /** 若 Codex 原生已在同一底栏渲染了官方自带的 Fast / Speed 切换按钮，则自动避让不画双份。 */
+    function hasNativeSpeedButton(row) {
+      if (!row?.querySelectorAll) return false;
+      for (const btn of row.querySelectorAll("button")) {
+        if (btn.classList?.contains("codex-plus-relay-fast-btn")) continue;
+        if (btn.getAttribute?.("data-codex-plus-ext")) continue;
+        const nav = String(btn.getAttribute?.("data-composer-navigation-target") || "").toLowerCase();
+        if (nav === "speed" || nav === "service-tier" || nav === "fast") return true;
+      }
+      return false;
     }
 
     function modelFromTurnParams(params, threadId = "") {
       const direct = String(params?.collaborationMode?.settings?.model || params?.model || "").trim();
       if (direct) return direct;
+      // 若本轮请求未显式带 model，优先结合当前可见输入框的模型按钮解析，防止沿用旧轮次的过期模型
+      const visibleModelBtn = typeof document !== "undefined"
+        ? Array.from(document.querySelectorAll?.('[data-composer-navigation-target="reasoning"]') || []).find(
+            (b) => (b.getBoundingClientRect?.()?.width ?? 1) > 0,
+          )
+        : null;
+      const fromPicker = visibleModelBtn
+        ? relayFastResolveUiModel({
+            buttonText: readModelButtonLabel(visibleModelBtn),
+            threadModel: "",
+            catalog: catalogSnapshot,
+          })
+        : "";
+      if (fromPicker) return fromPicker;
       if (threadId && threadModels.has(threadId)) return threadModels.get(threadId);
       return String(backendStatus?.model || catalogSnapshot?.model || catalogSnapshot?.default_model || "").trim();
     }
@@ -159,32 +205,42 @@ codexPlus.extension({
       render({ container }) {
         container.textContent = "";
         if (!isRelayActive()) return;
-
         const row = container.parentElement?.closest?.("div.flex") || container.parentElement;
+        if (hasNativeSpeedButton(row)) return;
+
         const modelBtn = row?.querySelector?.('[data-composer-navigation-target="reasoning"]');
+        let lastObservedLabel = readModelButtonLabel(modelBtn);
+        let cleanupObserver = undefined;
+
+        // 直接盯住当前输入区的模型选择按钮：一旦用户在下拉菜单切了模型（文字或 aria-label 变化），
+        // 不必发消息、0 毫秒立刻重判显隐（切到非 GPT 当场消失，切回 GPT 当场出现）。
+        if (modelBtn && typeof MutationObserver === "function") {
+          const observer = new MutationObserver(() => {
+            const currentLabel = readModelButtonLabel(modelBtn);
+            if (currentLabel !== lastObservedLabel) {
+              lastObservedLabel = currentLabel;
+              slotHandle.refresh();
+            }
+          });
+          observer.observe(modelBtn, {
+            characterData: true,
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ["aria-label", "title"],
+          });
+          cleanupObserver = () => observer.disconnect();
+        }
+
         const activeThreadId = bareSessionId(ctx.currentSessionId());
-        const rawButtonLabel = modelBtn?.textContent || modelBtn?.getAttribute?.("aria-label") || "";
         const uiModel = relayFastResolveUiModel({
-          buttonText: rawButtonLabel,
+          buttonText: lastObservedLabel,
           threadModel: activeThreadId ? threadModels.get(activeThreadId) || "" : "",
           catalog: catalogSnapshot,
         });
 
-        let buttonObserver = null;
-        if (modelBtn && typeof MutationObserver === "function") {
-          let lastText = rawButtonLabel;
-          buttonObserver = new MutationObserver(() => {
-            const nextText = modelBtn.textContent || modelBtn.getAttribute?.("aria-label") || "";
-            if (nextText === lastText) return;
-            lastText = nextText;
-            slotHandle.refresh();
-          });
-          buttonObserver.observe(modelBtn, { characterData: true, childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label"] });
-        }
-        const cleanupObserver = () => buttonObserver?.disconnect();
-
-        // 非目标模型（如 Claude / DeepSeek / Gemini）自动收起闪电开关，绝不误注入。
-        if (uiModel && !relayFastMatchesModel(uiModel, runtimeConfig.modelPattern)) {
+        // 只要当前模型不是 GPT 系列（如 Claude / DeepSeek / Gemini / Kimi），立刻隐藏闪电开关，但保留监听以便切回 GPT 时恢复。
+        if (!uiModel || !relayFastMatchesModel(uiModel, runtimeConfig.modelPattern)) {
           return cleanupObserver;
         }
 
@@ -206,13 +262,13 @@ codexPlus.extension({
         const label =
           effectiveTier === "ultrafast" ? "Ultra" : effectiveTier === "fast" ? "Fast" : "";
         const title =
-          effectiveTier === "ultrafast"
-            ? `闪电加速：Ultrafast 极速模式（模型：${uiModel || "当前 GPT"}，点击切换为 Fast）`
-            : effectiveTier === "fast" && downgraded
-              ? `闪电加速：当前套餐不支持 Ultrafast，已自动降级为 Fast 优先加速（点击切换为固定 Fast / 关闭 / 重新探测 Ultrafast）`
-              : effectiveTier === "fast"
-                ? `闪电加速：Fast 优先模式（模型：${uiModel || "当前 GPT"}，点击关闭加速）`
-                : `闪电加速：已关闭（点击开启 Ultrafast 极速模式）`;
+          effectiveTier === "fast" && downgraded
+            ? `闪电加速：当前套餐不支持 Ultrafast，已自动降级为 Fast 优先加速（点击关闭加速）`
+            : effectiveTier === "fast"
+              ? `闪电加速：Fast 优先模式（模型：${uiModel}，点击切换为 Ultrafast）`
+              : effectiveTier === "ultrafast"
+                ? `闪电加速：Ultrafast 极速模式（模型：${uiModel}，点击关闭加速）`
+                : `闪电加速：已关闭（模型：${uiModel}，点击开启 Fast 优先加速）`;
 
         button.title = title;
         button.setAttribute("aria-label", title);
@@ -238,7 +294,6 @@ codexPlus.extension({
         button.addEventListener("click", (event) => {
           event.preventDefault();
           event.stopPropagation();
-          // 若当前正处于自动降级态（desired=ultrafast 但实际=fast），下一次点击切到 off，再点回到 ultrafast 并重置降级探测。
           desiredTier = downgraded ? "off" : relayFastNextTier(desiredTier);
           ctx.storage.set(RELAY_FAST_STORAGE_MANUAL, true);
           ctx.storage.set(RELAY_FAST_STORAGE_TIER, desiredTier);
@@ -248,10 +303,10 @@ codexPlus.extension({
           }
           slotHandle.refresh();
           const notice =
-            desiredTier === "ultrafast"
-              ? "已开启 Ultrafast 极速加速（套餐不支持时将自动降级为 Fast）"
-              : desiredTier === "fast"
-                ? "已切换为 Fast（priority）优先加速"
+            desiredTier === "fast"
+              ? "已开启 Fast（priority）优先加速"
+              : desiredTier === "ultrafast"
+                ? "已切换为 Ultrafast 极速加速（套餐不支持时将自动降级为 Fast）"
                 : "已关闭闪电加速（恢复普通模式）";
           ctx.toast(notice, { type: "info" });
         });
@@ -261,27 +316,28 @@ codexPlus.extension({
       },
     });
 
-    // 用户在模型下拉菜单点击切换模型（如从非 GPT 切回 GPT，或从 GPT 切到 DeepSeek）时即时重算显隐。
-    ctx.listen(
-      window,
-      "click",
-      (event) => {
-        const target = event?.target;
-        if (!target?.closest) return;
-        if (target.closest('[role="menuitemradio"], [role="menuitem"], [role="option"], [data-model-picker-view]')) {
-          ctx.setTimeout(() => slotHandle.refresh(), 0);
-          ctx.setTimeout(() => slotHandle.refresh(), 80);
-        }
-      },
-      true,
-    );
+    // 用户在模型下拉菜单点击选模项后也补一次微任务刷新，双保险确保切换模型即时生效。
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      ctx.listen(
+        window,
+        "click",
+        (event) => {
+          const target = event?.target;
+          if (target?.closest?.('[data-model-picker-view], [role="menuitemradio"], [role="option"]')) {
+            setTimeout(() => slotHandle.refresh(), 0);
+          }
+        },
+        true,
+      );
+    }
 
-    // 观察模型按钮文字切换（用户在输入框切换模型时即时刷新闪电按钮显隐与降级态）。
     ctx.onScan(() => {
       slotHandle.refresh();
     });
 
-    // 拦截发往 codex app-server 的会话创建与轮次请求，绕过前端官方账号门禁注入 serviceTier。
+    // 拦截发往 codex app-server 的请求：
+    // - GPT 系列模型：按所选档位注入 Fast（priority）或 Ultrafast；
+    // - 非 GPT 模型：绝不注入加速；且若该会话上一轮曾开过 GPT 加速，主动下发 "default" 清除会话粘性档位！
     ctx.intercept("codex/request", (value, next) => {
       const method = value?.method;
       if (method !== "turn/start" && method !== "thread/start") {
@@ -298,16 +354,15 @@ codexPlus.extension({
       const model = modelFromTurnParams(params, threadId);
       if (threadId && model) rememberThreadModel(threadId, model);
 
-      if (!model || !relayFastMatchesModel(model, runtimeConfig.modelPattern)) {
-        // 同一会话前半段用 GPT 开过加速时，app-server 会把 serviceTier 粘在会话状态上；
-        // 半路改用非 GPT 模型发消息时显式下发一次 default 洗掉残留加速，避免污染非 GPT 请求。
-        if (method === "turn/start" && threadId && injectedThreads.has(threadId)) {
-          injectedThreads.delete(threadId);
-          pendingProbe = null;
-          const cleared = relayFastApplyToTurnParams(params, "off", true);
-          return cleared.params === params ? next(value) : next({ ...value, params: cleared.params });
-        }
-        return next(value);
+      const isGpt = Boolean(model) && relayFastMatchesModel(model, runtimeConfig.modelPattern);
+      const wasInjected = threadId ? injectedThreads.has(threadId) : false;
+
+      if (!isGpt) {
+        pendingProbe = null;
+        if (!wasInjected) return next(value);
+        if (threadId) injectedThreads.delete(threadId);
+        const cleared = relayFastApplyToTurnParams(params, "off", true, false);
+        return cleared.params === params ? next(value) : next({ ...value, params: cleared.params });
       }
 
       const scopeKey = relayFastScopeKey(model, currentProviderName());
@@ -318,11 +373,7 @@ codexPlus.extension({
         autoDowngrade: runtimeConfig.autoDowngradeToFast !== false,
       });
 
-      const applied = relayFastApplyToTurnParams(
-        params,
-        effectiveTier,
-        threadId ? injectedThreads.has(threadId) : false,
-      );
+      const applied = relayFastApplyToTurnParams(params, effectiveTier, wasInjected, true);
 
       if (threadId) {
         if (applied.injected) injectedThreads.add(threadId);
@@ -343,6 +394,8 @@ codexPlus.extension({
             retried: false,
           };
         }
+      } else if (method === "turn/start") {
+        pendingProbe = null;
       }
 
       return applied.params === params ? next(value) : next({ ...value, params: applied.params });
@@ -386,7 +439,6 @@ codexPlus.extension({
       }
     }
 
-    // 通道 1（新版 Codex 主通道）：对话区出现轮次错误条目时立即检查是否需要降级到 Fast 重试。
     const seenErrorItems = new Set();
     ctx.registerSlot({
       slot: "activity.after",
@@ -404,7 +456,6 @@ codexPlus.extension({
       },
     });
 
-    // 通道 2（兼容通知分发器路径）：直接接收 error / turn/completed 通知。
     ctx.on("codex/error", (params) => {
       const msg = params?.error?.message || params?.message || "";
       if (msg) void handlePotentialUltrafastRejection(msg, params?.threadId || "");
@@ -423,7 +474,6 @@ codexPlus.extension({
       }
     });
 
-    // 当观测到助手成功生成消息事件时，标记当前渠道实测支持 Ultrafast。
     ctx.on("session/event", (event) => {
       if (!pendingProbe || pendingProbe.retried) return;
       if (event?.type === "assistant/message" || event?.type === "turn/complete") {
@@ -435,20 +485,12 @@ codexPlus.extension({
     ctx.onConfigUpdate((next) => {
       runtimeConfig = { ...(next || {}) };
       if (!ctx.storage.get(RELAY_FAST_STORAGE_MANUAL, false)) {
-        desiredTier = relayFastNormalizeTier(runtimeConfig.defaultTier, "ultrafast");
+        desiredTier = relayFastNormalizeTier(runtimeConfig.defaultTier, "fast");
       }
       void refreshRuntimeState();
       slotHandle.refresh();
       return true;
     });
-
-    function persistRelayState() {
-      ctx.storage.set(RELAY_FAST_STORAGE_RELAY_STATE, {
-        isRelay: isRelayActive(),
-        modelProvider: currentProviderName(),
-        model: String(backendStatus?.model || catalogSnapshot?.model || catalogSnapshot?.default_model || "").trim(),
-      });
-    }
 
     ctx.backend.on("catalog/synced", (state) => {
       if (state && typeof state === "object") {

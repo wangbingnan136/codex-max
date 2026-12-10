@@ -1,27 +1,32 @@
 // 闪电加速纯逻辑引擎（与 DOM / codexPlus 运行时解耦，供 main.js 与单元测试共用）。
 
 const RELAY_FAST_DEFAULT_PATTERN =
-  "(?:^|[\\s/:_·.-])(?:gpt-|o[134](?:$|[\\s/:_·.-])|codex-auto-review)|(?:sol|astra|terra|luna)(?:$|[\\s/:_·.-])";
+  "(?:^|[^a-z0-9])(?:chat)?gpt(?:$|[^a-z0-9]|\\d)|^(?:5\\.[2-9]|6(?:\\.[0-9])?)(?:\\s+(?:sol|astra|terra|luna|codex|mini)|\\s*·|$)|(?:^|[\\s/:_·.-])codex-auto-review(?:$|[\\s/:_·.-])";
 const RELAY_FAST_RESERVED_PROVIDERS = new Set(["", "openai", "amazon-bedrock", "amazonbedrock"]);
+const RELAY_FAST_NON_GPT_FAMILY_REGEX =
+  /(?:^|[\s/:_·.-])(?:claude|anthropic|deepseek|gemini|gemma|kimi|moonshot|qwen|tongyi|glm|chatglm|zhipu|minimax|abab|doubao|ernie|hunyuan|hy\d+|grok|llama|mistral|mixtral|baichuan|step)(?:$|[\s/:_·.\d-])/i;
 const RELAY_FAST_DOWNGRADE_TTL_MS = 12 * 60 * 60 * 1000;
 const RELAY_FAST_REPLY_SUGGESTION_MARKER = "[[codex-max-next-instruction]]";
 
-function relayFastNormalizeTier(tier, fallback = "ultrafast") {
+function relayFastNormalizeTier(tier, fallback = "fast") {
   const value = String(tier || "").trim().toLowerCase();
   if (value === "ultrafast" || value === "fast" || value === "off") return value;
   return fallback;
 }
 
+/** 点击切换顺序：Fast（默认稳妥加速） -> Ultra（极速档） -> Off（关闭） -> Fast。 */
 function relayFastNextTier(currentTier) {
-  const tier = relayFastNormalizeTier(currentTier, "ultrafast");
-  if (tier === "ultrafast") return "fast";
-  if (tier === "fast") return "off";
-  return "ultrafast";
+  const tier = relayFastNormalizeTier(currentTier, "fast");
+  if (tier === "fast") return "ultrafast";
+  if (tier === "ultrafast") return "off";
+  return "fast";
 }
 
-function relayFastIsRelayProvider(provider) {
-  const normalized = String(provider || "").trim().toLowerCase();
-  return !RELAY_FAST_RESERVED_PROVIDERS.has(normalized);
+function relayFastStripProviderPrefix(modelName) {
+  const value = String(modelName || "").trim();
+  if (!value || /\s/.test(value)) return value;
+  const slash = value.lastIndexOf("/");
+  return slash >= 0 ? value.slice(slash + 1) : value;
 }
 
 function relayFastCompilePattern(pattern) {
@@ -33,18 +38,19 @@ function relayFastCompilePattern(pattern) {
   }
 }
 
+/**
+ * 严格判定是否属于 GPT 系列模型：
+ * 1. 先剥离 `<provider>/` 渠道前缀（防止名为 `gpt-proxy/deepseek-v4` 的非 GPT 模型被渠道名误命中）；
+ * 2. 明确排除 Claude / DeepSeek / Gemini / Kimi / Qwen / GLM / Hy4 / Grok 等非 GPT 家族；
+ * 3. 命中 GPT 系列模型名（gpt-*、gpt4o、GPT 6.2、chatgpt-*、codex-auto-review 等）返回 true。
+ */
 function relayFastMatchesModel(modelName, pattern) {
-  const value = String(modelName || "").trim();
-  if (!value) return false;
-  return relayFastCompilePattern(pattern).test(value);
+  const base = relayFastStripProviderPrefix(modelName);
+  if (!base) return false;
+  if (RELAY_FAST_NON_GPT_FAMILY_REGEX.test(base)) return false;
+  return relayFastCompilePattern(pattern).test(base);
 }
 
-/**
- * 计算降级记忆的作用域 key：
- * - Magpie 路由组（auto/*、group/*）内部可能混绑不同套餐账号，按完整模型名隔离；
- * - 固定渠道前缀（<provider>/<model>）同一渠道共享同一套账号套餐，按渠道前缀记忆；
- * - 无前缀模型按 `${provider}:${model}` 记忆。
- */
 function relayFastScopeKey(modelName, providerName = "") {
   const raw = String(modelName || "").trim().toLowerCase();
   if (!raw) return String(providerName || "relay").trim().toLowerCase() || "relay";
@@ -65,25 +71,14 @@ function relayFastIsScopeDowngraded(downgradedMap, scopeKey, now = Date.now()) {
   return now - at < RELAY_FAST_DOWNGRADE_TTL_MS;
 }
 
-/**
- * 解析当前模型最终实际发送的档位：
- * - 用户选了 ultrafast，但该渠道已记录“套餐不支持 ultrafast” -> 自动降级为 fast（绝不降为 off 普通模式）；
- * - 其余按用户所选档位返回。
- */
 function relayFastResolveEffectiveTier({ desiredTier, downgradedMap, scopeKey, autoDowngrade = true, now = Date.now() }) {
-  const desired = relayFastNormalizeTier(desiredTier, "ultrafast");
+  const desired = relayFastNormalizeTier(desiredTier, "fast");
   if (desired === "ultrafast" && autoDowngrade !== false && relayFastIsScopeDowngraded(downgradedMap, scopeKey, now)) {
     return { effectiveTier: "fast", downgraded: true };
   }
   return { effectiveTier: desired, downgraded: false };
 }
 
-/**
- * 判断失败轮次的报错是否属于“上游套餐或接口不支持 ultrafast”：
- * - 排除限流(429)、容量满载、余额/额度耗尽、上下文超长、鉴权失效、断网与用户主动中止；
- * - 命中明确的 ultrafast / service_tier / 套餐权限拒绝文案；
- * - 若该渠道尚未成功跑通过 ultrafast，也兼容 codex2api 等反代透传的泛化 400 Bad Request。
- */
 function relayFastIsUnsupportedError(errorText, isVerifiedUltrafast = false) {
   const text = String(errorText || "").trim();
   if (!text) return false;
@@ -111,13 +106,12 @@ function relayFastIsUnsupportedError(errorText, isVerifiedUltrafast = false) {
 
 /**
  * 将生效档位写入发往 codex app-server 的请求参数（turn/start 或 thread/start）：
- * - ultrafast -> serviceTier: "ultrafast"（若原请求带 serviceTierForTurn 则同步设为 "ultrafast"，否则删掉以免冲突）；
- * - fast      -> serviceTier: "priority"（实测 app-server 的 serviceTierForTurn 只认目录 id "priority"，统一传 "priority" 确保 HTTP 稳定发出 service_tier="priority"）；
- * - off       -> 仅当该会话之前由本拓展注入过加速档位时，显式写回 "default" 清除会话粘性加速；否则原样放行。
+ * - 非 GPT 模型（isTargetModel=false）绝不注入加速；若当前会话此前曾由 GPT 轮次注入过加速档位
+ *   （threadWasInjected=true），显式写回 serviceTier="default" 彻底清除会话粘性加速，避免影响其他模型！
  */
-function relayFastApplyToTurnParams(params, effectiveTier, threadWasInjected = false) {
+function relayFastApplyToTurnParams(params, effectiveTier, threadWasInjected = false, isTargetModel = true) {
   if (!params || typeof params !== "object") return { params, injected: false };
-  const tier = relayFastNormalizeTier(effectiveTier, "off");
+  const tier = isTargetModel ? relayFastNormalizeTier(effectiveTier, "off") : "off";
 
   if (tier === "off") {
     if (!threadWasInjected) return { params, injected: false };
@@ -139,7 +133,6 @@ function relayFastApplyToTurnParams(params, effectiveTier, threadWasInjected = f
   return { params: next, injected: true };
 }
 
-/** 提取重发所需的干净用户输入，剥离 reply-suggestions 拓展注入的尾部隐藏指令以免重复叠加。 */
 function relayFastCleanInputForRetry(input) {
   if (!Array.isArray(input)) return [];
   return input
@@ -154,39 +147,44 @@ function relayFastCleanInputForRetry(input) {
 }
 
 /**
- * 从输入框的模型选择器按钮文案与公开模型目录反推当前选中的模型 slug。
- * 注意优先级：按钮当前显示的文字（用户刚在下拉框切的新模型）必须高于会话上一轮缓存的旧 threadModel，
- * 否则 GPT 开加速聊到一半切到 DeepSeek / Gemini 时界面仍会按旧 GPT 显示闪电。
+ * 解析当前输入框选中的模型：
+ * - 优先以输入框模型按钮当前显示的文字 / aria-label 为准（用户在对话中途或中断后于下拉框切到非 GPT 模型时，
+ *   按钮文案已变，但尚未发消息前 threadModel 仍是上一轮的 GPT——若优先读 threadModel 会导致闪电不消失！）；
+ * - 仅当按钮读不到文字时，才回退到 threadModel 或全局默认模型。
  */
 function relayFastResolveUiModel({ buttonText = "", threadModel = "", catalog = null }) {
   const label = String(buttonText || "").trim();
   const models = Array.isArray(catalog?.models) ? catalog.models : [];
   const metadata = catalog?.modelMetadata && typeof catalog.modelMetadata === "object" ? catalog.modelMetadata : {};
 
-  if (label && models.length) {
-    const lowered = label.toLowerCase();
-    let bestSlug = "";
-    let bestScore = 0;
-    for (const slug of models) {
-      const displayName = String(metadata[slug]?.displayName || "").trim();
-      for (const candidate of [displayName, slug, slug.includes("/") ? slug.slice(slug.indexOf("/") + 1) : ""]) {
-        const token = candidate.trim().toLowerCase();
-        if (!token) continue;
-        const score = lowered.startsWith(token)
-          ? token.length + 1000
-          : lowered.includes(token)
-            ? token.length
-            : 0;
-        if (score > bestScore) {
-          bestSlug = slug;
-          bestScore = score;
+  if (label) {
+    if (models.length) {
+      const lowered = label.toLowerCase();
+      let bestSlug = "";
+      let bestScore = 0;
+      for (const slug of models) {
+        const displayName = String(metadata[slug]?.displayName || "").trim();
+        const strippedDisplay = displayName.replace(/^gpt[-_\s]+/i, "");
+        const baseSlug = slug.includes("/") ? slug.slice(slug.indexOf("/") + 1) : slug;
+        const strippedSlug = baseSlug.replace(/^gpt[-_\s]+/i, "");
+        for (const candidate of [displayName, strippedDisplay, slug, baseSlug, strippedSlug]) {
+          const token = candidate.trim().toLowerCase();
+          if (!token) continue;
+          const score = lowered.startsWith(token)
+            ? token.length + 1000
+            : lowered.includes(token)
+              ? token.length
+              : 0;
+          if (score > bestScore) {
+            bestSlug = slug;
+            bestScore = score;
+          }
         }
       }
+      if (bestSlug) return bestSlug;
     }
-    if (bestSlug) return bestSlug;
+    return label;
   }
 
-  if (label) return label;
-  if (threadModel) return threadModel;
-  return String(catalog?.model || catalog?.default_model || "").trim();
+  return String(threadModel || catalog?.model || catalog?.default_model || "").trim();
 }

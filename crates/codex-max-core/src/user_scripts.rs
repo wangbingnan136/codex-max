@@ -287,6 +287,7 @@ impl UserScriptManager {
             crate::bundled_extensions::MEMORY_GUARD_KEY,
             crate::bundled_extensions::REPLY_SUGGESTIONS_KEY,
             crate::bundled_extensions::COLOR_THEMES_KEY,
+            crate::bundled_extensions::RELAY_FAST_KEY,
         ] {
             self.migrate_bundled(key, Map::new(), true)?;
         }

@@ -177,11 +177,13 @@
 .studio-glyph[data-feature="memory-guard"] { background: #e8f1ff; color: #2563eb; }
 .studio-glyph[data-feature="reply-suggestions"] { background: #efeaff; color: #6d28ff; }
 .studio-glyph[data-feature="usage-statusline"] { background: #fef3c7; color: #d97706; }
+.studio-glyph[data-feature="relay-fast"] { background: #ffedd5; color: #ea580c; }
 
 :root .shell.dark .studio-glyph[data-feature="color-themes"] { background: #331a47; color: #e879f9; }
 :root .shell.dark .studio-glyph[data-feature="memory-guard"] { background: #172a4f; color: #60a5fa; }
 :root .shell.dark .studio-glyph[data-feature="reply-suggestions"] { background: #281d52; color: #a78bfa; }
 :root .shell.dark .studio-glyph[data-feature="usage-statusline"] { background: #3b2a12; color: #fbbf24; }
+:root .shell.dark .studio-glyph[data-feature="relay-fast"] { background: #431c08; color: #fb923c; }
 
 .studio-inspector {
   position: sticky; top: 60px; max-height: calc(100vh - 92px); overflow: auto; scrollbar-width: thin;

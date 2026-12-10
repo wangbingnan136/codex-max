@@ -14,6 +14,8 @@
 //!   最后一条完整回复的可点击后续消息（流式输出时隐藏），点击只填入输入框草稿。
 //! - 「配色主题」（`color-themes`）：只覆盖 Codex 自己的 CSS 颜色变量，默认选项不改任何颜色；
 //!   自定义壁纸把一张本地图片取色后垫成一层固定背景，表面色随显影度调透明度。
+//! - 「闪电加速」（`relay-fast`）：为反代与中转站的 GPT 模型补齐输入框闪电开关、目录加速档位与 RPC 注入；
+//!   上游套餐不支持 Ultrafast 时自动降级为 Fast（priority）并重发。
 
 use std::path::Path;
 
@@ -34,6 +36,9 @@ pub const REPLY_SUGGESTIONS_KEY: &str = "bundled:reply-suggestions";
 /// 配色主题拓展包。
 pub const COLOR_THEMES_DIR: &str = "color-themes";
 pub const COLOR_THEMES_KEY: &str = "bundled:color-themes";
+/// 闪电加速拓展包。
+pub const RELAY_FAST_DIR: &str = "relay-fast";
+pub const RELAY_FAST_KEY: &str = "bundled:relay-fast";
 
 /// 改成官方拓展包的内置拓展：(原内置拓展 id, 接替它的官方拓展包 key)。第三方拓展包清单里
 /// `replaces` 写原 id 仍然有效，它启用时对应的官方拓展包让位（见 `UserScriptManager` 的扫描）。
@@ -56,6 +61,12 @@ const COLOR_THEMES_MANIFEST: &str = include_str!("../../../assets/extensions/col
 const COLOR_THEMES_PALETTES: &str = include_str!("../../../assets/extensions/color-themes/themes.js");
 const COLOR_THEMES_PALETTE_TOOLS: &str = include_str!("../../../assets/extensions/color-themes/palette.js");
 const COLOR_THEMES_MAIN: &str = include_str!("../../../assets/extensions/color-themes/main.js");
+const RELAY_FAST_MANIFEST: &str = include_str!("../../../assets/extensions/relay-fast/codexpp.json");
+const RELAY_FAST_ENGINE: &str = include_str!("../../../assets/extensions/relay-fast/engine.js");
+const RELAY_FAST_MAIN: &str = include_str!("../../../assets/extensions/relay-fast/main.js");
+const RELAY_FAST_CATALOG_SYNC: &str = include_str!("../../../assets/extensions/relay-fast/lib/catalog-sync.mjs");
+const RELAY_FAST_LAUNCH_BEFORE: &str = include_str!("../../../assets/extensions/relay-fast/launch/before.mjs");
+const RELAY_FAST_BACKEND_MAIN: &str = include_str!("../../../assets/extensions/relay-fast/backend/main.mjs");
 
 /// 用量状态栏拓展包的全部文件。
 pub fn usage_statusline_files() -> Vec<(&'static str, Vec<u8>)> {
@@ -93,6 +104,18 @@ pub fn color_themes_files() -> Vec<(&'static str, Vec<u8>)> {
     ]
 }
 
+/// 闪电加速拓展包的全部文件。
+pub fn relay_fast_files() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        ("codexpp.json", RELAY_FAST_MANIFEST.as_bytes().to_vec()),
+        ("engine.js", RELAY_FAST_ENGINE.as_bytes().to_vec()),
+        ("main.js", RELAY_FAST_MAIN.as_bytes().to_vec()),
+        ("lib/catalog-sync.mjs", RELAY_FAST_CATALOG_SYNC.as_bytes().to_vec()),
+        ("launch/before.mjs", RELAY_FAST_LAUNCH_BEFORE.as_bytes().to_vec()),
+        ("backend/main.mjs", RELAY_FAST_BACKEND_MAIN.as_bytes().to_vec()),
+    ]
+}
+
 /// 全部官方拓展包：(目录名, 包内文件)。
 pub fn packages() -> Vec<(&'static str, Vec<(&'static str, Vec<u8>)>)> {
     vec![
@@ -100,6 +123,7 @@ pub fn packages() -> Vec<(&'static str, Vec<(&'static str, Vec<u8>)>)> {
         (MEMORY_GUARD_DIR, memory_guard_files()),
         (REPLY_SUGGESTIONS_DIR, reply_suggestions_files()),
         (COLOR_THEMES_DIR, color_themes_files()),
+        (RELAY_FAST_DIR, relay_fast_files()),
     ]
 }
 

@@ -15,6 +15,7 @@ export const EN_PLAIN: Record<string, string> = {
   "监测内存与 CPU 占用": "Monitor memory and CPU usage",
   "在输入框上方显示后续建议": "Show follow-up suggestions above the composer",
   "查看生成速度与缓存命中率": "View generation speed and cache hits",
+  "反代与中转 GPT 闪电加速": "Lightning speed tiers for relay GPT models",
   "先跑一下测试": "Run the tests",
   "解释这段改动": "Explain this change",
   "在 Codex 里的样式示例": "Example appearance in Codex",

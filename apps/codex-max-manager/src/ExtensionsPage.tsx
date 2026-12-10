@@ -1,6 +1,6 @@
 // 拓展页（本地拓展、内置拓展）与启动急救页。
 import { invoke } from "@tauri-apps/api/core";
-import { Blocks, Check, PowerOff, RefreshCw, Settings, Sparkles, Trash2, AppWindow, Cpu, Palette, MessageSquare, Activity, ArrowUp } from "lucide-react";
+import { Blocks, Check, PowerOff, RefreshCw, Settings, Sparkles, Trash2, AppWindow, Cpu, Palette, MessageSquare, Activity, ArrowUp, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ExtensionConfigForm } from "./extension-config-form";
 import { ExtensionManagerPanel } from "./ExtensionManagerPanel";
@@ -291,7 +291,7 @@ type ExtensionCreatorStatus = {
 };
 
 function FeatureGlyph({ id }: { id?: string }) {
-  const Icon = id === "memory-guard" ? Cpu : id === "color-themes" ? Palette : id === "reply-suggestions" ? MessageSquare : id === "usage-statusline" ? Activity : Puzzle;
+  const Icon = id === "memory-guard" ? Cpu : id === "color-themes" ? Palette : id === "reply-suggestions" ? MessageSquare : id === "usage-statusline" ? Activity : id === "relay-fast" ? Zap : Puzzle;
   return <span className="studio-glyph" data-feature={id}><Icon aria-hidden="true" size={17} /></span>;
 }
 
@@ -301,6 +301,7 @@ function featureSummary(id?: string) {
     case "memory-guard": return t("监测内存与 CPU 占用");
     case "reply-suggestions": return t("在输入框上方显示后续建议");
     case "usage-statusline": return t("查看生成速度与缓存命中率");
+    case "relay-fast": return t("反代与中转 GPT 闪电加速");
     default: return "";
   }
 }
@@ -312,6 +313,7 @@ function FeaturePreview({ id }: { id?: string }) {
     case "memory-guard": sample = <code>RAM 642 MB <b>CPU 4%</b></code>; break;
     case "usage-statusline": sample = <code>68 tok/s <b>{t("缓存")} 92%</b></code>; break;
     case "reply-suggestions": sample = <div className="studio-chips"><span>{t("先跑一下测试")}</span><span>{t("解释这段改动")}</span></div>; break;
+    case "relay-fast": sample = <code>⚡⚡ Ultra <b>→ ⚡ Fast</b></code>; break;
     default: return null;
   }
   return <figure className="studio-preview"><figcaption>{t("在 Codex 里的样式示例")}</figcaption>{sample}</figure>;

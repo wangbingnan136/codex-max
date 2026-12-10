@@ -58,7 +58,8 @@ fn file_format_is_only_accepted_on_string_fields() {
 // ---- 用量状态栏：也从内置拓展改成了官方拓展包 ----
 
 use codex_max_core::bundled_extensions::{
-    COLOR_THEMES_KEY, MEMORY_GUARD_KEY, REPLY_SUGGESTIONS_KEY, USAGE_STATUSLINE_KEY, usage_statusline_files,
+    COLOR_THEMES_KEY, MEMORY_GUARD_KEY, RELAY_FAST_KEY, REPLY_SUGGESTIONS_KEY, USAGE_STATUSLINE_KEY,
+    relay_fast_files, usage_statusline_files,
 };
 
 #[test]
@@ -77,7 +78,7 @@ fn status_bar_packages_are_valid_and_only_use_public_interfaces() {
     for route in routes {
         assert!(api.contains(&format!("\"{}\"", route.as_str().unwrap())), "{route} 不在拓展路由白名单里");
     }
-    for (path, content) in usage_statusline_files() {
+    for (path, content) in usage_statusline_files().into_iter().chain(relay_fast_files()) {
         if !path.ends_with(".js") {
             continue;
         }
@@ -162,14 +163,14 @@ fn replacing_a_retired_builtin_id_makes_the_bundled_package_yield() {
 fn new_bundled_packages_are_valid_and_enabled_once_by_default() {
     let temp = tempfile::tempdir().unwrap();
     let manager = ready(temp.path());
-    for key in [MEMORY_GUARD_KEY, REPLY_SUGGESTIONS_KEY, COLOR_THEMES_KEY] {
+    for key in [MEMORY_GUARD_KEY, REPLY_SUGGESTIONS_KEY, COLOR_THEMES_KEY, RELAY_FAST_KEY] {
         let item = script(&manager, key);
         assert_eq!(item["error"], "", "{item}");
         assert_eq!(item["source"], "bundled");
     }
 
     manager.migrate_bundled_builtins(&BackendSettings::default()).unwrap();
-    for key in [MEMORY_GUARD_KEY, REPLY_SUGGESTIONS_KEY, COLOR_THEMES_KEY] {
+    for key in [MEMORY_GUARD_KEY, REPLY_SUGGESTIONS_KEY, COLOR_THEMES_KEY, RELAY_FAST_KEY] {
         assert_eq!(script(&manager, key)["enabled"], true, "{key}");
     }
 

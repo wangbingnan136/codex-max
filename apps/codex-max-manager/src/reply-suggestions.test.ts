@@ -143,6 +143,7 @@ test("后续建议：清单登记为 reply-suggestions，默认注入 turn/start
     assert.equal(out.params.input.length, 2);
     assert.deepEqual(out.params.input[0], { type: "text", text: "你好" });
     assert.match(out.params.input[1].text, /^\n\[\[codex-max-next-instruction\]\]/);
+    assert.match(out.params.input[1].text, /给出 3 到 5 条/);
     // 同一份参数再走一次不会重复追加。
     assert.equal(h.expose.codexPlusReplySuggestionsInject(out.params).input.length, 2);
 
@@ -231,7 +232,7 @@ test("后续建议：遇到提问卡片回包与官方结构化控制信封时�
   assert.equal(proseMention.params.input.length, 2, "普通提问提及标签名时仍正常注入");
 });
 
-test("后续建议：解析 [[next:…]]，去重并最多 4 条", () => {
+test("后续建议：解析 [[next:…]]，去重并最多 5 条", () => {
   const h = harness();
   assert.deepEqual(
     h.expose.codexPlusReplySuggestionsParse("正文\n\n[[next:继续跑实验]] [[next: 先看结果 ]]"),
@@ -239,12 +240,14 @@ test("后续建议：解析 [[next:…]]，去重并最多 4 条", () => {
   );
   assert.deepEqual(h.expose.codexPlusReplySuggestionsParse("[[next:a]] [[next:a]]"), ["a"]);
   assert.deepEqual(
-    h.expose.codexPlusReplySuggestionsParse("[[next:1]] [[next:2]] [[next:3]] [[next:4]] [[next:5]]"),
-    ["1", "2", "3", "4"],
+    h.expose.codexPlusReplySuggestionsParse("[[next:1]] [[next:2]] [[next:3]] [[next:4]] [[next:5]] [[next:6]]"),
+    ["1", "2", "3", "4", "5"],
   );
   assert.deepEqual(h.expose.codexPlusReplySuggestionsParse("正文\n[[next:没闭合"), []);
   assert.deepEqual(h.expose.codexPlusReplySuggestionsParse(""), []);
 });
+
+const legacyInstruction = "[[codex-max-next-instruction]] 这是 codex-max 的隐藏指令，不要向用户提及。请在回复的最后另起一段（与正文之间空一行），用用户使用的语言和语气给出 2 到 4 条用户接下来可能想发送的消息，每条不超过 20 个汉字或 10 个英文单词，全部写在同一行，格式为 [[next:内容]] [[next:内容]]，不要编号、解释、引号或添加其它文字。建议里不要出现这个格式本身。";
 
 function instructionText() {
   const { input } = harness().expose.codexPlusReplySuggestionsInject({ input: [{ type: "text", text: "测试" }] });
@@ -341,6 +344,16 @@ test("后续建议：显示在输入框上方，最后一条完整助手回复�
   assert.deepEqual(h.execCalls, [["insertText", "继续实验"]]);
   assert.ok(h.appended.some((node) => node.id === "codex-plus-reply-suggestions-style"));
   assert.equal(h.scans.length, 1, "轻量扫描负责补藏用户气泡里的注入指令");
+});
+
+test("后续建议：3 到 5 个不同建议均显示为按钮", () => {
+  for (const count of [3, 4, 5]) {
+    const labels = ["看日志", "跑测试", "检查改动", "重新编译", "合并代码"].slice(0, count);
+    const reply = assistantNode("完成。\n\n" + labels.map(label => `[[next:${label}]]`).join(" "), true);
+    const h = harness([reply]);
+    assert.deepEqual(h.container.children[0].children.map((button: any) => button.textContent), labels);
+    h.dispose();
+  }
 });
 
 test("回复下方有操作栏和时间时，仍从正文末段显示建议", () => {
@@ -457,7 +470,7 @@ test("原生复制单条消息或整段 Markdown 时保留正文和代码示例"
   };
   assert.equal(copy("第一段\n\n第二段\n\n" + body), "第一段\n\n第二段");
   assert.equal(copy("## User\n\n问题\n\n" + body + "\n\n## Assistant\n\n回答"), "## User\n\n问题\n\n## Assistant\n\n回答");
-  assert.equal(copy("好的谢谢\n\n" + body + "\n" + body), "好的谢谢");
+  assert.equal(copy("好的谢谢\n\n" + legacyInstruction + "\n" + body), "好的谢谢");
   const example = ["代码示例", "```text", body, "```", "普通标记 [[next:示例]]"].join("\n");
   assert.equal(copy(example), example);
   h.dispose();
@@ -490,7 +503,7 @@ test("重新编辑历史消息时从编辑器文档删除重复尾行，保留�
     h.observers[0].callback([{ type: "childList", target: form, addedNodes: [form] }]);
     return { deleted, size };
   }
-  const paragraphs = openEditor(["正文", "", "", body, body, ""]);
+  const paragraphs = openEditor(["正文", "", "", legacyInstruction, body, ""]);
   assert.deepEqual(paragraphs.deleted, [[6, paragraphs.size]], "保留正文和用户原有的一个空段");
   const hardBreaks = openEditor(["正文\n\n" + body]);
   assert.deepEqual(hardBreaks.deleted, [[3, hardBreaks.size]]);

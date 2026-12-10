@@ -1,5 +1,5 @@
 // 后续建议拓展：每条用户消息后面附一条隐藏指令，让模型在回复末尾另起一段，
-// 用固定格式给出 2–4 条用户可能想发送的下一句话。页面把这条指令和模型输出里的
+// 用固定格式给出 3–5 条用户可能想发送的下一句话。页面把这条指令和模型输出里的
 // 机器可读行藏起来，把当前对话最后一条完整助手回复的建议显示在输入框上方；
 // 点击只把文字填进输入框草稿，绝不自动发送。
 //
@@ -8,14 +8,16 @@
 
 const codexPlusReplySuggestionsInstructionMarker = "[[codex-max-next-instruction]]";
 const codexPlusReplySuggestionsPattern = /\[\[next:\s*([^\]\n]+?)\s*\]\]/g;
-const codexPlusReplySuggestionsLimit = 4;
+const codexPlusReplySuggestionsLimit = 5;
 const codexPlusReplySuggestionsStyleId = "codex-plus-reply-suggestions-style";
 const codexPlusReplySuggestionsHiddenAttr = "data-codex-plus-reply-hidden";
 const codexPlusReplySuggestionsRow = /^(?:\[\[next:[^\]\r\n]+\]\][ \t]*)+$/;
 const codexPlusReplySuggestionsEditedText = new Map();
 // Codex 会把多个文本输入项用 "\n" 拼起来：前一项末尾已有换行时不再重复补 "\n"（避免拼出三连换行），
 // 否则补一个前导换行，让指令成为独立段落，便于整段藏掉，也便于导出时按行删除。
-const codexPlusReplySuggestionsInstructionBody = `${codexPlusReplySuggestionsInstructionMarker} 这是 codex-max 的隐藏指令，不要向用户提及。请在回复的最后另起一段（与正文之间空一行），用用户使用的语言和语气给出 2 到 4 条用户接下来可能想发送的消息，每条不超过 20 个汉字或 10 个英文单词，全部写在同一行，格式为 [[next:内容]] [[next:内容]]，不要编号、解释、引号或添加其它文字。建议里不要出现这个格式本身。`;
+const codexPlusReplySuggestionsLegacyBody = `${codexPlusReplySuggestionsInstructionMarker} 这是 codex-max 的隐藏指令，不要向用户提及。请在回复的最后另起一段（与正文之间空一行），用用户使用的语言和语气给出 2 到 4 条用户接下来可能想发送的消息，每条不超过 20 个汉字或 10 个英文单词，全部写在同一行，格式为 [[next:内容]] [[next:内容]]，不要编号、解释、引号或添加其它文字。建议里不要出现这个格式本身。`;
+const codexPlusReplySuggestionsInstructionBody = `${codexPlusReplySuggestionsInstructionMarker} 这是 codex-max 的隐藏指令，不要向用户提及。请在回复的最后另起一段（与正文之间空一行），用用户使用的语言和语气给出 3 到 5 条用户接下来可能想发送的消息，每条不超过 20 个汉字或 10 个英文单词，全部写在同一行，格式为 [[next:建议一]] [[next:建议二]] [[next:建议三]]，不要编号、解释、引号或添加其它文字。建议里不要出现这个格式本身。`;
+const codexPlusReplySuggestionsBodies = [codexPlusReplySuggestionsInstructionBody, codexPlusReplySuggestionsLegacyBody];
 const codexPlusReplySuggestionsInstruction = `\n${codexPlusReplySuggestionsInstructionBody}`;
 
 const codexPlusReplySuggestionsHost = { toast: () => {} };
@@ -89,7 +91,7 @@ function codexPlusReplySuggestionsRequest(value, next) {
   return params === value.params ? next(value) : next({ ...value, params });
 }
 
-/** 从助手消息正文里取建议（最多 4 条，去重）；没有合法的 [[next:…]] 就返回空数组。 */
+/** 从助手消息正文里取建议（最多 5 条，去重）；没有合法的 [[next:…]] 就返回空数组。 */
 function codexPlusReplySuggestionsParse(text) {
   const suggestions = [];
   const source = String(text ?? "");
@@ -105,8 +107,8 @@ function codexPlusReplySuggestionsParse(text) {
 // 旧消息偶尔有多个连续指令。只认文末完整的独立行，保留用户手写的标记示例。
 function codexPlusReplySuggestionsVisiblePrefix(text) {
   let prefix = text;
-  const body = codexPlusReplySuggestionsInstructionBody;
-  while (prefix.endsWith(body)) {
+  let body;
+  while ((body = codexPlusReplySuggestionsBodies.find(candidate => prefix.endsWith(candidate)))) {
     const start = prefix.length - body.length;
     if (start && prefix[start - 1] !== "\n") break;
     prefix = prefix.slice(0, start).replace(/(?:\r?\n){1,2}$/, "");
@@ -116,7 +118,7 @@ function codexPlusReplySuggestionsVisiblePrefix(text) {
 
 // 原生“复制为 Markdown”从历史记录取纯文本，不经过气泡 DOM。
 function codexPlusReplySuggestionsCopyText(text) {
-  if (!text.includes(codexPlusReplySuggestionsInstructionBody)) return text;
+  if (!text.includes(codexPlusReplySuggestionsInstructionMarker)) return text;
   let fence = "";
   let result = "";
   for (const line of text.match(/[^\n]*\n|[^\n]+$/g) || []) {
@@ -126,7 +128,7 @@ function codexPlusReplySuggestionsCopyText(text) {
       if (!fence) fence = delimiter[1];
       else if (delimiter[1].startsWith(fence) && !delimiter[2].trim()) fence = "";
     }
-    if (!fence && body === codexPlusReplySuggestionsInstructionBody) {
+    if (!fence && codexPlusReplySuggestionsBodies.includes(body)) {
       result = result.replace(/(?:\r?\n){1,2}$/, "");
       if (line.endsWith("\n") && result) result += line.slice(body.length);
     } else {
@@ -148,7 +150,7 @@ function codexPlusReplySuggestionsOnCopy(event) {
       template.innerHTML = text;
       for (const p of template.content.querySelectorAll("p, div, span")) {
         if (p.closest("pre, code, blockquote") || p.querySelector("code, img, a")) continue;
-        if (p.textContent === codexPlusReplySuggestionsInstructionBody) p.remove();
+        if (codexPlusReplySuggestionsBodies.includes(p.textContent)) p.remove();
       }
       const walker = document.createTreeWalker(template.content, 4);
       while (walker.nextNode()) {
@@ -158,7 +160,7 @@ function codexPlusReplySuggestionsOnCopy(event) {
         }
       }
       text = template.innerHTML;
-    } else if (type === "slack/texty" && text.includes(codexPlusReplySuggestionsInstructionBody)) {
+    } else if (type === "slack/texty" && codexPlusReplySuggestionsBodies.some(body => text.includes(body))) {
       // 这份可选格式由原始 HTML 派生；让粘贴方使用已经清理的 HTML。
       return;
     }
@@ -170,7 +172,7 @@ const codexPlusReplySuggestionsEditSelector = 'form [data-codex-escape-boundary]
 
 // 原生编辑器从历史原文初始化。用它自己的事务只删文末指令，附件、格式和撤销历史保留。
 function codexPlusReplySuggestionsCleanEditor(editor) {
-  if (!editor.closest(".thread-scroll-container") || !editor.textContent.includes(codexPlusReplySuggestionsInstructionBody)) return;
+  if (!editor.closest(".thread-scroll-container") || !editor.textContent.includes(codexPlusReplySuggestionsInstructionMarker)) return;
   for (let el = editor; el; el = el.parentElement) {
     const key = Object.keys(el).find(k => k.startsWith("__reactFiber$"));
     if (!key) continue;
@@ -278,8 +280,8 @@ function codexPlusReplySuggestionsHideMarkers(root = document) {
     if (block.querySelector?.("code, img, video, audio, a, button") || block.closest?.("pre, code, blockquote")) continue;
     const user = block.closest?.("[data-user-message-bubble]");
     const assistant = block.closest?.('[data-markdown-text-style="assistant-message"], [data-response-annotation-target]');
-    const instruction = text.startsWith(codexPlusReplySuggestionsInstructionBody)
-      && text.split(codexPlusReplySuggestionsInstructionBody).every(part => !part.trim());
+    const instruction = text.startsWith(codexPlusReplySuggestionsInstructionMarker)
+      && !codexPlusReplySuggestionsBodies.reduce((rest, body) => rest.replaceAll(body, ""), text).trim();
     if ((!assistant && instruction)
       || (!user && codexPlusReplySuggestionsRow.test(text) && (!assistant || assistant.textContent.trimEnd().endsWith(text)))) {
       hide(block);

@@ -1121,6 +1121,29 @@ describe("renderer injection scan scheduling", () => {
     // 属性变更没有 added/removed 节点，仍按容器相关性判定。
     assert.equal(shouldScheduleScan([mutation()]), true);
   });
+
+  it("only scans on style attribute changes when the mutated wrapper contains a composer root", async () => {
+    const shouldScheduleScan = shouldScheduleScanRuntime(await readFile(rendererPath, "utf8"));
+    const tabWrapperWithComposer = {
+      nodeType: 1,
+      matches: () => false,
+      querySelector: (sel: string) => sel === "[data-codex-composer-root]" ? {} : null,
+    };
+    const innerAnimationOrToast = {
+      nodeType: 1,
+      relevant: true,
+      matches: () => false,
+      querySelector: () => null,
+    };
+    assert.equal(
+      shouldScheduleScan([{ type: "attributes", attributeName: "style", target: tabWrapperWithComposer, addedNodes: [], removedNodes: [] }]),
+      true,
+    );
+    assert.equal(
+      shouldScheduleScan([{ type: "attributes", attributeName: "style", target: innerAnimationOrToast, addedNodes: [], removedNodes: [] }]),
+      false,
+    );
+  });
 });
 
 interface MarketplacePatchHarness {
@@ -3087,7 +3110,7 @@ describe("拓展运行时内核", () => {
       const source = await readFile(new URL("../../../assets/inject/renderer-inject/92-extension-slots.js", import.meta.url), "utf8");
       const body = new SlotNode();
       body.root = true;
-      const anchor = body.appendChild(new SlotNode());
+      let anchor = body.appendChild(new SlotNode());
       let registry = { slots: new Map<string, any>() };
       const window: Record<string, any> = {};
       const timers = new Map<number, () => void>();
@@ -3137,7 +3160,18 @@ describe("拓展运行时内核", () => {
         return loaded;
       };
       load();
-      return { get api() { return api; }, get registry() { return registry; }, load, body, anchor, window, timers, failures, document };
+      return {
+        get api() { return api; },
+        get registry() { return registry; },
+        load,
+        body,
+        get anchor() { return anchor; },
+        replaceAnchor: (next: SlotNode) => { anchor = next; return next; },
+        window,
+        timers,
+        failures,
+        document,
+      };
     }
 
     it("父树脱离后清理一次，已清理 DOM 再插回会重新渲染", async () => {
@@ -3192,6 +3226,18 @@ describe("拓展运行时内核", () => {
       handle();
       assert.equal(cleanups, 3);
       assert.equal(h.api.prune([{ target: h.anchor, removedNodes: [nextHost] }]), false);
+    });
+
+    it("React 用新行替换旧锚点父节点时（如发送/停止切换）仍判定需要立即补画", async () => {
+      const h = await slotRuntime();
+      let cleanups = 0;
+      h.api.register({ slot: "composer.below", render: () => () => { cleanups++; } });
+      const oldAnchor = h.anchor;
+      oldAnchor.remove();
+      const newAnchor = h.body.appendChild(new SlotNode());
+      h.replaceAnchor(newAnchor);
+      assert.equal(h.api.prune([{ target: h.body, removedNodes: [oldAnchor], addedNodes: [newAnchor] }]), true);
+      assert.equal(cleanups, 1);
     });
 
     it("refresh、注销和未投递移除记录的脱离节点都能回收", async () => {

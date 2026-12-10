@@ -34,6 +34,8 @@
       '[class*="user-message"]',
       '[class*="UserMessage"]',
       ".composer-footer",
+      "[data-codex-composer-root]",
+      "[data-composer-footer-responsive]",
       selectors.appHeader,
       selectors.archiveNav,
       selectors.pluginNavButton,
@@ -77,13 +79,20 @@
     const nodes = [...addedNodes, ...removedNodes].filter((node) => node.nodeType === 1);
     if (!withinTurn && (!nodes.length || !nodes.every((node) => node.matches(turn)))) return false;
     // 审批与嵌入式输入区仍可能需要全局注册的动作。
-    const controls = "[data-codex-approval-surface], .composer-footer, [data-above-composer-conversation-id]";
+    const controls = "[data-codex-approval-surface], .composer-footer, [data-codex-composer-root], [data-composer-footer-responsive], [data-above-composer-conversation-id]";
     return !target.closest(controls) && !nodes.some((node) => node.matches(controls) || node.querySelector(controls));
   }
 
   function shouldScheduleScan(mutations) {
     if (!mutations) return true;
     return mutations.some((mutation) => {
+      // 标签页与新对话切换靠改外层容器的 style（display:none）显隐：只放行包裹了输入区的祖先容器，
+      // 忽略滚动虚拟化、提示框定位与输入区内层的普通样式动画，避免无关扫描。
+      if (mutation.type === "attributes" && mutation.attributeName === "style") {
+        const target = mutation.target;
+        return !!target && target.nodeType === 1 && !isExtensionUiNode(target)
+          && (!!target.matches?.("[data-codex-composer-root]") || !!target.querySelector?.("[data-codex-composer-root]"));
+      }
       // 挂卸原生回合和展开其输出不需要再扫侧栏；消息插槽有自己的对话区观察器。
       if (isVirtualizedTurnMutation(mutation)) return false;
       if (isChatContentMutation(mutation)) return false;
@@ -127,6 +136,9 @@
     // 隐藏页面和已排队的扫描也要回收已脱离的菜单、插槽，不能等下次可见扫描。
     const sessionActionsNeedScan = pruneRemovedSessionActions(mutations);
     const slotsNeedScan = pruneRemovedCodexPlusUiSlots(mutations);
+    if (!document.hidden && slotsNeedScan && typeof refreshCodexPlusUiSlots === "function") {
+      refreshCodexPlusUiSlots();
+    }
     window.__codexSessionDeleteLastMutations = mutations;
     if (window.__codexSessionDeleteScanPending) return;
     // 原生页面可能只移除带归属标记的按钮组或插槽；宿主仍在时需要补回。

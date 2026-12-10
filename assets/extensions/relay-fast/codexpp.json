@@ -38,7 +38,7 @@
         "zh": "仅对匹配的模型显示闪电并注入 service_tier，避免误伤 Claude / DeepSeek / Gemini 等模型",
         "en": "Only show the lightning toggle and inject service_tier for matching model IDs"
       },
-      "default": "(?:^|[/:_-])(?:gpt-|o[134](?:$|[-_])|codex-auto-review)|(?:sol|astra|terra|luna)(?:$|[-_])"
+      "default": "(?:^|[\\s/:_·.-])(?:gpt-|o[134](?:$|[\\s/:_·.-])|codex-auto-review)|(?:sol|astra|terra|luna)(?:$|[\\s/:_·.-])"
     }
   },
   "permissions": {

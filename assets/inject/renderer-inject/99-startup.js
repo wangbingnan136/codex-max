@@ -8,8 +8,9 @@
   window.addEventListener("resize", window.__codexPlusResizeHandler);
   window.__codexSessionDeleteObserver?.disconnect();
   window.__codexSessionDeleteObserver = new MutationObserver((mutations) => {
-    // 先同步藏起已删会话的重建行（首帧前生效，#2791），再按原规则排扫描。
+    // 先同步藏起已删会话的重建行（首帧前生效，#2791），并同步补齐输入区插槽，再按原规则排扫描。
     runScanStep(() => hideDeletedSessionRowsInMutations(mutations));
+    runScanStep(() => syncComposerUiSlotsInMutations(mutations));
     // 挂载后的微任务内对齐阅读位置，避免等待轻量扫描期间先绘制原生恢复位置。
     runScanStep(() => { if (threadScrollRestoreEnabled()) syncThreadScrollState(); });
     scheduleScan(mutations);
@@ -21,7 +22,7 @@
     // persisted UUID without replacing the DOM node. Re-scan those rows so the
     // action button and its delete reference are rebuilt from the canonical ID.
     attributes: true,
-    attributeFilter: ["data-app-action-sidebar-thread-id", "href", "data-above-composer-conversation-id"],
+    attributeFilter: ["data-app-action-sidebar-thread-id", "href", "data-above-composer-conversation-id", "style"],
   });
   // 会话复制 / 自动命名两项已下线；同页重复注入时摘掉旧脚本留下的触发器监听。
   document.removeEventListener("pointerdown", window.__codexSessionActionTriggerHandler, true);

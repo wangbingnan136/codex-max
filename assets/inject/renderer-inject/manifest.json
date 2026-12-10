@@ -138,7 +138,7 @@
     {
       "name": "92-extension-slots.js",
       "description": "拓展消息插槽（操作按钮、装饰）与右侧面板",
-      "lines": 729
+      "lines": 771
     },
     {
       "name": "92-extension-extras.js",
@@ -163,12 +163,12 @@
     {
       "name": "98-scan-schedule.js",
       "description": "扫描相关性判定与调度，启动重试",
-      "lines": 198
+      "lines": 210
     },
     {
       "name": "99-startup.js",
       "description": "启动序列：resize 处理、MutationObserver 与事件绑定",
-      "lines": 43
+      "lines": 44
     },
     {
       "name": "99-tail.js",

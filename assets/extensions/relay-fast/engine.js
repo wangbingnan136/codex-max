@@ -1,7 +1,7 @@
 // 闪电加速纯逻辑引擎（与 DOM / codexPlus 运行时解耦，供 main.js 与单元测试共用）。
 
 const RELAY_FAST_DEFAULT_PATTERN =
-  "(?:^|[/:_-])(?:gpt-|o[134](?:$|[-_])|codex-auto-review)|(?:sol|astra|terra|luna)(?:$|[-_])";
+  "(?:^|[\\s/:_·.-])(?:gpt-|o[134](?:$|[\\s/:_·.-])|codex-auto-review)|(?:sol|astra|terra|luna)(?:$|[\\s/:_·.-])";
 const RELAY_FAST_RESERVED_PROVIDERS = new Set(["", "openai", "amazon-bedrock", "amazonbedrock"]);
 const RELAY_FAST_DOWNGRADE_TTL_MS = 12 * 60 * 60 * 1000;
 const RELAY_FAST_REPLY_SUGGESTION_MARKER = "[[codex-max-next-instruction]]";
@@ -153,9 +153,12 @@ function relayFastCleanInputForRetry(input) {
     .map((item) => ({ ...item }));
 }
 
-/** 从输入框的模型选择器按钮文案与公开模型目录反推当前选中的模型 slug。 */
+/**
+ * 从输入框的模型选择器按钮文案与公开模型目录反推当前选中的模型 slug。
+ * 注意优先级：按钮当前显示的文字（用户刚在下拉框切的新模型）必须高于会话上一轮缓存的旧 threadModel，
+ * 否则 GPT 开加速聊到一半切到 DeepSeek / Gemini 时界面仍会按旧 GPT 显示闪电。
+ */
 function relayFastResolveUiModel({ buttonText = "", threadModel = "", catalog = null }) {
-  if (threadModel) return threadModel;
   const label = String(buttonText || "").trim();
   const models = Array.isArray(catalog?.models) ? catalog.models : [];
   const metadata = catalog?.modelMetadata && typeof catalog.modelMetadata === "object" ? catalog.modelMetadata : {};
@@ -163,19 +166,27 @@ function relayFastResolveUiModel({ buttonText = "", threadModel = "", catalog = 
   if (label && models.length) {
     const lowered = label.toLowerCase();
     let bestSlug = "";
-    let bestLen = 0;
+    let bestScore = 0;
     for (const slug of models) {
       const displayName = String(metadata[slug]?.displayName || "").trim();
       for (const candidate of [displayName, slug, slug.includes("/") ? slug.slice(slug.indexOf("/") + 1) : ""]) {
         const token = candidate.trim().toLowerCase();
-        if (token && lowered.startsWith(token) && token.length > bestLen) {
+        if (!token) continue;
+        const score = lowered.startsWith(token)
+          ? token.length + 1000
+          : lowered.includes(token)
+            ? token.length
+            : 0;
+        if (score > bestScore) {
           bestSlug = slug;
-          bestLen = token.length;
+          bestScore = score;
         }
       }
     }
     if (bestSlug) return bestSlug;
   }
 
-  return String(catalog?.model || catalog?.default_model || label || "").trim();
+  if (label) return label;
+  if (threadModel) return threadModel;
+  return String(catalog?.model || catalog?.default_model || "").trim();
 }

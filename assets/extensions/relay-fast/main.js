@@ -6,6 +6,7 @@ const RELAY_FAST_STORAGE_TIER = "desiredTier";
 const RELAY_FAST_STORAGE_MANUAL = "manualOverride";
 const RELAY_FAST_STORAGE_DOWNGRADED = "downgradedScopes";
 const RELAY_FAST_STORAGE_VERIFIED = "verifiedScopes";
+const RELAY_FAST_STORAGE_RELAY_STATE = "lastRelayState";
 
 const RELAY_FAST_BOLT_SVG =
   '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M9.4 1.3a.55.55 0 0 1 .52.68L8.88 6h4.07a.55.55 0 0 1 .43.89l-6.23 7.6a.55.55 0 0 1-.96-.47L7.22 9.8H3.15a.55.55 0 0 1-.43-.89l6.23-7.4a.55.55 0 0 1 .45-.21Z"/></svg>';
@@ -15,7 +16,10 @@ codexPlus.extension({
   apply(ctx) {
     let runtimeConfig = { ...(ctx.config || {}) };
     let catalogSnapshot = null;
-    let backendStatus = { isRelay: false, modelProvider: "", model: "" };
+    const cachedRelayState = ctx.storage.get(RELAY_FAST_STORAGE_RELAY_STATE, null);
+    let backendStatus = cachedRelayState && typeof cachedRelayState === "object"
+      ? { isRelay: Boolean(cachedRelayState.isRelay), modelProvider: String(cachedRelayState.modelProvider || ""), model: String(cachedRelayState.model || "") }
+      : { isRelay: false, modelProvider: "", model: "" };
     const threadModels = new Map();
     const injectedThreads = new Set();
     let pendingProbe = null;
@@ -159,15 +163,29 @@ codexPlus.extension({
         const row = container.parentElement?.closest?.("div.flex") || container.parentElement;
         const modelBtn = row?.querySelector?.('[data-composer-navigation-target="reasoning"]');
         const activeThreadId = bareSessionId(ctx.currentSessionId());
+        const rawButtonLabel = modelBtn?.textContent || modelBtn?.getAttribute?.("aria-label") || "";
         const uiModel = relayFastResolveUiModel({
-          buttonText: modelBtn?.textContent || "",
+          buttonText: rawButtonLabel,
           threadModel: activeThreadId ? threadModels.get(activeThreadId) || "" : "",
           catalog: catalogSnapshot,
         });
 
+        let buttonObserver = null;
+        if (modelBtn && typeof MutationObserver === "function") {
+          let lastText = rawButtonLabel;
+          buttonObserver = new MutationObserver(() => {
+            const nextText = modelBtn.textContent || modelBtn.getAttribute?.("aria-label") || "";
+            if (nextText === lastText) return;
+            lastText = nextText;
+            slotHandle.refresh();
+          });
+          buttonObserver.observe(modelBtn, { characterData: true, childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label"] });
+        }
+        const cleanupObserver = () => buttonObserver?.disconnect();
+
         // 非目标模型（如 Claude / DeepSeek / Gemini）自动收起闪电开关，绝不误注入。
         if (uiModel && !relayFastMatchesModel(uiModel, runtimeConfig.modelPattern)) {
-          return;
+          return cleanupObserver;
         }
 
         const scopeKey = relayFastScopeKey(uiModel, currentProviderName());
@@ -239,8 +257,24 @@ codexPlus.extension({
         });
 
         container.appendChild(button);
+        return cleanupObserver;
       },
     });
+
+    // 用户在模型下拉菜单点击切换模型（如从非 GPT 切回 GPT，或从 GPT 切到 DeepSeek）时即时重算显隐。
+    ctx.listen(
+      window,
+      "click",
+      (event) => {
+        const target = event?.target;
+        if (!target?.closest) return;
+        if (target.closest('[role="menuitemradio"], [role="menuitem"], [role="option"], [data-model-picker-view]')) {
+          ctx.setTimeout(() => slotHandle.refresh(), 0);
+          ctx.setTimeout(() => slotHandle.refresh(), 80);
+        }
+      },
+      true,
+    );
 
     // 观察模型按钮文字切换（用户在输入框切换模型时即时刷新闪电按钮显隐与降级态）。
     ctx.onScan(() => {
@@ -265,6 +299,14 @@ codexPlus.extension({
       if (threadId && model) rememberThreadModel(threadId, model);
 
       if (!model || !relayFastMatchesModel(model, runtimeConfig.modelPattern)) {
+        // 同一会话前半段用 GPT 开过加速时，app-server 会把 serviceTier 粘在会话状态上；
+        // 半路改用非 GPT 模型发消息时显式下发一次 default 洗掉残留加速，避免污染非 GPT 请求。
+        if (method === "turn/start" && threadId && injectedThreads.has(threadId)) {
+          injectedThreads.delete(threadId);
+          pendingProbe = null;
+          const cleared = relayFastApplyToTurnParams(params, "off", true);
+          return cleared.params === params ? next(value) : next({ ...value, params: cleared.params });
+        }
         return next(value);
       }
 
@@ -400,9 +442,18 @@ codexPlus.extension({
       return true;
     });
 
+    function persistRelayState() {
+      ctx.storage.set(RELAY_FAST_STORAGE_RELAY_STATE, {
+        isRelay: isRelayActive(),
+        modelProvider: currentProviderName(),
+        model: String(backendStatus?.model || catalogSnapshot?.model || catalogSnapshot?.default_model || "").trim(),
+      });
+    }
+
     ctx.backend.on("catalog/synced", (state) => {
       if (state && typeof state === "object") {
         backendStatus = { ...backendStatus, ...state };
+        persistRelayState();
       }
       void refreshCatalogSnapshot();
     });
@@ -412,6 +463,7 @@ codexPlus.extension({
         const result = await ctx.call("/model-catalog/public", {});
         if (result && typeof result === "object") {
           catalogSnapshot = result;
+          persistRelayState();
           slotHandle.refresh();
         }
       } catch {}
@@ -426,6 +478,7 @@ codexPlus.extension({
         }),
         refreshCatalogSnapshot(),
       ]);
+      persistRelayState();
       slotHandle.refresh();
     }
 

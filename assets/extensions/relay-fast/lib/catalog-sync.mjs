@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 
 export const DEFAULT_MODEL_PATTERN =
-  "(?:^|[/:_-])(?:gpt-|o[134](?:$|[-_])|codex-auto-review)|(?:sol|astra|terra|luna)(?:$|[-_])";
+  "(?:^|[\\s/:_·.-])(?:gpt-|o[134](?:$|[\\s/:_·.-])|codex-auto-review)|(?:sol|astra|terra|luna)(?:$|[\\s/:_·.-])";
 
 const RESERVED_OFFICIAL_PROVIDERS = new Set(["", "openai", "amazon-bedrock", "amazonbedrock"]);
 

@@ -577,29 +577,71 @@
   /** 共用主观察器的移除记录；同批移动已重新连接的节点不清理。 */
   function pruneRemovedCodexPlusUiSlots(mutations) {
     if (!codexPlusUiSlotsRendered && !codexPlusUiSlotCleanups.size) return false;
-    const repairs = new Map();
+    const removedSlots = new Set();
     for (const mutation of mutations || []) {
       for (const node of mutation.removedNodes || []) {
         if (node.nodeType !== 1 || node.isConnected) continue;
         const containers = node.matches?.("[data-codex-plus-slot-item]") ? [node] : [];
         containers.push(...node.querySelectorAll("[data-codex-plus-slot-item]"));
         containers.forEach(codexPlusRunSlotCleanup);
-        // 原生只删了插槽、锚点还在时补回；整块页面离开不为旧插槽另排扫描。
-        const parent = mutation.target;
-        if (!parent?.isConnected) continue;
-        const slot = node.getAttribute("data-codex-plus-ui-slot")
-          || (node.matches?.("[data-codex-plus-slot-item]") && parent.getAttribute("data-codex-plus-ui-slot"));
-        if (slot) {
-          if (!repairs.has(slot)) repairs.set(slot, new Set());
-          repairs.get(slot).add(node.hasAttribute("data-codex-plus-ui-slot") ? parent : parent.parentElement);
+        const hosts = node.matches?.("[data-codex-plus-ui-slot]") ? [node] : [];
+        if (node.querySelectorAll) hosts.push(...node.querySelectorAll("[data-codex-plus-ui-slot]"));
+        for (const host of hosts) {
+          const slot = host.getAttribute?.("data-codex-plus-ui-slot");
+          if (slot) removedSlots.add(slot);
+        }
+        if (node.matches?.("[data-codex-plus-slot-item]")) {
+          const slot = mutation.target?.getAttribute?.("data-codex-plus-ui-slot");
+          if (slot) removedSlots.add(slot);
         }
       }
     }
-    for (const [slot, parents] of repairs) {
-      if (!codexPlusExtensionItems(codexPlusRegistry.slots).some((item) => item.slot === slot)) continue;
-      if (codexPlusUiSlotAnchors(slot).some((anchor) => parents.has(anchor.parent))) return true;
+    if (!removedSlots.size) return false;
+    const allItems = codexPlusExtensionItems(codexPlusRegistry.slots);
+    for (const slot of removedSlots) {
+      const slotItems = allItems.filter((item) => item.slot === slot);
+      if (!slotItems.length) continue;
+      // React 重绘输入区底栏时会用新行替换旧行（新锚点父节点已不是被删的旧节点）：
+      // 只要当前页面仍存在缺少该插槽宿主或子项的可见锚点，就说明需要立即补回；整页离开无锚点则不补扫。
+      const missingOnLiveAnchor = codexPlusUiSlotAnchors(slot).some((anchor) => {
+        const children = [...(anchor.parent?.children || [])];
+        const host = children.find((child) => child.getAttribute?.("data-codex-plus-ui-slot") === slot);
+        if (!host) return true;
+        const hostChildren = [...(host.children || [])];
+        return slotItems.some((item) => !hostChildren.some((child) => child.dataset?.slotItemId === item.id));
+      });
+      if (missingOnLiveAnchor) return true;
     }
     return false;
+  }
+
+  /**
+   * 在观察器微任务内同步补齐新露出或被重绘冲掉的输入区插槽（首帧绘制前到位，消除 200ms 闪烁）：
+   * 覆盖切新对话标签页（外层容器摘掉 display:none）与发送/停止切换时 React 替换底栏整行两类场景。
+   */
+  function syncComposerUiSlotsInMutations(mutations) {
+    if (!mutations?.length || document.hidden) return;
+    if (!codexPlusExtensionItems(codexPlusRegistry.slots).some((item) =>
+      item.slot === "composer.model" || item.slot.startsWith("composer.") || item.slot === "home.above")) {
+      return;
+    }
+    const touchesComposer = mutations.some((mutation) => {
+      const target = mutation.target;
+      if (!target || target.nodeType !== 1 || isExtensionUiNode(target)) return false;
+      if (mutation.type === "attributes") {
+        return mutation.attributeName === "style"
+          && (!!target.matches?.("[data-codex-composer-root]") || !!target.querySelector?.("[data-codex-composer-root]"));
+      }
+      if (target.closest?.("[data-codex-composer-root], [data-composer-footer-responsive], .composer-footer")) {
+        const changed = [...(mutation.addedNodes || []), ...(mutation.removedNodes || [])].filter((n) => n.nodeType === 1);
+        return changed.length > 0 && !changed.every(isExtensionUiNode);
+      }
+      return [...(mutation.addedNodes || [])].some((node) =>
+        node.nodeType === 1 && !isExtensionUiNode(node)
+        && (!!node.matches?.("[data-codex-composer-root], [data-composer-footer-responsive]")
+          || !!node.querySelector?.("[data-codex-composer-root], [data-composer-footer-responsive]")));
+    });
+    if (touchesComposer) refreshCodexPlusUiSlots();
   }
 
   let codexPlusUiSlotsRendered = false;

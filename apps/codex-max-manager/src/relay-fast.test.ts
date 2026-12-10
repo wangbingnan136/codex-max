@@ -81,14 +81,16 @@ function createHarness({
   catalogModel = "codex-aeon/gpt-6.2-sol",
   buttonLabel = "GPT-6.2 Sol 高",
   config = {},
+  initialStorage = {},
 }: {
   isRelay?: boolean;
   provider?: string;
   catalogModel?: string;
   buttonLabel?: string;
   config?: Record<string, unknown>;
+  initialStorage?: Record<string, unknown>;
 } = {}) {
-  const store = new Map<string, unknown>();
+  const store = new Map<string, unknown>(Object.entries(initialStorage));
   const intercepts = new Map<string, Function>();
   const listeners = new Map<string, Function[]>();
   const slots = new Map<string, { render: Function; container: any }>();
@@ -171,6 +173,14 @@ function createHarness({
       return Object.assign(() => {}, { refresh });
     },
     onScan: (fn: Function) => Object.assign(() => {}, { run: fn }),
+    listen: (target: any, type: string, handler: Function, options?: unknown) => {
+      target?.addEventListener?.(type, handler, options);
+      return () => target?.removeEventListener?.(type, handler, options);
+    },
+    setTimeout: (fn: Function, delay = 0) => {
+      const timer = setTimeout(fn as () => void, delay);
+      return () => clearTimeout(timer);
+    },
     intercept: (name: string, fn: Function) => {
       intercepts.set(name, fn);
       return () => {};
@@ -188,11 +198,14 @@ function createHarness({
     },
   };
 
-  new Function("codexPlus", "document", `${engineSource}\n${mainSource}`)(
+  const fakeWindow = new EventTarget();
+  new Function("codexPlus", "document", "window", "MutationObserver", `${engineSource}\n${mainSource}`)(
     {
       extension: (def: any) => def.apply(ctx),
     },
     document,
+    fakeWindow,
+    undefined,
   );
 
   const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
@@ -310,16 +323,27 @@ test("闪电加速运行时：反代 GPT 显示闪电并注入 ultrafast，切�
   });
   assert.equal(gptTurn.serviceTier, "ultrafast");
 
-  // 切换到 DeepSeek：不注入 serviceTier，输入框闪电按钮自动隐藏
-  const dsTurn = h.runRequest("turn/start", {
-    threadId: "01a25bb7-1111-7222-8333-444455556666",
-    model: "group/deepseek-v4.1-flash",
-    input: [{ type: "text", text: "你好" }],
-  });
-  assert.equal(dsTurn.serviceTier, undefined);
+  // 模拟 GPT 对话中途断开，尚未发消息前用户先在下拉框切到 DeepSeek（此时 threadModels 仍缓存着上一轮的 GPT）：
+  // 界面必须优先认按钮当前显示的 DeepSeek 文字，立刻收起闪电图标！
   h.modelButton.textContent = "DeepSeek V4.1 Flash 中";
   modelSlot.render({ container: modelSlot.container, slot: "composer.model" });
-  assert.equal(modelSlot.container.children.length, 0);
+  assert.equal(modelSlot.container.children.length, 0, "中途在下拉框切到非 GPT 模型后闪电必须立即隐藏");
+
+  // 随后在同一会话用 DeepSeek 发出第一条消息：显式下发一次 default 清除之前粘在会话上的 GPT 加速，之后彻底不带该字段
+  const dsFirstTurn = h.runRequest("turn/start", {
+    threadId: "01a25bb7-1111-7222-8333-444455556666",
+    model: "group/deepseek-v4.1-flash",
+    input: [{ type: "text", text: "换 DeepSeek 继续" }],
+  });
+  assert.equal(dsFirstTurn.serviceTier, "default");
+  assert.equal(dsFirstTurn.serviceTierForTurn, "default");
+
+  const dsSecondTurn = h.runRequest("turn/start", {
+    threadId: "01a25bb7-1111-7222-8333-444455556666",
+    model: "group/deepseek-v4.1-flash",
+    input: [{ type: "text", text: "再问一句" }],
+  });
+  assert.equal(dsSecondTurn.serviceTier, undefined);
 });
 
 test("套餐不支持 Ultrafast 时自动降级为 Fast（serviceTier=priority）重发，绝不退回普通模式", async () => {
@@ -400,4 +424,21 @@ test("手动点击闪电按钮切换至关闭时，会显式下发 default 清�
   });
   assert.equal(cleared.serviceTier, "default");
   assert.equal(cleared.serviceTierForTurn, "default");
+});
+
+test("首帧零延迟渲染：缓存反代状态且按钮文案含空格与圆点分隔（Codex Aeon · GPT-6.2-Astra）时无需等待异步目录即可显示", () => {
+  const prewarmed = createHarness({
+    buttonLabel: "Codex Aeon · GPT-6.2-Astra · CodexDots 极高",
+    initialStorage: {
+      lastRelayState: {
+        isRelay: true,
+        modelProvider: "magpie",
+        model: "codexdots/gpt-6.2-astra",
+      },
+    },
+  });
+  // 第 0 毫秒同步检查（不 await settle）：即使 catalogSnapshot 尚未异步返回，首帧也已同步画出闪电按钮
+  const slot = prewarmed.slots.get("composer.model")!;
+  assert.equal(slot.container.children.length, 1);
+  assert.equal(slot.container.children[0].dataset.tier, "ultrafast");
 });

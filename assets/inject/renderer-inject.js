@@ -18450,29 +18450,71 @@
   /** 共用主观察器的移除记录；同批移动已重新连接的节点不清理。 */
   function pruneRemovedCodexPlusUiSlots(mutations) {
     if (!codexPlusUiSlotsRendered && !codexPlusUiSlotCleanups.size) return false;
-    const repairs = new Map();
+    const removedSlots = new Set();
     for (const mutation of mutations || []) {
       for (const node of mutation.removedNodes || []) {
         if (node.nodeType !== 1 || node.isConnected) continue;
         const containers = node.matches?.("[data-codex-plus-slot-item]") ? [node] : [];
         containers.push(...node.querySelectorAll("[data-codex-plus-slot-item]"));
         containers.forEach(codexPlusRunSlotCleanup);
-        // 原生只删了插槽、锚点还在时补回；整块页面离开不为旧插槽另排扫描。
-        const parent = mutation.target;
-        if (!parent?.isConnected) continue;
-        const slot = node.getAttribute("data-codex-plus-ui-slot")
-          || (node.matches?.("[data-codex-plus-slot-item]") && parent.getAttribute("data-codex-plus-ui-slot"));
-        if (slot) {
-          if (!repairs.has(slot)) repairs.set(slot, new Set());
-          repairs.get(slot).add(node.hasAttribute("data-codex-plus-ui-slot") ? parent : parent.parentElement);
+        const hosts = node.matches?.("[data-codex-plus-ui-slot]") ? [node] : [];
+        if (node.querySelectorAll) hosts.push(...node.querySelectorAll("[data-codex-plus-ui-slot]"));
+        for (const host of hosts) {
+          const slot = host.getAttribute?.("data-codex-plus-ui-slot");
+          if (slot) removedSlots.add(slot);
+        }
+        if (node.matches?.("[data-codex-plus-slot-item]")) {
+          const slot = mutation.target?.getAttribute?.("data-codex-plus-ui-slot");
+          if (slot) removedSlots.add(slot);
         }
       }
     }
-    for (const [slot, parents] of repairs) {
-      if (!codexPlusExtensionItems(codexPlusRegistry.slots).some((item) => item.slot === slot)) continue;
-      if (codexPlusUiSlotAnchors(slot).some((anchor) => parents.has(anchor.parent))) return true;
+    if (!removedSlots.size) return false;
+    const allItems = codexPlusExtensionItems(codexPlusRegistry.slots);
+    for (const slot of removedSlots) {
+      const slotItems = allItems.filter((item) => item.slot === slot);
+      if (!slotItems.length) continue;
+      // React 重绘输入区底栏时会用新行替换旧行（新锚点父节点已不是被删的旧节点）：
+      // 只要当前页面仍存在缺少该插槽宿主或子项的可见锚点，就说明需要立即补回；整页离开无锚点则不补扫。
+      const missingOnLiveAnchor = codexPlusUiSlotAnchors(slot).some((anchor) => {
+        const children = [...(anchor.parent?.children || [])];
+        const host = children.find((child) => child.getAttribute?.("data-codex-plus-ui-slot") === slot);
+        if (!host) return true;
+        const hostChildren = [...(host.children || [])];
+        return slotItems.some((item) => !hostChildren.some((child) => child.dataset?.slotItemId === item.id));
+      });
+      if (missingOnLiveAnchor) return true;
     }
     return false;
+  }
+
+  /**
+   * 在观察器微任务内同步补齐新露出或被重绘冲掉的输入区插槽（首帧绘制前到位，消除 200ms 闪烁）：
+   * 覆盖切新对话标签页（外层容器摘掉 display:none）与发送/停止切换时 React 替换底栏整行两类场景。
+   */
+  function syncComposerUiSlotsInMutations(mutations) {
+    if (!mutations?.length || document.hidden) return;
+    if (!codexPlusExtensionItems(codexPlusRegistry.slots).some((item) =>
+      item.slot === "composer.model" || item.slot.startsWith("composer.") || item.slot === "home.above")) {
+      return;
+    }
+    const touchesComposer = mutations.some((mutation) => {
+      const target = mutation.target;
+      if (!target || target.nodeType !== 1 || isExtensionUiNode(target)) return false;
+      if (mutation.type === "attributes") {
+        return mutation.attributeName === "style"
+          && (!!target.matches?.("[data-codex-composer-root]") || !!target.querySelector?.("[data-codex-composer-root]"));
+      }
+      if (target.closest?.("[data-codex-composer-root], [data-composer-footer-responsive], .composer-footer")) {
+        const changed = [...(mutation.addedNodes || []), ...(mutation.removedNodes || [])].filter((n) => n.nodeType === 1);
+        return changed.length > 0 && !changed.every(isExtensionUiNode);
+      }
+      return [...(mutation.addedNodes || [])].some((node) =>
+        node.nodeType === 1 && !isExtensionUiNode(node)
+        && (!!node.matches?.("[data-codex-composer-root], [data-composer-footer-responsive]")
+          || !!node.querySelector?.("[data-codex-composer-root], [data-composer-footer-responsive]")));
+    });
+    if (touchesComposer) refreshCodexPlusUiSlots();
   }
 
   let codexPlusUiSlotsRendered = false;
@@ -20146,6 +20188,8 @@
       '[class*="user-message"]',
       '[class*="UserMessage"]',
       ".composer-footer",
+      "[data-codex-composer-root]",
+      "[data-composer-footer-responsive]",
       selectors.appHeader,
       selectors.archiveNav,
       selectors.pluginNavButton,
@@ -20189,13 +20233,20 @@
     const nodes = [...addedNodes, ...removedNodes].filter((node) => node.nodeType === 1);
     if (!withinTurn && (!nodes.length || !nodes.every((node) => node.matches(turn)))) return false;
     // 审批与嵌入式输入区仍可能需要全局注册的动作。
-    const controls = "[data-codex-approval-surface], .composer-footer, [data-above-composer-conversation-id]";
+    const controls = "[data-codex-approval-surface], .composer-footer, [data-codex-composer-root], [data-composer-footer-responsive], [data-above-composer-conversation-id]";
     return !target.closest(controls) && !nodes.some((node) => node.matches(controls) || node.querySelector(controls));
   }
 
   function shouldScheduleScan(mutations) {
     if (!mutations) return true;
     return mutations.some((mutation) => {
+      // 标签页与新对话切换靠改外层容器的 style（display:none）显隐：只放行包裹了输入区的祖先容器，
+      // 忽略滚动虚拟化、提示框定位与输入区内层的普通样式动画，避免无关扫描。
+      if (mutation.type === "attributes" && mutation.attributeName === "style") {
+        const target = mutation.target;
+        return !!target && target.nodeType === 1 && !isExtensionUiNode(target)
+          && (!!target.matches?.("[data-codex-composer-root]") || !!target.querySelector?.("[data-codex-composer-root]"));
+      }
       // 挂卸原生回合和展开其输出不需要再扫侧栏；消息插槽有自己的对话区观察器。
       if (isVirtualizedTurnMutation(mutation)) return false;
       if (isChatContentMutation(mutation)) return false;
@@ -20239,6 +20290,9 @@
     // 隐藏页面和已排队的扫描也要回收已脱离的菜单、插槽，不能等下次可见扫描。
     const sessionActionsNeedScan = pruneRemovedSessionActions(mutations);
     const slotsNeedScan = pruneRemovedCodexPlusUiSlots(mutations);
+    if (!document.hidden && slotsNeedScan && typeof refreshCodexPlusUiSlots === "function") {
+      refreshCodexPlusUiSlots();
+    }
     window.__codexSessionDeleteLastMutations = mutations;
     if (window.__codexSessionDeleteScanPending) return;
     // 原生页面可能只移除带归属标记的按钮组或插槽；宿主仍在时需要补回。
@@ -20318,8 +20372,9 @@
   window.addEventListener("resize", window.__codexPlusResizeHandler);
   window.__codexSessionDeleteObserver?.disconnect();
   window.__codexSessionDeleteObserver = new MutationObserver((mutations) => {
-    // 先同步藏起已删会话的重建行（首帧前生效，#2791），再按原规则排扫描。
+    // 先同步藏起已删会话的重建行（首帧前生效，#2791），并同步补齐输入区插槽，再按原规则排扫描。
     runScanStep(() => hideDeletedSessionRowsInMutations(mutations));
+    runScanStep(() => syncComposerUiSlotsInMutations(mutations));
     // 挂载后的微任务内对齐阅读位置，避免等待轻量扫描期间先绘制原生恢复位置。
     runScanStep(() => { if (threadScrollRestoreEnabled()) syncThreadScrollState(); });
     scheduleScan(mutations);
@@ -20331,7 +20386,7 @@
     // persisted UUID without replacing the DOM node. Re-scan those rows so the
     // action button and its delete reference are rebuilt from the canonical ID.
     attributes: true,
-    attributeFilter: ["data-app-action-sidebar-thread-id", "href", "data-above-composer-conversation-id"],
+    attributeFilter: ["data-app-action-sidebar-thread-id", "href", "data-above-composer-conversation-id", "style"],
   });
   // 会话复制 / 自动命名两项已下线；同页重复注入时摘掉旧脚本留下的触发器监听。
   document.removeEventListener("pointerdown", window.__codexSessionActionTriggerHandler, true);

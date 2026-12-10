@@ -656,7 +656,7 @@ impl SQLiteStorageAdapter {
                 rollout_path,
                 rollout,
             }) => match read_rollout_usage_tail(&rollout, USAGE_TAIL_EVENT_LIMIT) {
-                Ok(events) => {
+                Ok((events, can_compact)) => {
                     // 缓存热度用：最后一次 token 事件的时间近似最后一次模型请求的时间。
                     let last_request_at = events
                         .last()
@@ -669,6 +669,7 @@ impl SQLiteStorageAdapter {
                         "session_id": thread_id,
                         "rollout_path": rollout_path,
                         "last_request_at": last_request_at,
+                        "can_compact": can_compact,
                         "events": events,
                     })
                 }
@@ -1238,14 +1239,14 @@ const USAGE_TAIL_MAX_BYTES: u64 = 8 * 1024 * 1024;
 const USAGE_TAIL_EVENT_LIMIT: usize = 24;
 
 /// 只读 rollout 尾部，取出最近的 `token_count` 事件。
-fn read_rollout_usage_tail(rollout: &Path, limit: usize) -> anyhow::Result<Vec<Value>> {
+fn read_rollout_usage_tail(rollout: &Path, limit: usize) -> anyhow::Result<(Vec<Value>, bool)> {
     let file = File::open(rollout)?;
     let len = file.metadata()?.len();
     let mut window = USAGE_TAIL_INITIAL_BYTES;
     loop {
         let start = len.saturating_sub(window);
         let mut events = Vec::new();
-        read_rollout_usage_window(&file, start, limit, &mut events)?;
+        let can_compact = read_rollout_usage_window(&file, start, limit, &mut events)?;
         // 至少两条事件渲染侧才算得出输出吞吐。还要找到真实轮边界：
         // total_token_usage 是会话累计，不能靠输出计数回落判断换轮。
         let latest_turn_known = events
@@ -1255,7 +1256,7 @@ fn read_rollout_usage_tail(rollout: &Path, limit: usize) -> anyhow::Result<Vec<V
             .is_some();
         // 到顶或已经从头开始读时不再尝试，避免退化成整文件解析。
         if events.len() >= 2 && latest_turn_known || start == 0 || window >= USAGE_TAIL_MAX_BYTES {
-            return Ok(events);
+            return Ok((events, can_compact));
         }
         window = (window * 4).min(USAGE_TAIL_MAX_BYTES);
     }
@@ -1266,7 +1267,7 @@ fn read_rollout_usage_window(
     start: u64,
     limit: usize,
     out: &mut Vec<Value>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<bool> {
     let mut handle = file.try_clone()?;
     handle.seek(SeekFrom::Start(start))?;
     let mut buffer = Vec::new();
@@ -1279,11 +1280,13 @@ fn read_rollout_usage_window(
     }
     let mut current_turn_id: Option<String> = None;
     let mut segment_start = 0;
+    let mut idle = false;
+    let mut usage_since_compact = false;
     for line in lines {
         let line = line.trim();
         // 先做子串预筛，避免为每条 response_item 付 serde 解析成本。
         if line.is_empty()
-            || !["\"event_msg\"", "\"turn_context\""]
+            || !["\"event_msg\"", "\"turn_context\"", "\"compacted\""]
                 .iter()
                 .any(|kind| line.contains(kind))
         {
@@ -1299,7 +1302,12 @@ fn read_rollout_usage_window(
             .get("turn_id")
             .and_then(Value::as_str)
             .filter(|id| !id.is_empty());
+        if kind == Some("compacted") || (kind == Some("event_msg") && event_type == Some("context_compacted")) {
+            usage_since_compact = false;
+            continue;
+        }
         if kind == Some("turn_context") {
+            idle = false;
             // 老版本上下文没有 id 时，保留本轮 task_started 已经确认的归属。
             if let Some(id) = turn_id {
                 if current_turn_id.as_deref() != Some(id) {
@@ -1315,6 +1323,7 @@ fn read_rollout_usage_window(
         match event_type {
             // Codex v1 持久化名称为 task_*，turn_* 是新版协议的别名。
             Some("task_started" | "turn_started") => {
+                idle = false;
                 segment_start = out.len();
                 current_turn_id = turn_id.map(str::to_owned);
                 continue;
@@ -1323,6 +1332,7 @@ fn read_rollout_usage_window(
                 "task_complete" | "turn_complete" | "turn_completed" | "task_failed"
                 | "turn_aborted" | "task_aborted",
             ) => {
+                idle = true;
                 // 起始标记可能在尾部窗口之外，结束标记仍可确认它前面的用量归属。
                 if let Some(id) = turn_id {
                     for event in &mut out[segment_start..] {
@@ -1338,13 +1348,14 @@ fn read_rollout_usage_window(
             _ => {}
         }
         if let Some(event) = rollout_usage_event(&value, current_turn_id.as_deref()) {
+            usage_since_compact = true;
             out.push(event);
         }
     }
     if out.len() > limit {
         out.drain(..out.len() - limit);
     }
-    Ok(())
+    Ok(idle && usage_since_compact)
 }
 
 fn rollout_usage_event(value: &Value, turn_id: Option<&str>) -> Option<Value> {

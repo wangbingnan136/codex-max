@@ -40,6 +40,8 @@
     cacheTtlMinutes: () => 15,
     /** 保存弹层里的快捷配置覆盖；传 null 清空覆盖恢复管理器配置。 */
     saveHeatPrefs: () => codexPlusUsageHost.heatConfig(),
+    autoPrefs: () => null,
+    saveAutoPrefs: () => {},
     ask: () => Promise.resolve(null),
     compact: () => Promise.reject(new Error("会话压缩还没装上")),
     toast: () => {},
@@ -118,6 +120,10 @@
         speed: (value) => `${value} tok/s`,
         ttft: (value) => `首 token ${value}`,
         cache: (value) => `缓存命中 ${value}`,
+        auto: "自动压缩",
+        autoHelp: "输入本聊天的上下文阈值（tokens），例如 120000。达到后在本轮结束时自动压缩。填 0 关闭。",
+        invalidThreshold: "请输入非负整数，例如 120000。",
+        save: "保存",
         context: (value) => value,
         heatHot: "热",
         heatWarm: "将冷",
@@ -153,6 +159,10 @@
         speed: (value) => `${value} tok/s`,
         ttft: (value) => `first token ${value}`,
         cache: (value) => `cache hit ${value}`,
+        auto: "Auto-compact",
+        autoHelp: "Enter the context threshold in tokens for this chat, e.g. 120000. Compaction starts when the turn finishes. Enter 0 to turn it off.",
+        invalidThreshold: "Enter a non-negative integer, e.g. 120000.",
+        save: "Save",
         context: (value) => value,
         heatHot: "hot",
         heatWarm: "cooling",
@@ -245,6 +255,8 @@
       /* 三项作为一组居中，和 DSH 那条一致；两端对齐会把「上下文占用」甩到最右边，
          和速度、缓存拉得太开，读起来是两段信息。 */
       #${codexPlusUsageStatusLineId}{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px 18px;box-sizing:border-box;width:100%;margin:6px 0 0;padding:0 10px;font:inherit;font-size:12px;line-height:17px;color:var(--color-token-text-secondary,rgba(205,205,215,.95));color:color-mix(in srgb,var(--color-token-text-primary,#dfdfdf) 82%,transparent);user-select:none;cursor:default}
+      #${codexPlusUsageStatusLineId} .usage-auto-compact{appearance:none;font:inherit;color:inherit;background:transparent;border:0;border-radius:5px;padding:0 4px;cursor:pointer;white-space:nowrap;margin-inline-start:auto}
+      #${codexPlusUsageStatusLineId} .usage-auto-compact:hover{background:color-mix(in srgb,currentColor 10%,transparent)}
       /* 插槽已经提供上间距，迁入时不能再叠一份，否则输入框会向上跳 6px。 */
       [data-codex-plus-ui-slot="composer.below"] #${codexPlusUsageStatusLineId}{margin-top:0}
       #${codexPlusUsageStatusLineId}[data-hidden="true"]{display:none}
@@ -475,6 +487,12 @@
       context: codexPlusUsageItem(node, "context", "context", ring.svg),
       ring: ring.ring,
     };
+    parts.auto = document.createElement("button");
+    parts.auto.type = "button";
+    parts.auto.className = "usage-auto-compact";
+    parts.auto.setAttribute("aria-haspopup", "dialog");
+    parts.auto.addEventListener("click", codexPlusUsageEditAutoCompact);
+    node.appendChild(parts.auto);
     parts.heat.item.setAttribute("role", "button");
     parts.heat.item.setAttribute("tabindex", "0");
     parts.heat.item.setAttribute("aria-haspopup", "dialog");
@@ -1050,8 +1068,9 @@
     const heatState = heat?.state || "";
     // 热度标题按分钟变化；配置变更也进指纹，弹层和状态栏同步刷新。
     const heatMinute = heat ? Math.floor(heat.elapsedMinutes) : -1;
+    const threshold = codexPlusUsageHost.autoPrefs(codexPlusUsageState.threadId)?.threshold || 0;
     const fingerprint = [
-      speed, speedDisplay.source, firstToken, callTps, outputThroughput, cache, context, stale, contextWindow,
+      threshold, speed, speedDisplay.source, firstToken, callTps, outputThroughput, cache, context, stale, contextWindow,
       prefs.showCacheHeat, prefs.cacheTtlMinutes, prefs.warmRemainPercent, prefs.compactThresholdK, heatState, heatMinute,
     ].join("|");
     if (fingerprint === codexPlusUsageState.lastFingerprint) {
@@ -1060,6 +1079,8 @@
     }
     codexPlusUsageState.lastFingerprint = fingerprint;
 
+    parts.auto.textContent = threshold ? `${text.auto} ${codexPlusUsageFormatShortK(threshold)}` : text.auto;
+    parts.auto.title = text.autoHelp;
     parts.speed.value.textContent = text.speed(speed);
     parts.ttft.value.textContent = text.ttft(firstToken);
     parts.cache.value.textContent = text.cache(cache);
@@ -1538,6 +1559,42 @@
     codexPlusUsagePositionPopover();
   }
 
+  async function codexPlusUsageEditAutoCompact() {
+    const id = codexPlusUsageState.threadId;
+    if (!id) return;
+    const text = codexPlusUsageText();
+    const current = codexPlusUsageHost.autoPrefs(id)?.threshold || 0;
+    const answer = await codexPlusUsageHost.ask({ title: text.auto, message: text.autoHelp,
+      input: { default: String(current), placeholder: "120000" },
+      options: [{ value: "save", label: text.save }] });
+    if (answer?.value !== "save" || id !== codexPlusUsageState.threadId || !codexPlusUsageState.running) return;
+    const raw = String(answer.text ?? "").trim();
+    const threshold = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(threshold)) {
+      codexPlusUsageHost.toast(text.invalidThreshold, { type: "error" });
+      return;
+    }
+    codexPlusUsageHost.saveAutoPrefs(id, threshold ? { threshold, triggered: false } : null);
+    syncCodexPlusUsageStatusLine();
+  }
+
+  async function codexPlusUsageMaybeCompact(id, tokens, ready) {
+    const prefs = codexPlusUsageHost.autoPrefs(id);
+    if (!prefs?.threshold || !Number.isFinite(tokens) || tokens <= 0) return;
+    if (tokens < prefs.threshold) {
+      if (prefs.triggered) codexPlusUsageHost.saveAutoPrefs(id, { ...prefs, triggered: false });
+      return;
+    }
+    if (!ready || prefs.triggered || codexPlusUsageState.compacting) return;
+    // 先保存再请求，避免轮询、切换聊天或热重载反复压缩同一段历史。
+    codexPlusUsageHost.saveAutoPrefs(id, { ...prefs, triggered: true });
+    try {
+      await codexPlusUsageHost.compact(id);
+    } catch (error) {
+      codexPlusUsageHost.toast(`${codexPlusUsageText().auto}: ${error?.message || error}`, { type: "error" });
+    }
+  }
+
   async function codexPlusUsageCompact() {
     if (codexPlusUsageState.compacting) return;
     const threadId = codexPlusUsageState.threadId;
@@ -1887,7 +1944,7 @@
         : [];
       codexPlusUsageNoteDataGaps(result.events);
       codexPlusUsageMergeLiveTurnUsage(threadId, result.events);
-      return { threadId, events: result.events, requests, lastRequestAt: String(result.last_request_at || "") };
+      return { threadId, events: result.events, requests, canCompact: result.can_compact === true, lastRequestAt: String(result.last_request_at || "") };
     } finally {
       codexPlusUsageState.inFlight = false;
     }
@@ -1936,6 +1993,7 @@
     }
     const snapshot = codexPlusUsageSnapshot(codexPlusUsageState.cache.get(threadId));
     if (snapshot) {
+      if (update?.events.length) void codexPlusUsageMaybeCompact(threadId, snapshot.contextTokens, update.canCompact);
       codexPlusUsageRender(snapshot);
       codexPlusUsageRenderTurnUsage(threadId);
       // 刚有事件说明本轮在跑，加密轮询；本轮已经结束就拉长间隔。

@@ -41,6 +41,11 @@
       codexPlusUsageSyncDom();
       return readPrefs();
     };
+    codexPlusUsageHost.autoPrefs = (id) => ctx.storage.get("autoCompact:" + id, null);
+    codexPlusUsageHost.saveAutoPrefs = (id, value) => {
+      if (value) ctx.storage.set("autoCompact:" + id, value);
+      else ctx.storage.remove("autoCompact:" + id);
+    };
     codexPlusUsageHost.ask = (question) => ctx.ask(question);
     codexPlusUsageHost.compact = (threadId) => ctx.sessions.compact(threadId);
     codexPlusUsageHost.toast = (message, options) => ctx.toast(message, options);
@@ -84,11 +89,22 @@
       // 已安装的 codex-max 与本地构建共用配置目录、或 Codex 还没按新版重新注入时会出现这种情况。
       window.__codexPlusUsageStatusLineRuntime?.dispose?.();
       const disposeScan = ctx.onScan(() => codexPlusUsageSyncDom(), { phase: "light" });
+      const onCompleted = (sessionId) => {
+        const id = codexPlusUsageValidThreadId(sessionId);
+        codexPlusUsageNoteTurnCompleted(id);
+        // 后台聊天只在结束一轮且用户设过阈值时读一次尾部，不新增定时轮询。
+        if (!id || !codexPlusUsageHost.autoPrefs(id)?.threshold) return;
+        void ctx.call("/thread-usage-live", { session_id: id }).then((result) => {
+          if (codexPlusUsageState.running && result?.status === "ok" && result.session_id === id) {
+            return codexPlusUsageMaybeCompact(id, result.events?.at(-1)?.total_tokens, result.can_compact === true);
+          }
+        }).catch(() => {});
+      };
       const disposeAgentStatus = ctx.on("agent/status", ({ sessionId, status }) => {
-        if (status === "idle" || status === "aborted") codexPlusUsageNoteTurnCompleted(sessionId);
+        if (status === "idle" || status === "aborted") onCompleted(sessionId);
       });
       const disposeLegacyCompletion = ctx.on("codex/turn/completed", (params) => {
-        codexPlusUsageNoteTurnCompleted(params?.threadId);
+        onCompleted(params?.threadId);
       });
       startCodexPlusUsageStatusLine();
       return () => {

@@ -1412,6 +1412,20 @@ fn live_usage_from_records(records: &[serde_json::Value]) -> serde_json::Value {
 }
 
 #[test]
+fn thread_usage_live_only_allows_auto_compact_after_an_idle_boundary_and_valid_usage() {
+    let mut records = vec![live_usage_token_event(100, 1000, 0)];
+    for (record, ready) in [
+        (json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t"}}), false),
+        (json!({"type":"event_msg","payload":{"type":"task_complete","turn_id":"t"}}), true),
+        (json!({"type":"compacted","payload":{}}), false),
+        (json!({"type":"event_msg","payload":{"type":"task_complete","turn_id":"c"}}), false),
+    ] {
+        records.push(record);
+        assert_eq!(live_usage_from_records(&records)["can_compact"], ready);
+    }
+}
+
+#[test]
 fn thread_usage_live_marks_real_turns_with_monotonic_session_totals() {
     let value = live_usage_from_records(&[
         json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}),

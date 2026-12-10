@@ -861,7 +861,7 @@ function lifecycle() {
       "codexPlusUsageDiagnosticLimit", "codexPlusUsageDiagnoseOnce", "codexPlusUsageNoteDataGaps",
       "codexPlusUsageRemember", "codexPlusUsageValidThreadId", "codexPlusUsageMessageUsage",
       "codexPlusUsageLiveTurnUsage", "codexPlusUsageRememberTurnUsage",
-      "codexPlusUsageMergeLiveTurnUsage", "codexPlusUsageRefresh", "codexPlusUsageTick", "codexPlusUsageHost"].map(declaration),
+      "codexPlusUsageMergeLiveTurnUsage", "codexPlusUsageRefresh", "codexPlusUsageMaybeCompact", "codexPlusUsageTick", "codexPlusUsageHost"].map(declaration),
     // main.js 装上时做的事：接上后端调用与诊断，标记为运行中。
     "codexPlusUsageHost.call = hostCall; codexPlusUsageHost.diagnose = hostDiagnose; codexPlusUsageState.running = true;",
     "return { state: codexPlusUsageState, sync: codexPlusUsageSyncPlacement, tick: codexPlusUsageTick, remember: codexPlusUsageRemember };",
@@ -1204,4 +1204,47 @@ test("缓存热度支持自定义剩余提醒比例，并格式化压缩差额",
   assert.equal(codexPlusUsageFormatShortK(55_132), "55.1k");
   assert.equal(codexPlusUsageFormatShortK(120_400), "120k");
   assert.equal(codexPlusUsageFormatShortK(800), "800");
+});
+
+test("自动压缩按当前聊天的非零 token 数触发，等待空闲，越线只发一次", async () => {
+  const prefs = new Map([["a", { threshold: 120000, triggered: false }]]);
+  const calls: string[] = [];
+  const check = new Function("codexPlusUsageHost", "codexPlusUsageState",
+    declaration("codexPlusUsageMaybeCompact") + ";return codexPlusUsageMaybeCompact;")({
+    autoPrefs: (id: string) => prefs.get(id),
+    saveAutoPrefs: (id: string, value: { threshold: number; triggered: boolean }) => prefs.set(id, value),
+    compact: async (id: string) => { calls.push(id); },
+  }, {});
+  for (const [id, tokens, ready] of [
+    ["a", 119999, true], ["b", 999999, true], ["a", 120001, false],
+    ["a", 120000, true], ["a", 0, true], ["a", 121000, true],
+  ]) await check(id, tokens, ready);
+  assert.deepEqual(calls, ["a"]);
+  await check("a", 20000, true);
+  await check("a", 120000, true);
+  assert.deepEqual(calls, ["a", "a"]);
+});
+
+test("阈值设置拒绝非法值，保存到打开设置的聊天，填 0 关闭", async () => {
+  const state = { threadId: "thread-a", running: true };
+  let answer: { value: string; text: string } | null = null;
+  const saved: unknown[] = [];
+  let errors = 0;
+  const edit = new Function("codexPlusUsageState", "codexPlusUsageHost", "codexPlusUsageText",
+    "syncCodexPlusUsageStatusLine", declaration("codexPlusUsageEditAutoCompact") + ";return codexPlusUsageEditAutoCompact;")(
+    state, { autoPrefs: () => null, ask: async () => answer,
+      saveAutoPrefs: (...args: unknown[]) => saved.push(args), toast: () => errors++ },
+    () => ({}), () => {},
+  );
+  await edit();
+  for (const text of ["", "-1", "1.5", "1e6", "9007199254740992", "120000", "0"]) {
+    answer = { value: "save", text };
+    await edit();
+  }
+  answer = { value: "save", text: "500" };
+  const pending = edit();
+  state.threadId = "thread-b";
+  await pending;
+  assert.equal(errors, 5);
+  assert.deepEqual(saved, [["thread-a", { threshold: 120000, triggered: false }], ["thread-a", null]]);
 });

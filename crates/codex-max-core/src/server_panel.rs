@@ -219,7 +219,8 @@ pub(crate) fn ssh_command(conn: &RemoteConnection, aliases: &HashSet<String>, re
     if let Some(identity) = &target.identity {
         command.arg("-i").arg(identity);
     }
-    command.arg(&target.host).arg(remote);
+    // `--` 之后才是主机：以 `-` 开头的主机名（如 `-oProxyCommand=…`）不能被 ssh 当成选项。
+    command.arg("--").arg(&target.host).arg(remote);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -314,13 +315,32 @@ pub(crate) struct RawRun {
     pub(crate) timed_out: bool,
 }
 
+/// 子进程一启动就在线程里读管道：输出超过管道缓冲（约 64KB）时子进程不会卡在写上。
+fn spawn_pipe_reader<R: Read + Send + 'static>(pipe: Option<R>) -> std::sync::mpsc::Receiver<Vec<u8>> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    if let Some(mut pipe) = pipe {
+        std::thread::spawn(move || {
+            let mut buffer = Vec::new();
+            let _ = pipe.read_to_end(&mut buffer);
+            let _ = sender.send(buffer);
+        });
+    }
+    receiver
+}
+
 pub(crate) fn run_with_timeout(mut command: Command, timeout: Duration) -> std::io::Result<RawRun> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // 自成进程组：超时时连 ProxyCommand 之类的子进程一起杀掉，不留孤儿占着管道。
+        command.process_group(0);
+    }
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
+    let stdout = spawn_pipe_reader(child.stdout.take());
+    let stderr = spawn_pipe_reader(child.stderr.take());
     let deadline = Instant::now() + timeout;
     let mut timed_out = false;
     loop {
@@ -328,6 +348,11 @@ pub(crate) fn run_with_timeout(mut command: Command, timeout: Duration) -> std::
             break;
         }
         if Instant::now() >= deadline {
+            #[cfg(unix)]
+            // SAFETY: 只向刚才 process_group(0) 建的、以子进程 pid 为组号的进程组发 SIGKILL。
+            unsafe {
+                libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
+            }
             let _ = child.kill();
             let _ = child.wait();
             timed_out = true;
@@ -340,14 +365,10 @@ pub(crate) fn run_with_timeout(mut command: Command, timeout: Duration) -> std::
     } else {
         child.wait()?.success()
     };
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    if let Some(mut pipe) = stdout.take() {
-        let _ = pipe.read_to_end(&mut out);
-    }
-    if let Some(mut pipe) = stderr.take() {
-        let _ = pipe.read_to_end(&mut err);
-    }
+    // 孙进程仍占着管道时读不到 EOF：最多再等一会儿，拿到多少算多少，绝不无限期卡住。
+    let grace = Duration::from_secs(2);
+    let out = stdout.recv_timeout(grace).unwrap_or_default();
+    let err = stderr.recv_timeout(grace).unwrap_or_default();
     Ok(RawRun {
         success: status,
         stdout: out,
@@ -762,6 +783,27 @@ pub fn push_skills(host: &RemoteConnection, names: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn output_larger_than_the_pipe_buffer_is_not_a_timeout() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "head -c 200000 /dev/zero"]);
+        let run = run_with_timeout(command, Duration::from_secs(10)).unwrap();
+        assert!(!run.timed_out && run.success);
+        assert_eq!(run.stdout.len(), 200_000);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn timeout_returns_promptly_even_if_a_grandchild_holds_the_pipe() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 30 & sleep 30"]);
+        let started = Instant::now();
+        let run = run_with_timeout(command, Duration::from_millis(300)).unwrap();
+        assert!(run.timed_out);
+        assert!(started.elapsed() < Duration::from_secs(5), "卡了 {:?}", started.elapsed());
+    }
 
     #[test]
     fn parses_stats_with_gpus_memory_and_disk() {

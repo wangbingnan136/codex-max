@@ -209,6 +209,31 @@ pub fn identity_file_still_referenced(contents: &str, identity: &str, home: &Pat
         .any(|value| Path::new(&expand_home(&value, home)) == Path::new(&target))
 }
 
+/// 删服务器时会挪进废纸篓的私钥：去重、没有别的 Host 再引用、位于 `~/.ssh` 里（不许 `..` 跳出）。
+/// 配置里有 `Include` 时被包含的文件也可能引用同一把私钥，看不全就一律不动。确认框和执行共用这一份。
+fn removable_identity_paths(rewrite: &SshConfigRewrite, home: &Path) -> Vec<PathBuf> {
+    let has_include = rewrite.updated.lines().any(|line| {
+        let keyword = line.trim_start().split(|c: char| c.is_whitespace() || c == '=').next().unwrap_or("");
+        keyword.eq_ignore_ascii_case("include")
+    });
+    if has_include {
+        return Vec::new();
+    }
+    let ssh_dir = home.join(".ssh");
+    let mut seen = HashSet::new();
+    rewrite
+        .removed_identity_files
+        .iter()
+        .filter(|identity| seen.insert(identity.as_str()))
+        .filter(|identity| !identity_file_still_referenced(&rewrite.updated, identity, home))
+        .map(|identity| PathBuf::from(expand_home(identity, home)))
+        .filter(|path| {
+            path.starts_with(&ssh_dir)
+                && !path.components().any(|part| matches!(part, std::path::Component::ParentDir))
+        })
+        .collect()
+}
+
 /// 删除 known_hosts 里该主机的行（`hostname` 与任意 `[hostname]:port`）；哈希条目跳过。
 pub fn remove_known_hosts_host(
     contents: &str,
@@ -538,14 +563,7 @@ pub fn execute_alias_removal(
             crate::settings::atomic_write(&artifacts.ssh_config_path, rewrite.updated.as_bytes())?;
             moved.push(artifacts.ssh_config_path.to_string_lossy().into_owned());
         }
-        let mut seen = HashSet::new();
-        for identity in &rewrite.removed_identity_files {
-            if !seen.insert(identity.clone())
-                || identity_file_still_referenced(&rewrite.updated, identity, &context.home)
-            {
-                continue;
-            }
-            let path = PathBuf::from(expand_home(identity, &context.home));
+        for path in removable_identity_paths(rewrite, &context.home) {
             for candidate in [
                 path.clone(),
                 PathBuf::from(format!("{}.pub", path.display())),
@@ -656,16 +674,10 @@ pub fn plan_host_removal(
                     pending: false,
                 });
             }
-            let mut seen = HashSet::new();
-            for identity in &rewrite.removed_identity_files {
-                if !seen.insert(identity.clone())
-                    || identity_file_still_referenced(&rewrite.updated, identity, &context.home)
-                {
-                    continue;
-                }
+            for path in removable_identity_paths(rewrite, &context.home) {
                 items.push(RemovalItem {
                     label: "不再被其他 Host 引用的密钥".to_string(),
-                    path: expand_home(identity, &context.home),
+                    path: path.to_string_lossy().into_owned(),
                     pending: false,
                 });
             }
@@ -845,6 +857,17 @@ Host other
             Some("nas.example.com")
         );
         assert_eq!(ssh_config_hostname(config, "missing"), None);
+    }
+
+    #[test]
+    fn only_unshared_keys_inside_dot_ssh_are_removable() {
+        let home = Path::new("/Users/demo");
+        let removable = |config: &str| removable_identity_paths(&remove_ssh_config_alias(config, "gone"), home);
+        let config = "Host gone\n  IdentityFile ~/.ssh/id_gone\n  IdentityFile ~/Documents/work.pem\n  IdentityFile ~/.ssh/../Documents/escape\n  IdentityFile ~/.ssh/id_shared\n\nHost stay\n  IdentityFile ~/.ssh/id_shared\n";
+        assert_eq!(removable(config), vec![home.join(".ssh/id_gone")]);
+        // 有 Include 时看不全别处的引用：一把都不动。
+        assert!(removable(&format!("Include ~/.ssh/config.d/*\n\n{config}")).is_empty());
+        assert!(removable(&format!("include=~/.ssh/extra\n{config}")).is_empty());
     }
 
     #[test]

@@ -329,7 +329,7 @@ fn recent_projects_come_from_thread_working_dirs() {
     // CARGO_TARGET_TMPDIR 也是临时目录，改放仓库的 target/（已忽略）。
     let base = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let base = if is_scratch_dir(&base.to_string_lossy()) || is_scratch_dir(&base.canonicalize().unwrap_or(base.clone()).to_string_lossy()) {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-tmp")
+        std::env::temp_dir().join(format!("codex-max-task-board-test-{}", std::process::id()))
     } else {
         base
     };

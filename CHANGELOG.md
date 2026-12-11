@@ -1,5 +1,30 @@
 # 更新日志
 
+## 0.2.0 - 2026-12-11
+
+### 对话与速度
+
+- 中转 GPT 模型支持闪电加速开关，并可在不支持更高速度时回退到 `ultrafast`。加速入口在输入框首帧显示，切换模型会清除旧的加速档位。
+- 后续建议增加到 3 至 5 条。编辑或复制消息时不会带出内部提示，回复正文中的建议优先于页脚。
+- 用量状态栏支持为当前会话设置自定义 Token 阈值，达到阈值后等待空闲自动压缩。
+
+### 管理器与会话
+
+- 管理器采用新的浅色主题，拓展工作室调整为与官方 Codex 一致的视觉风格。
+- 会话列表显示所属项目和创建时间，自动重试有独立标记。旧版历史轮次补载功能已移除。
+
+### 文档与发布
+
+- 新增一行 Agent 安装提示和独立安装指南，README 增加界面截图。
+- 修复 Windows 换行格式导致的发版版本检查失败。
+
+### English
+
+- **Relay GPT speed**: Lightning speed toggle for relay GPT models, `ultrafast` fallback, first-frame rendering, and tier reset when switching models.
+- **Conversation tools**: Three to five follow-up drafts, cleaner message editing and copying, and per-chat automatic compaction at a custom token threshold.
+- **Manager and sessions**: Refreshed manager and extension studio styling, project and creation-time labels in the session list, and explicit retry labels. The legacy history-turn backfill has been removed.
+- **Documentation and release checks**: One-line Agent install instructions, UI screenshots, and a fix for release version checks on Windows checkouts.
+
 ## 0.0.1 - 2026-12-08
 
 `codex-max` 首个公开版本。在配套管理器中启动并挂载官方 OpenAI Codex 桌面端，不改动 `~/.codex/config.toml`、`auth.json` 或官方安装包，直接复用现有登录态与模型配置。

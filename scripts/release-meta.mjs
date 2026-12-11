@@ -75,13 +75,15 @@ function workspaceLockBlocks(text) {
   return text.split("\n[[package]]\n").filter(isWorkspaceLockBlock);
 }
 
+export const normalizeNewlines = (text) => text.replace(/\r\n/g, "\n");
+
 export function readText(file) {
   return readFileSync(path.join(root, file), "utf8");
 }
 
 // 返回 [{ file, version }]，version 为 undefined 表示读不出来（格式变了或内部不一致）。
-export function readVersions() {
-  return VERSION_FILES.map(({ file, read }) => ({ file, version: read(readText(file)) }));
+export function readVersions(normalize = normalizeNewlines) {
+  return VERSION_FILES.map(({ file, read }) => ({ file, version: read(normalize(readText(file))) }));
 }
 
 // 截取 CHANGELOG.md 里「## <版本号> ...」到下一个二级标题之间的内容，去掉标题行与首尾空行。

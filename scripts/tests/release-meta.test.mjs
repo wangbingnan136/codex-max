@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { githubRepoFromRemote, readVersions, VERSION_FILES } from "../release-meta.mjs";
+import { githubRepoFromRemote, normalizeNewlines, readVersions, VERSION_FILES } from "../release-meta.mjs";
 
 test("all workspace manifests and lockfiles agree on the app version", () => {
   const versions = readVersions();
@@ -18,6 +18,10 @@ test("a release bump updates local codex-max crates and preserves registry versi
   assert.equal(after, workspace("0.0.1") + deps);
   assert.equal(lock.read(after), "0.0.1");
   assert.equal(lock.read(pkg("codex-max-core", "2.9.7") + pkg("codex-max-manager", "0.0.1")), undefined);
+});
+
+test("release metadata accepts CRLF checkouts", () => {
+  assert.equal(normalizeNewlines("line 1\r\nline 2\r\n"), "line 1\nline 2\n");
 });
 
 test("release checks follow the GitHub push URL for HTTPS and SSH remotes", () => {

@@ -17,6 +17,7 @@ import {
   changelogSection,
   compareVersions,
   githubRepoFromRemote,
+  normalizeNewlines,
   readText,
   readVersions,
   root,
@@ -119,7 +120,7 @@ if (from === version) {
   step(`版本号已经是 ${version}，跳过改号`);
 } else {
   for (const { file, bump, read } of VERSION_FILES) {
-    const before = readText(file);
+    const before = normalizeNewlines(readText(file));
     const after = bump(before, from, version);
     if (read(after) !== version) fail(`改 ${file} 的版本号失败，检查文件格式`);
     if (!dryRun) writeFileSync(path.join(root, file), after);

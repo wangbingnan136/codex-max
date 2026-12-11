@@ -28,7 +28,7 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页与用户脚本状态",
-      "lines": 2176
+      "lines": 2181
     },
     {
       "name": "46-service-settings.js",
@@ -38,7 +38,7 @@
     {
       "name": "46-remote-connections-page.js",
       "description": "codex-max 设置页的「远程连接」双栏控制台：SSH 主机筛选、资源监控、Skill 同步、四步分层诊断、增改与安全删除",
-      "lines": 1493
+      "lines": 1497
     },
     {
       "name": "47-task-board-page.js",
@@ -98,7 +98,7 @@
     {
       "name": "84-sidebar-env-filter.js",
       "description": "Codex 左侧边栏顶部环境切换器：按全部、仅本机、全部远程或指定 SSH 服务器过滤置顶、项目与最近会话",
-      "lines": 517
+      "lines": 522
     },
     {
       "name": "85-turn-rewind-controller.js",

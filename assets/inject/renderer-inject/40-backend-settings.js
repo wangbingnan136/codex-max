@@ -1600,13 +1600,18 @@
       overlay.remove();
       if (pageMode) setCodexPlusSidebarNavActive(false);
     }, true);
-    overlay.addEventListener("input", (event) => {
+    const onOverlayInput = (event) => {
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
       if (typeof handleCodexPlusRemoteConnectionsInput === "function" && handleCodexPlusRemoteConnectionsInput(target)) return;
       if (typeof handleCodexPlusServiceSettingsChange === "function" && handleCodexPlusServiceSettingsChange(target)) return;
       const widthInput = target?.closest("[data-codex-plus-conversation-view-width]");
       if (widthInput) setConversationViewWidth(widthInput.value);
+    };
+    // 拼音组字期间重绘会替换输入框、打断输入法；组字结束再按最终文字处理。
+    overlay.addEventListener("input", (event) => {
+      if (!event.isComposing) onOverlayInput(event);
     }, true);
+    overlay.addEventListener("compositionend", onOverlayInput, true);
     overlay.addEventListener("change", (event) => {
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
       if (typeof handleCodexPlusRemoteConnectionsChange === "function" && handleCodexPlusRemoteConnectionsChange(target)) return;

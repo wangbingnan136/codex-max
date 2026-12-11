@@ -5290,13 +5290,18 @@
       overlay.remove();
       if (pageMode) setCodexPlusSidebarNavActive(false);
     }, true);
-    overlay.addEventListener("input", (event) => {
+    const onOverlayInput = (event) => {
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
       if (typeof handleCodexPlusRemoteConnectionsInput === "function" && handleCodexPlusRemoteConnectionsInput(target)) return;
       if (typeof handleCodexPlusServiceSettingsChange === "function" && handleCodexPlusServiceSettingsChange(target)) return;
       const widthInput = target?.closest("[data-codex-plus-conversation-view-width]");
       if (widthInput) setConversationViewWidth(widthInput.value);
+    };
+    // 拼音组字期间重绘会替换输入框、打断输入法；组字结束再按最终文字处理。
+    overlay.addEventListener("input", (event) => {
+      if (!event.isComposing) onOverlayInput(event);
     }, true);
+    overlay.addEventListener("compositionend", onOverlayInput, true);
     overlay.addEventListener("change", (event) => {
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
       if (typeof handleCodexPlusRemoteConnectionsChange === "function" && handleCodexPlusRemoteConnectionsChange(target)) return;
@@ -7231,15 +7236,19 @@
     syncCodexPlusSshGuardThresholdControls();
   }
 
+  function onCodexPlusSshGuardUpdate() {
+    if (document.querySelector('[data-codex-plus-settings-group="connections"][data-active="true"]')) {
+      syncCodexPlusSshNativeFromGuardSnapshot();
+      refreshCodexPlusRemoteConnectionsView();
+    }
+  }
+
   function activateCodexPlusRemoteConnectionsWorkbench() {
-    if (!window.__codexPlusSshGuardListenerBound && typeof window.addEventListener === "function") {
-      window.__codexPlusSshGuardListenerBound = true;
-      window.addEventListener("codex-plus:ssh-guard-update", () => {
-        if (document.querySelector('[data-codex-plus-settings-group="connections"][data-active="true"]')) {
-          syncCodexPlusSshNativeFromGuardSnapshot();
-          refreshCodexPlusRemoteConnectionsView();
-        }
-      });
+    // 重新注入后换绑到这一代的处理函数，旧闭包不再拿过期状态重绘控制台。
+    if (window.__codexPlusSshGuardListener !== onCodexPlusSshGuardUpdate && typeof window.addEventListener === "function") {
+      window.removeEventListener("codex-plus:ssh-guard-update", window.__codexPlusSshGuardListener);
+      window.__codexPlusSshGuardListener = onCodexPlusSshGuardUpdate;
+      window.addEventListener("codex-plus:ssh-guard-update", onCodexPlusSshGuardUpdate);
     }
     if (codexPlusSshState.hosts === null && !codexPlusSshState.loading) {
       void codexPlusSshLoadAll();
@@ -13358,7 +13367,7 @@
             if (typeof selectCodexPlusSettingsGroup === "function") selectCodexPlusSettingsGroup("connections");
           }
         });
-        root.addEventListener("input", (event) => {
+        const onSearchInput = (event) => {
           const target = event.target instanceof Element ? event.target : null;
           if (target?.matches?.("[data-codex-env-search]")) {
             hostQuery = target.value;
@@ -13372,7 +13381,12 @@
               }
             }
           }
+        };
+        // 拼音组字期间重绘会替换输入框、打断输入法；组字结束再按最终文字筛选。
+        root.addEventListener("input", (event) => {
+          if (!event.isComposing) onSearchInput(event);
         });
+        root.addEventListener("compositionend", onSearchInput);
         header.appendChild(root);
         lastRenderKey = "";
       }

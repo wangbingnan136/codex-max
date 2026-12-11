@@ -1212,15 +1212,19 @@
     syncCodexPlusSshGuardThresholdControls();
   }
 
+  function onCodexPlusSshGuardUpdate() {
+    if (document.querySelector('[data-codex-plus-settings-group="connections"][data-active="true"]')) {
+      syncCodexPlusSshNativeFromGuardSnapshot();
+      refreshCodexPlusRemoteConnectionsView();
+    }
+  }
+
   function activateCodexPlusRemoteConnectionsWorkbench() {
-    if (!window.__codexPlusSshGuardListenerBound && typeof window.addEventListener === "function") {
-      window.__codexPlusSshGuardListenerBound = true;
-      window.addEventListener("codex-plus:ssh-guard-update", () => {
-        if (document.querySelector('[data-codex-plus-settings-group="connections"][data-active="true"]')) {
-          syncCodexPlusSshNativeFromGuardSnapshot();
-          refreshCodexPlusRemoteConnectionsView();
-        }
-      });
+    // 重新注入后换绑到这一代的处理函数，旧闭包不再拿过期状态重绘控制台。
+    if (window.__codexPlusSshGuardListener !== onCodexPlusSshGuardUpdate && typeof window.addEventListener === "function") {
+      window.removeEventListener("codex-plus:ssh-guard-update", window.__codexPlusSshGuardListener);
+      window.__codexPlusSshGuardListener = onCodexPlusSshGuardUpdate;
+      window.addEventListener("codex-plus:ssh-guard-update", onCodexPlusSshGuardUpdate);
     }
     if (codexPlusSshState.hosts === null && !codexPlusSshState.loading) {
       void codexPlusSshLoadAll();

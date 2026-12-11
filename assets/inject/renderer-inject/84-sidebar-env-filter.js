@@ -317,7 +317,7 @@
             if (typeof selectCodexPlusSettingsGroup === "function") selectCodexPlusSettingsGroup("connections");
           }
         });
-        root.addEventListener("input", (event) => {
+        const onSearchInput = (event) => {
           const target = event.target instanceof Element ? event.target : null;
           if (target?.matches?.("[data-codex-env-search]")) {
             hostQuery = target.value;
@@ -331,7 +331,12 @@
               }
             }
           }
+        };
+        // 拼音组字期间重绘会替换输入框、打断输入法；组字结束再按最终文字筛选。
+        root.addEventListener("input", (event) => {
+          if (!event.isComposing) onSearchInput(event);
         });
+        root.addEventListener("compositionend", onSearchInput);
         header.appendChild(root);
         lastRenderKey = "";
       }

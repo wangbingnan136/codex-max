@@ -141,6 +141,7 @@
   /** 刷新设置页的开关与菜单。跟着设置走的功能由内置拓展订阅 settings/loaded、settings/changed 自己对齐，这里不点名。 */
   function refreshCodexPlusBackendToggles() {
     syncCodexPlusBackendToggleButtons();
+    if (typeof syncCodexPlusSshGuardThresholdControls === "function") syncCodexPlusSshGuardThresholdControls();
     renderCodexPlusMenu();
     scan();
   }
@@ -1080,6 +1081,12 @@
           if (visible && !details.dataset.loading) void loadCodexPlusUsageStorage(details);
         }
       }
+      if (node.getAttribute("data-codex-plus-settings-group") === "connections") {
+        const visible = value === "true" || !node.closest('[data-codex-plus-settings-paged="true"]');
+        if (visible && typeof activateCodexPlusRemoteConnectionsWorkbench === "function") {
+          activateCodexPlusRemoteConnectionsWorkbench();
+        }
+      }
     });
     root.querySelectorAll("[data-codex-plus-settings-nav]").forEach((button) => {
       const current = button.getAttribute("data-codex-plus-settings-nav") === active;
@@ -1483,12 +1490,18 @@
     return catalog.groups.map((group, index) => {
       const rows = renderCodexPlusSettingsGroupRows(catalog, group);
       if (group.id === ambientGroupId) rows.push(renderCodexAmbientSuggestionsRow());
+      if (group.id === "connections" && typeof renderCodexPlusSshGuardThresholdRow === "function") {
+        rows.push(renderCodexPlusSshGuardThresholdRow());
+      }
       if (index === 0) rows.unshift(renderCodexPlusBackendStatusRow());
       const section = rows.length ? renderCodexPlusSettingsSection(group.title, rows.join(""), group.description || "") : "";
-      // 会话维护一节（46-service-settings.js）挂在「会话」分组后面。
+      // 会话维护一节（46-service-settings.js）挂在「会话」分组后面；远程连接工作台（46-remote-connections-page.js）挂在「远程连接」分组后面。
       const service = typeof renderCodexPlusServiceSettingsAfterGroup === "function" ? renderCodexPlusServiceSettingsAfterGroup(group.id) : "";
-      return section || service
-        ? renderCodexPlusSettingsGroup(group.id, group.title, section + service, ' data-codex-plus-settings-catalog="group"')
+      const workbench = group.id === "connections" && typeof renderCodexPlusRemoteConnectionsWorkbench === "function"
+        ? renderCodexPlusRemoteConnectionsWorkbench()
+        : "";
+      return section || service || workbench
+        ? renderCodexPlusSettingsGroup(group.id, group.title, section + service + workbench, ' data-codex-plus-settings-catalog="group"')
         : "";
     }).join("");
   }
@@ -1589,12 +1602,14 @@
     }, true);
     overlay.addEventListener("input", (event) => {
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+      if (typeof handleCodexPlusRemoteConnectionsInput === "function" && handleCodexPlusRemoteConnectionsInput(target)) return;
       if (typeof handleCodexPlusServiceSettingsChange === "function" && handleCodexPlusServiceSettingsChange(target)) return;
       const widthInput = target?.closest("[data-codex-plus-conversation-view-width]");
       if (widthInput) setConversationViewWidth(widthInput.value);
     }, true);
     overlay.addEventListener("change", (event) => {
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+      if (typeof handleCodexPlusRemoteConnectionsChange === "function" && handleCodexPlusRemoteConnectionsChange(target)) return;
       const widthInput = target?.closest("[data-codex-plus-conversation-view-width]");
       if (widthInput) {
         const width = normalizeConversationViewWidth(widthInput.value);
@@ -1617,6 +1632,7 @@
       // 拓展注册的菜单项。放在最前面是因为它的判定完全基于自己的 data 属性，
       // 与下面那些内置分支不会重叠；万一将来重叠，也应当由拓展优先拿到。
       if (handleCodexPlusExtensionMenuClick(target)) return;
+      if (typeof handleCodexPlusRemoteConnectionsClick === "function" && handleCodexPlusRemoteConnectionsClick(target)) return;
       if (typeof handleCodexPlusServiceSettingsClick === "function" && handleCodexPlusServiceSettingsClick(target)) return;
       // 设置页左栏：切换右边显示的分组。
       const settingsNav = target?.closest("[data-codex-plus-settings-nav]");
@@ -1703,6 +1719,7 @@
     window.__codexPlusPageLayoutTargets = null;
     // typeof 守卫：测试会把关页函数单独切出来执行。
     if (typeof unmountCodexPlusSettingsSections === "function") unmountCodexPlusSettingsSections();
+    if (typeof closeCodexPlusRemoteConnectionsModal === "function") closeCodexPlusRemoteConnectionsModal();
     document.querySelectorAll(`.${codexPlusPageClass}`).forEach((node) => node.remove());
     setCodexPlusSidebarNavActive(false);
     restoreCodexPlusPageBackButton();

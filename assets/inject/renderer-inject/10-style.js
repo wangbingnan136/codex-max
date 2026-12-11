@@ -1332,6 +1332,10 @@
         margin: 0 auto;
         container: codex-plus-settings / inline-size;
       }
+      /* 远程连接双栏控制台需要横向空间，切到该分组时才放宽栏宽，不影响其它设置页。 */
+      .codex-plus-settings[data-codex-plus-settings-paged="true"]:has(> .codex-plus-settings-group[data-codex-plus-settings-group="connections"][data-active="true"]) {
+        max-width: 1120px;
+      }
       .codex-plus-settings > .codex-plus-modal-header {
         width: 100%;
         box-sizing: border-box;
@@ -1707,6 +1711,609 @@
         .codex-plus-task-sidebar :is(.codex-plus-task-sidebar-title, .codex-plus-task-sidebar-section, .codex-plus-task-sidebar-tip, .codex-plus-task-nav-label, .codex-plus-task-nav-count) { display: none; }
         .codex-plus-task-nav { justify-content: center; }
       }
+
+      /* ── 远程连接双栏控制台（46-remote-connections-page.js）── */
+      .codex-plus-ssh-threshold-controls { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .codex-plus-ssh-limit-input { width: 58px; height: 28px; padding: 0 8px; text-align: center; font-size: 12px; }
+      .codex-plus-ssh-workbench-shell {
+        border: 1px solid var(--codex-plus-settings-card-border);
+        border-radius: var(--codex-plus-card-radius);
+        background: var(--codex-plus-settings-card-bg);
+        overflow: hidden;
+      }
+      .codex-plus-ssh-top-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--codex-plus-border-subtle);
+      }
+      .codex-plus-ssh-summary-badges,
+      .codex-plus-ssh-inline-actions,
+      .codex-plus-ssh-chips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .codex-plus-ssh-badge {
+        display: inline-flex;
+        align-items: center;
+        height: 22px;
+        padding: 0 8px;
+        border-radius: 999px;
+        border: 1px solid var(--codex-plus-border);
+        background: var(--codex-plus-button-bg);
+        color: var(--codex-plus-text-secondary);
+        font-size: 12px;
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .codex-plus-ssh-badge[data-tone="ok"] {
+        border-color: color-mix(in srgb, var(--codex-plus-success) 38%, transparent);
+        background: color-mix(in srgb, var(--codex-plus-success) 12%, transparent);
+        color: var(--codex-plus-success);
+      }
+      .codex-plus-ssh-badge[data-tone="warn"] {
+        border-color: color-mix(in srgb, var(--codex-plus-warning) 40%, transparent);
+        background: color-mix(in srgb, var(--codex-plus-warning) 12%, transparent);
+        color: var(--codex-plus-warning);
+      }
+      .codex-plus-ssh-primary-btn,
+      .codex-plus-ssh-danger-btn {
+        min-height: 32px;
+        padding: 5px 12px;
+        border-radius: var(--border-radius-lg, 8px);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .codex-plus-ssh-primary-btn {
+        border: 1px solid var(--codex-plus-switch-on);
+        background: var(--codex-plus-switch-on);
+        color: #fff;
+      }
+      .codex-plus-ssh-primary-btn:hover:not(:disabled) { filter: brightness(1.08); }
+      .codex-plus-ssh-danger-btn {
+        border: 1px solid color-mix(in srgb, var(--codex-plus-danger) 55%, transparent);
+        background: color-mix(in srgb, var(--codex-plus-danger) 12%, transparent);
+        color: var(--codex-plus-danger);
+      }
+      .codex-plus-ssh-danger-btn:hover:not(:disabled) {
+        background: var(--codex-plus-danger);
+        color: #fff;
+      }
+      .codex-plus-ssh-primary-btn:disabled,
+      .codex-plus-ssh-danger-btn:disabled { opacity: .45; cursor: not-allowed; }
+      .codex-plus-action-button.is-active {
+        border-color: var(--codex-plus-switch-on);
+        background: color-mix(in srgb, var(--codex-plus-switch-on) 12%, transparent);
+        color: var(--codex-plus-text);
+      }
+      .codex-plus-ssh-batch-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--codex-plus-border-subtle);
+        background: color-mix(in srgb, var(--codex-plus-switch-on) 8%, transparent);
+        font-size: 13px;
+      }
+      .codex-plus-ssh-split {
+        display: grid;
+        grid-template-columns: 268px minmax(0, 1fr);
+        min-height: 460px;
+      }
+      .codex-plus-ssh-master {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 12px;
+        border-right: 1px solid var(--codex-plus-border-subtle);
+        background: color-mix(in srgb, var(--codex-plus-bg-secondary) 45%, transparent);
+        min-width: 0;
+      }
+      .codex-plus-ssh-input {
+        width: 100%;
+        box-sizing: border-box;
+        height: 32px;
+        padding: 0 10px;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: var(--border-radius-lg, 8px);
+        background: var(--codex-plus-bg-primary);
+        color: var(--codex-plus-text);
+        font: inherit;
+        font-size: 13px;
+      }
+      .codex-plus-ssh-input.is-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+      .codex-plus-ssh-input:focus { border-color: var(--codex-plus-switch-on); outline: none; }
+      .codex-plus-ssh-filter-strip { display: flex; gap: 4px; flex-wrap: wrap; }
+      .codex-plus-ssh-chip {
+        height: 26px;
+        padding: 0 9px;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: 7px;
+        background: transparent;
+        color: var(--codex-plus-text-secondary);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .codex-plus-ssh-chip:hover { background: var(--codex-plus-bg-hover); color: var(--codex-plus-text); }
+      .codex-plus-ssh-chip.is-active {
+        border-color: var(--codex-plus-switch-on);
+        background: color-mix(in srgb, var(--codex-plus-switch-on) 14%, transparent);
+        color: var(--codex-plus-text);
+        font-weight: 500;
+      }
+      .codex-plus-ssh-host-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; max-height: 540px; }
+      .codex-plus-ssh-host-item {
+        padding: 9px 10px;
+        border: 1px solid transparent;
+        border-radius: 10px;
+        cursor: pointer;
+        transition: background .12s, border-color .12s;
+      }
+      .codex-plus-ssh-host-item:hover { background: var(--codex-plus-bg-hover); }
+      .codex-plus-ssh-host-item.is-selected {
+        border-color: color-mix(in srgb, var(--codex-plus-switch-on) 50%, transparent);
+        background: var(--codex-plus-bg-primary);
+      }
+      .codex-plus-ssh-host-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .codex-plus-ssh-host-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+      .codex-plus-ssh-host-name { font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .codex-plus-ssh-host-tag { font-size: 12px; color: var(--codex-plus-text-secondary); flex-shrink: 0; }
+      .codex-plus-ssh-host-sub { margin-top: 4px; font-size: 12px; color: var(--codex-plus-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .codex-plus-ssh-mini-gpu { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+      .codex-plus-ssh-mini-gpu-row { display: flex; justify-content: space-between; font-size: 12px; color: var(--codex-plus-text-secondary); font-variant-numeric: tabular-nums; }
+      .codex-plus-ssh-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; background: var(--codex-plus-text-tertiary); }
+      .codex-plus-ssh-dot[data-tone="ok"] { background: var(--codex-plus-success); }
+      .codex-plus-ssh-dot[data-tone="warn"] { background: var(--codex-plus-warning); }
+      .codex-plus-ssh-bar { height: 6px; border-radius: 999px; background: var(--codex-plus-bg-hover); overflow: hidden; }
+      .codex-plus-ssh-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--codex-plus-success); }
+      .codex-plus-ssh-bar > span[data-tone="warn"] { background: var(--codex-plus-warning); }
+      .codex-plus-ssh-bar > span[data-tone="danger"] { background: var(--codex-plus-danger); }
+      .codex-plus-ssh-detail { padding: 16px 18px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+      .codex-plus-ssh-detail-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+      .codex-plus-ssh-detail-id { min-width: 0; }
+      .codex-plus-ssh-detail-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .codex-plus-ssh-detail-title-row h3 { margin: 0; font-size: 16px; font-weight: 600; }
+      .codex-plus-ssh-detail-sub { margin-top: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--codex-plus-text-secondary); overflow-wrap: anywhere; }
+      .codex-plus-ssh-autoconnect-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        padding: 0 10px;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: var(--border-radius-lg, 8px);
+        background: var(--codex-plus-bg-secondary);
+        font-size: 12px;
+      }
+      .codex-plus-ssh-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--codex-plus-border-subtle); padding-bottom: 8px; }
+      .codex-plus-ssh-tab {
+        height: 30px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--codex-plus-text-secondary);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .codex-plus-ssh-tab:hover { background: var(--codex-plus-bg-hover); color: var(--codex-plus-text); }
+      .codex-plus-ssh-tab.is-active { background: var(--codex-plus-bg-selected); color: var(--codex-plus-text); }
+      .codex-plus-ssh-tab-body { display: flex; flex-direction: column; gap: 12px; }
+      .codex-plus-ssh-panel-card {
+        border: 1px solid var(--codex-plus-border-subtle);
+        border-radius: 12px;
+        background: var(--codex-plus-bg-primary);
+        padding: 14px;
+      }
+      .codex-plus-ssh-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; font-size: 13px; font-weight: 550; }
+      .codex-plus-ssh-subnote { margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+      .codex-plus-ssh-metric-card {
+        border: 1px solid var(--codex-plus-border-subtle);
+        border-radius: 10px;
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        background: var(--codex-plus-bg-secondary);
+      }
+      .codex-plus-ssh-metric-head { display: flex; justify-content: space-between; font-size: 12px; font-variant-numeric: tabular-nums; }
+      .codex-plus-ssh-metric-foot { font-size: 12px; color: var(--codex-plus-text-secondary); font-variant-numeric: tabular-nums; }
+      .codex-plus-ssh-kv-list { padding: 0 14px; }
+      .codex-plus-ssh-kv-row {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 0;
+        border-top: 1px solid var(--codex-plus-border-subtle);
+        font-size: 12.5px;
+      }
+      .codex-plus-ssh-kv-row:first-child { border-top: 0; }
+      .codex-plus-ssh-kv-row > span:first-child { color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-kv-row code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+      .codex-plus-ssh-banner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid color-mix(in srgb, var(--codex-plus-warning) 40%, transparent);
+        background: color-mix(in srgb, var(--codex-plus-warning) 10%, transparent);
+        font-size: 12.5px;
+      }
+      .codex-plus-ssh-banner-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+      .codex-plus-ssh-muted-box { padding: 18px 12px; text-align: center; font-size: 12.5px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+      .codex-plus-ssh-skill-list { padding: 0 14px; }
+      .codex-plus-ssh-skill-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 0;
+        border-top: 1px solid var(--codex-plus-border-subtle);
+        cursor: pointer;
+      }
+      .codex-plus-ssh-skill-row:first-child { border-top: 0; }
+      .codex-plus-ssh-skill-row.is-muted { opacity: .68; cursor: default; }
+      .codex-plus-ssh-skill-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+      .codex-plus-ssh-skill-desc { margin-top: 2px; font-size: 12px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-noop { font-size: 12px; color: var(--codex-plus-text-tertiary); white-space: nowrap; }
+      .codex-plus-ssh-check {
+        appearance: none;
+        -webkit-appearance: none;
+        display: inline-grid;
+        place-content: center;
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        border: 1.5px solid var(--codex-plus-border);
+        border-radius: 4px;
+        background: var(--codex-plus-bg-primary);
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background-color .12s, border-color .12s;
+      }
+      .codex-plus-ssh-check:hover:not(:disabled) { border-color: var(--codex-plus-switch-on); }
+      .codex-plus-ssh-check:checked {
+        border-color: var(--codex-plus-switch-on);
+        background: var(--codex-plus-switch-on);
+      }
+      .codex-plus-ssh-check:checked::after {
+        content: "";
+        width: 9px;
+        height: 5px;
+        border-left: 2px solid #fff;
+        border-bottom: 2px solid #fff;
+        transform: rotate(-45deg) translate(1px, -1px);
+      }
+      .codex-plus-ssh-check:disabled { opacity: .45; cursor: not-allowed; }
+      .codex-plus-ssh-footnote { margin: 0; font-size: 12px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-diag-steps { display: flex; flex-direction: column; gap: 8px; }
+      .codex-plus-ssh-diag-step {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 10px 12px;
+        border: 1px solid var(--codex-plus-border-subtle);
+        border-radius: 10px;
+        background: var(--codex-plus-bg-secondary);
+      }
+      .codex-plus-ssh-diag-icon {
+        width: 22px;
+        height: 22px;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        font-weight: 600;
+        flex-shrink: 0;
+        background: var(--codex-plus-bg-hover);
+        color: var(--codex-plus-text-secondary);
+      }
+      .codex-plus-ssh-diag-icon[data-tone="ok"] { background: color-mix(in srgb, var(--codex-plus-success) 16%, transparent); color: var(--codex-plus-success); }
+      .codex-plus-ssh-diag-icon[data-tone="warn"] { background: color-mix(in srgb, var(--codex-plus-warning) 16%, transparent); color: var(--codex-plus-warning); }
+      .codex-plus-ssh-diag-icon[data-tone="error"] { background: color-mix(in srgb, var(--codex-plus-danger) 16%, transparent); color: var(--codex-plus-danger); }
+      .codex-plus-ssh-diag-content { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+      .codex-plus-ssh-diag-title { font-size: 13px; font-weight: 550; }
+      .codex-plus-ssh-diag-summary { font-weight: 400; color: var(--codex-plus-text-secondary); margin-left: 6px; }
+      .codex-plus-ssh-diag-detail { font-size: 12px; color: var(--codex-plus-text-secondary); overflow-wrap: anywhere; }
+      .codex-plus-ssh-diag-fix { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .codex-plus-ssh-diag-fix code {
+        padding: 4px 8px;
+        border-radius: 6px;
+        background: var(--codex-plus-bg-primary);
+        border: 1px solid var(--codex-plus-border-subtle);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+      .codex-plus-ssh-danger-card {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        border-color: color-mix(in srgb, var(--codex-plus-danger) 30%, transparent);
+      }
+      .codex-plus-ssh-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 2147482100;
+        background: rgba(0, 0, 0, .42);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      .codex-plus-ssh-modal {
+        width: min(560px, 100%);
+        max-height: 84vh;
+        display: flex;
+        flex-direction: column;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: 14px;
+        background: var(--codex-plus-bg-elevated);
+        color: var(--codex-plus-text);
+        box-shadow: 0 18px 48px rgba(0, 0, 0, .28);
+        overflow: hidden;
+      }
+      .codex-plus-ssh-modal-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 16px 18px 12px;
+        border-bottom: 1px solid var(--codex-plus-border-subtle);
+      }
+      .codex-plus-ssh-modal-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+      .codex-plus-ssh-modal-head p { margin: 4px 0 0; font-size: 12px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-modal-body { padding: 14px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+      .codex-plus-ssh-modal-foot {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 10px;
+        padding: 12px 18px;
+        border-top: 1px solid var(--codex-plus-border-subtle);
+      }
+      .codex-plus-ssh-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .codex-plus-ssh-checkbox-line { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; }
+      .codex-plus-ssh-plan-card {
+        border: 1px solid var(--codex-plus-border-subtle);
+        border-radius: 10px;
+        background: var(--codex-plus-bg-secondary);
+        padding: 10px 12px;
+        font-size: 12px;
+      }
+      .codex-plus-ssh-plan-card ul { margin: 6px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-plan-card code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; overflow-wrap: anywhere; }
+      @container codex-plus-settings (max-width: 760px) {
+        .codex-plus-ssh-split { grid-template-columns: 1fr; }
+        .codex-plus-ssh-master { border-right: 0; border-bottom: 1px solid var(--codex-plus-border-subtle); }
+        .codex-plus-ssh-form-grid { grid-template-columns: 1fr; }
+      }
+
+      /* ── Codex 左侧栏环境切换器（84-sidebar-env-filter.js）── */
+      [data-codex-plus-env-hidden="true"] { display: none !important; }
+      [data-codex-plus-env-badge]::after {
+        content: attr(data-codex-plus-env-badge);
+        display: inline-flex;
+        align-items: center;
+        max-width: 112px;
+        margin-left: 6px;
+        padding: 0 6px;
+        height: 17px;
+        border-radius: 999px;
+        border: 1px solid var(--codex-plus-border-subtle);
+        background: var(--codex-plus-bg-secondary);
+        color: var(--codex-plus-text-secondary);
+        font-size: 11px;
+        font-weight: 400;
+        line-height: 1;
+        vertical-align: middle;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .codex-plus-env-root {
+        position: relative;
+        margin-top: 4px;
+        font-family: inherit;
+        color: var(--codex-plus-text);
+      }
+      .codex-plus-env-trigger-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .codex-plus-env-trigger {
+        flex: 1 1 auto;
+        min-width: 0;
+        height: 30px;
+        padding: 0 9px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        border: 1px solid var(--codex-plus-settings-card-border, var(--codex-plus-border));
+        border-radius: var(--codex-plus-control-radius, 8px);
+        background: var(--codex-plus-settings-card-bg, var(--codex-plus-bg-secondary));
+        color: var(--codex-plus-text);
+        font: inherit;
+        font-size: 12.5px;
+        cursor: pointer;
+        transition: background-color .12s, border-color .12s;
+      }
+      .codex-plus-env-trigger:hover { background: var(--codex-plus-bg-hover); }
+      .codex-plus-env-trigger[data-filtered="true"] {
+        border-color: color-mix(in srgb, var(--codex-plus-switch-on) 55%, transparent);
+        background: color-mix(in srgb, var(--codex-plus-switch-on) 10%, var(--codex-plus-bg-secondary));
+      }
+      .codex-plus-env-trigger-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .codex-plus-env-trigger-left svg { flex-shrink: 0; color: var(--codex-plus-text-secondary); }
+      .codex-plus-env-trigger[data-filtered="true"] .codex-plus-env-trigger-left svg { color: var(--codex-plus-switch-on); }
+      .codex-plus-env-trigger-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 500;
+      }
+      .codex-plus-env-caret { flex-shrink: 0; color: var(--codex-plus-text-secondary); }
+      .codex-plus-env-reset {
+        flex: 0 0 28px;
+        height: 30px;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: var(--codex-plus-control-radius, 8px);
+        background: var(--codex-plus-bg-secondary);
+        color: var(--codex-plus-text-secondary);
+        font-size: 15px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      .codex-plus-env-reset:hover { background: var(--codex-plus-bg-hover); color: var(--codex-plus-text); }
+      .codex-plus-env-empty-bar {
+        margin-top: 6px;
+        padding: 5px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--codex-plus-border-subtle);
+        background: var(--codex-plus-bg-secondary);
+        color: var(--codex-plus-text-secondary);
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .codex-plus-env-inline-link {
+        border: 0;
+        background: transparent;
+        color: var(--codex-plus-switch-on);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        padding: 0;
+        flex-shrink: 0;
+      }
+      .codex-plus-env-inline-link:hover { text-decoration: underline; }
+      .codex-plus-env-menu {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: calc(100% + 4px);
+        z-index: 40;
+        padding: 5px;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: 12px;
+        background: var(--codex-plus-bg-elevated);
+        color: var(--codex-plus-text);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, .22);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .codex-plus-env-option,
+      .codex-plus-env-more-btn,
+      .codex-plus-env-footer-btn {
+        width: 100%;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--codex-plus-text);
+        font: inherit;
+        font-size: 12.5px;
+        cursor: pointer;
+      }
+      .codex-plus-env-option {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 8px;
+        text-align: left;
+      }
+      .codex-plus-env-option:hover { background: var(--codex-plus-bg-hover); }
+      .codex-plus-env-option[data-active="true"] {
+        background: var(--codex-plus-bg-selected);
+        font-weight: 550;
+      }
+      .codex-plus-env-opt-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+      }
+      .codex-plus-env-opt-left svg { flex-shrink: 0; color: var(--codex-plus-text-secondary); }
+      .codex-plus-env-opt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .codex-plus-env-opt-count {
+        flex-shrink: 0;
+        font-size: 11.5px;
+        color: var(--codex-plus-text-secondary);
+        font-variant-numeric: tabular-nums;
+      }
+      .codex-plus-env-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        flex-shrink: 0;
+        background: var(--codex-plus-text-tertiary);
+      }
+      .codex-plus-env-dot[data-online="true"] { background: var(--codex-plus-success); }
+      .codex-plus-env-sep { height: 1px; margin: 4px 4px; background: var(--codex-plus-border-subtle); }
+      .codex-plus-env-menu-heading {
+        padding: 2px 8px 3px;
+        font-size: 11.5px;
+        color: var(--codex-plus-text-secondary);
+      }
+      .codex-plus-env-search {
+        width: 100%;
+        box-sizing: border-box;
+        height: 28px;
+        margin: 2px 0 4px;
+        padding: 0 8px;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: 7px;
+        background: var(--codex-plus-bg-primary);
+        color: var(--codex-plus-text);
+        font: inherit;
+        font-size: 12px;
+      }
+      .codex-plus-env-search:focus { border-color: var(--codex-plus-switch-on); outline: none; }
+      .codex-plus-env-host-scroll {
+        max-height: 230px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+      .codex-plus-env-menu-empty { padding: 8px; text-align: center; font-size: 12px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-env-more-btn,
+      .codex-plus-env-footer-btn {
+        padding: 6px 8px;
+        text-align: center;
+        font-size: 12px;
+        color: var(--codex-plus-text-secondary);
+      }
+      .codex-plus-env-more-btn:hover,
+      .codex-plus-env-footer-btn:hover { background: var(--codex-plus-bg-hover); color: var(--codex-plus-text); }
 
       /* 原生下拉的弹出层不跟主题：深色下选项是浅色字配白底，没选中的项几乎看不见。
          选项显式用 Codex 下拉菜单的底色与正文色。 */

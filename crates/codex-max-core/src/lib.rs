@@ -41,6 +41,7 @@ pub(crate) mod rollout_file;
 pub mod routes;
 pub mod server_panel;
 pub mod server_removal;
+pub mod server_workbench;
 pub mod session_names;
 pub mod side_chat;
 pub mod settings;

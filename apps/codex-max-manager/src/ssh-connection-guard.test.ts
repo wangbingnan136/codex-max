@@ -226,3 +226,214 @@ test("内置拓展等待设置加载、尊重总开关，单次订阅并在停�
   assert.equal(unlocks, 2);
   assert.deepEqual(errors, []);
 });
+
+test("支持自定义连接守护失败次数并向外暴露实时主机快照", async () => {
+  let limit = 2;
+  const writes: any[] = [];
+  const paused: Array<[string, number]> = [];
+  let changes = 0;
+  const guard = create({
+    failures: new Map(),
+    maxFailures: () => limit,
+    getState: async () => ({ state: "disconnected" }),
+    setAutoConnect: async (request: any) => {
+      writes.push(request);
+      return { remoteConnections: [host(request.hostId, false)] };
+    },
+    onPaused: (id: string, count: number) => paused.push([id, count]),
+    onError: () => {},
+    onChange: () => { changes += 1; },
+  });
+  guard.catalog({ ssh: [host(A), host(B)] });
+  guard.state(A, { state: "connecting" });
+  guard.state(A, { state: "error" });
+  guard.state(A, { state: "disconnected" });
+  await flush();
+  assert.equal(writes.length, 0);
+  assert.equal(guard.snapshot().hosts[A].failures, 1);
+  assert.equal(guard.snapshot().maxFailures, 2);
+
+  guard.state(A, { state: "connecting" });
+  guard.state(A, { state: "error" });
+  await flush();
+  assert.equal(writes.length, 1);
+  assert.deepEqual(paused, [[A, 2]]);
+  assert.equal(guard.snapshot().hosts[A].autoConnect, false);
+  assert.ok(changes > 0);
+
+  // 动态调高阈值到 5 后，B 在第 2 次不会暂停，第 5 次才暂停。
+  limit = 5;
+  for (let i = 0; i < 4; i += 1) {
+    guard.state(B, { state: "connecting" });
+    guard.state(B, { state: "error" });
+    guard.state(B, { state: "disconnected" });
+  }
+  await flush();
+  assert.equal(writes.length, 1);
+  guard.state(B, { state: "connecting" });
+  guard.state(B, { state: "error" });
+  await flush();
+  assert.equal(writes.length, 2);
+  assert.deepEqual(paused[1], [B, 5]);
+});
+
+test("远程连接工作台本地 SSH 命令解析覆盖常见云主机格式", () => {
+  const wbSource = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  const { parse } = new Function(`${wbSource}\nreturn { parse: parseCodexSshCommandLocal };`)();
+  assert.deepEqual(parse("ssh -p 31245 root@connect.bjb1.seetacloud.com"), {
+    alias: "connect-31245",
+    hostname: "connect.bjb1.seetacloud.com",
+    user: "root",
+    port: 31245,
+    identity: "",
+  });
+  assert.deepEqual(parse('ssh -i "~/.ssh/my key" -l ubuntu 10.0.0.9 -p2222'), {
+    alias: "10-2222",
+    hostname: "10.0.0.9",
+    user: "ubuntu",
+    port: 2222,
+    identity: "~/.ssh/my key",
+  });
+  assert.deepEqual(parse("deploy@gpu.example.com:2200"), {
+    alias: "gpu-2200",
+    hostname: "gpu.example.com",
+    user: "deploy",
+    port: 2200,
+    identity: "",
+  });
+  assert.equal(parse("   "), null);
+});
+
+test("删除服务器采用乐观秒响应：后台尚未返回时即关窗移出，部分失败时仅恢复失败项", async () => {
+  const wbSource = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  const calls: Array<{ path: string; payload: any }> = [];
+  let resolveDelete!: (value: any) => void;
+  const doc = { querySelectorAll: () => [], activeElement: null };
+  const ctx = new Function("window", "document", "postJson", "showToast", `${wbSource}
+    return { state: codexPlusSshState, confirmDelete: codexPlusSshConfirmDelete };
+  `)({}, doc, (path: string, payload: any) => {
+    calls.push({ path, payload });
+    return new Promise((r) => { resolveDelete = r; });
+  }, () => {});
+  ctx.state.hosts = [
+    { hostId: A, alias: "alpha", displayName: "alpha", hidden: true, status: "offline" },
+    { hostId: B, alias: "beta", displayName: "beta", hidden: true, status: "offline" },
+  ];
+  ctx.state.filter = "hidden";
+  ctx.state.selectedHostId = A;
+  ctx.state.selectedBatchIds = new Set([A, B]);
+  ctx.state.modal = { kind: "delete", hostIds: [A, B], loading: false, busy: false, error: "", plans: [], codexRunning: true };
+
+  const pending = ctx.confirmDelete();
+  // 后台请求尚未返回前，弹窗和列表条目已立刻更新。
+  assert.equal(ctx.state.modal, null);
+  assert.deepEqual(ctx.state.hosts, []);
+  assert.equal(ctx.state.deletingIds.size, 2);
+
+  // 模拟后台 A 成功、B 失败：只把 B 恢复回列表，不触发慢速全量 list。
+  resolveDelete({
+    status: "failed",
+    message: "部分服务器删除失败。",
+    results: [
+      { hostId: A, displayName: "alpha", ok: true, message: "已安全移入废纸篓。" },
+      { hostId: B, displayName: "beta", ok: false, message: "权限不足" },
+    ],
+  });
+  await pending;
+
+  assert.deepEqual(calls.map((c) => c.payload.action), ["delete"]);
+  assert.deepEqual(ctx.state.hosts.map((h: any) => h.hostId), [B]);
+  assert.equal(ctx.state.deletingIds.size, 0);
+});
+
+test("切换 SSH 主机重画工作台时保留外层页面和左侧主机列表的滚动位置", () => {
+  const wbSource = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  const modalBody = { scrollTop: 240, isConnected: true };
+  let currentList = { scrollTop: 180, isConnected: true };
+  let currentDetail = { scrollTop: 95, isConnected: true };
+  const node: any = {
+    offsetHeight: 520,
+    style: {},
+    contains: () => false,
+    closest: (sel: string) => (sel === ".codex-plus-modal-body" ? modalBody : null),
+    querySelector: (sel: string) => (
+      sel === ".codex-plus-ssh-host-list" ? currentList
+        : sel === ".codex-plus-ssh-detail" ? currentDetail
+          : null
+    ),
+    set innerHTML(_v: string) {
+      // 模拟浏览器替换 innerHTML 后新建子节点导致 scrollTop 归零、外层被钳回顶部。
+      currentList = { scrollTop: 0, isConnected: true };
+      currentDetail = { scrollTop: 0, isConnected: true };
+      modalBody.scrollTop = 0;
+    },
+  };
+  const doc = {
+    activeElement: null,
+    querySelectorAll: (sel: string) => (sel === "[data-codex-plus-ssh-workbench]" ? [node] : []),
+  };
+  const ctx = new Function("window", "document", "escapeHtml", "codexPlusBackendSettings", `${wbSource}
+    return { state: codexPlusSshState, refresh: refreshCodexPlusRemoteConnectionsView };
+  `)({}, doc, (v: string) => String(v ?? ""), {});
+  ctx.state.hosts = [{ hostId: A, alias: "alpha", displayName: "alpha", status: "offline", hidden: false, sshCommand: "ssh alpha" }];
+  ctx.state.selectedHostId = A;
+
+  ctx.refresh({ resetDetailScroll: true });
+
+  assert.equal(modalBody.scrollTop, 240);
+  assert.equal(currentList.scrollTop, 180);
+  assert.equal(currentDetail.scrollTop, 0);
+});
+
+test("侧栏环境切换器准确识别本地与远程项目并按环境匹配过滤", () => {
+  const envSource = readFileSync(new URL("../../../assets/inject/renderer-inject/84-sidebar-env-filter.js", import.meta.url), "utf8");
+  const { classifyProject, classifyThread, matches, normalize } = new Function(`${envSource}
+    return {
+      classifyProject: classifyCodexSidebarProject,
+      classifyThread: classifyCodexSidebarThread,
+      matches: codexPlusSidebarEnvMatches,
+      normalize: normalizeCodexPlusSidebarEnv,
+    };
+  `)();
+
+  const makeEl = (attrs: Record<string, string>, fiberGroup?: any) => {
+    const el: any = {
+      getAttribute: (name: string) => (name in attrs ? attrs[name] : null),
+      querySelector: () => null,
+    };
+    if (fiberGroup) {
+      el.__reactFiber$test = { memoizedProps: { group: fiberGroup }, return: null };
+    }
+    return el;
+  };
+
+  const localProj = classifyProject(makeEl({ "data-sidebar-project-kind": "local" }, { projectKind: "local", label: "CodexPlusPlus" }));
+  assert.deepEqual(localProj, { kind: "local", hostId: "local", hostLabel: null });
+
+  const remoteProj = classifyProject(makeEl(
+    { "data-sidebar-project-kind": "remote" },
+    { projectKind: "remote", hostId: A, hostDisplayName: "alpha-gpu", label: "train" },
+  ));
+  assert.deepEqual(remoteProj, { kind: "remote", hostId: A, hostLabel: "alpha-gpu" });
+
+  const remoteThread = classifyThread(makeEl({
+    "data-app-action-sidebar-thread-host-id": B,
+    "data-app-action-sidebar-thread-kind": "remote",
+  }));
+  assert.deepEqual(remoteThread, { kind: "remote", hostId: B, hostLabel: "beta" });
+
+  assert.equal(normalize("local"), "local");
+  assert.equal(normalize("remote"), "remote");
+  assert.equal(normalize(`host:${A}`), `host:${A}`);
+  assert.equal(normalize("invalid"), "all");
+
+  assert.equal(matches("all", localProj), true);
+  assert.equal(matches("all", remoteProj), true);
+  assert.equal(matches("local", localProj), true);
+  assert.equal(matches("local", remoteProj), false);
+  assert.equal(matches("remote", localProj), false);
+  assert.equal(matches("remote", remoteProj), true);
+  assert.equal(matches(`host:${A}`, remoteProj), true);
+  assert.equal(matches(`host:${A}`, remoteThread), false);
+  assert.equal(matches(`host:${B}`, remoteThread), true);
+});

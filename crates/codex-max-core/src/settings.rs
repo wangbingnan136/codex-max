@@ -158,6 +158,12 @@ pub struct BackendSettings {
     /// 下次启动 Codex 前由启动链路应用，避免被运行中的 Codex 用内存状态覆盖。
     #[serde(rename = "pendingRemovedServers", default)]
     pub pending_removed_servers: Vec<String>,
+    /// SSH 连接守护连续失败多少次后自动暂停（默认 3，允许 1..=20）。
+    #[serde(
+        rename = "sshConnectionGuardMaxFailures",
+        default = "default_ssh_guard_max_failures"
+    )]
+    pub ssh_connection_guard_max_failures: u8,
 }
 
 impl Default for BackendSettings {
@@ -205,12 +211,17 @@ impl Default for BackendSettings {
             active_tool: ToolId::Codex,
             hidden_servers: Vec::new(),
             pending_removed_servers: Vec::new(),
+            ssh_connection_guard_max_failures: default_ssh_guard_max_failures(),
         }
     }
 }
 
 pub fn default_true() -> bool {
     true
+}
+
+pub fn default_ssh_guard_max_failures() -> u8 {
+    3
 }
 
 /// 「启动前修复会话索引」默认开：纯增量补投影，不修配置、不动 provider。
@@ -685,6 +696,15 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
             Value::String(ToolId::parse(value).as_str().to_string()),
         );
     }
+    if let Some(value) = source
+        .get("sshConnectionGuardMaxFailures")
+        .and_then(Value::as_u64)
+    {
+        target.insert(
+            "sshConnectionGuardMaxFailures".to_string(),
+            Value::from(value.clamp(1, 20)),
+        );
+    }
 }
 
 fn merge_bool_setting(target: &mut Map<String, Value>, source: &Map<String, Value>, key: &str) {
@@ -744,6 +764,11 @@ fn normalize_settings(mut settings: BackendSettings) -> BackendSettings {
         crate::connect::jiajia_bridge::PeerMode::parse(&settings.weixin_connect_default_mode)
             .as_str()
             .to_string();
+    settings.ssh_connection_guard_max_failures = if settings.ssh_connection_guard_max_failures == 0 {
+        default_ssh_guard_max_failures()
+    } else {
+        settings.ssh_connection_guard_max_failures.clamp(1, 20)
+    };
     settings
 }
 

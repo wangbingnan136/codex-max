@@ -1754,6 +1754,10 @@
         margin: 0 auto;
         container: codex-plus-settings / inline-size;
       }
+      /* 远程连接双栏控制台需要横向空间，切到该分组时才放宽栏宽，不影响其它设置页。 */
+      .codex-plus-settings[data-codex-plus-settings-paged="true"]:has(> .codex-plus-settings-group[data-codex-plus-settings-group="connections"][data-active="true"]) {
+        max-width: 1120px;
+      }
       .codex-plus-settings > .codex-plus-modal-header {
         width: 100%;
         box-sizing: border-box;
@@ -2129,6 +2133,609 @@
         .codex-plus-task-sidebar :is(.codex-plus-task-sidebar-title, .codex-plus-task-sidebar-section, .codex-plus-task-sidebar-tip, .codex-plus-task-nav-label, .codex-plus-task-nav-count) { display: none; }
         .codex-plus-task-nav { justify-content: center; }
       }
+
+      /* ── 远程连接双栏控制台（46-remote-connections-page.js）── */
+      .codex-plus-ssh-threshold-controls { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .codex-plus-ssh-limit-input { width: 58px; height: 28px; padding: 0 8px; text-align: center; font-size: 12px; }
+      .codex-plus-ssh-workbench-shell {
+        border: 1px solid var(--codex-plus-settings-card-border);
+        border-radius: var(--codex-plus-card-radius);
+        background: var(--codex-plus-settings-card-bg);
+        overflow: hidden;
+      }
+      .codex-plus-ssh-top-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--codex-plus-border-subtle);
+      }
+      .codex-plus-ssh-summary-badges,
+      .codex-plus-ssh-inline-actions,
+      .codex-plus-ssh-chips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .codex-plus-ssh-badge {
+        display: inline-flex;
+        align-items: center;
+        height: 22px;
+        padding: 0 8px;
+        border-radius: 999px;
+        border: 1px solid var(--codex-plus-border);
+        background: var(--codex-plus-button-bg);
+        color: var(--codex-plus-text-secondary);
+        font-size: 12px;
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .codex-plus-ssh-badge[data-tone="ok"] {
+        border-color: color-mix(in srgb, var(--codex-plus-success) 38%, transparent);
+        background: color-mix(in srgb, var(--codex-plus-success) 12%, transparent);
+        color: var(--codex-plus-success);
+      }
+      .codex-plus-ssh-badge[data-tone="warn"] {
+        border-color: color-mix(in srgb, var(--codex-plus-warning) 40%, transparent);
+        background: color-mix(in srgb, var(--codex-plus-warning) 12%, transparent);
+        color: var(--codex-plus-warning);
+      }
+      .codex-plus-ssh-primary-btn,
+      .codex-plus-ssh-danger-btn {
+        min-height: 32px;
+        padding: 5px 12px;
+        border-radius: var(--border-radius-lg, 8px);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .codex-plus-ssh-primary-btn {
+        border: 1px solid var(--codex-plus-switch-on);
+        background: var(--codex-plus-switch-on);
+        color: #fff;
+      }
+      .codex-plus-ssh-primary-btn:hover:not(:disabled) { filter: brightness(1.08); }
+      .codex-plus-ssh-danger-btn {
+        border: 1px solid color-mix(in srgb, var(--codex-plus-danger) 55%, transparent);
+        background: color-mix(in srgb, var(--codex-plus-danger) 12%, transparent);
+        color: var(--codex-plus-danger);
+      }
+      .codex-plus-ssh-danger-btn:hover:not(:disabled) {
+        background: var(--codex-plus-danger);
+        color: #fff;
+      }
+      .codex-plus-ssh-primary-btn:disabled,
+      .codex-plus-ssh-danger-btn:disabled { opacity: .45; cursor: not-allowed; }
+      .codex-plus-action-button.is-active {
+        border-color: var(--codex-plus-switch-on);
+        background: color-mix(in srgb, var(--codex-plus-switch-on) 12%, transparent);
+        color: var(--codex-plus-text);
+      }
+      .codex-plus-ssh-batch-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--codex-plus-border-subtle);
+        background: color-mix(in srgb, var(--codex-plus-switch-on) 8%, transparent);
+        font-size: 13px;
+      }
+      .codex-plus-ssh-split {
+        display: grid;
+        grid-template-columns: 268px minmax(0, 1fr);
+        min-height: 460px;
+      }
+      .codex-plus-ssh-master {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 12px;
+        border-right: 1px solid var(--codex-plus-border-subtle);
+        background: color-mix(in srgb, var(--codex-plus-bg-secondary) 45%, transparent);
+        min-width: 0;
+      }
+      .codex-plus-ssh-input {
+        width: 100%;
+        box-sizing: border-box;
+        height: 32px;
+        padding: 0 10px;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: var(--border-radius-lg, 8px);
+        background: var(--codex-plus-bg-primary);
+        color: var(--codex-plus-text);
+        font: inherit;
+        font-size: 13px;
+      }
+      .codex-plus-ssh-input.is-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+      .codex-plus-ssh-input:focus { border-color: var(--codex-plus-switch-on); outline: none; }
+      .codex-plus-ssh-filter-strip { display: flex; gap: 4px; flex-wrap: wrap; }
+      .codex-plus-ssh-chip {
+        height: 26px;
+        padding: 0 9px;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: 7px;
+        background: transparent;
+        color: var(--codex-plus-text-secondary);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .codex-plus-ssh-chip:hover { background: var(--codex-plus-bg-hover); color: var(--codex-plus-text); }
+      .codex-plus-ssh-chip.is-active {
+        border-color: var(--codex-plus-switch-on);
+        background: color-mix(in srgb, var(--codex-plus-switch-on) 14%, transparent);
+        color: var(--codex-plus-text);
+        font-weight: 500;
+      }
+      .codex-plus-ssh-host-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; max-height: 540px; }
+      .codex-plus-ssh-host-item {
+        padding: 9px 10px;
+        border: 1px solid transparent;
+        border-radius: 10px;
+        cursor: pointer;
+        transition: background .12s, border-color .12s;
+      }
+      .codex-plus-ssh-host-item:hover { background: var(--codex-plus-bg-hover); }
+      .codex-plus-ssh-host-item.is-selected {
+        border-color: color-mix(in srgb, var(--codex-plus-switch-on) 50%, transparent);
+        background: var(--codex-plus-bg-primary);
+      }
+      .codex-plus-ssh-host-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .codex-plus-ssh-host-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+      .codex-plus-ssh-host-name { font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .codex-plus-ssh-host-tag { font-size: 12px; color: var(--codex-plus-text-secondary); flex-shrink: 0; }
+      .codex-plus-ssh-host-sub { margin-top: 4px; font-size: 12px; color: var(--codex-plus-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .codex-plus-ssh-mini-gpu { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+      .codex-plus-ssh-mini-gpu-row { display: flex; justify-content: space-between; font-size: 12px; color: var(--codex-plus-text-secondary); font-variant-numeric: tabular-nums; }
+      .codex-plus-ssh-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; background: var(--codex-plus-text-tertiary); }
+      .codex-plus-ssh-dot[data-tone="ok"] { background: var(--codex-plus-success); }
+      .codex-plus-ssh-dot[data-tone="warn"] { background: var(--codex-plus-warning); }
+      .codex-plus-ssh-bar { height: 6px; border-radius: 999px; background: var(--codex-plus-bg-hover); overflow: hidden; }
+      .codex-plus-ssh-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--codex-plus-success); }
+      .codex-plus-ssh-bar > span[data-tone="warn"] { background: var(--codex-plus-warning); }
+      .codex-plus-ssh-bar > span[data-tone="danger"] { background: var(--codex-plus-danger); }
+      .codex-plus-ssh-detail { padding: 16px 18px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+      .codex-plus-ssh-detail-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+      .codex-plus-ssh-detail-id { min-width: 0; }
+      .codex-plus-ssh-detail-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .codex-plus-ssh-detail-title-row h3 { margin: 0; font-size: 16px; font-weight: 600; }
+      .codex-plus-ssh-detail-sub { margin-top: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--codex-plus-text-secondary); overflow-wrap: anywhere; }
+      .codex-plus-ssh-autoconnect-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        padding: 0 10px;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: var(--border-radius-lg, 8px);
+        background: var(--codex-plus-bg-secondary);
+        font-size: 12px;
+      }
+      .codex-plus-ssh-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--codex-plus-border-subtle); padding-bottom: 8px; }
+      .codex-plus-ssh-tab {
+        height: 30px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--codex-plus-text-secondary);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .codex-plus-ssh-tab:hover { background: var(--codex-plus-bg-hover); color: var(--codex-plus-text); }
+      .codex-plus-ssh-tab.is-active { background: var(--codex-plus-bg-selected); color: var(--codex-plus-text); }
+      .codex-plus-ssh-tab-body { display: flex; flex-direction: column; gap: 12px; }
+      .codex-plus-ssh-panel-card {
+        border: 1px solid var(--codex-plus-border-subtle);
+        border-radius: 12px;
+        background: var(--codex-plus-bg-primary);
+        padding: 14px;
+      }
+      .codex-plus-ssh-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; font-size: 13px; font-weight: 550; }
+      .codex-plus-ssh-subnote { margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+      .codex-plus-ssh-metric-card {
+        border: 1px solid var(--codex-plus-border-subtle);
+        border-radius: 10px;
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        background: var(--codex-plus-bg-secondary);
+      }
+      .codex-plus-ssh-metric-head { display: flex; justify-content: space-between; font-size: 12px; font-variant-numeric: tabular-nums; }
+      .codex-plus-ssh-metric-foot { font-size: 12px; color: var(--codex-plus-text-secondary); font-variant-numeric: tabular-nums; }
+      .codex-plus-ssh-kv-list { padding: 0 14px; }
+      .codex-plus-ssh-kv-row {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 0;
+        border-top: 1px solid var(--codex-plus-border-subtle);
+        font-size: 12.5px;
+      }
+      .codex-plus-ssh-kv-row:first-child { border-top: 0; }
+      .codex-plus-ssh-kv-row > span:first-child { color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-kv-row code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+      .codex-plus-ssh-banner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid color-mix(in srgb, var(--codex-plus-warning) 40%, transparent);
+        background: color-mix(in srgb, var(--codex-plus-warning) 10%, transparent);
+        font-size: 12.5px;
+      }
+      .codex-plus-ssh-banner-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+      .codex-plus-ssh-muted-box { padding: 18px 12px; text-align: center; font-size: 12.5px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+      .codex-plus-ssh-skill-list { padding: 0 14px; }
+      .codex-plus-ssh-skill-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 0;
+        border-top: 1px solid var(--codex-plus-border-subtle);
+        cursor: pointer;
+      }
+      .codex-plus-ssh-skill-row:first-child { border-top: 0; }
+      .codex-plus-ssh-skill-row.is-muted { opacity: .68; cursor: default; }
+      .codex-plus-ssh-skill-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+      .codex-plus-ssh-skill-desc { margin-top: 2px; font-size: 12px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-noop { font-size: 12px; color: var(--codex-plus-text-tertiary); white-space: nowrap; }
+      .codex-plus-ssh-check {
+        appearance: none;
+        -webkit-appearance: none;
+        display: inline-grid;
+        place-content: center;
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        border: 1.5px solid var(--codex-plus-border);
+        border-radius: 4px;
+        background: var(--codex-plus-bg-primary);
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background-color .12s, border-color .12s;
+      }
+      .codex-plus-ssh-check:hover:not(:disabled) { border-color: var(--codex-plus-switch-on); }
+      .codex-plus-ssh-check:checked {
+        border-color: var(--codex-plus-switch-on);
+        background: var(--codex-plus-switch-on);
+      }
+      .codex-plus-ssh-check:checked::after {
+        content: "";
+        width: 9px;
+        height: 5px;
+        border-left: 2px solid #fff;
+        border-bottom: 2px solid #fff;
+        transform: rotate(-45deg) translate(1px, -1px);
+      }
+      .codex-plus-ssh-check:disabled { opacity: .45; cursor: not-allowed; }
+      .codex-plus-ssh-footnote { margin: 0; font-size: 12px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-diag-steps { display: flex; flex-direction: column; gap: 8px; }
+      .codex-plus-ssh-diag-step {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 10px 12px;
+        border: 1px solid var(--codex-plus-border-subtle);
+        border-radius: 10px;
+        background: var(--codex-plus-bg-secondary);
+      }
+      .codex-plus-ssh-diag-icon {
+        width: 22px;
+        height: 22px;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        font-weight: 600;
+        flex-shrink: 0;
+        background: var(--codex-plus-bg-hover);
+        color: var(--codex-plus-text-secondary);
+      }
+      .codex-plus-ssh-diag-icon[data-tone="ok"] { background: color-mix(in srgb, var(--codex-plus-success) 16%, transparent); color: var(--codex-plus-success); }
+      .codex-plus-ssh-diag-icon[data-tone="warn"] { background: color-mix(in srgb, var(--codex-plus-warning) 16%, transparent); color: var(--codex-plus-warning); }
+      .codex-plus-ssh-diag-icon[data-tone="error"] { background: color-mix(in srgb, var(--codex-plus-danger) 16%, transparent); color: var(--codex-plus-danger); }
+      .codex-plus-ssh-diag-content { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+      .codex-plus-ssh-diag-title { font-size: 13px; font-weight: 550; }
+      .codex-plus-ssh-diag-summary { font-weight: 400; color: var(--codex-plus-text-secondary); margin-left: 6px; }
+      .codex-plus-ssh-diag-detail { font-size: 12px; color: var(--codex-plus-text-secondary); overflow-wrap: anywhere; }
+      .codex-plus-ssh-diag-fix { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .codex-plus-ssh-diag-fix code {
+        padding: 4px 8px;
+        border-radius: 6px;
+        background: var(--codex-plus-bg-primary);
+        border: 1px solid var(--codex-plus-border-subtle);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+      .codex-plus-ssh-danger-card {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        border-color: color-mix(in srgb, var(--codex-plus-danger) 30%, transparent);
+      }
+      .codex-plus-ssh-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 2147482100;
+        background: rgba(0, 0, 0, .42);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      .codex-plus-ssh-modal {
+        width: min(560px, 100%);
+        max-height: 84vh;
+        display: flex;
+        flex-direction: column;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: 14px;
+        background: var(--codex-plus-bg-elevated);
+        color: var(--codex-plus-text);
+        box-shadow: 0 18px 48px rgba(0, 0, 0, .28);
+        overflow: hidden;
+      }
+      .codex-plus-ssh-modal-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 16px 18px 12px;
+        border-bottom: 1px solid var(--codex-plus-border-subtle);
+      }
+      .codex-plus-ssh-modal-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+      .codex-plus-ssh-modal-head p { margin: 4px 0 0; font-size: 12px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-modal-body { padding: 14px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+      .codex-plus-ssh-modal-foot {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 10px;
+        padding: 12px 18px;
+        border-top: 1px solid var(--codex-plus-border-subtle);
+      }
+      .codex-plus-ssh-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .codex-plus-ssh-checkbox-line { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; }
+      .codex-plus-ssh-plan-card {
+        border: 1px solid var(--codex-plus-border-subtle);
+        border-radius: 10px;
+        background: var(--codex-plus-bg-secondary);
+        padding: 10px 12px;
+        font-size: 12px;
+      }
+      .codex-plus-ssh-plan-card ul { margin: 6px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-plan-card code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; overflow-wrap: anywhere; }
+      @container codex-plus-settings (max-width: 760px) {
+        .codex-plus-ssh-split { grid-template-columns: 1fr; }
+        .codex-plus-ssh-master { border-right: 0; border-bottom: 1px solid var(--codex-plus-border-subtle); }
+        .codex-plus-ssh-form-grid { grid-template-columns: 1fr; }
+      }
+
+      /* ── Codex 左侧栏环境切换器（84-sidebar-env-filter.js）── */
+      [data-codex-plus-env-hidden="true"] { display: none !important; }
+      [data-codex-plus-env-badge]::after {
+        content: attr(data-codex-plus-env-badge);
+        display: inline-flex;
+        align-items: center;
+        max-width: 112px;
+        margin-left: 6px;
+        padding: 0 6px;
+        height: 17px;
+        border-radius: 999px;
+        border: 1px solid var(--codex-plus-border-subtle);
+        background: var(--codex-plus-bg-secondary);
+        color: var(--codex-plus-text-secondary);
+        font-size: 11px;
+        font-weight: 400;
+        line-height: 1;
+        vertical-align: middle;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .codex-plus-env-root {
+        position: relative;
+        margin-top: 4px;
+        font-family: inherit;
+        color: var(--codex-plus-text);
+      }
+      .codex-plus-env-trigger-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .codex-plus-env-trigger {
+        flex: 1 1 auto;
+        min-width: 0;
+        height: 30px;
+        padding: 0 9px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        border: 1px solid var(--codex-plus-settings-card-border, var(--codex-plus-border));
+        border-radius: var(--codex-plus-control-radius, 8px);
+        background: var(--codex-plus-settings-card-bg, var(--codex-plus-bg-secondary));
+        color: var(--codex-plus-text);
+        font: inherit;
+        font-size: 12.5px;
+        cursor: pointer;
+        transition: background-color .12s, border-color .12s;
+      }
+      .codex-plus-env-trigger:hover { background: var(--codex-plus-bg-hover); }
+      .codex-plus-env-trigger[data-filtered="true"] {
+        border-color: color-mix(in srgb, var(--codex-plus-switch-on) 55%, transparent);
+        background: color-mix(in srgb, var(--codex-plus-switch-on) 10%, var(--codex-plus-bg-secondary));
+      }
+      .codex-plus-env-trigger-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .codex-plus-env-trigger-left svg { flex-shrink: 0; color: var(--codex-plus-text-secondary); }
+      .codex-plus-env-trigger[data-filtered="true"] .codex-plus-env-trigger-left svg { color: var(--codex-plus-switch-on); }
+      .codex-plus-env-trigger-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 500;
+      }
+      .codex-plus-env-caret { flex-shrink: 0; color: var(--codex-plus-text-secondary); }
+      .codex-plus-env-reset {
+        flex: 0 0 28px;
+        height: 30px;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: var(--codex-plus-control-radius, 8px);
+        background: var(--codex-plus-bg-secondary);
+        color: var(--codex-plus-text-secondary);
+        font-size: 15px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      .codex-plus-env-reset:hover { background: var(--codex-plus-bg-hover); color: var(--codex-plus-text); }
+      .codex-plus-env-empty-bar {
+        margin-top: 6px;
+        padding: 5px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--codex-plus-border-subtle);
+        background: var(--codex-plus-bg-secondary);
+        color: var(--codex-plus-text-secondary);
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .codex-plus-env-inline-link {
+        border: 0;
+        background: transparent;
+        color: var(--codex-plus-switch-on);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        padding: 0;
+        flex-shrink: 0;
+      }
+      .codex-plus-env-inline-link:hover { text-decoration: underline; }
+      .codex-plus-env-menu {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: calc(100% + 4px);
+        z-index: 40;
+        padding: 5px;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: 12px;
+        background: var(--codex-plus-bg-elevated);
+        color: var(--codex-plus-text);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, .22);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .codex-plus-env-option,
+      .codex-plus-env-more-btn,
+      .codex-plus-env-footer-btn {
+        width: 100%;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--codex-plus-text);
+        font: inherit;
+        font-size: 12.5px;
+        cursor: pointer;
+      }
+      .codex-plus-env-option {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 8px;
+        text-align: left;
+      }
+      .codex-plus-env-option:hover { background: var(--codex-plus-bg-hover); }
+      .codex-plus-env-option[data-active="true"] {
+        background: var(--codex-plus-bg-selected);
+        font-weight: 550;
+      }
+      .codex-plus-env-opt-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+      }
+      .codex-plus-env-opt-left svg { flex-shrink: 0; color: var(--codex-plus-text-secondary); }
+      .codex-plus-env-opt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .codex-plus-env-opt-count {
+        flex-shrink: 0;
+        font-size: 11.5px;
+        color: var(--codex-plus-text-secondary);
+        font-variant-numeric: tabular-nums;
+      }
+      .codex-plus-env-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        flex-shrink: 0;
+        background: var(--codex-plus-text-tertiary);
+      }
+      .codex-plus-env-dot[data-online="true"] { background: var(--codex-plus-success); }
+      .codex-plus-env-sep { height: 1px; margin: 4px 4px; background: var(--codex-plus-border-subtle); }
+      .codex-plus-env-menu-heading {
+        padding: 2px 8px 3px;
+        font-size: 11.5px;
+        color: var(--codex-plus-text-secondary);
+      }
+      .codex-plus-env-search {
+        width: 100%;
+        box-sizing: border-box;
+        height: 28px;
+        margin: 2px 0 4px;
+        padding: 0 8px;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: 7px;
+        background: var(--codex-plus-bg-primary);
+        color: var(--codex-plus-text);
+        font: inherit;
+        font-size: 12px;
+      }
+      .codex-plus-env-search:focus { border-color: var(--codex-plus-switch-on); outline: none; }
+      .codex-plus-env-host-scroll {
+        max-height: 230px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+      .codex-plus-env-menu-empty { padding: 8px; text-align: center; font-size: 12px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-env-more-btn,
+      .codex-plus-env-footer-btn {
+        padding: 6px 8px;
+        text-align: center;
+        font-size: 12px;
+        color: var(--codex-plus-text-secondary);
+      }
+      .codex-plus-env-more-btn:hover,
+      .codex-plus-env-footer-btn:hover { background: var(--codex-plus-bg-hover); color: var(--codex-plus-text); }
 
       /* 原生下拉的弹出层不跟主题：深色下选项是浅色字配白底，没选中的项几乎看不见。
          选项显式用 Codex 下拉菜单的底色与正文色。 */
@@ -3224,6 +3831,7 @@
   /** 刷新设置页的开关与菜单。跟着设置走的功能由内置拓展订阅 settings/loaded、settings/changed 自己对齐，这里不点名。 */
   function refreshCodexPlusBackendToggles() {
     syncCodexPlusBackendToggleButtons();
+    if (typeof syncCodexPlusSshGuardThresholdControls === "function") syncCodexPlusSshGuardThresholdControls();
     renderCodexPlusMenu();
     scan();
   }
@@ -4163,6 +4771,12 @@
           if (visible && !details.dataset.loading) void loadCodexPlusUsageStorage(details);
         }
       }
+      if (node.getAttribute("data-codex-plus-settings-group") === "connections") {
+        const visible = value === "true" || !node.closest('[data-codex-plus-settings-paged="true"]');
+        if (visible && typeof activateCodexPlusRemoteConnectionsWorkbench === "function") {
+          activateCodexPlusRemoteConnectionsWorkbench();
+        }
+      }
     });
     root.querySelectorAll("[data-codex-plus-settings-nav]").forEach((button) => {
       const current = button.getAttribute("data-codex-plus-settings-nav") === active;
@@ -4566,12 +5180,18 @@
     return catalog.groups.map((group, index) => {
       const rows = renderCodexPlusSettingsGroupRows(catalog, group);
       if (group.id === ambientGroupId) rows.push(renderCodexAmbientSuggestionsRow());
+      if (group.id === "connections" && typeof renderCodexPlusSshGuardThresholdRow === "function") {
+        rows.push(renderCodexPlusSshGuardThresholdRow());
+      }
       if (index === 0) rows.unshift(renderCodexPlusBackendStatusRow());
       const section = rows.length ? renderCodexPlusSettingsSection(group.title, rows.join(""), group.description || "") : "";
-      // 会话维护一节（46-service-settings.js）挂在「会话」分组后面。
+      // 会话维护一节（46-service-settings.js）挂在「会话」分组后面；远程连接工作台（46-remote-connections-page.js）挂在「远程连接」分组后面。
       const service = typeof renderCodexPlusServiceSettingsAfterGroup === "function" ? renderCodexPlusServiceSettingsAfterGroup(group.id) : "";
-      return section || service
-        ? renderCodexPlusSettingsGroup(group.id, group.title, section + service, ' data-codex-plus-settings-catalog="group"')
+      const workbench = group.id === "connections" && typeof renderCodexPlusRemoteConnectionsWorkbench === "function"
+        ? renderCodexPlusRemoteConnectionsWorkbench()
+        : "";
+      return section || service || workbench
+        ? renderCodexPlusSettingsGroup(group.id, group.title, section + service + workbench, ' data-codex-plus-settings-catalog="group"')
         : "";
     }).join("");
   }
@@ -4672,12 +5292,14 @@
     }, true);
     overlay.addEventListener("input", (event) => {
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+      if (typeof handleCodexPlusRemoteConnectionsInput === "function" && handleCodexPlusRemoteConnectionsInput(target)) return;
       if (typeof handleCodexPlusServiceSettingsChange === "function" && handleCodexPlusServiceSettingsChange(target)) return;
       const widthInput = target?.closest("[data-codex-plus-conversation-view-width]");
       if (widthInput) setConversationViewWidth(widthInput.value);
     }, true);
     overlay.addEventListener("change", (event) => {
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+      if (typeof handleCodexPlusRemoteConnectionsChange === "function" && handleCodexPlusRemoteConnectionsChange(target)) return;
       const widthInput = target?.closest("[data-codex-plus-conversation-view-width]");
       if (widthInput) {
         const width = normalizeConversationViewWidth(widthInput.value);
@@ -4700,6 +5322,7 @@
       // 拓展注册的菜单项。放在最前面是因为它的判定完全基于自己的 data 属性，
       // 与下面那些内置分支不会重叠；万一将来重叠，也应当由拓展优先拿到。
       if (handleCodexPlusExtensionMenuClick(target)) return;
+      if (typeof handleCodexPlusRemoteConnectionsClick === "function" && handleCodexPlusRemoteConnectionsClick(target)) return;
       if (typeof handleCodexPlusServiceSettingsClick === "function" && handleCodexPlusServiceSettingsClick(target)) return;
       // 设置页左栏：切换右边显示的分组。
       const settingsNav = target?.closest("[data-codex-plus-settings-nav]");
@@ -4786,6 +5409,7 @@
     window.__codexPlusPageLayoutTargets = null;
     // typeof 守卫：测试会把关页函数单独切出来执行。
     if (typeof unmountCodexPlusSettingsSections === "function") unmountCodexPlusSettingsSections();
+    if (typeof closeCodexPlusRemoteConnectionsModal === "function") closeCodexPlusRemoteConnectionsModal();
     document.querySelectorAll(`.${codexPlusPageClass}`).forEach((node) => node.remove());
     setCodexPlusSidebarNavActive(false);
     restoreCodexPlusPageBackButton();
@@ -5389,6 +6013,1499 @@
   function handleCodexPlusServiceSettingsClick(target) {
     if (target?.closest?.("[data-codex-plus-session-repair]")) {
       void repairCodexPlusSessionIndex();
+      return true;
+    }
+    return false;
+  }
+  // 「远程连接」双栏控制台（方案 B）：左栏筛选/搜索/批量管理，右栏概览资源、Skill 同步、四步分层诊断与安全清理。
+  // 只在用户打开「远程连接」分组或手动点击刷新时探测，不做后台静默轮询。
+
+  const codexPlusSshState = {
+    hosts: null,
+    loading: false,
+    probingIds: new Set(),
+    error: "",
+    notice: null,
+    filter: "all", // all | online | issue | hidden
+    search: "",
+    selectedHostId: "",
+    detailTab: "overview", // overview | skills | diagnose
+    batchMode: false,
+    selectedBatchIds: new Set(),
+    deletingIds: new Set(),
+    // hostId -> { loading, error, data: { skills, remoteOnly }, filter, selected: Set, pushing }
+    skillsByHost: new Map(),
+    // hostId -> { loading, error, data: HostDiagnostics }
+    diagByHost: new Map(),
+    // live Codex native SSH state: hostId -> { autoConnect, displayName, state, failures }
+    nativeHosts: new Map(),
+    nativeReady: false,
+    autoConnectPending: new Set(),
+    modal: null, // null | { kind: "upsert", ... } | { kind: "delete", ... } | { kind: "batchSkill", ... }
+  };
+
+  function parseCodexSshCommandLocal(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return null;
+    const words = [];
+    let current = "";
+    let quote = "";
+    let escaped = false;
+    for (let i = 0; i < text.length; i += 1) {
+      const ch = text[i];
+      if (escaped) { current += ch; escaped = false; continue; }
+      if (quote) {
+        if (ch === "\\" && quote === '"') escaped = true;
+        else if (ch === quote) quote = "";
+        else current += ch;
+        continue;
+      }
+      if (ch === "\\") escaped = true;
+      else if (ch === "'" || ch === '"') quote = ch;
+      else if (/\s/.test(ch)) {
+        if (current) { words.push(current); current = ""; }
+      } else current += ch;
+    }
+    if (current) words.push(current);
+    if (!words.length) return null;
+
+    let idx = words[0].toLowerCase() === "ssh" ? 1 : 0;
+    let port = null;
+    let user = "";
+    let identity = "";
+    let target = "";
+    const optsWithArg = new Set(["-b", "-c", "-D", "-E", "-e", "-F", "-I", "-J", "-L", "-m", "-O", "-o", "-Q", "-R", "-S", "-W", "-w", "-B"]);
+    while (idx < words.length) {
+      const token = words[idx];
+      if (token === "-p" && words[idx + 1]) {
+        const parsed = Number(words[idx + 1]);
+        if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) port = parsed;
+        idx += 2;
+      } else if (/^-p\d+$/.test(token)) {
+        const parsed = Number(token.slice(2));
+        if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) port = parsed;
+        idx += 1;
+      } else if (token === "-l" && words[idx + 1]) {
+        user = words[idx + 1];
+        idx += 2;
+      } else if (token === "-i" && words[idx + 1]) {
+        identity = words[idx + 1];
+        idx += 2;
+      } else if (optsWithArg.has(token)) {
+        idx += 2;
+      } else if (token.startsWith("-")) {
+        idx += 1;
+      } else {
+        if (!target) target = token;
+        idx += 1;
+      }
+    }
+    if (!target) return null;
+    let parsedUser = "";
+    let hostPart = target;
+    const atIndex = target.indexOf("@");
+    if (atIndex > 0) {
+      parsedUser = target.slice(0, atIndex);
+      hostPart = target.slice(atIndex + 1);
+    }
+    if (parsedUser && !user) user = parsedUser;
+    let hostname = hostPart;
+    let inlinePort = null;
+    const colonIdx = hostPart.lastIndexOf(":");
+    if (colonIdx > 0 && !hostPart.slice(0, colonIdx).includes(":") && /^\d+$/.test(hostPart.slice(colonIdx + 1))) {
+      const p = Number(hostPart.slice(colonIdx + 1));
+      if (p > 0 && p <= 65535) {
+        hostname = hostPart.slice(0, colonIdx);
+        inlinePort = p;
+      }
+    }
+    hostname = hostname.replace(/^\[|\]$/g, "").trim();
+    if (!hostname) return null;
+    const finalPort = port || inlinePort || 22;
+    const head = (hostname.split(".")[0] || hostname).replace(/[^a-zA-Z0-9_-]/g, "").replace(/^-+/, "") || "ssh-host";
+    const alias = finalPort !== 22 ? `${head}-${finalPort}` : head;
+    return { alias, hostname, user, port: finalPort, identity };
+  }
+
+  function codexPlusSshFormatBytes(value) {
+    if (!Number.isFinite(value) || value < 0) return "—";
+    const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let num = value;
+    let unit = 0;
+    while (num >= 1024 && unit < units.length - 1) { num /= 1024; unit += 1; }
+    return `${num.toFixed(unit ? 1 : 0)} ${units[unit]}`;
+  }
+
+  function codexPlusSshPct(used, total) {
+    if (!Number.isFinite(used) || !Number.isFinite(total) || total <= 0) return 0;
+    return Math.max(0, Math.min(100, Math.round((used / total) * 100)));
+  }
+
+  function codexPlusSshBarTone(percent) {
+    if (percent >= 85) return "danger";
+    if (percent >= 65) return "warn";
+    return "ok";
+  }
+
+  function codexPlusSshGuardLimit() {
+    if (typeof normalizeCodexSshGuardMaxFailures === "function") {
+      return normalizeCodexSshGuardMaxFailures(codexPlusBackendSettings?.sshConnectionGuardMaxFailures);
+    }
+    const n = Number(codexPlusBackendSettings?.sshConnectionGuardMaxFailures);
+    return Number.isFinite(n) && n >= 1 ? Math.min(20, Math.round(n)) : 3;
+  }
+
+  function syncCodexPlusSshNativeFromGuardSnapshot() {
+    const snap = window.__codexPlusSshGuardSnapshot;
+    if (!snap || typeof snap !== "object" || !snap.hosts) return false;
+    codexPlusSshState.nativeHosts = new Map(Object.entries(snap.hosts));
+    codexPlusSshState.nativeReady = true;
+    return true;
+  }
+
+  async function refreshCodexPlusSshNativeCatalog() {
+    if (syncCodexPlusSshNativeFromGuardSnapshot()) return;
+    if (typeof codexHostServices !== "function") return;
+    try {
+      const services = await codexHostServices();
+      if (!services?.remoteConnections?.catalog?.subscribe) return;
+      let latest = null;
+      const sub = await services.remoteConnections.catalog.subscribe((snapshot) => { latest = snapshot; });
+      sub?.[Symbol.dispose]?.();
+      if (Array.isArray(latest?.ssh)) {
+        const next = new Map();
+        for (const host of latest.ssh) {
+          if (typeof host?.hostId === "string") {
+            next.set(host.hostId, {
+              autoConnect: !!host.autoConnect,
+              displayName: host.displayName || host.hostId,
+              state: null,
+              failures: 0,
+            });
+          }
+        }
+        codexPlusSshState.nativeHosts = next;
+        codexPlusSshState.nativeReady = true;
+      }
+    } catch {}
+  }
+
+  function codexPlusSshNativeInfo(hostId) {
+    syncCodexPlusSshNativeFromGuardSnapshot();
+    return codexPlusSshState.nativeHosts.get(hostId) || null;
+  }
+
+  function codexPlusSshStatusInfo(host) {
+    const native = codexPlusSshNativeInfo(host.hostId);
+    if (host.status === "online") return { label: "在线", tone: "ok" };
+    if (host.status === "needPassword") return { label: "需要密码", tone: "warn" };
+    if (native && native.autoConnect === false && host.inCodexState && host.status === "offline") {
+      return { label: "已暂停", tone: "warn" };
+    }
+    return { label: "离线", tone: "neutral" };
+  }
+
+  function codexPlusSshNativeStateLabel(native) {
+    if (!native) return "";
+    if (native.state === "connected") return "Codex 已连接";
+    if (native.state === "connecting") return "Codex 连接中";
+    if (native.state === "error") {
+      const limit = codexPlusSshGuardLimit();
+      return native.failures > 0 ? `Codex 连接出错 (${native.failures}/${limit})` : "Codex 连接出错";
+    }
+    return native.autoConnect ? "自动连接已开" : "自动连接已关";
+  }
+
+  function codexPlusSshSourceLabel(host) {
+    if (host.source === "sshConfig" || (!host.inCodexState && host.inSshConfig)) return "SSH Config";
+    if (host.inSshConfig) return "Codex + SSH Config";
+    return host.source || "Codex 连接";
+  }
+
+  function codexPlusSshToast(message, isError = false) {
+    if (typeof showToast === "function") {
+      showToast(message, isError ? { tone: "error" } : {});
+    }
+  }
+
+  function codexPlusSshCopyText(text, successMsg) {
+    const value = String(text || "");
+    if (!value) return;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(value).then(
+        () => codexPlusSshToast(successMsg || "已复制到剪贴板"),
+        () => codexPlusSshToast("复制失败，请手动选中复制", true),
+      );
+      return;
+    }
+    codexPlusSshToast("当前环境不支持剪贴板写入", true);
+  }
+
+  async function codexPlusSshLoadAll() {
+    if (codexPlusSshState.loading) return;
+    codexPlusSshState.loading = true;
+    codexPlusSshState.error = "";
+    refreshCodexPlusRemoteConnectionsView();
+    try {
+      await refreshCodexPlusSshNativeCatalog();
+      const result = await postJson("/servers", { action: "list" });
+      if (result?.status !== "ok") throw new Error(result?.message || "读取服务器列表失败");
+      const rawHosts = Array.isArray(result.hosts) ? result.hosts : [];
+      codexPlusSshState.hosts = rawHosts.filter((h) => !codexPlusSshState.deletingIds.has(h.hostId));
+      if (!codexPlusSshState.hosts.some((h) => h.hostId === codexPlusSshState.selectedHostId)) {
+        codexPlusSshState.selectedHostId = codexPlusSshState.hosts.find((h) => !h.hidden)?.hostId
+          || codexPlusSshState.hosts[0]?.hostId || "";
+      }
+    } catch (error) {
+      codexPlusSshState.error = error?.message || String(error);
+    } finally {
+      codexPlusSshState.loading = false;
+      refreshCodexPlusRemoteConnectionsView();
+    }
+  }
+
+  async function codexPlusSshProbeIds(hostIds) {
+    const ids = (hostIds || []).filter(Boolean);
+    if (!ids.length) return;
+    ids.forEach((id) => codexPlusSshState.probingIds.add(id));
+    codexPlusSshState.error = "";
+    refreshCodexPlusRemoteConnectionsView();
+    try {
+      const result = await postJson("/servers", { action: "probe", hostIds: ids });
+      if (result?.status !== "ok") throw new Error(result?.message || "重新探测失败");
+      const byId = new Map((result.hosts || []).map((h) => [h.hostId, h]));
+      codexPlusSshState.hosts = (codexPlusSshState.hosts || []).map((h) => byId.get(h.hostId) || h);
+      codexPlusSshToast(`已完成 ${ids.length} 台服务器探测`);
+    } catch (error) {
+      codexPlusSshState.error = error?.message || String(error);
+    } finally {
+      ids.forEach((id) => codexPlusSshState.probingIds.delete(id));
+      refreshCodexPlusRemoteConnectionsView();
+    }
+  }
+
+  async function codexPlusSshToggleAutoConnect(hostId) {
+    if (codexPlusSshState.autoConnectPending.has(hostId)) return;
+    const native = codexPlusSshNativeInfo(hostId);
+    if (!native) {
+      codexPlusSshToast("请先在 Codex 原生 SSH 里连接该主机一次后再切换自动连接", true);
+      return;
+    }
+    const next = !native.autoConnect;
+    codexPlusSshState.autoConnectPending.add(hostId);
+    refreshCodexPlusRemoteConnectionsView();
+    try {
+      const services = await codexHostServices();
+      if (!services?.remoteConnections?.setAutoConnect) throw new Error("当前 Codex 版本不支持自动连接控制");
+      const result = await services.remoteConnections.setAutoConnect({ hostId, autoConnect: next });
+      const saved = result?.remoteConnections?.find((h) => h.hostId === hostId);
+      const confirmed = typeof saved?.autoConnect === "boolean" ? saved.autoConnect : next;
+      codexPlusSshState.nativeHosts.set(hostId, { ...native, autoConnect: confirmed, failures: confirmed ? 0 : native.failures });
+      codexPlusSshToast(confirmed ? "已开启自动连接" : "已暂停自动连接");
+    } catch (error) {
+      codexPlusSshToast(`切换自动连接失败：${error?.message || String(error)}`, true);
+    } finally {
+      codexPlusSshState.autoConnectPending.delete(hostId);
+      refreshCodexPlusRemoteConnectionsView();
+    }
+  }
+
+  async function codexPlusSshToggleHidden(host) {
+    const next = !host.hidden;
+    try {
+      const result = await postJson("/servers", { action: "setHidden", hostId: host.hostId, hidden: next });
+      if (result?.status !== "ok") throw new Error(result?.message || "操作失败");
+      codexPlusSshState.hosts = (codexPlusSshState.hosts || []).map((h) => (
+        h.hostId === host.hostId ? { ...h, hidden: next } : h
+      ));
+      codexPlusSshToast(next ? `已隐藏「${host.displayName || host.alias}」` : `已取消隐藏「${host.displayName || host.alias}」`);
+      refreshCodexPlusRemoteConnectionsView();
+    } catch (error) {
+      codexPlusSshToast(error?.message || String(error), true);
+    }
+  }
+
+  async function codexPlusSshOpenTerminal(hostId) {
+    try {
+      const result = await postJson("/servers", { action: "openTerminal", hostId });
+      if (result?.status !== "ok") throw new Error(result?.message || "打开终端失败");
+      codexPlusSshToast("已拉起系统终端");
+    } catch (error) {
+      codexPlusSshToast(error?.message || String(error), true);
+    }
+  }
+
+  async function codexPlusSshCompareSkills(hostId) {
+    const prev = codexPlusSshState.skillsByHost.get(hostId) || { filter: "all", selected: new Set(), data: null };
+    if (prev.loading) return;
+    codexPlusSshState.skillsByHost.set(hostId, { ...prev, loading: true, error: "", pushing: false });
+    refreshCodexPlusRemoteConnectionsView();
+    try {
+      const result = await postJson("/servers", { action: "compareSkills", hostId });
+      if (result?.status !== "ok") throw new Error(result?.message || "比对 Skill 失败");
+      const skills = Array.isArray(result.skills) ? result.skills : [];
+      const remoteOnly = Array.isArray(result.remoteOnly) ? result.remoteOnly : [];
+      const current = codexPlusSshState.skillsByHost.get(hostId) || prev;
+      const selectable = new Set(skills.filter((s) => s.status !== "same").map((s) => s.name));
+      const nextSelected = new Set([...current.selected].filter((name) => selectable.has(name)));
+      codexPlusSshState.skillsByHost.set(hostId, {
+        ...current,
+        loading: false,
+        error: "",
+        data: { skills, remoteOnly },
+        selected: nextSelected,
+      });
+    } catch (error) {
+      const current = codexPlusSshState.skillsByHost.get(hostId) || prev;
+      codexPlusSshState.skillsByHost.set(hostId, {
+        ...current,
+        loading: false,
+        error: error?.message || String(error),
+      });
+    }
+    refreshCodexPlusRemoteConnectionsView();
+  }
+
+  async function codexPlusSshPushSkills(hostIds, names) {
+    const ids = (hostIds || []).filter(Boolean);
+    const list = (names || []).filter(Boolean);
+    if (!ids.length || !list.length) return;
+    ids.forEach((id) => {
+      const entry = codexPlusSshState.skillsByHost.get(id);
+      if (entry) codexPlusSshState.skillsByHost.set(id, { ...entry, pushing: true });
+    });
+    if (codexPlusSshState.modal?.kind === "batchSkill") codexPlusSshState.modal.busy = true;
+    refreshCodexPlusRemoteConnectionsView();
+    try {
+      const result = await postJson("/servers", { action: "syncSkills", hostIds: ids, names: list });
+      const ok = result?.status === "ok";
+      const summary = Array.isArray(result?.results)
+        ? result.results.filter((r) => !r.ok).map((r) => `${r.displayName}：${r.message}`).join("；")
+        : "";
+      codexPlusSshToast(ok ? `已推送 ${list.length} 个 Skill` : (summary || result?.message || "推送失败"), !ok);
+      codexPlusSshState.modal = null;
+      for (const id of ids) {
+        const entry = codexPlusSshState.skillsByHost.get(id);
+        if (entry) codexPlusSshState.skillsByHost.set(id, { ...entry, pushing: false, selected: new Set() });
+      }
+      if (ids.includes(codexPlusSshState.selectedHostId) && codexPlusSshState.detailTab === "skills") {
+        void codexPlusSshCompareSkills(codexPlusSshState.selectedHostId);
+      }
+    } catch (error) {
+      codexPlusSshToast(error?.message || String(error), true);
+      ids.forEach((id) => {
+        const entry = codexPlusSshState.skillsByHost.get(id);
+        if (entry) codexPlusSshState.skillsByHost.set(id, { ...entry, pushing: false });
+      });
+      if (codexPlusSshState.modal?.kind === "batchSkill") codexPlusSshState.modal.busy = false;
+    }
+    refreshCodexPlusRemoteConnectionsView();
+  }
+
+  async function codexPlusSshRunDiagnose(hostId) {
+    const prev = codexPlusSshState.diagByHost.get(hostId);
+    if (prev?.loading) return;
+    codexPlusSshState.diagByHost.set(hostId, { loading: true, error: "", data: prev?.data || null });
+    refreshCodexPlusRemoteConnectionsView();
+    try {
+      const result = await postJson("/servers", { action: "diagnose", hostId });
+      if (result?.status !== "ok" || !result.diagnostics) throw new Error(result?.message || "诊断失败");
+      codexPlusSshState.diagByHost.set(hostId, { loading: false, error: "", data: result.diagnostics });
+    } catch (error) {
+      codexPlusSshState.diagByHost.set(hostId, { loading: false, error: error?.message || String(error), data: prev?.data || null });
+    }
+    refreshCodexPlusRemoteConnectionsView();
+  }
+
+  async function codexPlusSshOpenDeleteModal(hostIds) {
+    const ids = (hostIds || []).filter(Boolean);
+    if (!ids.length) return;
+    codexPlusSshState.modal = { kind: "delete", hostIds: ids, loading: true, busy: false, error: "", plans: [], codexRunning: false };
+    refreshCodexPlusRemoteConnectionsView();
+    try {
+      const result = await postJson("/servers", { action: "previewRemoval", hostIds: ids });
+      if (result?.status !== "ok") throw new Error(result?.message || "生成清理清单失败");
+      if (codexPlusSshState.modal?.kind === "delete") {
+        codexPlusSshState.modal = {
+          kind: "delete",
+          hostIds: ids,
+          loading: false,
+          busy: false,
+          error: "",
+          plans: Array.isArray(result.hosts) ? result.hosts : [],
+          codexRunning: !!result.codexRunning,
+        };
+      }
+    } catch (error) {
+      if (codexPlusSshState.modal?.kind === "delete") {
+        codexPlusSshState.modal.loading = false;
+        codexPlusSshState.modal.error = error?.message || String(error);
+      }
+    }
+    refreshCodexPlusRemoteConnectionsView();
+  }
+
+  function codexPlusSshApplyRemovedIds(removedIds) {
+    if (!removedIds || !removedIds.size) return;
+    codexPlusSshState.hosts = (codexPlusSshState.hosts || []).filter((h) => !removedIds.has(h.hostId));
+    removedIds.forEach((id) => {
+      codexPlusSshState.selectedBatchIds.delete(id);
+      codexPlusSshState.skillsByHost.delete(id);
+      codexPlusSshState.diagByHost.delete(id);
+      codexPlusSshState.probingIds.delete(id);
+    });
+    if (removedIds.has(codexPlusSshState.selectedHostId)) {
+      const remaining = codexPlusSshState.hosts || [];
+      const inCurrentFilter = remaining.find((h) => (
+        codexPlusSshState.filter === "hidden" ? h.hidden
+          : codexPlusSshState.filter === "online" ? h.status === "online"
+            : codexPlusSshState.filter === "issue" ? (h.status !== "online" && !h.hidden)
+              : !h.hidden
+      ));
+      codexPlusSshState.selectedHostId = inCurrentFilter?.hostId || remaining[0]?.hostId || "";
+    }
+  }
+
+  function codexPlusSshMergeUpsertedHost(savedHost, originalAlias) {
+    if (!savedHost || !savedHost.hostId) return false;
+    const list = Array.isArray(codexPlusSshState.hosts) ? [...codexPlusSshState.hosts] : [];
+    const oldId = originalAlias ? `remote-ssh-discovered:${originalAlias}` : "";
+    const existingIdx = list.findIndex((h) => (
+      h.hostId === savedHost.hostId
+      || (originalAlias && h.alias === originalAlias)
+      || (oldId && h.hostId === oldId)
+    ));
+    if (existingIdx >= 0) list[existingIdx] = savedHost;
+    else list.unshift(savedHost);
+    codexPlusSshState.hosts = list;
+    codexPlusSshState.selectedHostId = savedHost.hostId;
+    return true;
+  }
+
+  async function codexPlusSshConfirmDelete() {
+    const modal = codexPlusSshState.modal;
+    if (!modal || modal.kind !== "delete" || modal.busy) return;
+    const targetIds = [...modal.hostIds];
+    if (!targetIds.length) return;
+    const targetSet = new Set(targetIds);
+    const snapshots = new Map(
+      (codexPlusSshState.hosts || [])
+        .filter((h) => targetSet.has(h.hostId))
+        .map((h) => [h.hostId, h]),
+    );
+
+    // 乐观秒响应：先立刻关弹窗并从界面移除，真正的文件/隧道清理放到后台异步执行。
+    targetIds.forEach((id) => codexPlusSshState.deletingIds.add(id));
+    codexPlusSshApplyRemovedIds(targetSet);
+    codexPlusSshState.modal = null;
+    codexPlusSshToast(
+      targetIds.length > 1
+        ? `已移出 ${targetIds.length} 台服务器，正在后台清理本机配置并移入废纸篓`
+        : "已移出服务器，正在后台清理本机配置并移入废纸篓",
+    );
+    refreshCodexPlusRemoteConnectionsView();
+
+    // 若被删主机在 Codex 原生目录里仍开着自动连接，顺手关掉避免重启前继续重连。
+    if (typeof codexHostServices === "function") {
+      const toPause = targetIds.filter((id) => codexPlusSshNativeInfo(id)?.autoConnect === true);
+      if (toPause.length) {
+        void codexHostServices().then((services) => {
+          if (!services?.remoteConnections?.setAutoConnect) return;
+          for (const id of toPause) {
+            void services.remoteConnections.setAutoConnect({ hostId: id, autoConnect: false }).catch(() => {});
+          }
+        }).catch(() => {});
+      }
+    }
+
+    try {
+      const result = await postJson("/servers", { action: "delete", hostIds: targetIds });
+      const results = Array.isArray(result?.results) ? result.results : [];
+      const failedIds = new Set(results.filter((r) => r && !r.ok && r.hostId).map((r) => r.hostId));
+      targetIds.forEach((id) => codexPlusSshState.deletingIds.delete(id));
+
+      if (result?.status === "ok" && failedIds.size === 0) {
+        codexPlusSshToast(result.message || `后台清理完成：${targetIds.length} 台服务器已移入废纸篓`);
+        return;
+      }
+
+      // 若有单台或全部清理失败，把失败的主机安全恢复回列表并提示原因。
+      const toRestore = failedIds.size ? [...failedIds] : targetIds;
+      const existingIds = new Set((codexPlusSshState.hosts || []).map((h) => h.hostId));
+      const restored = toRestore
+        .map((id) => snapshots.get(id))
+        .filter((h) => h && !existingIds.has(h.hostId));
+      if (restored.length) {
+        codexPlusSshState.hosts = [...restored, ...(codexPlusSshState.hosts || [])];
+      }
+      const failedMsg = results.filter((r) => r && !r.ok).map((r) => `${r.displayName || r.hostId}：${r.message}`).join("；");
+      codexPlusSshToast(`后台删除未完全成功：${failedMsg || result?.message || "请稍后重试"}`, true);
+      refreshCodexPlusRemoteConnectionsView();
+    } catch (error) {
+      targetIds.forEach((id) => codexPlusSshState.deletingIds.delete(id));
+      const existingIds = new Set((codexPlusSshState.hosts || []).map((h) => h.hostId));
+      const restored = targetIds
+        .map((id) => snapshots.get(id))
+        .filter((h) => h && !existingIds.has(h.hostId));
+      if (restored.length) {
+        codexPlusSshState.hosts = [...restored, ...(codexPlusSshState.hosts || [])];
+      }
+      codexPlusSshToast(`后台删除失败：${error?.message || String(error)}`, true);
+      refreshCodexPlusRemoteConnectionsView();
+    }
+  }
+
+  function codexPlusSshOpenUpsertModal(host) {
+    codexPlusSshState.modal = {
+      kind: "upsert",
+      editing: !!host,
+      originalAlias: host?.alias || "",
+      raw: "",
+      alias: host?.alias || "",
+      hostname: host?.hostname || "",
+      user: host?.user || "root",
+      port: host?.port ? String(host.port) : "22",
+      identity: host?.identity || "",
+      testAfterSave: true,
+      busy: false,
+      error: "",
+    };
+    refreshCodexPlusRemoteConnectionsView();
+  }
+
+  async function codexPlusSshSubmitUpsert() {
+    const modal = codexPlusSshState.modal;
+    if (!modal || modal.kind !== "upsert" || modal.busy) return;
+    const alias = String(modal.alias || "").trim();
+    const hostname = String(modal.hostname || "").trim();
+    const user = String(modal.user || "").trim();
+    const portNum = modal.port ? Number(modal.port) : 22;
+    const identity = String(modal.identity || "").trim();
+    if (!alias || !hostname) {
+      modal.error = "请填写别名和服务器地址（也可以直接粘贴 ssh 命令自动解析）";
+      refreshCodexPlusRemoteConnectionsView();
+      return;
+    }
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+      modal.error = "端口号需在 1 到 65535 之间";
+      refreshCodexPlusRemoteConnectionsView();
+      return;
+    }
+    modal.busy = true;
+    modal.error = "";
+    refreshCodexPlusRemoteConnectionsView();
+    try {
+      const result = await postJson("/servers", {
+        action: "upsert",
+        originalAlias: modal.originalAlias || undefined,
+        alias,
+        hostname,
+        user,
+        port: portNum,
+        identity,
+        testAfterSave: !!modal.testAfterSave,
+      });
+      if (result?.status !== "ok") throw new Error(result?.message || "保存失败");
+      const originalAlias = modal.originalAlias;
+      codexPlusSshState.modal = null;
+      codexPlusSshToast(modal.editing ? `已更新「${alias}」配置` : `已添加「${alias}」到 ~/.ssh/config`);
+      if (codexPlusSshMergeUpsertedHost(result.host, originalAlias)) {
+        refreshCodexPlusRemoteConnectionsView();
+      } else {
+        codexPlusSshState.selectedHostId = `remote-ssh-discovered:${alias}`;
+        await codexPlusSshLoadAll();
+      }
+    } catch (error) {
+      modal.busy = false;
+      modal.error = error?.message || String(error);
+      refreshCodexPlusRemoteConnectionsView();
+    }
+  }
+
+  async function codexPlusSshOpenBatchSkillModal(hostIds) {
+    const ids = (hostIds || []).filter(Boolean);
+    if (!ids.length) return;
+    const hosts = (codexPlusSshState.hosts || []).filter((h) => ids.includes(h.hostId));
+    const sample = hosts.find((h) => h.status === "online") || hosts[0];
+    if (!sample) return;
+    codexPlusSshState.modal = {
+      kind: "batchSkill",
+      hostIds: ids,
+      sampleHostName: sample.displayName || sample.alias,
+      loading: true,
+      busy: false,
+      error: "",
+      skills: [],
+      selected: new Set(),
+    };
+    refreshCodexPlusRemoteConnectionsView();
+    try {
+      const result = await postJson("/servers", { action: "compareSkills", hostId: sample.hostId });
+      if (result?.status !== "ok") throw new Error(result?.message || "读取 Skill 列表失败");
+      const skills = Array.isArray(result.skills) ? result.skills : [];
+      if (codexPlusSshState.modal?.kind === "batchSkill") {
+        codexPlusSshState.modal.loading = false;
+        codexPlusSshState.modal.skills = skills;
+        codexPlusSshState.modal.selected = new Set(
+          skills.filter((s) => s.status === "missing" || s.status === "different").map((s) => s.name),
+        );
+      }
+    } catch (error) {
+      if (codexPlusSshState.modal?.kind === "batchSkill") {
+        codexPlusSshState.modal.loading = false;
+        codexPlusSshState.modal.error = error?.message || String(error);
+      }
+    }
+    refreshCodexPlusRemoteConnectionsView();
+  }
+
+  function renderCodexPlusSshGuardThresholdRow() {
+    const limit = codexPlusSshGuardLimit();
+    const presets = [2, 3, 5].map((n) => (
+      `<button type="button" class="codex-plus-ssh-chip${limit === n ? " is-active" : ""}" data-codex-ssh-guard-limit="${n}">${n} 次</button>`
+    )).join("");
+    return `
+                <div class="codex-plus-row" data-codex-plus-builtin-param="true" data-codex-ssh-guard-threshold-row="true">
+                  <div>
+                    <div class="codex-plus-row-title">连续失败触发暂停次数</div>
+                    <div class="codex-plus-row-description">连续连接失败达到该次数后，自动关闭对应主机的自动连接（可设 1 到 20 次）。</div>
+                  </div>
+                  <div class="codex-plus-ssh-threshold-controls">
+                    ${presets}
+                    <input type="number" min="1" max="20" step="1" class="codex-plus-width-input codex-plus-ssh-limit-input" data-codex-ssh-guard-limit-input="true" value="${limit}" aria-label="连续失败触发暂停次数" />
+                  </div>
+                </div>`;
+  }
+
+  function renderCodexPlusSshOverviewTab(host, statusInfo, native) {
+    const stats = host.stats;
+    const isProbing = codexPlusSshState.probingIds.has(host.hostId);
+    const alertHtml = host.status !== "online" ? `
+      <div class="codex-plus-ssh-banner" data-tone="${statusInfo.tone}">
+        <div class="codex-plus-ssh-banner-text">${escapeHtml(host.error || `当前状态：${statusInfo.label}`)}</div>
+        <div class="codex-plus-ssh-banner-actions">
+          ${native && native.autoConnect === false ? `<button type="button" class="codex-plus-action-button" data-codex-ssh-toggle-auto="${escapeHtml(host.hostId)}">重新开启自动连接</button>` : ""}
+          <button type="button" class="codex-plus-action-button" data-codex-ssh-tab="diagnose">去四步排障</button>
+        </div>
+      </div>` : "";
+
+    let metricsHtml = `<div class="codex-plus-ssh-muted-box">服务器当前不可达或尚未免密，暂未采集 GPU / 内存 / 磁盘数据。</div>`;
+    if (stats) {
+      const gpuCards = (stats.gpus || []).map((g, idx) => {
+        const vp = codexPlusSshPct(g.memoryUsedMib, g.memoryTotalMib);
+        return `
+          <div class="codex-plus-ssh-metric-card">
+            <div class="codex-plus-ssh-metric-head">
+              <strong>GPU ${idx}</strong>
+              <span>算力 ${g.utilPercent}%</span>
+            </div>
+            <div class="codex-plus-ssh-bar"><span data-tone="${codexPlusSshBarTone(vp)}" style="width:${vp}%"></span></div>
+            <div class="codex-plus-ssh-metric-foot">显存 ${codexPlusSshFormatBytes(g.memoryUsedMib * 1024 * 1024)} / ${codexPlusSshFormatBytes(g.memoryTotalMib * 1024 * 1024)}</div>
+          </div>`;
+      }).join("");
+      const memPct = codexPlusSshPct(stats.memoryUsedKb, stats.memoryTotalKb);
+      const diskPct = codexPlusSshPct(stats.diskUsedKb, stats.diskTotalKb);
+      metricsHtml = `
+        <div class="codex-plus-ssh-metrics-grid">
+          ${gpuCards || `<div class="codex-plus-ssh-metric-card"><div class="codex-plus-ssh-metric-head"><strong>GPU</strong><span>无独立 GPU</span></div><div class="codex-plus-ssh-metric-foot">未检测到 nvidia-smi 设备</div></div>`}
+          <div class="codex-plus-ssh-metric-card">
+            <div class="codex-plus-ssh-metric-head"><strong>内存</strong><span>${stats.memoryTotalKb ? `${memPct}%` : "—"}</span></div>
+            <div class="codex-plus-ssh-bar"><span data-tone="${codexPlusSshBarTone(memPct)}" style="width:${memPct}%"></span></div>
+            <div class="codex-plus-ssh-metric-foot">${stats.memoryUsedKb != null && stats.memoryTotalKb != null ? `${codexPlusSshFormatBytes(stats.memoryUsedKb * 1024)} / ${codexPlusSshFormatBytes(stats.memoryTotalKb * 1024)}` : "—"}</div>
+          </div>
+          <div class="codex-plus-ssh-metric-card">
+            <div class="codex-plus-ssh-metric-head"><strong>家目录磁盘</strong><span>${stats.diskTotalKb ? `${diskPct}%` : "—"}</span></div>
+            <div class="codex-plus-ssh-bar"><span data-tone="${codexPlusSshBarTone(diskPct)}" style="width:${diskPct}%"></span></div>
+            <div class="codex-plus-ssh-metric-foot">${stats.diskUsedKb != null && stats.diskTotalKb != null ? `${codexPlusSshFormatBytes(stats.diskUsedKb * 1024)} / ${codexPlusSshFormatBytes(stats.diskTotalKb * 1024)}` : "—"}</div>
+          </div>
+        </div>`;
+    }
+
+    const endpoint = `${host.user ? `${host.user}@` : ""}${host.hostname || host.alias || host.hostId}${host.port ? `:${host.port}` : ""}`;
+    const forwards = Array.isArray(host.remoteForwards) && host.remoteForwards.length
+      ? host.remoteForwards.join("；")
+      : "无（直连或由远端网关处理）";
+
+    return `
+      <div class="codex-plus-ssh-tab-body">
+        ${alertHtml}
+        <div class="codex-plus-ssh-panel-card">
+          <div class="codex-plus-ssh-card-head">
+            <span>资源占用</span>
+            <button type="button" class="codex-plus-action-button" data-codex-ssh-probe-one="${escapeHtml(host.hostId)}"${isProbing ? " disabled" : ""}>${isProbing ? "探测中…" : "刷新此主机"}</button>
+          </div>
+          ${metricsHtml}
+        </div>
+        <div class="codex-plus-ssh-panel-card codex-plus-ssh-kv-list">
+          <div class="codex-plus-ssh-kv-row"><span>SSH 命令</span><code>${escapeHtml(host.sshCommand)}</code></div>
+          <div class="codex-plus-ssh-kv-row"><span>主机与端口</span><code>${escapeHtml(endpoint)}</code></div>
+          <div class="codex-plus-ssh-kv-row"><span>密钥文件</span><code>${escapeHtml(host.identity || "默认密钥 / SSH Agent")}</code></div>
+          <div class="codex-plus-ssh-kv-row"><span>反向转发配置</span><span>${escapeHtml(forwards)}</span></div>
+          <div class="codex-plus-ssh-kv-row"><span>最近探测延迟</span><span>${host.latencyMs != null ? `${host.latencyMs} ms` : "—"}</span></div>
+        </div>
+      </div>`;
+  }
+
+  function renderCodexPlusSshSkillsTab(host) {
+    const entry = codexPlusSshState.skillsByHost.get(host.hostId);
+    if (!entry) {
+      return `
+        <div class="codex-plus-ssh-tab-body">
+          <div class="codex-plus-ssh-muted-box">正在准备比对本机与「${escapeHtml(host.displayName || host.alias)}」的 Skill…</div>
+        </div>`;
+    }
+    const localRows = entry.data?.skills || [];
+    const allRows = [
+      ...localRows,
+      ...(entry.data?.remoteOnly || []).map((name) => ({ name, status: "remoteOnly" })),
+    ];
+    const filter = entry.filter || "all";
+    const shown = filter === "all" ? allRows : allRows.filter((r) => r.status === filter);
+    const missingNames = localRows.filter((r) => r.status === "missing").map((r) => r.name);
+    const countOf = (st) => allRows.filter((r) => r.status === st).length;
+    const selectedCount = entry.selected ? entry.selected.size : 0;
+
+    const statusLabel = (st) => (st === "missing" ? "缺少" : st === "different" ? "内容不同" : st === "remoteOnly" ? "仅服务器有" : "已一致");
+    const statusDesc = (st) => (st === "missing" ? "服务器上没有这个 Skill" : st === "different" ? "服务器上已有同名 Skill，内容不同" : st === "remoteOnly" ? "只在服务器上存在，推送不会删除它" : "与本机内容完全一致");
+
+    return `
+      <div class="codex-plus-ssh-tab-body">
+        <div class="codex-plus-ssh-toolbar-row">
+          <div class="codex-plus-ssh-chips">
+            ${[
+              ["all", `全部 (${allRows.length})`],
+              ["missing", `缺少 (${countOf("missing")})`],
+              ["different", `不同 (${countOf("different")})`],
+              ["same", `已一致 (${countOf("same")})`],
+              ["remoteOnly", `仅服务器 (${countOf("remoteOnly")})`],
+            ].map(([k, lbl]) => `<button type="button" class="codex-plus-ssh-chip${filter === k ? " is-active" : ""}" data-codex-ssh-skill-filter="${k}">${lbl}</button>`).join("")}
+          </div>
+          <div class="codex-plus-ssh-inline-actions">
+            <button type="button" class="codex-plus-action-button" data-codex-ssh-skill-select-missing="${escapeHtml(host.hostId)}"${!missingNames.length || entry.pushing ? " disabled" : ""}>全选缺少 (${missingNames.length})</button>
+            <button type="button" class="codex-plus-action-button" data-codex-ssh-skill-reload="${escapeHtml(host.hostId)}"${entry.loading || entry.pushing ? " disabled" : ""}>${entry.loading ? "比对中…" : "重新比对"}</button>
+            <button type="button" class="codex-plus-ssh-primary-btn" data-codex-ssh-skill-push="${escapeHtml(host.hostId)}"${!selectedCount || entry.pushing ? " disabled" : ""}>${entry.pushing ? "推送中…" : `推送所选 (${selectedCount})`}</button>
+          </div>
+        </div>
+        ${entry.error ? `<div class="codex-plus-ssh-banner" data-tone="warn"><div class="codex-plus-ssh-banner-text">${escapeHtml(entry.error)}</div></div>` : ""}
+        <div class="codex-plus-ssh-panel-card codex-plus-ssh-skill-list">
+          ${entry.loading && !entry.data ? `<div class="codex-plus-ssh-muted-box">正在计算本机与远端 Skill 哈希…</div>` : ""}
+          ${!entry.loading && entry.data && shown.length === 0 ? `<div class="codex-plus-ssh-muted-box">当前筛选下没有 Skill。</div>` : ""}
+          ${shown.map((row) => {
+            const pickable = row.status === "missing" || row.status === "different";
+            const checked = entry.selected?.has(row.name);
+            return `
+              <label class="codex-plus-ssh-skill-row${pickable ? "" : " is-muted"}">
+                <div class="codex-plus-ssh-skill-meta">
+                  <div class="codex-plus-ssh-skill-title">
+                    <code>${escapeHtml(row.name)}</code>
+                    <span class="codex-plus-ssh-badge" data-tone="${row.status === "same" ? "ok" : row.status === "missing" || row.status === "different" ? "warn" : "neutral"}">${statusLabel(row.status)}</span>
+                  </div>
+                  <div class="codex-plus-ssh-skill-desc">${statusDesc(row.status)}</div>
+                </div>
+                ${pickable ? `<input type="checkbox" class="codex-plus-ssh-check" data-codex-ssh-skill-check="${escapeHtml(row.name)}"${checked ? " checked" : ""}${entry.pushing ? " disabled" : ""} />` : `<span class="codex-plus-ssh-noop">无需操作</span>`}
+              </label>`;
+          }).join("")}
+        </div>
+        <p class="codex-plus-ssh-footnote">只单向推送勾选的 Skill 目录到远端 \${CODEX_HOME:-$HOME/.codex}/skills，服务器上未勾选或独有的 Skill 不会被删除。</p>
+      </div>`;
+  }
+
+  function renderCodexPlusSshDiagnoseTab(host) {
+    const diag = codexPlusSshState.diagByHost.get(host.hostId);
+    const steps = diag?.data?.steps || [];
+    const iconFor = (st) => (st === "ok" ? "✓" : st === "warn" ? "!" : st === "error" ? "×" : "—");
+    return `
+      <div class="codex-plus-ssh-tab-body">
+        <div class="codex-plus-ssh-panel-card">
+          <div class="codex-plus-ssh-card-head">
+            <div>
+              <strong>四步全链路分层体检</strong>
+              <div class="codex-plus-ssh-subnote">逐层检查 SSH 免密、远端 Codex 版本、代理隧道与网关、模型目录一致性（只读，不自动改远端）。</div>
+            </div>
+            <button type="button" class="codex-plus-ssh-primary-btn" data-codex-ssh-run-diag="${escapeHtml(host.hostId)}"${diag?.loading ? " disabled" : ""}>${diag?.loading ? "体检中…" : steps.length ? "重新体检" : "开始四步体检"}</button>
+          </div>
+          ${diag?.error ? `<div class="codex-plus-ssh-banner" data-tone="warn"><div class="codex-plus-ssh-banner-text">${escapeHtml(diag.error)}</div></div>` : ""}
+          ${diag?.loading && !steps.length ? `<div class="codex-plus-ssh-muted-box">正在通过单次 SSH 采集四层状态…</div>` : ""}
+          ${!diag?.loading && !steps.length ? `<div class="codex-plus-ssh-muted-box">点击右上角「开始四步体检」，快速定位「已连接但不能聊天」到底断在哪一层。</div>` : ""}
+          ${steps.length ? `
+            <div class="codex-plus-ssh-diag-steps">
+              ${steps.map((step, idx) => `
+                <div class="codex-plus-ssh-diag-step" data-tone="${escapeHtml(step.status)}">
+                  <span class="codex-plus-ssh-diag-icon" data-tone="${escapeHtml(step.status)}">${iconFor(step.status)}</span>
+                  <div class="codex-plus-ssh-diag-content">
+                    <div class="codex-plus-ssh-diag-title">${idx + 1}. ${escapeHtml(step.title)} <span class="codex-plus-ssh-diag-summary">${escapeHtml(step.summary)}</span></div>
+                    <div class="codex-plus-ssh-diag-detail">${escapeHtml(step.detail)}</div>
+                    ${step.fixCommand ? `
+                      <div class="codex-plus-ssh-diag-fix">
+                        <code>${escapeHtml(step.fixCommand)}</code>
+                        <button type="button" class="codex-plus-action-button" data-codex-ssh-copy-text="${escapeHtml(step.fixCommand)}">${escapeHtml(step.fixLabel || "复制修复命令")}</button>
+                      </div>` : ""}
+                  </div>
+                </div>`).join("")}
+            </div>` : ""}
+        </div>
+
+        <div class="codex-plus-ssh-panel-card codex-plus-ssh-danger-card">
+          <div>
+            <strong>隐藏或安全删除服务器</strong>
+            <div class="codex-plus-ssh-subnote">删除前会展示精确清理清单，涉及的 ~/.ssh/config、known_hosts、旧隧道守护和未共享密钥全部移入废纸篓（~/.Trash），永不永久删除。</div>
+          </div>
+          <div class="codex-plus-ssh-inline-actions">
+            <button type="button" class="codex-plus-action-button" data-codex-ssh-toggle-hidden="${escapeHtml(host.hostId)}">${host.hidden ? "取消隐藏" : "隐藏主机"}</button>
+            <button type="button" class="codex-plus-ssh-danger-btn" data-codex-ssh-delete-one="${escapeHtml(host.hostId)}">安全删除</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderCodexPlusSshModal() {
+    const modal = codexPlusSshState.modal;
+    if (!modal) return "";
+    if (modal.kind === "upsert") {
+      return `
+        <div class="codex-plus-ssh-modal-backdrop" data-codex-plus-ssh-modal="true" data-codex-ssh-modal-close-backdrop="true">
+          <div class="codex-plus-ssh-modal" role="dialog" aria-modal="true" aria-label="${modal.editing ? "编辑 SSH 服务器" : "添加 SSH 服务器"}">
+            <div class="codex-plus-ssh-modal-head">
+              <div>
+                <h3>${modal.editing ? "编辑 SSH 服务器" : "添加 SSH 服务器"}</h3>
+                <p>直接粘贴云平台给的 ssh 命令，自动拆出主机、端口和用户名；原 ~/.ssh/config 会先备份到废纸篓。</p>
+              </div>
+              <button type="button" class="codex-plus-action-button" data-codex-ssh-modal-close="true">关闭</button>
+            </div>
+            <div class="codex-plus-ssh-modal-body">
+              <label class="codex-plus-ssh-field">
+                <span>粘贴 SSH 命令快速解析（可选）</span>
+                <input type="text" class="codex-plus-ssh-input is-mono" data-codex-ssh-form-field="raw" value="${escapeHtml(modal.raw)}" placeholder="例如：ssh -p 31245 root@connect.bjb1.seetacloud.com" />
+              </label>
+              <div class="codex-plus-ssh-form-grid">
+                <label class="codex-plus-ssh-field">
+                  <span>别名（Host）</span>
+                  <input type="text" class="codex-plus-ssh-input" data-codex-ssh-form-field="alias" value="${escapeHtml(modal.alias)}" placeholder="autodl-4090" />
+                </label>
+                <label class="codex-plus-ssh-field">
+                  <span>用户名（User）</span>
+                  <input type="text" class="codex-plus-ssh-input" data-codex-ssh-form-field="user" value="${escapeHtml(modal.user)}" placeholder="root" />
+                </label>
+                <label class="codex-plus-ssh-field">
+                  <span>服务器地址（HostName）</span>
+                  <input type="text" class="codex-plus-ssh-input is-mono" data-codex-ssh-form-field="hostname" value="${escapeHtml(modal.hostname)}" placeholder="connect.bjb1.seetacloud.com" />
+                </label>
+                <label class="codex-plus-ssh-field">
+                  <span>端口（Port）</span>
+                  <input type="number" min="1" max="65535" class="codex-plus-ssh-input is-mono" data-codex-ssh-form-field="port" value="${escapeHtml(modal.port)}" />
+                </label>
+              </div>
+              <label class="codex-plus-ssh-field">
+                <span>密钥文件路径（IdentityFile，留空则用默认密钥）</span>
+                <input type="text" class="codex-plus-ssh-input is-mono" data-codex-ssh-form-field="identity" value="${escapeHtml(modal.identity)}" placeholder="~/.ssh/id_ed25519" />
+              </label>
+              <label class="codex-plus-ssh-checkbox-line">
+                <input type="checkbox" class="codex-plus-ssh-check" data-codex-ssh-form-field="testAfterSave"${modal.testAfterSave ? " checked" : ""} />
+                <span>保存后立即探测连通性与硬件状态</span>
+              </label>
+              ${modal.error ? `<div class="codex-plus-ssh-banner" data-tone="warn"><div class="codex-plus-ssh-banner-text">${escapeHtml(modal.error)}</div></div>` : ""}
+            </div>
+            <div class="codex-plus-ssh-modal-foot">
+              <button type="button" class="codex-plus-action-button" data-codex-ssh-modal-close="true"${modal.busy ? " disabled" : ""}>取消</button>
+              <button type="button" class="codex-plus-ssh-primary-btn" data-codex-ssh-upsert-submit="true"${modal.busy ? " disabled" : ""}>${modal.busy ? "保存并探测中…" : modal.editing ? "保存修改" : "保存并添加"}</button>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    if (modal.kind === "delete") {
+      return `
+        <div class="codex-plus-ssh-modal-backdrop" data-codex-plus-ssh-modal="true" data-codex-ssh-modal-close-backdrop="true">
+          <div class="codex-plus-ssh-modal" role="dialog" aria-modal="true" aria-label="确认安全删除服务器">
+            <div class="codex-plus-ssh-modal-head">
+              <div>
+                <h3>确认移入废纸篓（${modal.hostIds.length} 台）</h3>
+                <p>所有被清理的文件都会备份并移入 ~/.Trash，绝不永久删除。</p>
+              </div>
+              <button type="button" class="codex-plus-action-button" data-codex-ssh-modal-close="true">关闭</button>
+            </div>
+            <div class="codex-plus-ssh-modal-body">
+              ${modal.loading ? `<div class="codex-plus-ssh-muted-box">正在扫描本机配置与隧道痕迹…</div>` : ""}
+              ${modal.error ? `<div class="codex-plus-ssh-banner" data-tone="warn"><div class="codex-plus-ssh-banner-text">${escapeHtml(modal.error)}</div></div>` : ""}
+              ${!modal.loading && modal.plans.length ? modal.plans.map((plan) => `
+                <div class="codex-plus-ssh-plan-card">
+                  <strong>${escapeHtml(plan.displayName || plan.alias || plan.hostId)}</strong>
+                  <ul>${(plan.items || []).map((item) => `<li>${escapeHtml(item.label)}：<code>${escapeHtml(item.path)}</code></li>`).join("") || "<li>仅移除主机条目</li>"}</ul>
+                </div>`).join("") : ""}
+              ${modal.codexRunning ? `<p class="codex-plus-ssh-footnote">Codex 当前正在运行：Codex 保存的远程连接条目会在下次关闭或重启后移除。</p>` : ""}
+            </div>
+            <div class="codex-plus-ssh-modal-foot">
+              <button type="button" class="codex-plus-action-button" data-codex-ssh-modal-close="true"${modal.busy ? " disabled" : ""}>取消</button>
+              <button type="button" class="codex-plus-ssh-danger-btn" data-codex-ssh-delete-confirm="true"${modal.loading || modal.busy ? " disabled" : ""}>${modal.busy ? "正在清理…" : "确认移入废纸篓"}</button>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    if (modal.kind === "batchSkill") {
+      const selectable = (modal.skills || []).filter((s) => s.status !== "same");
+      return `
+        <div class="codex-plus-ssh-modal-backdrop" data-codex-plus-ssh-modal="true" data-codex-ssh-modal-close-backdrop="true">
+          <div class="codex-plus-ssh-modal" role="dialog" aria-modal="true" aria-label="批量推送 Skill">
+            <div class="codex-plus-ssh-modal-head">
+              <div>
+                <h3>批量推送 Skill 到 ${modal.hostIds.length} 台服务器</h3>
+                <p>参考「${escapeHtml(modal.sampleHostName)}」的比对结果勾选要推送的本机 Skill，绝不删除远端已有 Skill。</p>
+              </div>
+              <button type="button" class="codex-plus-action-button" data-codex-ssh-modal-close="true">关闭</button>
+            </div>
+            <div class="codex-plus-ssh-modal-body">
+              ${modal.loading ? `<div class="codex-plus-ssh-muted-box">正在读取可同步的 Skill 列表…</div>` : ""}
+              ${modal.error ? `<div class="codex-plus-ssh-banner" data-tone="warn"><div class="codex-plus-ssh-banner-text">${escapeHtml(modal.error)}</div></div>` : ""}
+              ${!modal.loading && modal.skills.length ? `
+                <div class="codex-plus-ssh-panel-card codex-plus-ssh-skill-list">
+                  ${modal.skills.map((s) => `
+                    <label class="codex-plus-ssh-skill-row">
+                      <div class="codex-plus-ssh-skill-meta">
+                        <div class="codex-plus-ssh-skill-title"><code>${escapeHtml(s.name)}</code></div>
+                      </div>
+                      <input type="checkbox" class="codex-plus-ssh-check" data-codex-ssh-batch-skill-check="${escapeHtml(s.name)}"${modal.selected.has(s.name) ? " checked" : ""}${modal.busy ? " disabled" : ""} />
+                    </label>`).join("")}
+                </div>` : (!modal.loading && !modal.error ? `<div class="codex-plus-ssh-muted-box">本机没有可推送的 Skill。</div>` : "")}
+            </div>
+            <div class="codex-plus-ssh-modal-foot">
+              <span class="codex-plus-ssh-footnote">已选 ${modal.selected.size} / ${modal.skills.length} 个（参考差异 ${selectable.length} 个）</span>
+              <div class="codex-plus-ssh-inline-actions">
+                <button type="button" class="codex-plus-action-button" data-codex-ssh-modal-close="true"${modal.busy ? " disabled" : ""}>取消</button>
+                <button type="button" class="codex-plus-ssh-primary-btn" data-codex-ssh-batch-skill-submit="true"${modal.busy || !modal.selected.size ? " disabled" : ""}>${modal.busy ? "推送中…" : `推送到 ${modal.hostIds.length} 台`}</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
+    if (modal.kind === "confirmSkillPush") {
+      return `
+        <div class="codex-plus-ssh-modal-backdrop" data-codex-plus-ssh-modal="true" data-codex-ssh-modal-close-backdrop="true">
+          <div class="codex-plus-ssh-modal" role="dialog" aria-modal="true" aria-label="确认推送 Skill">
+            <div class="codex-plus-ssh-modal-head">
+              <div>
+                <h3>确认推送 ${modal.names.length} 个 Skill 到「${escapeHtml(modal.hostName)}」</h3>
+                <p>将覆盖服务器上同名的 Skill 目录；未选中的与服务器独有的 Skill 不会被改动或删除。</p>
+              </div>
+              <button type="button" class="codex-plus-action-button" data-codex-ssh-modal-close="true">关闭</button>
+            </div>
+            <div class="codex-plus-ssh-modal-body">
+              <div class="codex-plus-ssh-plan-card">
+                <ul>${modal.names.map((name) => `<li><code>${escapeHtml(name)}</code></li>`).join("")}</ul>
+              </div>
+            </div>
+            <div class="codex-plus-ssh-modal-foot">
+              <button type="button" class="codex-plus-action-button" data-codex-ssh-modal-close="true"${modal.busy ? " disabled" : ""}>取消</button>
+              <button type="button" class="codex-plus-ssh-primary-btn" data-codex-ssh-skill-push-confirm="true"${modal.busy ? " disabled" : ""}>${modal.busy ? "推送中…" : "确认推送"}</button>
+            </div>
+          </div>
+        </div>`;
+    }
+    return "";
+  }
+
+  function renderCodexPlusRemoteConnectionsWorkbenchInner() {
+    const all = codexPlusSshState.hosts || [];
+    const onlineCount = all.filter((h) => h.status === "online").length;
+    const issueCount = all.filter((h) => h.status !== "online" && !h.hidden).length;
+    const hiddenCount = all.filter((h) => h.hidden).length;
+    const query = codexPlusSshState.search.trim().toLowerCase();
+
+    const filtered = all.filter((h) => {
+      if (codexPlusSshState.filter === "online" && h.status !== "online") return false;
+      if (codexPlusSshState.filter === "issue" && (h.status === "online" || h.hidden)) return false;
+      if (codexPlusSshState.filter === "hidden" && !h.hidden) return false;
+      if (codexPlusSshState.filter === "all" && h.hidden) return false;
+      if (query) {
+        const hay = `${h.displayName || ""} ${h.alias || ""} ${h.hostname || ""} ${h.sshCommand || ""}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+
+    const active = all.find((h) => h.hostId === codexPlusSshState.selectedHostId) || filtered[0] || all[0] || null;
+    if (active && active.hostId !== codexPlusSshState.selectedHostId) {
+      codexPlusSshState.selectedHostId = active.hostId;
+    }
+
+    const batchPicked = [...codexPlusSshState.selectedBatchIds].filter((id) => all.some((h) => h.hostId === id));
+    const issueIds = filtered.filter((h) => h.status !== "online").map((h) => h.hostId);
+
+    const activeStatus = active ? codexPlusSshStatusInfo(active) : null;
+    const activeNative = active ? codexPlusSshNativeInfo(active.hostId) : null;
+    const activeAutoPending = active ? codexPlusSshState.autoConnectPending.has(active.hostId) : false;
+
+    let detailBody = "";
+    if (!codexPlusSshState.hosts) {
+      detailBody = `<div class="codex-plus-ssh-muted-box">${codexPlusSshState.loading ? "正在并行探测已保存的 SSH 服务器…" : "正在加载服务器清单…"}</div>`;
+    } else if (!active) {
+      detailBody = `<div class="codex-plus-ssh-muted-box">还没有找到 SSH 服务器，点右上角「+ 添加服务器」粘贴一条 ssh 命令即可开始。</div>`;
+    } else if (codexPlusSshState.detailTab === "skills") {
+      detailBody = renderCodexPlusSshSkillsTab(active);
+    } else if (codexPlusSshState.detailTab === "diagnose") {
+      detailBody = renderCodexPlusSshDiagnoseTab(active);
+    } else {
+      detailBody = renderCodexPlusSshOverviewTab(active, activeStatus, activeNative);
+    }
+
+    return `
+      <div class="codex-plus-ssh-workbench-shell">
+        <div class="codex-plus-ssh-top-bar">
+          <div class="codex-plus-ssh-summary-badges">
+            <span class="codex-plus-ssh-badge" data-tone="ok">在线 ${onlineCount}</span>
+            ${issueCount ? `<span class="codex-plus-ssh-badge" data-tone="warn">需关注 ${issueCount}</span>` : ""}
+            <span class="codex-plus-ssh-badge" data-tone="neutral">共 ${all.length} 台</span>
+          </div>
+          <div class="codex-plus-ssh-inline-actions">
+            <button type="button" class="codex-plus-action-button${codexPlusSshState.batchMode ? " is-active" : ""}" data-codex-ssh-toggle-batch="true">${codexPlusSshState.batchMode ? "退出批量" : "批量操作"}</button>
+            <button type="button" class="codex-plus-action-button" data-codex-ssh-refresh="true"${codexPlusSshState.loading ? " disabled" : ""}>${codexPlusSshState.loading ? "探测中…" : "全部刷新"}</button>
+            <button type="button" class="codex-plus-ssh-primary-btn" data-codex-ssh-open-add="true">+ 添加服务器</button>
+          </div>
+        </div>
+
+        ${codexPlusSshState.error ? `<div class="codex-plus-ssh-banner" data-tone="warn"><div class="codex-plus-ssh-banner-text">${escapeHtml(codexPlusSshState.error)}</div></div>` : ""}
+
+        ${codexPlusSshState.batchMode ? `
+          <div class="codex-plus-ssh-batch-bar">
+            <span>已选 <strong>${batchPicked.length}</strong> 台服务器</span>
+            <div class="codex-plus-ssh-inline-actions">
+              <button type="button" class="codex-plus-action-button" data-codex-ssh-batch-select-issues="true"${!issueIds.length ? " disabled" : ""}>选异常/离线 (${issueIds.length})</button>
+              <button type="button" class="codex-plus-action-button" data-codex-ssh-batch-probe="true"${!batchPicked.length ? " disabled" : ""}>批量重测</button>
+              <button type="button" class="codex-plus-action-button" data-codex-ssh-batch-skill="true"${!batchPicked.length ? " disabled" : ""}>批量推 Skill</button>
+              <button type="button" class="codex-plus-ssh-danger-btn" data-codex-ssh-batch-delete="true"${!batchPicked.length ? " disabled" : ""}>批量删除</button>
+            </div>
+          </div>` : ""}
+
+        <div class="codex-plus-ssh-split">
+          <aside class="codex-plus-ssh-master" aria-label="服务器列表">
+            <input type="search" class="codex-plus-ssh-input" data-codex-ssh-search="true" value="${escapeHtml(codexPlusSshState.search)}" placeholder="搜索主机名或地址…" aria-label="搜索服务器" />
+            <div class="codex-plus-ssh-filter-strip">
+              ${[
+                ["all", "常用"],
+                ["online", "在线"],
+                ["issue", "异常"],
+                ["hidden", hiddenCount ? `已隐藏 (${hiddenCount})` : "已隐藏"],
+              ].map(([k, lbl]) => `<button type="button" class="codex-plus-ssh-chip${codexPlusSshState.filter === k ? " is-active" : ""}" data-codex-ssh-filter="${k}">${lbl}</button>`).join("")}
+            </div>
+            <div class="codex-plus-ssh-host-list">
+              ${!codexPlusSshState.hosts ? `<div class="codex-plus-ssh-muted-box">读取中…</div>` : ""}
+              ${codexPlusSshState.hosts && !filtered.length ? `<div class="codex-plus-ssh-muted-box">没有匹配的服务器</div>` : ""}
+              ${filtered.map((h) => {
+                const st = codexPlusSshStatusInfo(h);
+                const nat = codexPlusSshNativeInfo(h.hostId);
+                const selected = active && active.hostId === h.hostId;
+                const batchChecked = codexPlusSshState.selectedBatchIds.has(h.hostId);
+                const gpu0 = h.stats?.gpus?.[0];
+                const probing = codexPlusSshState.probingIds.has(h.hostId);
+                const rightTag = nat?.state === "connected" ? "已连接" : nat ? (nat.autoConnect ? "自动" : "手动") : "";
+                return `
+                  <div class="codex-plus-ssh-host-item${selected ? " is-selected" : ""}" data-codex-ssh-select-host="${escapeHtml(h.hostId)}">
+                    <div class="codex-plus-ssh-host-top">
+                      <div class="codex-plus-ssh-host-title-wrap">
+                        ${codexPlusSshState.batchMode ? `<input type="checkbox" class="codex-plus-ssh-check" data-codex-ssh-batch-check="${escapeHtml(h.hostId)}"${batchChecked ? " checked" : ""} />` : `<span class="codex-plus-ssh-dot" data-tone="${st.tone}"></span>`}
+                        <span class="codex-plus-ssh-host-name">${escapeHtml(h.displayName || h.alias || h.hostId)}</span>
+                      </div>
+                      ${rightTag ? `<span class="codex-plus-ssh-host-tag">${rightTag}</span>` : ""}
+                    </div>
+                    ${probing ? `<div class="codex-plus-ssh-host-sub">正在探测…</div>` : gpu0 ? `
+                      <div class="codex-plus-ssh-mini-gpu">
+                        <div class="codex-plus-ssh-mini-gpu-row">
+                          <span>GPU 0</span>
+                          <span>${gpu0.utilPercent}%</span>
+                        </div>
+                        <div class="codex-plus-ssh-bar"><span data-tone="${codexPlusSshBarTone(gpu0.utilPercent)}" style="width:${gpu0.utilPercent}%"></span></div>
+                      </div>` : `<div class="codex-plus-ssh-host-sub">${escapeHtml(h.status === "online" ? (h.hostname || "在线") : st.label)}</div>`}
+                  </div>`;
+              }).join("")}
+            </div>
+          </aside>
+
+          <div class="codex-plus-ssh-detail">
+            ${active ? `
+              <div class="codex-plus-ssh-detail-head">
+                <div class="codex-plus-ssh-detail-id">
+                  <div class="codex-plus-ssh-detail-title-row">
+                    <span class="codex-plus-ssh-dot" data-tone="${activeStatus.tone}"></span>
+                    <h3>${escapeHtml(active.displayName || active.alias || active.hostId)}</h3>
+                    <span class="codex-plus-ssh-badge" data-tone="${activeStatus.tone}">${activeStatus.label}</span>
+                    <span class="codex-plus-ssh-badge" data-tone="neutral">${escapeHtml(codexPlusSshSourceLabel(active))}</span>
+                    ${activeNative ? `<span class="codex-plus-ssh-badge" data-tone="${activeNative.state === "connected" ? "ok" : activeNative.state === "error" ? "warn" : "neutral"}">${escapeHtml(codexPlusSshNativeStateLabel(activeNative))}</span>` : ""}
+                  </div>
+                  <div class="codex-plus-ssh-detail-sub">${escapeHtml(active.sshCommand)}</div>
+                </div>
+                <div class="codex-plus-ssh-inline-actions">
+                  ${active.inSshConfig || active.alias ? `<button type="button" class="codex-plus-action-button" data-codex-ssh-open-edit="${escapeHtml(active.hostId)}">编辑</button>` : ""}
+                  <button type="button" class="codex-plus-action-button" data-codex-ssh-copy-text="${escapeHtml(active.sshCommand)}">复制 SSH</button>
+                  <button type="button" class="codex-plus-action-button" data-codex-ssh-open-term="${escapeHtml(active.hostId)}">在终端打开</button>
+                  <div class="codex-plus-ssh-autoconnect-pill" title="${activeNative ? "控制 Codex 是否自动连接此主机" : "需先在 Codex 原生 SSH 里连接一次后才能切换自动连接"}">
+                    <span>自动连接</span>
+                    <button type="button" class="codex-plus-toggle" data-codex-ssh-toggle-auto="${escapeHtml(active.hostId)}" role="switch" aria-label="自动连接" aria-checked="${String(!!activeNative?.autoConnect)}" data-enabled="${String(!!activeNative?.autoConnect)}" data-pending="${String(activeAutoPending)}"${!activeNative || activeAutoPending ? " disabled" : ""}><span></span></button>
+                  </div>
+                </div>
+              </div>
+              <div class="codex-plus-ssh-tabs" role="tablist">
+                <button type="button" role="tab" class="codex-plus-ssh-tab${codexPlusSshState.detailTab === "overview" ? " is-active" : ""}" data-codex-ssh-tab="overview">概览与资源</button>
+                <button type="button" role="tab" class="codex-plus-ssh-tab${codexPlusSshState.detailTab === "skills" ? " is-active" : ""}" data-codex-ssh-tab="skills">Skill 同步</button>
+                <button type="button" role="tab" class="codex-plus-ssh-tab${codexPlusSshState.detailTab === "diagnose" ? " is-active" : ""}" data-codex-ssh-tab="diagnose">诊断与清理</button>
+              </div>` : ""}
+            ${detailBody}
+          </div>
+        </div>
+      </div>
+      ${renderCodexPlusSshModal()}`;
+  }
+
+  function renderCodexPlusRemoteConnectionsWorkbench() {
+    return `
+            <section class="codex-plus-settings-section" aria-label="服务器控制台" data-codex-plus-settings-catalog="section" data-codex-plus-ssh-workbench="true">
+              ${renderCodexPlusRemoteConnectionsWorkbenchInner()}
+            </section>`;
+  }
+
+  function syncCodexPlusSshGuardThresholdControls() {
+    document.querySelectorAll("[data-codex-ssh-guard-threshold-row]").forEach((row) => {
+      const limit = codexPlusSshGuardLimit();
+      row.querySelectorAll("[data-codex-ssh-guard-limit]").forEach((btn) => {
+        btn.classList.toggle("is-active", Number(btn.getAttribute("data-codex-ssh-guard-limit")) === limit);
+      });
+      const input = row.querySelector("[data-codex-ssh-guard-limit-input]");
+      if (input && document.activeElement !== input) input.value = String(limit);
+    });
+  }
+
+  function refreshCodexPlusRemoteConnectionsView(options = {}) {
+    document.querySelectorAll("[data-codex-plus-ssh-workbench]").forEach((node) => {
+      const modalBody = node.closest?.(".codex-plus-modal-body") || null;
+      const outerScrollTop = modalBody ? modalBody.scrollTop : null;
+      const listScrollTop = node.querySelector?.(".codex-plus-ssh-host-list")?.scrollTop ?? null;
+      const detailScrollTop = options.resetDetailScroll ? 0 : (node.querySelector?.(".codex-plus-ssh-detail")?.scrollTop ?? null);
+      const modalScrollTop = node.querySelector?.(".codex-plus-ssh-modal-body")?.scrollTop ?? null;
+      const prevHeight = node.offsetHeight || 0;
+
+      const activeEl = document.activeElement;
+      let focusSelector = "";
+      let selStart = null;
+      let selEnd = null;
+      if (activeEl && node.contains(activeEl)) {
+        if (activeEl.matches?.("[data-codex-ssh-search]")) {
+          focusSelector = "[data-codex-ssh-search]";
+          selStart = activeEl.selectionStart;
+          selEnd = activeEl.selectionEnd;
+        } else if (activeEl.hasAttribute?.("data-codex-ssh-form-field")) {
+          const field = activeEl.getAttribute("data-codex-ssh-form-field");
+          focusSelector = `[data-codex-ssh-form-field="${CSS.escape(field)}"]`;
+          selStart = activeEl.selectionStart;
+          selEnd = activeEl.selectionEnd;
+        }
+      }
+
+      // 替换 innerHTML 期间暂时锁住最小高度，避免外层滚动容器瞬间塌陷把 scrollTop 钳回顶部。
+      if (prevHeight > 0 && node.style) node.style.minHeight = `${prevHeight}px`;
+      node.innerHTML = renderCodexPlusRemoteConnectionsWorkbenchInner();
+
+      const nextList = node.querySelector?.(".codex-plus-ssh-host-list");
+      if (nextList && listScrollTop !== null) nextList.scrollTop = listScrollTop;
+      const nextDetail = node.querySelector?.(".codex-plus-ssh-detail");
+      if (nextDetail && detailScrollTop !== null) nextDetail.scrollTop = detailScrollTop;
+      const nextModal = node.querySelector?.(".codex-plus-ssh-modal-body");
+      if (nextModal && modalScrollTop !== null) nextModal.scrollTop = modalScrollTop;
+      if (modalBody && outerScrollTop !== null) modalBody.scrollTop = outerScrollTop;
+      if (node.style) node.style.minHeight = "";
+      if (modalBody && outerScrollTop !== null && typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => {
+          if (modalBody.isConnected) modalBody.scrollTop = outerScrollTop;
+          if (nextList?.isConnected && listScrollTop !== null) nextList.scrollTop = listScrollTop;
+        });
+      }
+
+      if (focusSelector) {
+        const next = node.querySelector(focusSelector);
+        if (next) {
+          next.focus({ preventScroll: true });
+          if (typeof selStart === "number" && typeof next.setSelectionRange === "function") {
+            try { next.setSelectionRange(selStart, selEnd ?? selStart); } catch {}
+          }
+        }
+      }
+    });
+    syncCodexPlusSshGuardThresholdControls();
+  }
+
+  function activateCodexPlusRemoteConnectionsWorkbench() {
+    if (!window.__codexPlusSshGuardListenerBound && typeof window.addEventListener === "function") {
+      window.__codexPlusSshGuardListenerBound = true;
+      window.addEventListener("codex-plus:ssh-guard-update", () => {
+        if (document.querySelector('[data-codex-plus-settings-group="connections"][data-active="true"]')) {
+          syncCodexPlusSshNativeFromGuardSnapshot();
+          refreshCodexPlusRemoteConnectionsView();
+        }
+      });
+    }
+    if (codexPlusSshState.hosts === null && !codexPlusSshState.loading) {
+      void codexPlusSshLoadAll();
+    } else {
+      syncCodexPlusSshNativeFromGuardSnapshot();
+      refreshCodexPlusRemoteConnectionsView();
+    }
+  }
+
+  function closeCodexPlusRemoteConnectionsModal() {
+    if (!codexPlusSshState.modal) return;
+    codexPlusSshState.modal = null;
+    refreshCodexPlusRemoteConnectionsView();
+  }
+
+  function handleCodexPlusRemoteConnectionsInput(target) {
+    if (target?.matches?.("[data-codex-ssh-search]")) {
+      codexPlusSshState.search = target.value;
+      refreshCodexPlusRemoteConnectionsView();
+      return true;
+    }
+    const field = target?.getAttribute?.("data-codex-ssh-form-field");
+    if (field && codexPlusSshState.modal?.kind === "upsert") {
+      if (field === "testAfterSave") {
+        codexPlusSshState.modal.testAfterSave = !!target.checked;
+        return true;
+      }
+      codexPlusSshState.modal[field] = target.value;
+      if (field === "raw") {
+        const parsed = parseCodexSshCommandLocal(target.value);
+        if (parsed) {
+          codexPlusSshState.modal.alias = parsed.alias;
+          codexPlusSshState.modal.hostname = parsed.hostname;
+          if (parsed.user) codexPlusSshState.modal.user = parsed.user;
+          codexPlusSshState.modal.port = String(parsed.port);
+          if (parsed.identity) codexPlusSshState.modal.identity = parsed.identity;
+          refreshCodexPlusRemoteConnectionsView();
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function handleCodexPlusRemoteConnectionsChange(target) {
+    if (target?.matches?.("[data-codex-ssh-guard-limit-input]")) {
+      const next = Math.max(1, Math.min(20, Math.round(Number(target.value) || 3)));
+      target.value = String(next);
+      void setBackendSetting("sshConnectionGuardMaxFailures", next).then(() => {
+        codexPlusSshToast(`已将连接守护阈值设为连续失败 ${next} 次`);
+        refreshCodexPlusRemoteConnectionsView();
+      });
+      return true;
+    }
+    const batchCheck = target?.getAttribute?.("data-codex-ssh-batch-check");
+    if (batchCheck) {
+      if (target.checked) codexPlusSshState.selectedBatchIds.add(batchCheck);
+      else codexPlusSshState.selectedBatchIds.delete(batchCheck);
+      refreshCodexPlusRemoteConnectionsView();
+      return true;
+    }
+    const skillCheck = target?.getAttribute?.("data-codex-ssh-skill-check");
+    if (skillCheck) {
+      const entry = codexPlusSshState.skillsByHost.get(codexPlusSshState.selectedHostId);
+      if (entry) {
+        if (target.checked) entry.selected.add(skillCheck);
+        else entry.selected.delete(skillCheck);
+        refreshCodexPlusRemoteConnectionsView();
+      }
+      return true;
+    }
+    const batchSkillCheck = target?.getAttribute?.("data-codex-ssh-batch-skill-check");
+    if (batchSkillCheck && codexPlusSshState.modal?.kind === "batchSkill") {
+      if (target.checked) codexPlusSshState.modal.selected.add(batchSkillCheck);
+      else codexPlusSshState.modal.selected.delete(batchSkillCheck);
+      refreshCodexPlusRemoteConnectionsView();
+      return true;
+    }
+    return false;
+  }
+
+  function handleCodexPlusRemoteConnectionsClick(target) {
+    const limitBtn = target?.closest?.("[data-codex-ssh-guard-limit]");
+    if (limitBtn) {
+      const next = Number(limitBtn.getAttribute("data-codex-ssh-guard-limit"));
+      if (Number.isInteger(next) && next >= 1 && next <= 20) {
+        void setBackendSetting("sshConnectionGuardMaxFailures", next).then(() => {
+          codexPlusSshToast(`已将连接守护阈值设为连续失败 ${next} 次`);
+          refreshCodexPlusRemoteConnectionsView();
+        });
+      }
+      return true;
+    }
+    if (target?.matches?.("[data-codex-ssh-modal-close-backdrop]") || target?.closest?.("[data-codex-ssh-modal-close]")) {
+      closeCodexPlusRemoteConnectionsModal();
+      return true;
+    }
+    if (target?.closest?.("[data-codex-ssh-refresh]")) {
+      void codexPlusSshLoadAll();
+      return true;
+    }
+    if (target?.closest?.("[data-codex-ssh-toggle-batch]")) {
+      codexPlusSshState.batchMode = !codexPlusSshState.batchMode;
+      if (!codexPlusSshState.batchMode) codexPlusSshState.selectedBatchIds.clear();
+      refreshCodexPlusRemoteConnectionsView();
+      return true;
+    }
+    if (target?.closest?.("[data-codex-ssh-open-add]")) {
+      codexPlusSshOpenUpsertModal(null);
+      return true;
+    }
+    const editBtn = target?.closest?.("[data-codex-ssh-open-edit]");
+    if (editBtn) {
+      const host = (codexPlusSshState.hosts || []).find((h) => h.hostId === editBtn.getAttribute("data-codex-ssh-open-edit"));
+      if (host) codexPlusSshOpenUpsertModal(host);
+      return true;
+    }
+    if (target?.closest?.("[data-codex-ssh-upsert-submit]")) {
+      void codexPlusSshSubmitUpsert();
+      return true;
+    }
+    const filterBtn = target?.closest?.("[data-codex-ssh-filter]");
+    if (filterBtn) {
+      codexPlusSshState.filter = filterBtn.getAttribute("data-codex-ssh-filter") || "all";
+      refreshCodexPlusRemoteConnectionsView();
+      return true;
+    }
+    if (target?.closest?.("[data-codex-ssh-batch-check]")) {
+      return true;
+    }
+    const hostCard = target?.closest?.("[data-codex-ssh-select-host]");
+    if (hostCard) {
+      const id = hostCard.getAttribute("data-codex-ssh-select-host");
+      if (id && id !== codexPlusSshState.selectedHostId) {
+        codexPlusSshState.selectedHostId = id;
+        refreshCodexPlusRemoteConnectionsView({ resetDetailScroll: true });
+        if (codexPlusSshState.detailTab === "skills" && !codexPlusSshState.skillsByHost.has(id)) {
+          void codexPlusSshCompareSkills(id);
+        }
+      }
+      return true;
+    }
+    const tabBtn = target?.closest?.("[data-codex-ssh-tab]");
+    if (tabBtn) {
+      const tab = tabBtn.getAttribute("data-codex-ssh-tab") || "overview";
+      codexPlusSshState.detailTab = tab;
+      refreshCodexPlusRemoteConnectionsView();
+      const id = codexPlusSshState.selectedHostId;
+      if (tab === "skills" && id && !codexPlusSshState.skillsByHost.has(id)) {
+        void codexPlusSshCompareSkills(id);
+      } else if (tab === "diagnose" && id && !codexPlusSshState.diagByHost.has(id)) {
+        void codexPlusSshRunDiagnose(id);
+      }
+      return true;
+    }
+    const autoBtn = target?.closest?.("[data-codex-ssh-toggle-auto]");
+    if (autoBtn) {
+      if (!autoBtn.disabled) void codexPlusSshToggleAutoConnect(autoBtn.getAttribute("data-codex-ssh-toggle-auto"));
+      return true;
+    }
+    const copyBtn = target?.closest?.("[data-codex-ssh-copy-text]");
+    if (copyBtn) {
+      codexPlusSshCopyText(copyBtn.getAttribute("data-codex-ssh-copy-text"), "已复制命令到剪贴板");
+      return true;
+    }
+    const termBtn = target?.closest?.("[data-codex-ssh-open-term]");
+    if (termBtn) {
+      void codexPlusSshOpenTerminal(termBtn.getAttribute("data-codex-ssh-open-term"));
+      return true;
+    }
+    const probeOne = target?.closest?.("[data-codex-ssh-probe-one]");
+    if (probeOne) {
+      void codexPlusSshProbeIds([probeOne.getAttribute("data-codex-ssh-probe-one")]);
+      return true;
+    }
+    const hideBtn = target?.closest?.("[data-codex-ssh-toggle-hidden]");
+    if (hideBtn) {
+      const host = (codexPlusSshState.hosts || []).find((h) => h.hostId === hideBtn.getAttribute("data-codex-ssh-toggle-hidden"));
+      if (host) void codexPlusSshToggleHidden(host);
+      return true;
+    }
+    const delOne = target?.closest?.("[data-codex-ssh-delete-one]");
+    if (delOne) {
+      void codexPlusSshOpenDeleteModal([delOne.getAttribute("data-codex-ssh-delete-one")]);
+      return true;
+    }
+    if (target?.closest?.("[data-codex-ssh-delete-confirm]")) {
+      void codexPlusSshConfirmDelete();
+      return true;
+    }
+    const skillFilter = target?.closest?.("[data-codex-ssh-skill-filter]");
+    if (skillFilter) {
+      const entry = codexPlusSshState.skillsByHost.get(codexPlusSshState.selectedHostId);
+      if (entry) {
+        entry.filter = skillFilter.getAttribute("data-codex-ssh-skill-filter") || "all";
+        refreshCodexPlusRemoteConnectionsView();
+      }
+      return true;
+    }
+    const skillReload = target?.closest?.("[data-codex-ssh-skill-reload]");
+    if (skillReload) {
+      void codexPlusSshCompareSkills(skillReload.getAttribute("data-codex-ssh-skill-reload"));
+      return true;
+    }
+    const skillMissing = target?.closest?.("[data-codex-ssh-skill-select-missing]");
+    if (skillMissing) {
+      const id = skillMissing.getAttribute("data-codex-ssh-skill-select-missing");
+      const entry = codexPlusSshState.skillsByHost.get(id);
+      if (entry?.data?.skills) {
+        entry.selected = new Set(entry.data.skills.filter((s) => s.status === "missing").map((s) => s.name));
+        refreshCodexPlusRemoteConnectionsView();
+      }
+      return true;
+    }
+    const skillPush = target?.closest?.("[data-codex-ssh-skill-push]");
+    if (skillPush) {
+      const id = skillPush.getAttribute("data-codex-ssh-skill-push");
+      const entry = codexPlusSshState.skillsByHost.get(id);
+      const host = (codexPlusSshState.hosts || []).find((h) => h.hostId === id);
+      if (entry?.selected?.size) {
+        codexPlusSshState.modal = {
+          kind: "confirmSkillPush",
+          hostId: id,
+          hostName: host?.displayName || host?.alias || id,
+          names: [...entry.selected],
+          busy: false,
+        };
+        refreshCodexPlusRemoteConnectionsView();
+      }
+      return true;
+    }
+    if (target?.closest?.("[data-codex-ssh-skill-push-confirm]")) {
+      if (codexPlusSshState.modal?.kind === "confirmSkillPush") {
+        codexPlusSshState.modal.busy = true;
+        void codexPlusSshPushSkills([codexPlusSshState.modal.hostId], codexPlusSshState.modal.names);
+      }
+      return true;
+    }
+    const diagBtn = target?.closest?.("[data-codex-ssh-run-diag]");
+    if (diagBtn) {
+      void codexPlusSshRunDiagnose(diagBtn.getAttribute("data-codex-ssh-run-diag"));
+      return true;
+    }
+    if (target?.closest?.("[data-codex-ssh-batch-select-issues]")) {
+      const all = codexPlusSshState.hosts || [];
+      all.filter((h) => h.status !== "online" && (codexPlusSshState.filter === "hidden" ? h.hidden : !h.hidden))
+        .forEach((h) => codexPlusSshState.selectedBatchIds.add(h.hostId));
+      refreshCodexPlusRemoteConnectionsView();
+      return true;
+    }
+    if (target?.closest?.("[data-codex-ssh-batch-probe]")) {
+      void codexPlusSshProbeIds([...codexPlusSshState.selectedBatchIds]);
+      return true;
+    }
+    if (target?.closest?.("[data-codex-ssh-batch-skill]")) {
+      void codexPlusSshOpenBatchSkillModal([...codexPlusSshState.selectedBatchIds]);
+      return true;
+    }
+    if (target?.closest?.("[data-codex-ssh-batch-skill-submit]")) {
+      if (codexPlusSshState.modal?.kind === "batchSkill") {
+        void codexPlusSshPushSkills(codexPlusSshState.modal.hostIds, [...codexPlusSshState.modal.selected]);
+      }
+      return true;
+    }
+    if (target?.closest?.("[data-codex-ssh-batch-delete]")) {
+      void codexPlusSshOpenDeleteModal([...codexPlusSshState.selectedBatchIds]);
       return true;
     }
     return false;
@@ -10730,28 +12847,40 @@
   }
 
   installBootShellRecovery();
+  function normalizeCodexSshGuardMaxFailures(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return 3;
+    return Math.max(1, Math.min(20, Math.round(num)));
+  }
+
   // 计数归属主机，不能随原生 app-server 的 stop_process 清零。
-  function createCodexSshConnectionGuard({ failures, getState, setAutoConnect, onPaused, onError }) {
+  function createCodexSshConnectionGuard({ failures, maxFailures, getState, setAutoConnect, onPaused, onError, onChange }) {
     let disposed = false;
     let hosts = new Map();
     const attempts = new Map();
+    const liveStates = new Map();
     const sshHost = (id) => typeof id === "string" && /^remote-ssh(?:-discovered|-codex-managed)?:[^\s]+$/.test(id);
+    const threshold = () => normalizeCodexSshGuardMaxFailures(typeof maxFailures === "function" ? maxFailures() : maxFailures);
+    const notify = () => {
+      if (disposed || typeof onChange !== "function") return;
+      try { onChange(); } catch {}
+    };
     const reset = (id) => {
       failures.delete(id);
       const attempt = attempts.get(id);
       if (attempt) { attempt.armed = false; attempt.state = null; attempt.revision += 1; }
     };
-    const pause = async (id, attempt) => {
+    const pause = async (id, attempt, limit) => {
       if (attempt.stopping) return;
       attempt.stopping = true;
       const revision = attempt.revision;
       const current = () => !disposed && hosts.get(id)?.autoConnect === true
-        && attempts.get(id) === attempt && attempt.revision === revision && (failures.get(id) || 0) >= 3;
+        && attempts.get(id) === attempt && attempt.revision === revision && (failures.get(id) || 0) >= threshold();
       try {
         const snapshot = await getState(id);
-        // 核对原生最新状态，避免第三次失败之后已经连上的主机被断开。
+        // 核对原生最新状态，避免最后一次失败之后已经连上的主机被断开。
         if (!current()) return;
-        if (snapshot?.state === "connected") { reset(id); return; }
+        if (snapshot?.state === "connected") { reset(id); notify(); return; }
         if (!["error", "disconnected"].includes(snapshot?.state)) return;
         const result = await setAutoConnect({ hostId: id, autoConnect: false });
         const saved = result?.remoteConnections?.find((host) => host.hostId === id);
@@ -10760,7 +12889,8 @@
           const host = hosts.get(id);
           hosts.set(id, { ...host, autoConnect: false });
           reset(id);
-          onPaused(host.displayName || id);
+          notify();
+          onPaused(host.displayName || id, limit);
         }
       } catch (error) {
         if (!disposed) onError(error);
@@ -10776,12 +12906,16 @@
           if (!host.autoConnect || (hosts.has(id) && hosts.get(id).autoConnect !== host.autoConnect)) reset(id);
         }
         for (const id of hosts.keys()) {
-          if (!next.has(id)) { reset(id); attempts.delete(id); }
+          if (!next.has(id)) { reset(id); attempts.delete(id); liveStates.delete(id); }
         }
         hosts = next;
+        notify();
       },
       state(id, snapshot) {
-        if (disposed || !sshHost(id) || hosts.get(id)?.autoConnect !== true) return;
+        if (disposed || !sshHost(id)) return;
+        if (snapshot?.state) liveStates.set(id, snapshot.state);
+        else liveStates.delete(id);
+        if (hosts.get(id)?.autoConnect !== true) { notify(); return; }
         let attempt = attempts.get(id);
         if (!attempt) {
           attempt = { state: null, armed: false, revision: 0, stopping: false };
@@ -10789,20 +12923,34 @@
         }
         const previous = attempt.state;
         attempt.state = snapshot?.state ?? null;
-        if (snapshot?.state === "connected") { reset(id); return; }
+        if (snapshot?.state === "connected") { reset(id); notify(); return; }
         if (snapshot?.state === "connecting" && previous !== "connecting") {
           attempt.armed = true;
           attempt.revision += 1;
         } else if (snapshot?.state === "error" && attempt.armed) {
           attempt.armed = false;
-          failures.set(id, Math.min(3, (failures.get(id) || 0) + 1));
-          if (failures.get(id) === 3) void pause(id, attempt);
+          const limit = threshold();
+          const count = Math.min(limit, (failures.get(id) || 0) + 1);
+          failures.set(id, count);
+          if (count >= limit) void pause(id, attempt, limit);
         } else if (snapshot == null || snapshot.state === "disconnected") {
           // 原生清理连接既不是成功，也不是新的失败；保留已经累计的次数。
           attempt.armed = false;
         }
+        notify();
       },
-      dispose() { disposed = true; attempts.clear(); hosts.clear(); },
+      snapshot() {
+        return {
+          maxFailures: threshold(),
+          hosts: Object.fromEntries([...hosts.entries()].map(([id, host]) => [id, {
+            autoConnect: host.autoConnect,
+            displayName: host.displayName,
+            state: liveStates.get(id) || null,
+            failures: failures.get(id) || 0,
+          }])),
+        };
+      },
+      dispose() { disposed = true; attempts.clear(); hosts.clear(); liveStates.clear(); },
     };
   }
 
@@ -10836,8 +12984,16 @@
     // 重注入保留次数；真正暂停写入原生偏好，重启应用后仍不会自动连接。
     const failures = window.__codexPlusSshConnectionFailures ||= new Map();
     let controller = null;
+    let activeGuard = null;
     let disposed = false;
     let reported = false;
+    const emitSnapshot = () => {
+      if (!activeGuard) return;
+      window.__codexPlusSshGuardSnapshot = activeGuard.snapshot();
+      if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+        try { window.dispatchEvent(new CustomEvent("codex-plus:ssh-guard-update")); } catch {}
+      }
+    };
     const report = () => {
       if (reported || disposed) return;
       reported = true;
@@ -10845,8 +13001,8 @@
     };
     const sync = () => {
       const enabled = !disposed && codexPlusBackendSettingsLoaded && codexPlusBackendSettings.enhancementsEnabled !== false;
-      if (!enabled) { controller?.abort(); controller = null; return; }
-      if (controller) return;
+      if (!enabled) { controller?.abort(); controller = null; activeGuard = null; return; }
+      if (controller) { emitSnapshot(); return; }
       const active = controller = new AbortController();
       reported = false;
       if (typeof navigator.locks?.request !== "function") { report(); return; }
@@ -10860,21 +13016,545 @@
         }
         const guard = createCodexSshConnectionGuard({
           failures,
+          maxFailures: () => normalizeCodexSshGuardMaxFailures(codexPlusBackendSettings?.sshConnectionGuardMaxFailures),
           getState: (id) => services.remoteConnections.getState(id),
           setAutoConnect: (request) => services.remoteConnections.setAutoConnect(request),
-          onPaused: (name) => ctx.toast(`SSH「${name}」连续 3 次连接失败，已暂停自动连接。需要时可在设置 → 连接 → SSH 中重新开启。`),
+          onPaused: (name, limit) => ctx.toast(`SSH「${name}」连续 ${limit || 3} 次连接失败，已暂停自动连接。可在远程连接页重新开启。`),
           onError: report,
+          onChange: emitSnapshot,
         });
+        activeGuard = guard;
+        emitSnapshot();
         const release = await subscribeCodexSshConnectionGuard(services, guard, active.signal, report);
         try {
           if (!active.signal.aborted) await new Promise((resolve) => active.signal.addEventListener("abort", resolve, { once: true }));
-        } finally { release(); }
+        } finally {
+          if (activeGuard === guard) activeGuard = null;
+          release();
+        }
       }).catch((error) => { if (!active.signal.aborted) report(error); });
     };
     ctx.on("settings/loaded", sync);
     ctx.on("settings/changed", sync);
-    ctx.effect(() => () => { disposed = true; controller?.abort(); });
+    ctx.effect(() => () => { disposed = true; activeGuard = null; controller?.abort(); });
     sync();
+  }
+  // Codex 左侧边栏顶部环境切换器（方案 C）：按「全部 / 仅本机 / 全部远程 / 指定 SSH 服务器」
+  // 联动过滤侧栏里的「置顶」「项目」「最近」，并在全部视图下给远程项目加上轻量主机标识。
+  // 仅通过自定义 data 属性隐藏节点与显示角标，不删除或改写 Codex 原生 React 节点。
+
+  const codexPlusSidebarEnvStorageKey = "codex-plus:sidebar-env-filter";
+  const codexPlusSidebarEnvRootId = "codex-plus-sidebar-env-switcher";
+
+  function codexPlusSidebarEnvShortHost(hostId, displayName) {
+    const cleanName = typeof displayName === "string" ? displayName.trim() : "";
+    if (cleanName && !cleanName.startsWith("remote-ssh")) return cleanName;
+    if (typeof hostId !== "string") return "";
+    return hostId.replace(/^remote-ssh(?:-discovered|-codex-managed)?:/, "").trim();
+  }
+
+  function normalizeCodexPlusSidebarEnv(value) {
+    const raw = String(value || "").trim();
+    if (raw === "local" || raw === "remote") return raw;
+    if (raw.startsWith("host:") && raw.length > 5) return raw;
+    return "all";
+  }
+
+  function codexPlusSidebarEnvMatches(env, item) {
+    if (!item || env === "all") return true;
+    if (env === "local") return item.kind === "local";
+    if (env === "remote") return item.kind === "remote";
+    if (env.startsWith("host:")) {
+      const wanted = env.slice(5);
+      return item.kind === "remote" && item.hostId === wanted;
+    }
+    return true;
+  }
+
+  function codexPlusReadSidebarProjectGroupFiber(el) {
+    if (!el || typeof el !== "object") return null;
+    const fk = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
+    if (!fk) return null;
+    let cur = el[fk];
+    let depth = 0;
+    while (cur && depth < 6) {
+      const group = cur.memoizedProps?.group;
+      if (group && typeof group === "object" && ("projectKind" in group || "projectId" in group)) {
+        return group;
+      }
+      cur = cur.return;
+      depth += 1;
+    }
+    return null;
+  }
+
+  function classifyCodexSidebarProject(el) {
+    if (!el) return { kind: "local", hostId: "local", hostLabel: null };
+    const domKind = el.getAttribute?.("data-sidebar-project-kind") || "";
+    const destEl = el.querySelector?.("[data-sidebar-project-destination]");
+    const domDest = destEl?.getAttribute?.("data-sidebar-project-destination") || "";
+    const group = codexPlusReadSidebarProjectGroupFiber(el);
+    const kind = group?.projectKind === "remote" || domKind === "remote" || domDest === "remote"
+      ? "remote"
+      : "local";
+    if (kind === "local") {
+      return { kind: "local", hostId: "local", hostLabel: null };
+    }
+    let hostId = typeof group?.hostId === "string" && group.hostId.trim() ? group.hostId.trim() : null;
+    if (!hostId) {
+      const childHost = el.querySelector?.("[data-app-action-sidebar-thread-host-id]")?.getAttribute?.("data-app-action-sidebar-thread-host-id");
+      if (childHost && childHost !== "local") hostId = childHost.trim();
+    }
+    const hostLabel = codexPlusSidebarEnvShortHost(hostId, group?.hostDisplayName) || "远程";
+    return { kind: "remote", hostId, hostLabel };
+  }
+
+  function classifyCodexSidebarThread(row) {
+    if (!row) return { kind: "local", hostId: "local", hostLabel: null };
+    let hostId = row.getAttribute?.("data-app-action-sidebar-thread-host-id") || "";
+    if (!hostId && typeof sessionHostFromRow === "function") {
+      hostId = sessionHostFromRow(row) || "";
+    }
+    const domKind = row.getAttribute?.("data-app-action-sidebar-thread-kind") || "";
+    const isRemote = (hostId && hostId !== "local") || domKind === "remote";
+    if (!isRemote) return { kind: "local", hostId: "local", hostLabel: null };
+    const cleanHost = hostId && hostId !== "local" ? hostId.trim() : null;
+    return { kind: "remote", hostId: cleanHost, hostLabel: codexPlusSidebarEnvShortHost(cleanHost, "") || "远程" };
+  }
+
+  function codexPlusSidebarEnvExtensionIcon(kind) {
+    if (kind === "local") {
+      return '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>';
+    }
+    if (kind === "remote") {
+      return '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><circle cx="7" cy="7.5" r="1" fill="currentColor"/><circle cx="7" cy="16.5" r="1" fill="currentColor"/></svg>';
+    }
+    return '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="8"/><path d="M4 12h16"/><path d="M12 4a12 12 0 0 1 0 16"/><path d="M12 4a12 12 0 0 0 0 16"/></svg>';
+  }
+
+  function codexPlusSidebarEnvFilterExtension(ctx) {
+    let disposed = false;
+    let menuOpen = false;
+    let hostQuery = "";
+    let showAllOfflineHosts = false;
+    let currentEnv = "all";
+    let catalogFallback = new Map();
+    let catalogFetchStarted = false;
+    let lastStats = {
+      totalProjects: 0,
+      localProjects: 0,
+      remoteProjects: 0,
+      visibleProjects: 0,
+      visibleThreads: 0,
+      hosts: [],
+    };
+    let lastRenderKey = "";
+
+    try {
+      currentEnv = normalizeCodexPlusSidebarEnv(window.localStorage?.getItem?.(codexPlusSidebarEnvStorageKey));
+    } catch {}
+
+    const saveEnv = (next) => {
+      currentEnv = normalizeCodexPlusSidebarEnv(next);
+      try { window.localStorage?.setItem?.(codexPlusSidebarEnvStorageKey, currentEnv); } catch {}
+    };
+
+    const loadCatalogFallbackOnce = () => {
+      if (catalogFetchStarted || window.__codexPlusSshGuardSnapshot?.hosts || typeof codexHostServices !== "function") return;
+      catalogFetchStarted = true;
+      void codexHostServices().then(async (services) => {
+        if (disposed || !services?.remoteConnections?.catalog?.subscribe) return;
+        let latest = null;
+        const sub = await services.remoteConnections.catalog.subscribe((snap) => { latest = snap; });
+        sub?.[Symbol.dispose]?.();
+        if (!disposed && Array.isArray(latest?.ssh)) {
+          const next = new Map();
+          for (const h of latest.ssh) {
+            if (typeof h?.hostId === "string" && h.hostId.startsWith("remote-ssh")) {
+              next.set(h.hostId, {
+                displayName: h.displayName || codexPlusSidebarEnvShortHost(h.hostId, ""),
+                state: null,
+                autoConnect: !!h.autoConnect,
+              });
+            }
+          }
+          catalogFallback = next;
+          applyAll(true);
+        }
+      }).catch(() => {});
+    };
+
+    const readKnownRemoteHosts = () => {
+      const snapHosts = window.__codexPlusSshGuardSnapshot?.hosts;
+      if (snapHosts && typeof snapHosts === "object") {
+        return new Map(Object.entries(snapHosts));
+      }
+      loadCatalogFallbackOnce();
+      return catalogFallback;
+    };
+
+    const clearDomMarkers = () => {
+      document.querySelectorAll("[data-codex-plus-env-hidden]").forEach((node) => {
+        node.removeAttribute("data-codex-plus-env-hidden");
+      });
+      document.querySelectorAll("[data-codex-plus-env-badge]").forEach((node) => {
+        node.removeAttribute("data-codex-plus-env-badge");
+      });
+    };
+
+    const removeSwitcher = () => {
+      document.getElementById(codexPlusSidebarEnvRootId)?.remove();
+      clearDomMarkers();
+      lastRenderKey = "";
+    };
+
+    const currentEnvLabel = () => {
+      if (currentEnv === "local") return "仅看本机";
+      if (currentEnv === "remote") return "全部远程";
+      if (currentEnv.startsWith("host:")) {
+        const hostId = currentEnv.slice(5);
+        const found = lastStats.hosts.find((h) => h.hostId === hostId);
+        return `远程：${found?.label || codexPlusSidebarEnvShortHost(hostId, "") || hostId}`;
+      }
+      return "全部环境";
+    };
+
+    const renderSwitcherHtml = () => {
+      const activeHostId = currentEnv.startsWith("host:") ? currentEnv.slice(5) : "";
+      const activeHost = activeHostId ? lastStats.hosts.find((h) => h.hostId === activeHostId) : null;
+      const leadingIcon = currentEnv === "local"
+        ? codexPlusSidebarEnvExtensionIcon("local")
+        : currentEnv === "remote"
+          ? codexPlusSidebarEnvExtensionIcon("remote")
+          : activeHostId
+            ? `<span class="codex-plus-env-dot" data-online="${String(!!activeHost?.connected)}"></span>`
+            : codexPlusSidebarEnvExtensionIcon("all");
+
+      const emptyHint = currentEnv !== "all" && lastStats.visibleProjects === 0 && lastStats.visibleThreads === 0
+        ? `
+          <div class="codex-plus-env-empty-bar">
+            <span>当前环境暂无已显示项目</span>
+            <button type="button" class="codex-plus-env-inline-link" data-codex-env-pick="all">看全部</button>
+          </div>`
+        : "";
+
+      let menuHtml = "";
+      if (menuOpen) {
+        const q = hostQuery.trim().toLowerCase();
+        const allHosts = lastStats.hosts;
+        const primaryHosts = allHosts.filter((h) => h.projectCount > 0 || h.threadCount > 0 || h.connected || h.hostId === activeHostId);
+        const idleHosts = allHosts.filter((h) => !primaryHosts.includes(h));
+        const matchingHosts = q
+          ? allHosts.filter((h) => `${h.label} ${h.hostId}`.toLowerCase().includes(q))
+          : (showAllOfflineHosts || primaryHosts.length === 0 ? allHosts : primaryHosts);
+        const hiddenIdleCount = !q && !showAllOfflineHosts && primaryHosts.length > 0 ? idleHosts.length : 0;
+
+        menuHtml = `
+          <div class="codex-plus-env-menu" role="menu" aria-label="切换侧栏环境">
+            <button type="button" class="codex-plus-env-option" data-active="${String(currentEnv === "all")}" data-codex-env-pick="all">
+              <span class="codex-plus-env-opt-left">${codexPlusSidebarEnvExtensionIcon("all")}<span>全部环境</span></span>
+              <span class="codex-plus-env-opt-count">${lastStats.totalProjects}</span>
+            </button>
+            <button type="button" class="codex-plus-env-option" data-active="${String(currentEnv === "local")}" data-codex-env-pick="local">
+              <span class="codex-plus-env-opt-left">${codexPlusSidebarEnvExtensionIcon("local")}<span>仅看本机</span></span>
+              <span class="codex-plus-env-opt-count">${lastStats.localProjects}</span>
+            </button>
+            <button type="button" class="codex-plus-env-option" data-active="${String(currentEnv === "remote")}" data-codex-env-pick="remote">
+              <span class="codex-plus-env-opt-left">${codexPlusSidebarEnvExtensionIcon("remote")}<span>全部远程</span></span>
+              <span class="codex-plus-env-opt-count">${lastStats.remoteProjects}</span>
+            </button>
+            ${allHosts.length ? `
+              <div class="codex-plus-env-sep"></div>
+              <div class="codex-plus-env-menu-heading">远程 SSH 服务器（${allHosts.length}）</div>
+              ${allHosts.length > 6 ? `<input type="search" class="codex-plus-env-search" data-codex-env-search="true" value="${escapeHtml(hostQuery)}" placeholder="筛选服务器名称…" aria-label="筛选远程服务器" />` : ""}
+              <div class="codex-plus-env-host-scroll">
+                ${matchingHosts.length ? matchingHosts.map((h) => {
+                  const val = `host:${h.hostId}`;
+                  const countText = h.projectCount > 0 ? `${h.projectCount}` : (h.connected ? "已连" : "离线");
+                  return `
+                    <button type="button" class="codex-plus-env-option" data-active="${String(currentEnv === val)}" data-codex-env-pick="${escapeHtml(val)}">
+                      <span class="codex-plus-env-opt-left">
+                        <span class="codex-plus-env-dot" data-online="${String(!!h.connected)}"></span>
+                        <span class="codex-plus-env-opt-name">${escapeHtml(h.label)}</span>
+                      </span>
+                      <span class="codex-plus-env-opt-count">${escapeHtml(countText)}</span>
+                    </button>`;
+                }).join("") : `<div class="codex-plus-env-menu-empty">没有匹配的服务器</div>`}
+              </div>
+              ${hiddenIdleCount > 0 ? `<button type="button" class="codex-plus-env-more-btn" data-codex-env-show-idle="true">展开其余 ${hiddenIdleCount} 台未连接主机</button>` : ""}
+            ` : ""}
+            <div class="codex-plus-env-sep"></div>
+            <button type="button" class="codex-plus-env-footer-btn" data-codex-env-open-manager="true">管理远程 SSH 服务器</button>
+          </div>`;
+      }
+
+      return `
+        <div class="codex-plus-env-trigger-row">
+          <button type="button" class="codex-plus-env-trigger" data-codex-env-toggle="true" data-filtered="${String(currentEnv !== "all")}" aria-expanded="${String(menuOpen)}" aria-haspopup="menu">
+            <span class="codex-plus-env-trigger-left">
+              ${leadingIcon}
+              <span class="codex-plus-env-trigger-label">${escapeHtml(currentEnvLabel())}</span>
+            </span>
+            <svg class="codex-plus-env-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          ${currentEnv !== "all" ? `<button type="button" class="codex-plus-env-reset" data-codex-env-pick="all" title="恢复显示全部环境" aria-label="恢复显示全部环境">×</button>` : ""}
+        </div>
+        ${emptyHint}
+        ${menuHtml}`;
+    };
+
+    const ensureSwitcherMounted = (navRoot) => {
+      const nav = navRoot.querySelector("nav");
+      const header = nav?.firstElementChild;
+      if (!header) return null;
+      let root = document.getElementById(codexPlusSidebarEnvRootId);
+      if (root && root.parentElement !== header) {
+        root.remove();
+        root = null;
+      }
+      if (!root) {
+        root = document.createElement("div");
+        root.id = codexPlusSidebarEnvRootId;
+        root.className = "codex-plus-env-root";
+        if (typeof markCodexPlusExtensionNode === "function") {
+          markCodexPlusExtensionNode(root, "sidebar-env-filter");
+        }
+        root.addEventListener("click", (event) => {
+          const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+          if (!target) return;
+          if (target.closest("[data-codex-env-toggle]")) {
+            event.preventDefault();
+            event.stopPropagation();
+            menuOpen = !menuOpen;
+            if (!menuOpen) { hostQuery = ""; showAllOfflineHosts = false; }
+            renderSwitcher(root, true);
+            if (menuOpen) root.querySelector("[data-codex-env-search]")?.focus({ preventScroll: true });
+            return;
+          }
+          const pick = target.closest("[data-codex-env-pick]");
+          if (pick) {
+            event.preventDefault();
+            event.stopPropagation();
+            saveEnv(pick.getAttribute("data-codex-env-pick"));
+            menuOpen = false;
+            hostQuery = "";
+            showAllOfflineHosts = false;
+            applyAll(true);
+            return;
+          }
+          if (target.closest("[data-codex-env-show-idle]")) {
+            event.preventDefault();
+            event.stopPropagation();
+            showAllOfflineHosts = true;
+            renderSwitcher(root, true);
+            return;
+          }
+          if (target.closest("[data-codex-env-open-manager]")) {
+            event.preventDefault();
+            event.stopPropagation();
+            menuOpen = false;
+            renderSwitcher(root, true);
+            if (typeof openCodexPlusPage === "function") openCodexPlusPage();
+            if (typeof selectCodexPlusSettingsGroup === "function") selectCodexPlusSettingsGroup("connections");
+          }
+        });
+        root.addEventListener("input", (event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          if (target?.matches?.("[data-codex-env-search]")) {
+            hostQuery = target.value;
+            const pos = target.selectionStart;
+            renderSwitcher(root, true);
+            const next = root.querySelector("[data-codex-env-search]");
+            if (next) {
+              next.focus({ preventScroll: true });
+              if (typeof pos === "number") {
+                try { next.setSelectionRange(pos, pos); } catch {}
+              }
+            }
+          }
+        });
+        header.appendChild(root);
+        lastRenderKey = "";
+      }
+      return root;
+    };
+
+    const renderSwitcher = (root, force = false) => {
+      if (!root) return;
+      const key = JSON.stringify([
+        currentEnv,
+        menuOpen,
+        hostQuery,
+        showAllOfflineHosts,
+        lastStats.totalProjects,
+        lastStats.localProjects,
+        lastStats.remoteProjects,
+        lastStats.visibleProjects,
+        lastStats.visibleThreads,
+        lastStats.hosts.map((h) => [h.hostId, h.projectCount, h.threadCount, h.connected]),
+      ]);
+      if (!force && key === lastRenderKey) return;
+      lastRenderKey = key;
+      root.innerHTML = renderSwitcherHtml();
+    };
+
+    const applyAll = (forceRender = false) => {
+      if (disposed) return;
+      const enabled = codexPlusBackendSettings.enhancementsEnabled !== false;
+      if (!enabled) { removeSwitcher(); return; }
+      if (typeof installStyle === "function") installStyle();
+
+      const navRoot = document.querySelector("[data-sidebar-navigation-root]");
+      const scroll = navRoot?.querySelector("[data-app-action-sidebar-scroll]");
+      if (!navRoot || !scroll) return;
+
+      const knownHosts = readKnownRemoteHosts();
+      const hostStats = new Map();
+      const ensureHost = (hostId, label, connected) => {
+        if (!hostId) return null;
+        let entry = hostStats.get(hostId);
+        if (!entry) {
+          entry = {
+            hostId,
+            label: codexPlusSidebarEnvShortHost(hostId, label) || hostId,
+            connected: !!connected,
+            projectCount: 0,
+            threadCount: 0,
+          };
+          hostStats.set(hostId, entry);
+        } else {
+          if (label && (!entry.label || entry.label === hostId)) {
+            entry.label = codexPlusSidebarEnvShortHost(hostId, label) || entry.label;
+          }
+          if (connected) entry.connected = true;
+        }
+        return entry;
+      };
+
+      for (const [hostId, meta] of knownHosts.entries()) {
+        if (typeof hostId === "string" && hostId.startsWith("remote-ssh")) {
+          ensureHost(hostId, meta?.displayName, meta?.state === "connected");
+        }
+      }
+
+      let totalProjects = 0;
+      let localProjects = 0;
+      let remoteProjects = 0;
+      let visibleProjects = 0;
+      let visibleThreads = 0;
+      const seenProjectIds = new Set();
+
+      // 1. 扫描「置顶」和「项目」里的所有项目容器。
+      const projectNodes = scroll.querySelectorAll(
+        '[data-sidebar-project-container-id]:not([data-sidebar-project-drop-zone]):not([data-sidebar-project-container-id="pinned"]):not([data-sidebar-project-container-id="chats"])',
+      );
+      projectNodes.forEach((node) => {
+        const cid = node.getAttribute("data-sidebar-project-container-id") || "";
+        const info = classifyCodexSidebarProject(node);
+        const wrapper = node.closest("[data-sidebar-archive-key]") || node;
+        const matched = codexPlusSidebarEnvMatches(currentEnv, info);
+
+        if (matched) wrapper.removeAttribute("data-codex-plus-env-hidden");
+        else wrapper.setAttribute("data-codex-plus-env-hidden", "true");
+
+        // 全部/全部远程模式下，给远程项目行打上轻量纯 CSS 主机标识，不插额外子元素以免干扰 React。
+        const labelTarget = node.querySelector("[data-app-action-sidebar-project-label]");
+        if (labelTarget) {
+          if (info.kind === "remote" && !currentEnv.startsWith("host:") && info.hostLabel) {
+            if (labelTarget.getAttribute("data-codex-plus-env-badge") !== info.hostLabel) {
+              labelTarget.setAttribute("data-codex-plus-env-badge", info.hostLabel);
+            }
+          } else if (labelTarget.hasAttribute("data-codex-plus-env-badge")) {
+            labelTarget.removeAttribute("data-codex-plus-env-badge");
+          }
+        }
+
+        const dedupKey = cid || wrapper.getAttribute("data-sidebar-archive-key") || "";
+        if (!dedupKey || !seenProjectIds.has(dedupKey)) {
+          if (dedupKey) seenProjectIds.add(dedupKey);
+          totalProjects += 1;
+          if (info.kind === "local") localProjects += 1;
+          else {
+            remoteProjects += 1;
+            if (info.hostId) {
+              const hs = ensureHost(info.hostId, info.hostLabel, false);
+              if (hs) hs.projectCount += 1;
+            }
+          }
+          if (matched) visibleProjects += 1;
+        }
+      });
+
+      // 2. 扫描「置顶」与「最近」里的独立会话行（不在项目容器内部的）。
+      scroll.querySelectorAll("[data-app-action-sidebar-thread-row]").forEach((row) => {
+        const parentContainer = row.closest("[data-sidebar-project-container-id]");
+        const cid = parentContainer?.getAttribute("data-sidebar-project-container-id") || "";
+        if (cid && cid !== "pinned" && cid !== "chats") return;
+        const info = classifyCodexSidebarThread(row);
+        const wrapper = row.closest("[data-sidebar-archive-key]") || row;
+        const matched = codexPlusSidebarEnvMatches(currentEnv, info);
+        if (matched) {
+          wrapper.removeAttribute("data-codex-plus-env-hidden");
+          visibleThreads += 1;
+        } else {
+          wrapper.setAttribute("data-codex-plus-env-hidden", "true");
+        }
+        if (info.kind === "remote" && info.hostId) {
+          const hs = ensureHost(info.hostId, info.hostLabel, false);
+          if (hs) hs.threadCount += 1;
+        }
+      });
+
+      const hosts = [...hostStats.values()].sort((a, b) => {
+        const scoreA = (a.projectCount > 0 || a.threadCount > 0 ? 100 : 0) + (a.connected ? 10 : 0);
+        const scoreB = (b.projectCount > 0 || b.threadCount > 0 ? 100 : 0) + (b.connected ? 10 : 0);
+        if (scoreA !== scoreB) return scoreB - scoreA;
+        if (a.projectCount !== b.projectCount) return b.projectCount - a.projectCount;
+        return a.label.localeCompare(b.label);
+      });
+
+      lastStats = { totalProjects, localProjects, remoteProjects, visibleProjects, visibleThreads, hosts };
+      const root = ensureSwitcherMounted(navRoot);
+      renderSwitcher(root, forceRender);
+    };
+
+    const onDocClick = (event) => {
+      if (!menuOpen) return;
+      const root = document.getElementById(codexPlusSidebarEnvRootId);
+      if (root && event.target instanceof Node && root.contains(event.target)) return;
+      menuOpen = false;
+      hostQuery = "";
+      showAllOfflineHosts = false;
+      renderSwitcher(root, true);
+    };
+
+    const onKeyDown = (event) => {
+      if (event.key === "Escape" && menuOpen) {
+        menuOpen = false;
+        hostQuery = "";
+        showAllOfflineHosts = false;
+        renderSwitcher(document.getElementById(codexPlusSidebarEnvRootId), true);
+      }
+    };
+
+    const onGuardUpdate = () => applyAll(false);
+
+    document.addEventListener("click", onDocClick, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("codex-plus:ssh-guard-update", onGuardUpdate);
+
+    ctx.onScan(() => applyAll(false));
+    ctx.on("settings/loaded", () => applyAll(true));
+    ctx.on("settings/changed", () => applyAll(true));
+    ctx.effect(() => () => {
+      disposed = true;
+      document.removeEventListener("click", onDocClick, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("codex-plus:ssh-guard-update", onGuardUpdate);
+      removeSwitcher();
+    });
+
+    applyAll(true);
   }
 // 本地轮次回退控制器；与 DOM 接入分离，重注入时保留在途任务。
   function createCodexPlusTurnRewindController(root) {
@@ -19849,6 +22529,7 @@
       { id: "conversation-view", name: "对话宽度", apply: codexPlusConversationViewExtension },
       { id: "weixin-desktop-sync", name: "微信会话同步", apply: codexPlusWeixinDesktopSyncExtension },
       { id: "ssh-connection-guard", name: "SSH 连接守护", apply: codexPlusSshConnectionGuardExtension },
+      { id: "sidebar-env-filter", name: "侧栏环境切换器", apply: codexPlusSidebarEnvFilterExtension },
     ];
   }
 

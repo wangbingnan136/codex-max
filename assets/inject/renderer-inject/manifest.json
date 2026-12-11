@@ -13,7 +13,7 @@
     {
       "name": "10-style.js",
       "description": "样式注入、默认设置、后端设置映射与持久化",
-      "lines": 1906
+      "lines": 2513
     },
     {
       "name": "20-menu.js",
@@ -28,12 +28,17 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页与用户脚本状态",
-      "lines": 2159
+      "lines": 2176
     },
     {
       "name": "46-service-settings.js",
       "description": "codex-max 设置页的「会话维护」：修复会话索引、查看最近报告",
       "lines": 153
+    },
+    {
+      "name": "46-remote-connections-page.js",
+      "description": "codex-max 设置页的「远程连接」双栏控制台：SSH 主机筛选、资源监控、Skill 同步、四步分层诊断、增改与安全删除",
+      "lines": 1493
     },
     {
       "name": "47-task-board-page.js",
@@ -88,7 +93,12 @@
     {
       "name": "83-ssh-connection-guard.js",
       "description": "SSH 主机连续三次连接失败后暂停原生自动连接",
-      "lines": 146
+      "lines": 192
+    },
+    {
+      "name": "84-sidebar-env-filter.js",
+      "description": "Codex 左侧边栏顶部环境切换器：按全部、仅本机、全部远程或指定 SSH 服务器过滤置顶、项目与最近会话",
+      "lines": 517
     },
     {
       "name": "85-turn-rewind-controller.js",
@@ -158,7 +168,7 @@
     {
       "name": "96-builtin-extensions.js",
       "description": "内置拓展：自带功能挂到拓展内核（可停用、可被 replaces 顶替）、多开身份提示、会话标题中间件",
-      "lines": 348
+      "lines": 349
     },
     {
       "name": "98-scan-schedule.js",

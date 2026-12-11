@@ -274,6 +274,8 @@ pub async fn handle_bridge_request(
                 .map_err(anyhow::Error::from)
                 .and_then(|result| result)
         }
+        // Codex 设置页「远程连接」双栏控制台（46-remote-connections-page.js）。不在拓展路由白名单里。
+        "/servers" => crate::server_workbench::bridge_route(payload.clone()).await,
         // 开放给拓展的设置只读子集：当前供应商的名称、模式、模型与上下文窗口。整份设置（/settings/get）仍不开放。
         "/settings/public" => match ctx.settings.get_settings().await {
             Ok(settings) => {

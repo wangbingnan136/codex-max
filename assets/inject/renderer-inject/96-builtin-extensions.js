@@ -43,6 +43,7 @@
       { id: "conversation-view", name: "对话宽度", apply: codexPlusConversationViewExtension },
       { id: "weixin-desktop-sync", name: "微信会话同步", apply: codexPlusWeixinDesktopSyncExtension },
       { id: "ssh-connection-guard", name: "SSH 连接守护", apply: codexPlusSshConnectionGuardExtension },
+      { id: "sidebar-env-filter", name: "侧栏环境切换器", apply: codexPlusSidebarEnvFilterExtension },
     ];
   }
 

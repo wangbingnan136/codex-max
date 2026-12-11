@@ -505,7 +505,7 @@ pub fn scan_alias_artifacts(
     })
 }
 
-fn bootout_launch_agent(plist: &Path) {
+pub(crate) fn bootout_launch_agent(plist: &Path) {
     #[cfg(target_os = "macos")]
     {
         let Ok(uid) = Command::new("id").arg("-u").output() else {

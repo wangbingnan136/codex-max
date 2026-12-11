@@ -27,7 +27,7 @@
     {
       "id": "connections",
       "title": "远程连接",
-      "description": "SSH 连接失败后的自动暂停。"
+      "description": "管理 SSH 服务器、自动连接、Skill 同步与全链路分层排障。"
     },
     {
       "id": "ext-permissions",
@@ -206,7 +206,13 @@
     {
       "id": "ssh-connection-guard",
       "title": "SSH 连接守护",
-      "description": "同一 SSH 主机连续 3 次连接失败后关闭其自动连接；成功连接后清零。可在 Codex 设置 → 连接 → SSH 中重新开启。",
+      "description": "同一 SSH 主机连续连接失败达到阈值后关闭其自动连接；成功连接后清零。",
+      "group": "connections"
+    },
+    {
+      "id": "sidebar-env-filter",
+      "title": "侧栏环境切换器",
+      "description": "在 Codex 左侧边栏顶部切换全部、仅本机或指定 SSH 服务器，联动筛选置顶、项目与最近会话，并在全部视图下标出远程项目归属主机。",
       "group": "connections"
     },
     {

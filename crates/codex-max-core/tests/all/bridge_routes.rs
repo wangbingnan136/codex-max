@@ -1330,3 +1330,42 @@ async fn retired_remote_routes_are_unavailable() {
     }
 }
 
+#[tokio::test]
+async fn servers_bridge_parses_ssh_command_and_guard_threshold_persists() {
+    let ctx = test_context();
+    let parsed = handle_bridge_request(
+        ctx.clone(),
+        "/servers",
+        json!({
+            "action": "parseCommand",
+            "raw": "ssh -p 31245 root@connect.bjb1.seetacloud.com"
+        }),
+    )
+    .await;
+    assert_eq!(parsed["status"], "ok", "{parsed}");
+    assert_eq!(parsed["parsed"]["hostname"], "connect.bjb1.seetacloud.com");
+    assert_eq!(parsed["parsed"]["user"], "root");
+    assert_eq!(parsed["parsed"]["port"], 31245);
+
+    let temp = tempfile::tempdir().unwrap();
+    let store = codex_max_core::settings::SettingsStore::new(temp.path().join("settings.json"));
+    assert_eq!(store.load().unwrap().ssh_connection_guard_max_failures, 3);
+    let updated = store
+        .update(json!({ "sshConnectionGuardMaxFailures": 5 }))
+        .unwrap();
+    assert_eq!(updated.ssh_connection_guard_max_failures, 5);
+    assert_eq!(store.load().unwrap().ssh_connection_guard_max_failures, 5);
+    let clamped = store
+        .update(json!({ "sshConnectionGuardMaxFailures": 99 }))
+        .unwrap();
+    assert_eq!(clamped.ssh_connection_guard_max_failures, 20);
+
+    // 确认 /servers 没有被放进第三方拓展白名单。
+    let api_src = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/inject/renderer-inject/91-extension-api.js"),
+    )
+    .unwrap();
+    assert!(!api_src.contains("\"/servers\""));
+}
+

@@ -89,10 +89,10 @@ pub struct SkillCompareResult {
 }
 
 #[derive(Debug, Clone)]
-struct SshTarget {
-    host: String,
-    port: Option<u16>,
-    identity: Option<String>,
+pub(crate) struct SshTarget {
+    pub(crate) host: String,
+    pub(crate) port: Option<u16>,
+    pub(crate) identity: Option<String>,
 }
 
 /// 读 `<CODEX_HOME>/.codex-global-state.json` 里的 `codex-managed-remote-connections`。
@@ -156,7 +156,7 @@ fn non_empty(value: &Option<String>) -> Option<&str> {
     value.as_deref().map(str::trim).filter(|value| !value.is_empty())
 }
 
-fn resolve_ssh_target(conn: &RemoteConnection, aliases: &HashSet<String>) -> SshTarget {
+pub(crate) fn resolve_ssh_target(conn: &RemoteConnection, aliases: &HashSet<String>) -> SshTarget {
     let alias = non_empty(&conn.alias);
     let hostname = non_empty(&conn.hostname);
     // 来自 ~/.ssh/config 的别名直接交给 ssh，端口与密钥由配置决定；
@@ -205,7 +205,7 @@ pub fn ssh_preview(conn: &RemoteConnection, aliases: &HashSet<String>) -> String
     command
 }
 
-fn ssh_command(conn: &RemoteConnection, aliases: &HashSet<String>, remote: &str) -> Command {
+pub(crate) fn ssh_command(conn: &RemoteConnection, aliases: &HashSet<String>, remote: &str) -> Command {
     let target = resolve_ssh_target(conn, aliases);
     let mut command = Command::new("ssh");
     command
@@ -307,14 +307,14 @@ fn parse_two_u64(line: &str) -> Option<(u64, u64)> {
     Some((first, second))
 }
 
-struct RawRun {
-    success: bool,
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-    timed_out: bool,
+pub(crate) struct RawRun {
+    pub(crate) success: bool,
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) stderr: Vec<u8>,
+    pub(crate) timed_out: bool,
 }
 
-fn run_with_timeout(mut command: Command, timeout: Duration) -> std::io::Result<RawRun> {
+pub(crate) fn run_with_timeout(mut command: Command, timeout: Duration) -> std::io::Result<RawRun> {
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -418,7 +418,7 @@ pub fn probe_connection(conn: &RemoteConnection, aliases: &HashSet<String>) -> H
     }
 }
 
-fn shell_quote(value: &str) -> String {
+pub(crate) fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 

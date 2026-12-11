@@ -112,7 +112,7 @@ cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager
 ```
 
-本地预览项目主页可直接打开 `site/index.html`，或运行 `python3 -m http.server 8000 --bind 127.0.2.0 --directory site`。编写自定义拓展请参阅 [本地拓展 API 文档](EXTENSIONS.md)。
+本地预览项目主页可直接打开 `site/index.html`，或运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory site`。编写自定义拓展请参阅 [本地拓展 API 文档](EXTENSIONS.md)。
 
 ## 开源致谢与许可
 

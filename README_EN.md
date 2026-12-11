@@ -112,7 +112,7 @@ cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager
 ```
 
-To preview the project website locally, open `site/en.html` or run `python3 -m http.server 8000 --bind 127.0.2.0 --directory site`. To author custom extensions, see [EXTENSIONS.md](EXTENSIONS.md).
+To preview the project website locally, open `site/en.html` or run `python3 -m http.server 8000 --bind 127.0.0.1 --directory site`. To author custom extensions, see [EXTENSIONS.md](EXTENSIONS.md).
 
 ## Credits &amp; License
 

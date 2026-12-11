@@ -45,7 +45,7 @@ Please install codex-max from https://github.com/wangbingnan136/codex-max: read 
 ```sh
 mnt="$(mktemp -d)"
 hdiutil attach -readonly -nobrowse -mountpoint "$mnt" "./codex-max-<version>-macos-universal.dmg"
-# 升级覆盖（含从 2.9.7 开发版切到 0.0.1）：仅在 codex-max 自身进程未运行时替换；
+# 升级覆盖（含从 2.9.7 开发版切换过来）：仅在 codex-max 自身进程未运行时替换；
 # 不要强制 kill 正在承载当前会话的 Codex 窗口。
 rm -rf "/Applications/codex-max.app"
 ditto "$mnt/codex-max.app" "/Applications/codex-max.app"
@@ -58,7 +58,7 @@ hdiutil detach "$mnt" -quiet
 /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "/Applications/codex-max.app/Contents/Info.plist"
 ```
 
-4. 提醒用户：当前首版采用本地签名、暂未经过 Apple 公证；首次手动打开如遇 Gatekeeper 提示「无法验证开发者」，确认安装包经过上述 SHA-256 校验后，前往 **系统设置 -> 隐私与安全性** 点击 `codex-max` 旁的 **「仍要打开」** 即可（不要关闭系统整体 SIP 或全局 Gatekeeper）。
+4. 提醒用户：当前版本采用本地签名、暂未经过 Apple 公证；首次手动打开如遇 Gatekeeper 提示「无法验证开发者」，确认安装包经过上述 SHA-256 校验后，前往 **系统设置 -> 隐私与安全性** 点击 `codex-max` 旁的 **「仍要打开」** 即可（不要关闭系统整体 SIP 或全局 Gatekeeper）。
 
 #### Windows（`x64` / `ARM64`）
 

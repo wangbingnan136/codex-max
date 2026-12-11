@@ -324,6 +324,16 @@ test("闪电加速目录同步：无目录配置的纯官方登录不改文件�
     const officialRes = syncRelayFastCatalog({ codexHome: tmp });
     assert.equal(officialRes.isRelay, false);
 
+    // 反代但没配目录：config.toml 归用户 / magpie 所有，一个字节都不能改，也不另建目录文件。
+    const bareRelay = `model_provider = "magpie"\n`;
+    fs.writeFileSync(path.join(tmp, "config.toml"), bareRelay);
+    fs.writeFileSync(path.join(tmp, "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-6.2", base_instructions: "x" }] }));
+    const bareRes = syncRelayFastCatalog({ codexHome: tmp, dataDir: path.join(tmp, "data") });
+    assert.equal(bareRes.isRelay, true);
+    assert.deepEqual(bareRes.patchedModels, []);
+    assert.equal(fs.readFileSync(path.join(tmp, "config.toml"), "utf8"), bareRelay);
+    assert.deepEqual(fs.readdirSync(tmp).sort(), ["config.toml", "magpie-models.json", "models_cache.json"]);
+
     fs.writeFileSync(path.join(tmp, "config.toml"), `model_provider = "magpie"\nmodel_catalog_json = ${JSON.stringify(catalogPath)}\n`);
     const relayRes = syncRelayFastCatalog({ codexHome: tmp });
     assert.equal(relayRes.isRelay, true);

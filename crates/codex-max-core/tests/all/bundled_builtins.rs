@@ -170,9 +170,14 @@ fn new_bundled_packages_are_valid_and_enabled_once_by_default() {
     }
 
     manager.migrate_bundled_builtins(&BackendSettings::default()).unwrap();
-    for key in [MEMORY_GUARD_KEY, REPLY_SUGGESTIONS_KEY, COLOR_THEMES_KEY, RELAY_FAST_KEY] {
+    for key in [MEMORY_GUARD_KEY, REPLY_SUGGESTIONS_KEY, COLOR_THEMES_KEY] {
         assert_eq!(script(&manager, key)["enabled"], true, "{key}");
     }
+    // 闪电加速改文件、走更贵的档位，默认关；用户打开后迁移不会再把它关掉。
+    assert_eq!(script(&manager, RELAY_FAST_KEY)["enabled"], false);
+    manager.set_script_enabled(RELAY_FAST_KEY, true).unwrap();
+    manager.migrate_bundled_builtins(&BackendSettings::default()).unwrap();
+    assert_eq!(script(&manager, RELAY_FAST_KEY)["enabled"], true);
 
     // 迁移只做一次：用户手动停用后，下一次启动不会被改回来。
     manager.set_script_enabled(COLOR_THEMES_KEY, false).unwrap();

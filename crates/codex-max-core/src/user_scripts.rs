@@ -287,10 +287,11 @@ impl UserScriptManager {
             crate::bundled_extensions::MEMORY_GUARD_KEY,
             crate::bundled_extensions::REPLY_SUGGESTIONS_KEY,
             crate::bundled_extensions::COLOR_THEMES_KEY,
-            crate::bundled_extensions::RELAY_FAST_KEY,
         ] {
             self.migrate_bundled(key, Map::new(), true)?;
         }
+        // 闪电加速会改模型目录文件、并让 GPT 请求走更贵的加速档，必须用户自己打开。
+        self.migrate_bundled(crate::bundled_extensions::RELAY_FAST_KEY, Map::new(), false)?;
         Ok(())
     }
 

@@ -227,19 +227,8 @@ function resolveCatalogPath(codexHome, rawPath) {
   return path.isAbsolute(rawPath) ? rawPath : path.join(codexHome, rawPath);
 }
 
-function buildFallbackCatalogFromCache(codexHome) {
-  const cachePath = path.join(codexHome, "models_cache.json");
-  if (!fs.existsSync(cachePath)) return null;
-  try {
-    const parsed = JSON.parse(fs.readFileSync(cachePath, "utf8"));
-    if (Array.isArray(parsed?.models) && parsed.models.length > 0) {
-      return { models: parsed.models };
-    }
-  } catch {}
-  return null;
-}
-
-export function syncRelayFastCatalog({ codexHome, dataDir, config = {} } = {}) {
+// config.toml 归用户（或 magpie 等配置工具）所有：只读不写，没配 model_catalog_json 时不补加速档位。
+export function syncRelayFastCatalog({ codexHome, config = {} } = {}) {
   const home = codexHome || process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
   const configPath = path.join(home, "config.toml");
   if (!fs.existsSync(configPath)) {
@@ -250,7 +239,7 @@ export function syncRelayFastCatalog({ codexHome, dataDir, config = {} } = {}) {
   const summary = parseCodexConfigSummary(tomlText);
   const modelPattern = typeof config?.modelPattern === "string" ? config.modelPattern : DEFAULT_MODEL_PATTERN;
 
-  let catalogPath = resolveCatalogPath(home, summary.modelCatalogJson);
+  const catalogPath = resolveCatalogPath(home, summary.modelCatalogJson);
 
   if (!summary.isRelay) {
     return {
@@ -261,26 +250,6 @@ export function syncRelayFastCatalog({ codexHome, dataDir, config = {} } = {}) {
       catalogPath,
       patchedModels: [],
     };
-  }
-
-  if (!catalogPath && dataDir) {
-    const seed = buildFallbackCatalogFromCache(home);
-    if (seed) {
-      catalogPath = path.join(dataDir, "relay-fast-catalog.json");
-      patchCatalogPayload(seed, { modelPattern, extraModelSlug: summary.model });
-      atomicWriteText(catalogPath, `${JSON.stringify(seed, null, 2)}\n`);
-      const escaped = JSON.stringify(catalogPath);
-      const nextToml = `model_catalog_json = ${escaped}\n${tomlText}`;
-      atomicWriteText(configPath, nextToml);
-      return {
-        ok: true,
-        isRelay: true,
-        modelProvider: summary.modelProvider,
-        model: summary.model,
-        catalogPath,
-        patchedModels: seed.models.map((item) => item?.slug).filter(Boolean),
-      };
-    }
   }
 
   if (!catalogPath || !fs.existsSync(catalogPath)) {

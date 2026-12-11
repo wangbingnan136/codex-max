@@ -3,15 +3,15 @@ import os from "node:os";
 import path from "node:path";
 import { syncRelayFastCatalog } from "../lib/catalog-sync.mjs";
 
-export default function createRelayFastBackend({ config = {}, dataDir, emit }) {
+export default function createRelayFastBackend({ config = {}, emit }) {
   const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
-  let lastState = syncRelayFastCatalog({ codexHome, dataDir, config });
+  let lastState = syncRelayFastCatalog({ codexHome, config });
   let watchTimer = null;
   let catalogDirWatcher = null;
   let watchedCatalogDir = "";
 
   function runSync(notify = false) {
-    lastState = syncRelayFastCatalog({ codexHome, dataDir, config });
+    lastState = syncRelayFastCatalog({ codexHome, config });
     ensureCatalogDirWatch(lastState.catalogPath);
     if (notify) {
       emit("catalog/synced", lastState);
@@ -23,7 +23,7 @@ export default function createRelayFastBackend({ config = {}, dataDir, emit }) {
     clearTimeout(watchTimer);
     watchTimer = setTimeout(() => {
       watchTimer = null;
-      const result = syncRelayFastCatalog({ codexHome, dataDir, config });
+      const result = syncRelayFastCatalog({ codexHome, config });
       ensureCatalogDirWatch(result.catalogPath);
       const changed =
         result.isRelay !== lastState.isRelay ||

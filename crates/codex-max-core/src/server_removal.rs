@@ -205,7 +205,8 @@ pub fn identity_file_still_referenced(contents: &str, identity: &str, home: &Pat
     contents
         .lines()
         .filter_map(|line| directive_value(line, "identityfile"))
-        .any(|value| expand_home(&value, home) == target)
+        // 按路径组件比较：Windows 上 `~/.ssh/id` 展开后 `\` 与 `/` 混用，比字符串会误判为没人引用而挪走私钥。
+        .any(|value| Path::new(&expand_home(&value, home)) == Path::new(&target))
 }
 
 /// 删除 known_hosts 里该主机的行（`hostname` 与任意 `[hostname]:port`）；哈希条目跳过。

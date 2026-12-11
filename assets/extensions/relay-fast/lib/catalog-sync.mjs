@@ -235,7 +235,13 @@ export function syncRelayFastCatalog({ codexHome, config = {} } = {}) {
     return { ok: true, isRelay: false, modelProvider: "", model: "", catalogPath: "", patchedModels: [] };
   }
 
-  const tomlText = fs.readFileSync(configPath, "utf8");
+  let tomlText;
+  try {
+    tomlText = fs.readFileSync(configPath, "utf8");
+  } catch (error) {
+    // 读不了（权限、被占用）时只报告不抛：后台文件监听回调里抛出会让整个后台进程退出。
+    return { ok: false, isRelay: false, modelProvider: "", model: "", catalogPath: "", patchedModels: [], error: String(error?.message || error) };
+  }
   const summary = parseCodexConfigSummary(tomlText);
   const modelPattern = typeof config?.modelPattern === "string" ? config.modelPattern : DEFAULT_MODEL_PATTERN;
 

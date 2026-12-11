@@ -27,6 +27,8 @@ codexPlus.extension({
     const threadModels = new Map();
     const injectedThreads = new Set();
     let pendingProbe = null;
+    // Codex 自己画了速度控件时，档位以用户在原生菜单里的选择为准，拓展不再改写。
+    let nativeSpeedVisible = false;
 
     let desiredTier = relayFastNormalizeTier(
       ctx.storage.get(RELAY_FAST_STORAGE_MANUAL, false)
@@ -206,7 +208,8 @@ codexPlus.extension({
         container.textContent = "";
         if (!isRelayActive()) return;
         const row = container.parentElement?.closest?.("div.flex") || container.parentElement;
-        if (hasNativeSpeedButton(row)) return;
+        nativeSpeedVisible = hasNativeSpeedButton(row);
+        if (nativeSpeedVisible) return;
 
         const modelBtn = row?.querySelector?.('[data-composer-navigation-target="reasoning"]');
         let lastObservedLabel = readModelButtonLabel(modelBtn);
@@ -365,6 +368,12 @@ codexPlus.extension({
         return cleared.params === params ? next(value) : next({ ...value, params: cleared.params });
       }
 
+      if (nativeSpeedVisible) {
+        pendingProbe = null;
+        if (threadId) injectedThreads.delete(threadId);
+        return next(value);
+      }
+
       const scopeKey = relayFastScopeKey(model, currentProviderName());
       const { effectiveTier } = relayFastResolveEffectiveTier({
         desiredTier,
@@ -408,6 +417,9 @@ codexPlus.extension({
         pendingProbe = null;
         return;
       }
+      // 别的对话里的报错不能消费这一轮的探测，否则会把这轮的输入重发进当前打开的对话。
+      const hint = bareSessionId(hintThreadId);
+      if (hint && pendingProbe.threadId && hint !== pendingProbe.threadId) return;
       const isVerified = verifiedScopes.has(pendingProbe.scopeKey);
       if (!relayFastIsUnsupportedError(errorText, isVerified)) return;
 
@@ -419,7 +431,7 @@ codexPlus.extension({
       saveDowngradedScopes();
       slotHandle.refresh();
 
-      const targetThreadId = bareSessionId(hintThreadId || probe.threadId || ctx.currentSessionId());
+      const targetThreadId = bareSessionId(probe.threadId || hintThreadId || ctx.currentSessionId());
       if (!targetThreadId || !ctx.sessions?.startTurn) {
         ctx.toast("当前套餐不支持 Ultrafast，已自动降级为 Fast 加速（请重发上一条消息）", { type: "warn" });
         return;

@@ -246,6 +246,10 @@ function createHarness({
     toasts,
     startedTurns,
     modelButton,
+    composerRow,
+    setSessionId(id: string) {
+      sessionId = id;
+    },
     runRequest(method: string, params: Record<string, unknown>) {
       const fn = intercepts.get("codex/request");
       assert.ok(fn, "codex/request interceptor registered");
@@ -429,6 +433,57 @@ test("点击切换到 Ultrafast 后遇到套餐不支持报错，自动降级为
   const btn = slot.container.children[0];
   assert.equal(btn.dataset.tier, "fast");
   assert.equal(btn.dataset.downgraded, "true");
+});
+
+test("别的对话里出现的套餐报错不会把这一轮的输入重发进当前对话", async () => {
+  const h = createHarness();
+  await h.settle();
+  const slot = h.slots.get("composer.model")!;
+  slot.container.children[0].handlers.click({ preventDefault() {}, stopPropagation() {} });
+  h.runRequest("turn/start", {
+    threadId: "01a25bb7-1111-7222-8333-444455556666",
+    model: "codex-aeon/gpt-6.2-sol",
+    input: [{ type: "text", text: "A 对话里的问题" }],
+  });
+
+  h.setSessionId("local:0b000000-2222-7333-8444-555566667777");
+  h.emitActivityError("service_tier ultrafast is only available on ChatGPT Pro coding plans", "turn-error-other-chat");
+  await h.settle();
+  assert.equal(h.startedTurns.length, 0, "切到 B 对话后看到的报错不能消费 A 的探测");
+
+  h.setSessionId("local:01a25bb7-1111-7222-8333-444455556666");
+  h.emitActivityError("service_tier ultrafast is only available on ChatGPT Pro coding plans", "turn-error-own-chat");
+  await h.settle();
+  assert.equal(h.startedTurns.length, 1);
+  assert.equal(h.startedTurns[0].id, "01a25bb7-1111-7222-8333-444455556666");
+});
+
+test("Codex 自带速度控件出现时，GPT 请求的档位以原生菜单的选择为准", async () => {
+  const h = createHarness();
+  await h.settle();
+  const native = { classList: { contains: () => false }, getAttribute: (name: string) => (name === "data-composer-navigation-target" ? "speed" : null) };
+  h.composerRow.querySelectorAll = (sel: string) => (sel === "button" ? [native] : []);
+  const entry = h.slots.get("composer.model")!;
+  if (typeof entry.cleanup === "function") entry.cleanup();
+  entry.cleanup = entry.render({ container: entry.container, slot: "composer.model" });
+  assert.equal(entry.container.children.length, 0, "原生控件在时不画第二个闪电");
+
+  const standard = h.runRequest("turn/start", { threadId: "01a25bb7-1111-7222-8333-444455556666", model: "codex-aeon/gpt-6.2-sol", input: [] });
+  assert.equal(standard.serviceTier, undefined, "原生选了标准速度时不能被改成 priority");
+  const chosen = h.runRequest("turn/start", { threadId: "01a25bb7-1111-7222-8333-444455556666", model: "codex-aeon/gpt-6.2-sol", serviceTier: "ultrafast", input: [] });
+  assert.equal(chosen.serviceTier, "ultrafast");
+});
+
+test("config.toml 读不了时目录同步只报错不抛异常，后台进程不会因此退出", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "relay-fast-unreadable-"));
+  try {
+    fs.mkdirSync(path.join(tmp, "config.toml")); // 读目录在各平台都会抛 EISDIR
+    const result = syncRelayFastCatalog({ codexHome: tmp }) as any;
+    assert.equal(result.ok, false);
+    assert.match(String(result.error), /EISDIR|illegal operation/i);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test("首帧零延迟渲染：任意 GPT 系列显示名（含空格、中圆点以及 Codex 裁掉 GPT- 前缀后的 6.2 Sol 文案）在第 0 毫秒即可显示 Fast", async () => {

@@ -79,6 +79,7 @@ export const EN_PLAIN: Record<string, string> = {
   "机器人 Webhook": "Robot webhook",
   "在群里添加自定义机器人，复制它的 Webhook 地址。如果启用关键词校验，请添加 codex-max。": "Add a custom bot to your group and copy its webhook. If keyword verification is enabled, add codex-max as a keyword.",
   "已保存，留空保留": "Saved. Leave blank to keep it.",
+  "已保存，下一条微信消息生效。": "Saved. It takes effect from the next WeChat message.",
   "机器人签名密钥": "Robot signing secret",
   "可选": "Optional",
   "使用加签的机器人请填写密钥。更换 Webhook 时同时填写新机器人的密钥。": "Enter the signing secret if your bot uses signatures. When changing the webhook, enter the new bot’s signing secret as well.",
@@ -804,7 +805,6 @@ export const EN_PLAIN: Record<string, string> = {
   "分组": "Group",
   "Agent 页面": "Agent pages",
   "增强": "Enhance",
-  "卸载拓展“{0}”？整个拓展文件夹会移进废纸篓，需要时可以从废纸篓找回。": "Uninstall extension \u201c{0}\u201d? The whole extension folder will be moved to the Trash, so you can restore it if needed.",
   "卸载拓展": "Uninstall extension",
   "供应商切换": "Provider switch",
   "供应商列表": "Provider list",
@@ -1632,6 +1632,7 @@ export const EN_PLAIN: Record<string, string> = {
 
 // Interpolated strings: tf("前缀 {0}", [x]) -> EN_TEMPLATE["前缀 {0}"] with {0} filled.
 export const EN_TEMPLATE: Record<string, string> = {
+  "卸载拓展“{0}”？整个拓展文件夹会移进废纸篓，需要时可以从废纸篓找回。": "Uninstall extension \u201c{0}\u201d? The whole extension folder will be moved to the Trash, so you can restore it if needed.",
   "显示 {0}": "Show {0}",
   "启用插件 {0}": "Enable plugin {0}",
   "已设 {0} 个": "{0} set",

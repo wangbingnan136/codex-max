@@ -301,17 +301,93 @@ function codexPlusReplySuggestionsHideMarkers(root = document) {
   }
 }
 
-/** 当前可见对话的滚动区；隐藏标签页的对话区宽度为 0。 */
-function codexPlusReplySuggestionsVisibleRoot() {
+function codexPlusReplySuggestionsIsVisible(node) {
+  if (!node || node.isConnected === false) return false;
+  const rect = node.getBoundingClientRect?.();
+  return !rect || (rect.width > 0 && (rect.height == null || rect.height > 0));
+}
+
+function codexPlusReplySuggestionsIsComposerRoot(node) {
+  return !!(node?.matches?.("[data-codex-composer-root]") || node?.hasAttribute?.("data-codex-composer-root"));
+}
+
+function codexPlusReplySuggestionsSiblingsAfter(node) {
+  const parent = node?.parentElement;
+  if (parent?.children?.length) {
+    const children = [...parent.children];
+    const index = children.indexOf(node);
+    if (index >= 0) return children.slice(index + 1);
+  }
+  const siblings = [];
+  for (let cur = node?.nextElementSibling; cur; cur = cur.nextElementSibling) siblings.push(cur);
+  return siblings;
+}
+
+/** 反查当前 composer.above 插槽容器对应的输入框根节点，避免主对话与侧边聊天串台。 */
+function codexPlusReplySuggestionsComposerRoot(host) {
+  if (!host) return null;
+  if (codexPlusReplySuggestionsIsComposerRoot(host)) return host;
+  const enclosing = host.closest?.("[data-codex-composer-root]");
+  if (enclosing) return enclosing;
+  const slotHost = host.closest?.('[data-codex-plus-ui-slot="composer.above"]') || host.parentElement;
+  for (const anchor of slotHost && slotHost !== host ? [slotHost, host] : [host]) {
+    for (const sibling of codexPlusReplySuggestionsSiblingsAfter(anchor)) {
+      if (codexPlusReplySuggestionsIsComposerRoot(sibling)) return sibling;
+      const nested = sibling.querySelector?.("[data-codex-composer-root]");
+      if (nested) return nested;
+    }
+    const parent = anchor?.parentElement;
+    if (codexPlusReplySuggestionsIsComposerRoot(parent)) return parent;
+    const inParent = [...(parent?.children || [])].find(codexPlusReplySuggestionsIsComposerRoot);
+    if (inParent) return inParent;
+  }
+  return null;
+}
+
+/** 当前插槽所在分栏的可见对话滚动区；隐藏标签页宽度为 0，主对话与侧边聊天各自只读所属分栏。 */
+function codexPlusReplySuggestionsVisibleRoot(host) {
+  const composerRoot = codexPlusReplySuggestionsComposerRoot(host);
+  if (composerRoot) {
+    if (!codexPlusReplySuggestionsIsVisible(composerRoot)) return null;
+    if (composerRoot.getAttribute?.("data-composer-placement") === "home") return null;
+    const rawConvId = String(
+      composerRoot.querySelector?.("[data-above-composer-conversation-id]")
+        ?.getAttribute?.("data-above-composer-conversation-id") || "",
+    ).trim();
+    if (/^(?:local:)?client-new-thread:/i.test(rawConvId)) return null;
+  }
+  const anchor = composerRoot || host;
+  const enclosing = anchor?.closest?.(".thread-scroll-container");
+  if (enclosing) return codexPlusReplySuggestionsIsVisible(enclosing) ? enclosing : null;
+  if (anchor?.parentElement) {
+    const tabController = anchor.closest?.("[data-app-shell-tab-panel-controller]") || null;
+    for (let scope = anchor.parentElement; scope; scope = scope.parentElement) {
+      if (composerRoot) {
+        const otherComposer = [...(scope.querySelectorAll?.("[data-codex-composer-root]") || [])]
+          .some((node) => node !== composerRoot && codexPlusReplySuggestionsIsVisible(node));
+        if (otherComposer) break;
+      }
+      const scrollers = [...(scope.querySelectorAll?.(".thread-scroll-container") || [])]
+        .filter((root) =>
+          codexPlusReplySuggestionsIsVisible(root)
+          && (root.closest?.("[data-app-shell-tab-panel-controller]") || null) === tabController,
+        );
+      if (scrollers.length === 1) return scrollers[0];
+      if (scrollers.length > 1) return null;
+      if (tabController && scope === tabController) break;
+    }
+    return null;
+  }
   const roots = [...document.querySelectorAll(".thread-scroll-container")];
   // 只有一个时不量尺寸：量尺寸会强制重排，而这里每次页面扫描都会调用。
   if (roots.length < 2) return roots[0] || null;
-  return roots.find((root) => root.getBoundingClientRect?.().width > 0) || null;
+  const visible = roots.filter(codexPlusReplySuggestionsIsVisible);
+  return visible.length === 1 ? visible[0] : null;
 }
 
-/** 当前对话里最后一条已渲染的消息；只有它是助手消息时才可能在下方补建议。 */
-function codexPlusReplySuggestionsLatestNode() {
-  const root = codexPlusReplySuggestionsVisibleRoot();
+/** 当前分栏对话里最后一条已渲染的消息；只有它是助手消息时才可能在下方补建议。 */
+function codexPlusReplySuggestionsLatestNode(host) {
+  const root = codexPlusReplySuggestionsVisibleRoot(host);
   const nodes = root?.querySelectorAll?.(
     "[data-response-annotation-target], [data-local-conversation-user-anchor], [data-user-message-bubble]",
   ) || [];
@@ -354,27 +430,60 @@ function codexPlusReplySuggestionsInstallStyle() {
   document.head.append(style);
 }
 
-/** 当前可见的 Codex 输入框；点击建议时把文字插到光标处，保留用户已有草稿。 */
-function codexPlusReplySuggestionsEditor() {
-  const editors = [...document.querySelectorAll('[data-codex-composer-root] [contenteditable="true"]')];
-  const visible = editors.filter((editor) => {
-    const rect = editor.getBoundingClientRect?.();
-    return !rect || rect.width > 0 || rect.height > 0;
-  });
-  return visible[visible.length - 1] || null;
+function codexPlusReplySuggestionsComposerEditors(composerRoot) {
+  return [...(composerRoot?.querySelectorAll?.('[contenteditable="true"], textarea:not([disabled]):not([readonly])') || [])]
+    .filter((editor) => !editor.closest?.("[data-codex-plus-ext]") && codexPlusReplySuggestionsIsVisible(editor));
 }
 
-function codexPlusReplySuggestionsInsertDraft(text) {
-  const editor = codexPlusReplySuggestionsEditor();
+/** 当前建议条所属分栏的可见输入框；点击建议时把文字插到光标处，保留用户已有草稿，不跨进侧边聊天。 */
+function codexPlusReplySuggestionsEditor(host) {
+  const composerRoot = codexPlusReplySuggestionsComposerRoot(host);
+  if (composerRoot) {
+    if (!codexPlusReplySuggestionsIsVisible(composerRoot)) return null;
+    return codexPlusReplySuggestionsComposerEditors(composerRoot)[0] || null;
+  }
+  if (host?.parentElement) {
+    const tabController = host.closest?.("[data-app-shell-tab-panel-controller]") || null;
+    for (let scope = host.parentElement; scope; scope = scope.parentElement) {
+      const roots = [...(scope.querySelectorAll?.("[data-codex-composer-root]") || [])]
+        .filter((root) =>
+          codexPlusReplySuggestionsIsVisible(root)
+          && (root.closest?.("[data-app-shell-tab-panel-controller]") || null) === tabController,
+        );
+      if (roots.length > 1) return null;
+      if (roots.length === 1) return codexPlusReplySuggestionsComposerEditors(roots[0])[0] || null;
+      if (tabController && scope === tabController) break;
+    }
+    return null;
+  }
+  const editors = [...document.querySelectorAll('[data-codex-composer-root] [contenteditable="true"]')];
+  const visible = editors.filter(codexPlusReplySuggestionsIsVisible);
+  return visible.length === 1 ? visible[0] : null;
+}
+
+function codexPlusReplySuggestionsInsertDraft(text, host) {
+  const editor = codexPlusReplySuggestionsEditor(host);
   if (!editor) {
     codexPlusReplySuggestionsHost.toast("没有找到输入框，无法填入建议");
     return false;
   }
   editor.focus?.();
   const selection = document.getSelection?.();
-  if (selection?.rangeCount && !selection.isCollapsed
-    && editor.contains(selection.anchorNode) && editor.contains(selection.focusNode)) {
-    selection.collapseToEnd();
+  if (selection && typeof editor.contains === "function") {
+    const insideEditor = selection.rangeCount > 0
+      && editor.contains(selection.anchorNode)
+      && editor.contains(selection.focusNode);
+    if (insideEditor) {
+      if (!selection.isCollapsed) selection.collapseToEnd();
+    } else if (typeof document.createRange === "function") {
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        range.collapse(false);
+        selection.removeAllRanges?.();
+        selection.addRange?.(range);
+      } catch {}
+    }
   }
   try {
     return document.execCommand("insertText", false, text);
@@ -387,19 +496,22 @@ codexPlus.extension((ctx) => {
   codexPlusReplySuggestionsHost.toast = (text) => ctx.toast(text);
   ctx.intercept("codex/request", codexPlusReplySuggestionsRequest);
 
-  // composer.above 的容器随 Codex 重建；重建后重新取最新消息，避免建议停在旧对话上。
-  const state = { host: null, key: "" };
+  // composer.above 在主对话与侧边聊天各自挂载一份容器；按容器独立维护最新消息与输入目标。
+  const hosts = new Map();
 
-  const refresh = () => {
-    const host = state.host;
-    if (!host?.isConnected) return;
-    const node = codexPlusReplySuggestionsLatestNode();
+  const refreshHost = (host, entry = hosts.get(host)) => {
+    if (!entry) return;
+    if (!host?.isConnected) {
+      hosts.delete(host);
+      return;
+    }
+    const node = codexPlusReplySuggestionsLatestNode(host);
     // 用 textContent 而不是 innerText：`[[next:…]]` 那段会被 HideMarkers 设为 display:none，
     // innerText 会跳过隐藏节点，解析不到建议。
     const suggestions = codexPlusReplySuggestionsForReply(node);
     const key = suggestions.join("\u0000");
-    if (key === state.key) return;
-    state.key = key;
+    if (key === entry.key) return;
+    entry.key = key;
     host.textContent = "";
     if (!suggestions.length) return;
     const row = document.createElement("div");
@@ -418,24 +530,29 @@ codexPlus.extension((ctx) => {
       button.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
-        codexPlusReplySuggestionsInsertDraft(suggestion);
+        codexPlusReplySuggestionsInsertDraft(suggestion, host);
       });
       row.appendChild(button);
     }
     host.appendChild(row);
   };
 
+  const refresh = () => {
+    for (const [host, entry] of [...hosts.entries()]) {
+      refreshHost(host, entry);
+    }
+  };
+
   ctx.listen(document.defaultView, "copy", codexPlusReplySuggestionsOnCopy, true);
   ctx.registerSlot({
     slot: "composer.above",
     render: ({ container }) => {
-      state.host = container;
-      state.key = "";
-      refresh();
+      const entry = { key: "" };
+      hosts.set(container, entry);
+      refreshHost(container, entry);
       return () => {
-        if (state.host === container) {
-          state.host = null;
-          state.key = "";
+        if (hosts.get(container) === entry) {
+          hosts.delete(container);
         }
       };
     },
@@ -551,6 +668,7 @@ codexPlus.extension((ctx) => {
         if (node.isConnected !== false && node.nodeValue === edit.cleaned) node.nodeValue = edit.original;
       }
       codexPlusReplySuggestionsEditedText.clear();
+      hosts.clear();
       document.getElementById(codexPlusReplySuggestionsStyleId)?.remove();
     };
   });

@@ -510,3 +510,252 @@ test("重新编辑历史消息时从编辑器文档删除重复尾行，保留�
   assert.deepEqual(openEditor(["示例", body, "后文"]).deleted, []);
   assert.deepEqual(openEditor([body], true).deleted, []);
 });
+
+function domNode(tag = "div", attrs: Record<string, string> = {}, className = "") {
+  const node = fakeNode(tag);
+  node.className = className;
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  node.matches = (selector: string) =>
+    selector.split(",").some((raw) => {
+      const part = raw.trim();
+      if (!part) return false;
+      if (part === ".thread-scroll-container") return String(node.className || "").split(/\s+/).includes("thread-scroll-container");
+      if (part === '[contenteditable="true"]') return node.getAttribute("contenteditable") === "true";
+      if (part === "textarea:not([disabled]):not([readonly])") {
+        return node.tag === "textarea" && !node.hasAttribute("disabled") && !node.hasAttribute("readonly");
+      }
+      const attrMatch = /^\[([^=\]]+)(?:="([^"]*)")?\]$/.exec(part);
+      if (attrMatch) {
+        const [, attrName, expected] = attrMatch;
+        return expected === undefined ? node.hasAttribute(attrName) : node.getAttribute(attrName) === expected;
+      }
+      if (part === 'main[data-app-shell-main-surface]') {
+        return node.tag === "main" && node.hasAttribute("data-app-shell-main-surface");
+      }
+      return node.tag === part;
+    });
+  node.closest = (selector: string) => {
+    for (let cur: any = node; cur; cur = cur.parentElement) {
+      if (cur.matches?.(selector)) return cur;
+    }
+    return null;
+  };
+  node.contains = (target: any) => {
+    for (let cur: any = target; cur; cur = cur.parentElement) {
+      if (cur === node) return true;
+    }
+    return false;
+  };
+  node.querySelectorAll = (selector: string) => {
+    const out: any[] = [];
+    const walk = (parent: any) => {
+      for (const child of parent.children || []) {
+        if (child.matches?.(selector)) out.push(child);
+        walk(child);
+      }
+    };
+    walk(node);
+    return out;
+  };
+  node.querySelector = (selector: string) => node.querySelectorAll(selector)[0] || null;
+  return node;
+}
+
+test("主对话与侧边聊天并存时：建议只在各自分栏显示，点击主对话建议不会飞进侧边聊天", () => {
+  const mainSurface = domNode("main", { "data-app-shell-main-surface": "true" });
+
+  // 左侧主对话：最后一条是已完成的助手回复，带 3 条建议。
+  const mainPane = domNode("div");
+  const mainScroller = domNode("div", {}, "thread-scroll-container");
+  const mainReply = domNode("div", {
+    "data-response-annotation-target": "main-msg-1",
+    "data-final-response": "true",
+  });
+  mainReply.textContent = "我的建议是先做心跳查询合并。\n\n[[next:继续定位聊天提交耗时]] [[next:先做心跳查询优化]] [[next:测优化前后的差距]]";
+  mainScroller.appendChild(mainReply);
+
+  const mainFooter = domNode("div");
+  const mainSlotHost = domNode("div", { "data-codex-plus-ui-slot": "composer.above" });
+  const mainSlotItem = domNode("div", { "data-codex-plus-slot-item": "" });
+  mainSlotHost.appendChild(mainSlotItem);
+  const mainComposerRoot = domNode("div", { "data-codex-composer-root": "true" });
+  const mainEditor = domNode("div", { contenteditable: "true" });
+  mainComposerRoot.appendChild(mainEditor);
+  mainFooter.appendChild(mainSlotHost);
+  mainFooter.appendChild(mainComposerRoot);
+  mainPane.appendChild(mainScroller);
+  mainPane.appendChild(mainFooter);
+
+  // 右侧侧边聊天（位于 [data-app-shell-tab-panel-controller="right"]）：正在思考中，最后一条是用户消息。
+  const rightTabController = domNode("div", { "data-app-shell-tab-panel-controller": "right" });
+  const sidePane = domNode("div");
+  const sideScroller = domNode("div", {}, "thread-scroll-container");
+  const sideUserBubble = domNode("div", { "data-user-message-bubble": "true" });
+  sideUserBubble.textContent = "你先来做 先做心跳查询优化 吧";
+  sideScroller.appendChild(sideUserBubble);
+
+  const sideFooter = domNode("div");
+  const sideSlotHost = domNode("div", { "data-codex-plus-ui-slot": "composer.above" });
+  const sideSlotItem = domNode("div", { "data-codex-plus-slot-item": "" });
+  sideSlotHost.appendChild(sideSlotItem);
+  const sideComposerRoot = domNode("div", { "data-codex-composer-root": "true" });
+  const sideEditor = domNode("div", { contenteditable: "true" });
+  sideComposerRoot.appendChild(sideEditor);
+  sideFooter.appendChild(sideSlotHost);
+  sideFooter.appendChild(sideComposerRoot);
+  sidePane.appendChild(sideScroller);
+  sidePane.appendChild(sideFooter);
+  rightTabController.appendChild(sidePane);
+
+  // 右侧还有一个隐藏的后台标签页（宽高为 0）。
+  const hiddenTabPane = domNode("div");
+  const hiddenScroller = domNode("div", {}, "thread-scroll-container");
+  hiddenScroller.getBoundingClientRect = () => ({ width: 0, height: 0 });
+  const hiddenComposerRoot = domNode("div", { "data-codex-composer-root": "true" });
+  hiddenComposerRoot.getBoundingClientRect = () => ({ width: 0, height: 0 });
+  const hiddenEditor = domNode("div", { contenteditable: "true" });
+  hiddenEditor.getBoundingClientRect = () => ({ width: 0, height: 0 });
+  hiddenComposerRoot.appendChild(hiddenEditor);
+  hiddenTabPane.appendChild(hiddenScroller);
+  hiddenTabPane.appendChild(hiddenComposerRoot);
+  rightTabController.appendChild(hiddenTabPane);
+
+  mainSurface.appendChild(mainPane);
+  mainSurface.appendChild(rightTabController);
+
+  let activeFocusedEditor: any = sideEditor;
+  const sideTextCursor = domNode("span");
+  sideEditor.appendChild(sideTextCursor);
+  let activeSelectionTarget: any = sideTextCursor;
+
+  mainEditor.focus = () => { activeFocusedEditor = mainEditor; };
+  sideEditor.focus = () => { activeFocusedEditor = sideEditor; };
+
+  const insertedByEditor = new Map<any, string[]>([
+    [mainEditor, []],
+    [sideEditor, []],
+  ]);
+
+  const selection = {
+    get rangeCount() { return activeSelectionTarget ? 1 : 0; },
+    isCollapsed: true,
+    get anchorNode() { return activeSelectionTarget; },
+    get focusNode() { return activeSelectionTarget; },
+    collapseToEnd() {},
+    removeAllRanges() { activeSelectionTarget = null; },
+    addRange(range: any) { activeSelectionTarget = range.target; },
+  };
+
+  const scans: Array<() => void> = [];
+  const slotCleanups: Array<() => void> = [];
+  const doc = {
+    defaultView: new EventTarget(),
+    head: { append() {} },
+    body: mainSurface,
+    getElementById: () => null,
+    createElement: (tag: string) => domNode(tag),
+    createRange: () => {
+      const range: any = { target: null };
+      range.selectNodeContents = (el: any) => { range.target = el; };
+      range.collapse = () => {};
+      return range;
+    },
+    getSelection: () => selection,
+    querySelectorAll: (selector: string) => mainSurface.querySelectorAll(selector),
+    execCommand: (command: string, _ui: boolean, text: string) => {
+      assert.equal(command, "insertText");
+      // 模拟浏览器：insertText 总是写入当前 Selection 所在的 contenteditable。
+      const targetEditor = mainEditor.contains(activeSelectionTarget)
+        ? mainEditor
+        : sideEditor.contains(activeSelectionTarget)
+          ? sideEditor
+          : activeFocusedEditor;
+      insertedByEditor.get(targetEditor)!.push(text);
+      return true;
+    },
+  };
+
+  let slotDef: any = null;
+  const ctx = {
+    listen() {},
+    toast() {},
+    intercept() {},
+    registerSlot: (definition: any) => {
+      slotDef = definition;
+      slotCleanups.push(definition.render({ container: mainSlotItem }));
+      slotCleanups.push(definition.render({ container: sideSlotItem }));
+      return () => {};
+    },
+    onScan: (handler: () => void) => { scans.push(handler); return () => {}; },
+    setInterval: () => () => {},
+    effect: (fn: () => (() => void) | void) => { fn(); },
+  };
+
+  new Function("codexPlus", "document", "MutationObserver", "requestAnimationFrame", "cancelAnimationFrame", source)(
+    { extension: (apply: (value: typeof ctx) => void) => apply(ctx) },
+    doc,
+    undefined,
+    (fn: () => void) => { fn(); return 0; },
+    () => {},
+  );
+
+  assert.ok(slotDef);
+  // 1. 主对话显示自己的 3 条建议；正在思考的侧边聊天不显示主对话的建议（不串台）。
+  assert.equal(mainSlotItem.children.length, 1);
+  assert.deepEqual(
+    mainSlotItem.children[0].children.map((btn: any) => btn.textContent),
+    ["继续定位聊天提交耗时", "先做心跳查询优化", "测优化前后的差距"],
+  );
+  assert.equal(sideSlotItem.children.length, 0, "侧边聊天正在思考时不应镜像主对话的建议");
+
+  // 2. 即使焦点和 Selection 刚停在侧边聊天输入框里，点击主对话建议也必须填入主对话输入框，绝不飞进侧边聊天。
+  mainSlotItem.children[0].children[0].handlers.click({ preventDefault() {}, stopPropagation() {} });
+  assert.equal(activeFocusedEditor, mainEditor, "聚焦回主对话输入框");
+  assert.equal(mainEditor.contains(activeSelectionTarget), true, "Selection 切回主对话输入框");
+  assert.deepEqual(insertedByEditor.get(mainEditor), ["继续定位聊天提交耗时"]);
+  assert.deepEqual(insertedByEditor.get(sideEditor), [], "侧边聊天输入框保持不受影响");
+
+  // 3. 侧边聊天完成后，两侧各自显示自己的建议，点击各自填入各自输入框。
+  const sideReply = domNode("div", {
+    "data-response-annotation-target": "side-msg-1",
+    "data-final-response": "true",
+  });
+  sideReply.textContent = "心跳查询已合并。\n\n[[next:跑一下侧聊单测]] [[next:对比侧聊压测数据]]";
+  sideScroller.appendChild(sideReply);
+  scans[0]();
+
+  assert.equal(sideSlotItem.children.length, 1);
+  assert.deepEqual(
+    sideSlotItem.children[0].children.map((btn: any) => btn.textContent),
+    ["跑一下侧聊单测", "对比侧聊压测数据"],
+  );
+  sideSlotItem.children[0].children[0].handlers.click({ preventDefault() {}, stopPropagation() {} });
+  assert.equal(activeFocusedEditor, sideEditor);
+  assert.deepEqual(insertedByEditor.get(sideEditor), ["跑一下侧聊单测"]);
+  assert.deepEqual(insertedByEditor.get(mainEditor), ["继续定位聊天提交耗时"]);
+
+  // 4. 主对话继续发新消息时，主对话建议被正常清空，即使侧边聊天后来才挂载也不会覆盖主对话的宿主追踪。
+  const mainNextUser = domNode("div", { "data-user-message-bubble": "true" });
+  mainNextUser.textContent = "继续定位聊天提交耗时";
+  mainScroller.appendChild(mainNextUser);
+  scans[0]();
+  assert.equal(mainSlotItem.children.length, 0, "主对话发出新消息后立即收起旧建议");
+  assert.equal(sideSlotItem.children.length, 1, "侧边聊天自己的建议不受影响");
+
+  // 5. 右侧新开空白首页标签页（placement=home）时，不会借用左侧主对话的建议。
+  const homeSlotHost = domNode("div", { "data-codex-plus-ui-slot": "composer.above" });
+  const homeSlotItem = domNode("div", { "data-codex-plus-slot-item": "" });
+  homeSlotHost.appendChild(homeSlotItem);
+  const homeComposerRoot = domNode("div", {
+    "data-codex-composer-root": "true",
+    "data-composer-placement": "home",
+  });
+  const homeTabPane = domNode("div");
+  homeTabPane.appendChild(homeSlotHost);
+  homeTabPane.appendChild(homeComposerRoot);
+  rightTabController.appendChild(homeTabPane);
+  slotCleanups.push(slotDef.render({ container: homeSlotItem }));
+  assert.equal(homeSlotItem.children.length, 0, "右侧新开首页标签不借用主对话建议");
+
+  slotCleanups.forEach((fn) => fn?.());
+});

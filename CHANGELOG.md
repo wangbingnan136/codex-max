@@ -1,5 +1,42 @@
 # 更新日志
 
+## 0.2.1 - 2026-12-11
+
+### 远程连接
+
+- Codex 设置新增「远程连接」双栏控制台：左栏筛选、搜索和批量管理 SSH 服务器，右栏查看资源概览、同步 Skill、做四步分层诊断和安全清理。粘贴一条 `ssh` 命令即可新增或编辑 `~/.ssh/config` 里的主机（写入前原文件先备份到废纸篓），也可一键打开系统终端连接。
+- Codex 左侧边栏顶部新增环境切换器：按「全部 / 仅本机 / 指定 SSH 服务器」筛选置顶、项目与最近会话，全部视图下标出远程项目所在的主机。默认开启，可在内置功能里单独关闭。
+- SSH 连接守护的失败阈值可在 1–20 次之间调整，默认仍为 3 次。
+
+### 修复
+
+- 打开终端前校验服务器地址，地址含 shell 或 cmd 特殊字符时拒绝执行，避免被拼进命令。
+- 新增服务器时不再覆盖已存在的同名主机，新别名只允许字母、数字和 `. _ -`（避免误建 `Host *` 这类匹配所有主机的块）；编辑主机时保留第二把起的 `IdentityFile`。
+- 在搜索框里用中文输入法组字时不再被打断；拓展热重载后，远程连接控制台不会再用过期数据重绘。
+
+### 安装与升级
+
+已装 `0.0.1` 或 `0.2.0` 的用户可在管理器里点「检查更新」直接升级。首次安装请在下方 **Assets** 下载对应系统安装包（校验清单见 `SHA256SUMS.txt`）：
+
+- **macOS**：下载通用包 `codex-max-0.2.1-macos-universal.dmg`。当前包未做 Apple 公证；若提示无法验证开发者，确认下载自本发布页后前往「系统设置 -> 隐私与安全性」点击「仍要打开」。详见 [macOS 安装说明](https://github.com/wangbingnan136/codex-max/blob/main/README.md#macos)。
+- **Windows**：按处理器架构下载 `x64` 或 `arm64` 的 `setup.exe`（或便携版 `.zip`）。若 SmartScreen 提示无法识别的应用，核对来源与校验值后点击「更多信息 -> 仍要运行」。详见 [Windows 安装说明](https://github.com/wangbingnan136/codex-max/blob/main/README.md#windows)。
+- **Linux**：提供 `amd64` / `arm64` `.deb` 与 Arch Linux `.pkg.tar.zst` 包，详见 [Linux 安装说明](https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md)。
+
+### English
+
+- **Remote connections console**: A two-pane console in Codex settings to filter, search and batch-manage SSH servers, view resource summaries, sync Skills, run four-step layered diagnostics and clean up safely. Paste an `ssh` command to add or edit a host in `~/.ssh/config` (the original file is backed up to the trash first), or open a system terminal in one click.
+- **Sidebar environment switcher**: Filter pinned items, projects and recent chats by All, This computer only or a specific SSH server from the top of the Codex sidebar; the All view labels remote projects with their host. On by default and can be turned off on its own.
+- **SSH connection guard**: The failure threshold is now adjustable from 1 to 20 (default 3).
+- **Fixes**: Server addresses are validated before opening a terminal so shell or cmd metacharacters are never executed; adding a server no longer overwrites an existing host of the same name, and new aliases are limited to letters, digits and `. _ -`; editing a host keeps additional `IdentityFile` entries; IME composition in search boxes is no longer interrupted; the remote connections console no longer re-renders stale data after a hot reload.
+
+#### Installation
+
+Users on `0.0.1` or `0.2.0` can update in place with **Check for updates** in the manager. For a fresh install, pick your package under **Assets** (`SHA256SUMS.txt` included):
+
+- **macOS**: `codex-max-0.2.1-macos-universal.dmg` (Intel & Apple Silicon). This build is not notarized; if Gatekeeper warns about an unverified developer, confirm the release source and click **Open Anyway** in **System Settings -> Privacy & Security**. See the [macOS guide](https://github.com/wangbingnan136/codex-max/blob/main/README_EN.md#macos).
+- **Windows**: the `x64` or `arm64` `setup.exe` (or portable `.zip`). On a SmartScreen prompt, verify the release URL and checksum, then choose **More info -> Run anyway**. See the [Windows guide](https://github.com/wangbingnan136/codex-max/blob/main/README_EN.md#windows).
+- **Linux**: `amd64` / `arm64` `.deb` and Arch `.pkg.tar.zst` packages. See [Linux packaging](https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md).
+
 ## 0.2.0 - 2026-12-11
 
 ### 对话与速度

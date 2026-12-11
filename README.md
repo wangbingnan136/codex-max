@@ -22,7 +22,7 @@
 | **顺手调用已装插件与 Skill** | 右侧新标签页快捷区（与「文件」「终端」「变更」同排）新增原生样式的**插件**面板，集中搜索官方插件、自定义市场插件与 `codex-max` 拓展。点选技能只会把引用追加进当前草稿，保留你已打出的文字，检查后再发送。[插件侧栏](docs/usage-and-plugin-panels.md#插件侧栏) |
 | **接住下一轮追问** | 开启**后续建议**后，模型回复完成时会在输入框上方浮出 3 至 5 条贴合上下文的后续草稿气泡；点一下填入输入框，可自由增删后再发送，停用后立即停止注入提示词。 |
 | **长会话整理与急救** | 支持会话 **Markdown 导出**、**会话删除与误删撤销**、**侧聊（旁支）保存为普通会话**、**滚动位置恢复**、**容量不足阶梯自动重试**、左侧**任务面板**，以及实验性**本地轮次回退**。[轮次回退](docs/turn-rewind.md) |
-| **照看 SSH 算力服务器** | 管理器**服务器**页直接查看 Codex 已保存 SSH 主机的在线状态、GPU、内存和磁盘占用，勾选本机 Skill 单向同步到远端；内置 **SSH 连接守护**，同一主机连续 3 次重连失败会自动暂停原生自动连接，避免断网或关机后死循环刷屏。[连接守护](docs/ssh-connection-guard.md) |
+| **照看 SSH 算力服务器** | 管理器**服务器**页直接查看 Codex 已保存 SSH 主机的在线状态、GPU、内存和磁盘占用，勾选本机 Skill 单向同步到远端；内置 **SSH 连接守护**，同一主机连续重连失败达到阈值（默认 3 次，可调 1–20 次）会自动暂停原生自动连接，避免断网或关机后死循环刷屏。Codex 设置里的「远程连接」控制台可增改服务器、分层诊断、一键打开终端，侧栏顶部还能按本机或指定服务器筛选会话。[连接守护](docs/ssh-connection-guard.md) |
 | **换套久看不累的主题** | 内置**极光琉璃、黑金暮影、神奈川浪、苍松雾林**四套深浅双模配色（自动跟随系统/客户端明暗），支持上传本地壁纸自动提取主色，并细调壁纸显影度、柔焦与铺放。 |
 
 ## 界面实拍（演示数据）
@@ -74,15 +74,15 @@
 
 #### macOS
 
-1. Intel 与 Apple Silicon 机型均下载通用镜像 `codex-max-0.2.0-macos-universal.dmg`，双击挂载后将 **codex-max.app** 拖入 **Applications（应用程序）**。
+1. Intel 与 Apple Silicon 机型均下载通用镜像 `codex-max-0.2.1-macos-universal.dmg`，双击挂载后将 **codex-max.app** 拖入 **Applications（应用程序）**。
 2. 在「应用程序」中双击打开 **codex-max**。当前版本采用本地签名、暂未经过 Apple 公证；若系统提示「无法验证开发者」或「无法检查其是否包含恶意软件」，先点关闭。
 3. 核对安装包来自本项目 Releases 后，打开 **系统设置 -> 隐私与安全性**，滑到底部找到 `codex-max` 提示，点击 **「仍要打开」** 并确认 **「打开」** 即可（后续启动无需重复操作）。参考 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。
 
 #### Windows
 
-1. 在 **设置 -> 系统 -> 系统信息** 查看系统类型：`x64` 处理器下载 `codex-max-0.2.0-windows-x64-setup.exe`，`ARM` 处理器下载 `codex-max-0.2.0-windows-arm64-setup.exe`（发布页同时提供免安装便携 `.zip`）。
+1. 在 **设置 -> 系统 -> 系统信息** 查看系统类型：`x64` 处理器下载 `codex-max-0.2.1-windows-x64-setup.exe`，`ARM` 处理器下载 `codex-max-0.2.1-windows-arm64-setup.exe`（发布页同时提供免安装便携 `.zip`）。
 2. 双击运行安装程序。若 Windows SmartScreen 提示「无法识别的应用」，核对下载来源与文件名/校验值后，点击 **「更多信息」->「仍要运行」**（若企业设备策略禁用了该选项，请联系管理员；若系统报出明确病毒威胁或文件损坏，请立即停止安装）。参考 [微软 SmartScreen 说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/smartscreen-reputation)。
-3. 按安装向导完成当前用户安装（通常无需管理员权限），从 **开始菜单 -> codex-max** 启动管理器。*注：`v0.2.0` 的 Windows 安装包与便携包已完成解包与二进制校验，欢迎原生 Windows 用户在 Issues 反馈实机体验。*
+3. 按安装向导完成当前用户安装（通常无需管理员权限），从 **开始菜单 -> codex-max** 启动管理器。*注：`v0.2.1` 的 Windows 安装包与便携包已完成解包与二进制校验，欢迎原生 Windows 用户在 Issues 反馈实机体验。*
 
 #### Linux
 
@@ -94,7 +94,7 @@
 
 - **开启用量看板**：在 Codex 左侧点击 `codex-max` 设置 -> 拓展权限，允许读取「本机用量历史」，再点左侧「用量统计」。
 - **使用右侧插件栏**：在对话右侧打开新标签页，点击与「文件」「终端」并排的「插件」卡片即可检索技能并插入草稿。
-- **旧开发版升级说明**：若本机此前装过版本号标为 `2.9.7` 的早期开发构建，首次切到 `0.2.0` 请手动下载覆盖安装，后续新版本即可通过应用内检查更新正常提示。
+- **旧开发版升级说明**：若本机此前装过版本号标为 `2.9.7` 的早期开发构建，首次切到 `0.2.1` 请手动下载覆盖安装，后续新版本即可通过应用内检查更新正常提示。
 
 ## 从源码构建与测试
 
@@ -106,7 +106,7 @@ npm run check --prefix apps/codex-max-manager
 npm test --prefix apps/codex-max-manager
 npm run vite:build --prefix apps/codex-max-manager
 node scripts/assemble-renderer-inject.mjs --check
-node scripts/release-meta.mjs check v0.2.0
+node scripts/release-meta.mjs check v0.2.1
 cargo test --locked --workspace --exclude codex-max-data
 cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager

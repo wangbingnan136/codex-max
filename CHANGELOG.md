@@ -4,26 +4,43 @@
 
 ### 对话与速度
 
-- 中转 GPT 模型支持闪电加速开关，并可在不支持更高速度时回退到 `ultrafast`。加速入口在输入框首帧显示，切换模型会清除旧的加速档位。
-- 后续建议增加到 3 至 5 条。编辑或复制消息时不会带出内部提示，回复正文中的建议优先于页脚。
+- 新增内置拓展「闪电加速」（**默认关闭**，在拓展列表里手动开启）：为中转站的 GPT 模型在输入框旁加 Fast / Ultrafast 开关，套餐不支持 Ultrafast 时自动降级为 Fast；切换到非 GPT 模型会清除加速档位。开启前需要 config.toml 已配置模型目录（`model_catalog_json`）；拓展只在这个目录文件里补齐加速档位声明，不会改动 config.toml 本身。已知问题：开启后 GPT 请求按拓展里的档位发送，Codex 自带速度菜单的选择不生效，想用普通速度请停用该拓展。
+- 后续建议增加到 3 至 5 条，并在主对话与侧边聊天中各自独立显示，点击只填入所属的输入框。编辑或复制消息时不会带出内部提示，回复正文中的建议优先于页脚。
 - 用量状态栏支持为当前会话设置自定义 Token 阈值，达到阈值后等待空闲自动压缩。
 
 ### 管理器与会话
 
 - 管理器采用新的浅色主题，拓展工作室调整为与官方 Codex 一致的视觉风格。
 - 会话列表显示所属项目和创建时间，自动重试有独立标记。旧版历史轮次补载功能已移除。
+- 修复 Windows 上删除服务器时，可能把其他主机仍在使用的 SSH 私钥误移入废纸篓的问题。
 
 ### 文档与发布
 
 - 新增一行 Agent 安装提示和独立安装指南，README 增加界面截图。
 - 修复 Windows 换行格式导致的发版版本检查失败。
 
+### 安装与升级
+
+已装 `0.0.1` 的用户可在管理器里点「检查更新」直接升级。首次安装请在下方 **Assets** 下载对应系统安装包（校验清单见 `SHA256SUMS.txt`）：
+
+- **macOS**：下载通用包 `codex-max-0.2.0-macos-universal.dmg`。当前包未做 Apple 公证；若提示无法验证开发者，确认下载自本发布页后前往「系统设置 -> 隐私与安全性」点击「仍要打开」。详见 [macOS 安装说明](https://github.com/wangbingnan136/codex-max/blob/main/README.md#macos)。
+- **Windows**：按处理器架构下载 `x64` 或 `arm64` 的 `setup.exe`（或便携版 `.zip`）。若 SmartScreen 提示无法识别的应用，核对来源与校验值后点击「更多信息 -> 仍要运行」。详见 [Windows 安装说明](https://github.com/wangbingnan136/codex-max/blob/main/README.md#windows)。
+- **Linux**：提供 `.deb` 与 Arch Linux `.pkg.tar.zst` 包，详见 [Linux 安装说明](https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md)。
+
 ### English
 
-- **Relay GPT speed**: Lightning speed toggle for relay GPT models, `ultrafast` fallback, first-frame rendering, and tier reset when switching models.
-- **Conversation tools**: Three to five follow-up drafts, cleaner message editing and copying, and per-chat automatic compaction at a custom token threshold.
-- **Manager and sessions**: Refreshed manager and extension studio styling, project and creation-time labels in the session list, and explicit retry labels. The legacy history-turn backfill has been removed.
+- **Relay GPT speed (off by default)**: New bundled "Lightning speed" extension that adds a Fast / Ultrafast toggle for relay GPT models, downgrades Ultrafast to Fast when the plan rejects it, and clears the tier when you switch to a non-GPT model. It requires a model catalog already set by `model_catalog_json` in `config.toml`; it only adds speed-tier entries to that catalog file and never edits `config.toml` itself. Known issue: while enabled, GPT requests use the extension's tier and Codex's own speed menu is ignored; disable the extension for standard speed.
+- **Conversation tools**: Three to five follow-up drafts, shown separately for the main chat and the side chat, cleaner message editing and copying, and per-chat automatic compaction at a custom token threshold.
+- **Manager and sessions**: Refreshed manager and extension studio styling, project and creation-time labels in the session list, and explicit retry labels. The legacy history-turn backfill has been removed. On Windows, removing a server no longer moves an SSH key that another host still uses to the trash.
 - **Documentation and release checks**: One-line Agent install instructions, UI screenshots, and a fix for release version checks on Windows checkouts.
+
+#### Installation
+
+Users on `0.0.1` can update in place with **Check for updates** in the manager. For a fresh install, pick your package under **Assets** (`SHA256SUMS.txt` included):
+
+- **macOS**: `codex-max-0.2.0-macos-universal.dmg` (Intel & Apple Silicon). This build is not notarized; if Gatekeeper warns about an unverified developer, confirm the release source and click **Open Anyway** in **System Settings -> Privacy & Security**. See the [macOS guide](https://github.com/wangbingnan136/codex-max/blob/main/README_EN.md#macos).
+- **Windows**: the `x64` or `arm64` `setup.exe` (or portable `.zip`). On a SmartScreen prompt, verify the release URL and checksum, then choose **More info -> Run anyway**. See the [Windows guide](https://github.com/wangbingnan136/codex-max/blob/main/README_EN.md#windows).
+- **Linux**: `.deb` and Arch `.pkg.tar.zst` packages. See [Linux packaging](https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md).
 
 ## 0.0.1 - 2026-12-08
 

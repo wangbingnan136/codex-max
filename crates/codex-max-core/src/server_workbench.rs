@@ -434,6 +434,29 @@ pub fn parse_ssh_command_input(raw: &str) -> Result<ParsedSshCommand> {
                 identity = next.clone();
             }
             index += 2;
+        } else if let Some(rest) = token.strip_prefix("-i").filter(|rest| !rest.is_empty()) {
+            identity = rest.to_string();
+            index += 1;
+        } else if let Some(rest) = token.strip_prefix("-l").filter(|rest| !rest.is_empty()) {
+            user = rest.to_string();
+            index += 1;
+        } else if token.starts_with("-o") {
+            // `-o Port=2222` / `-oUser=root`：认出端口、用户与密钥，其余 -o 选项照旧跳过。
+            let (value, step) = if token == "-o" {
+                (words.get(index + 1).cloned().unwrap_or_default(), 2)
+            } else {
+                (token[2..].to_string(), 1)
+            };
+            if let Some((key, val)) = value.split_once(['=', ' ']) {
+                let val = val.trim();
+                match key.trim().to_ascii_lowercase().as_str() {
+                    "port" => port = val.parse::<u16>().ok().filter(|p| *p > 0).or(port),
+                    "user" => user = val.to_string(),
+                    "identityfile" => identity = val.to_string(),
+                    _ => {}
+                }
+            }
+            index += step;
         } else if OPTIONS_WITH_ARG.contains(&token.as_str()) {
             index += 2;
         } else if token.starts_with('-') {
@@ -681,7 +704,7 @@ pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Res
         for line in &lines[end..] {
             updated.push_str(line);
         }
-        return Ok(updated);
+        return Ok(keep_line_endings(contents, updated));
     }
 
     // 若原别名出现在多主机行（如 `Host a b`），先摘掉该别名，再在末尾追加独立块。
@@ -698,7 +721,16 @@ pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Res
         updated.push('\n');
     }
     updated.push_str(&format_host_block(alias, &hostname, &user, port, &identity));
-    Ok(updated)
+    Ok(keep_line_endings(contents, updated))
+}
+
+/// 原文件是 CRLF（Windows 记事本改过）时，新写入的行也用 CRLF，不留下混合换行。
+fn keep_line_endings(original: &str, updated: String) -> String {
+    if original.contains("\r\n") {
+        updated.replace("\r\n", "\n").replace('\n', "\r\n")
+    } else {
+        updated
+    }
 }
 
 /// 备份原 `~/.ssh/config` 到废纸篓后写入更新后的 Host 块。
@@ -2148,6 +2180,12 @@ Host dev-hk
         assert_eq!(c.hostname, "gpu.example.com");
         assert_eq!(c.port, 2200);
         assert_eq!(c.alias, "gpu-2200");
+
+        // 参数连写与 -o 形式：-i~/key、-lroot、-o Port=2222、-oIdentityFile=…，其他 -o 照旧跳过。
+        let d = parse_ssh_command_input("ssh -i~/.ssh/id_gpu -lroot -o Port=2222 -o StrictHostKeyChecking=no gpu.example.com").unwrap();
+        assert_eq!((d.identity.as_str(), d.user.as_str(), d.port, d.hostname.as_str()), ("~/.ssh/id_gpu", "root", 2222, "gpu.example.com"));
+        let e = parse_ssh_command_input("ssh -oUser=ubuntu -oPort=2200 -oIdentityFile=~/.ssh/k 10.0.0.9").unwrap();
+        assert_eq!((e.identity.as_str(), e.user.as_str(), e.port), ("~/.ssh/k", "ubuntu", 2200));
     }
 
     #[test]
@@ -2223,6 +2261,19 @@ Host keep-me
                 &SshHostUpsertRequest { alias: alias.into(), hostname: "6.6.6.6".into(), ..Default::default() },
             );
             assert!(added.is_err(), "新增 {alias} 不能改写已有块：{added:?}");
+        }
+    }
+
+    #[test]
+    fn upsert_keeps_crlf_files_consistent() {
+        let original = "Host a\r\n  HostName 1.1.1.1\r\n  ServerAliveInterval 30\r\n";
+        for req in [
+            SshHostUpsertRequest { original_alias: Some("a".into()), alias: "a".into(), hostname: "2.2.2.2".into(), user: "root".into(), ..Default::default() },
+            SshHostUpsertRequest { alias: "b".into(), hostname: "3.3.3.3".into(), ..Default::default() },
+        ] {
+            let updated = upsert_ssh_config_text(original, &req).unwrap();
+            assert_eq!(updated.matches('\n').count(), updated.matches("\r\n").count(), "{updated:?}");
+            assert!(updated.contains("  ServerAliveInterval 30\r\n"));
         }
     }
 

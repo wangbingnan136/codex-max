@@ -68,6 +68,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "Command::new(",
         "模块只在 macOS（及测试）编译",
     ),
+    (
+        "crates/codex-max-core/src/server_workbench.rs",
+        "Command::new(bin).arg(flag)",
+        "Linux 打开终端：在 cfg(all(unix, not(macos))) 块里，离 cfg 行超过回看范围",
+    ),
 ];
 
 fn repo_root() -> PathBuf {

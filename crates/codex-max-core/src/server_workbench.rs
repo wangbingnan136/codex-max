@@ -542,6 +542,10 @@ fn format_host_block(
 pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Result<String> {
     let alias = req.alias.trim();
     server_removal::validate_alias(alias)?;
+    // `*`、`?`、`!` 会把块变成匹配所有主机的模式（如 `Host *`），只放行普通别名字符。
+    if !alias.chars().all(|c| c.is_alphanumeric() || "._-".contains(c)) {
+        bail!("别名只能包含字母、数字和 . _ -：{alias}");
+    }
     let hostname = validate_single_token_field(&req.hostname, "服务器地址", false)?;
     let user = validate_single_token_field(&req.user, "用户名", true)?;
     let identity = validate_path_field(&req.identity, "密钥路径")?;
@@ -557,8 +561,9 @@ pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Res
         .unwrap_or(alias);
     server_removal::validate_alias(lookup_alias)?;
 
-    // 若改名到已存在的另一个别名，拒绝覆盖以免误伤别的服务器。
-    if lookup_alias != alias {
+    // 若改名到已存在的另一个别名，或新增时别名已被占用，拒绝覆盖以免误伤别的服务器。
+    let adding = req.original_alias.as_deref().is_none_or(|v| v.trim().is_empty());
+    if lookup_alias != alias || adding {
         let existing = server_panel::parse_ssh_config_aliases(contents);
         if existing.contains(alias) {
             bail!("~/.ssh/config 里已经存在别名「{alias}」，请换一个别名");
@@ -597,6 +602,7 @@ pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Res
         let mut wrote_user = false;
         let mut wrote_port = false;
         let mut wrote_identity = false;
+        let mut seen_identity = false;
         let mut trailing_blanks = Vec::new();
 
         for &line in &lines[(start + 1)..end] {
@@ -632,8 +638,10 @@ pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Res
                     }
                     continue;
                 }
-                if dkw.eq_ignore_ascii_case("identityfile") {
-                    if !identity.is_empty() && !wrote_identity {
+                // 表单只管第一把密钥；同一主机配的其余 IdentityFile 原样保留。
+                if dkw.eq_ignore_ascii_case("identityfile") && !seen_identity {
+                    seen_identity = true;
+                    if !identity.is_empty() {
                         block.push(format!("  IdentityFile {}\n", format_ssh_value(&identity)));
                         wrote_identity = true;
                     }
@@ -725,9 +733,25 @@ pub fn upsert_ssh_config_host(req: &SshHostUpsertRequest) -> Result<PathBuf> {
     Ok(config_path)
 }
 
+/// 终端启动会经过 shell（macOS `do script`）或 cmd（Windows `start`），主机只放行这些字符，杜绝 `$(…)`、`&` 之类注入。
+fn is_safe_ssh_host(host: &str) -> bool {
+    !host.is_empty()
+        && !host.starts_with('-')
+        && host.chars().all(|c| c.is_alphanumeric() || "._-@:[]%".contains(c))
+}
+
 /// 一键拉起系统终端并连接指定服务器。
 pub fn open_ssh_terminal(conn: &RemoteConnection) -> Result<String> {
     let aliases = server_panel::default_ssh_config_aliases();
+    let target = server_panel::resolve_ssh_target(conn, &aliases);
+    if !is_safe_ssh_host(&target.host) {
+        bail!("服务器地址含有不支持的字符，请复制命令手动运行：{}", target.host);
+    }
+    // macOS 已用 shell_quote 包好密钥路径；Windows 经 cmd 转交，路径里的 cmd 元字符同样会被执行。
+    #[cfg(target_os = "windows")]
+    if target.identity.as_deref().is_some_and(|path| path.contains(['&', '|', '<', '>', '^', '%', '"', '!'])) {
+        bail!("密钥路径含有 cmd 特殊字符，请复制命令手动运行");
+    }
     let preview = server_panel::ssh_preview(conn, &aliases);
     #[cfg(target_os = "macos")]
     {
@@ -755,8 +779,10 @@ pub fn open_ssh_terminal(conn: &RemoteConnection) -> Result<String> {
     }
     #[cfg(target_os = "windows")]
     {
-        let target = server_panel::resolve_ssh_target(conn, &aliases);
+        use std::os::windows::process::CommandExt;
         let mut cmd = Command::new("cmd");
+        // 隐藏的只是 cmd 自己；`start` 照常给 ssh 开一个新终端窗口。
+        cmd.creation_flags(crate::windows_create_no_window());
         cmd.args(["/C", "start", "", "ssh"]);
         if let Some(port) = target.port {
             cmd.arg("-p").arg(port.to_string());
@@ -770,7 +796,6 @@ pub fn open_ssh_terminal(conn: &RemoteConnection) -> Result<String> {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let target = server_panel::resolve_ssh_target(conn, &aliases);
         let mut ssh_args = vec!["ssh".to_string()];
         if let Some(port) = target.port {
             ssh_args.push("-p".to_string());
@@ -2187,6 +2212,47 @@ Host keep-me
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn upsert_add_never_overwrites_existing_or_wildcard_hosts() {
+        let original = "Host *\n  ServerAliveInterval 30\n\nHost alpha\n  HostName 1.1.1.1\n";
+        for alias in ["alpha", "*", "a?", "!b", "a,b", "a$(id)"] {
+            let added = upsert_ssh_config_text(
+                original,
+                &SshHostUpsertRequest { alias: alias.into(), hostname: "6.6.6.6".into(), ..Default::default() },
+            );
+            assert!(added.is_err(), "新增 {alias} 不能改写已有块：{added:?}");
+        }
+    }
+
+    #[test]
+    fn upsert_edit_keeps_extra_identity_files() {
+        let original = "Host multi\n  HostName 1.1.1.1\n  IdentityFile ~/.ssh/id_a\n  IdentityFile ~/.ssh/id_b\n";
+        let updated = upsert_ssh_config_text(
+            original,
+            &SshHostUpsertRequest {
+                original_alias: Some("multi".into()),
+                alias: "multi".into(),
+                hostname: "2.2.2.2".into(),
+                identity: "~/.ssh/id_a".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(updated.contains("  HostName 2.2.2.2\n"));
+        assert!(updated.contains("  IdentityFile ~/.ssh/id_a\n"));
+        assert!(updated.contains("  IdentityFile ~/.ssh/id_b\n"), "{updated}");
+    }
+
+    #[test]
+    fn terminal_host_rejects_shell_and_cmd_metacharacters() {
+        for host in ["gpu-1", "root@10.0.0.2", "[::1]", "fe80::1%en0", "my_host.local", "服务器"] {
+            assert!(is_safe_ssh_host(host), "{host}");
+        }
+        for host in ["", "a$(id)", "a`id`", "a;id", "a&calc", "a|b", "-oProxyCommand=x", "a'b", "a b"] {
+            assert!(!is_safe_ssh_host(host), "{host}");
+        }
     }
 
     #[test]

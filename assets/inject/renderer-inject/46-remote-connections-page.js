@@ -151,7 +151,11 @@
       const services = await codexHostServices();
       if (!services?.remoteConnections?.catalog?.subscribe) return;
       let latest = null;
-      const sub = await services.remoteConnections.catalog.subscribe((snapshot) => { latest = snapshot; });
+      let gotFirst = () => {};
+      const first = new Promise((resolve) => { gotFirst = resolve; });
+      const sub = await services.remoteConnections.catalog.subscribe((snapshot) => { latest = snapshot; gotFirst(); });
+      // 首个快照可能在 subscribe 返回之后才推送：最多再等 1.5 秒再退订。
+      if (!latest) await Promise.race([first, new Promise((resolve) => setTimeout(resolve, 1500))]);
       sub?.[Symbol.dispose]?.();
       if (Array.isArray(latest?.ssh)) {
         const next = new Map();

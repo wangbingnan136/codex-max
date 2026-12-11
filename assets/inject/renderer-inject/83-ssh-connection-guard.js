@@ -138,9 +138,15 @@
     let activeGuard = null;
     let disposed = false;
     let reported = false;
+    let lastSnapshotJson = "";
     const emitSnapshot = () => {
       if (!activeGuard) return;
-      window.__codexPlusSshGuardSnapshot = activeGuard.snapshot();
+      const snapshot = activeGuard.snapshot();
+      // 原生连接状态推送很频繁：内容没变就不再广播，免得远程连接控制台和侧栏整块重绘。
+      const json = JSON.stringify(snapshot);
+      if (json === lastSnapshotJson) return;
+      lastSnapshotJson = json;
+      window.__codexPlusSshGuardSnapshot = snapshot;
       if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
         try { window.dispatchEvent(new CustomEvent("codex-plus:ssh-guard-update")); } catch {}
       }

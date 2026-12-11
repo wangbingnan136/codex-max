@@ -387,14 +387,22 @@ test("切换 SSH 主机重画工作台时保留外层页面和左侧主机列表
 
 test("侧栏环境切换器准确识别本地与远程项目并按环境匹配过滤", () => {
   const envSource = readFileSync(new URL("../../../assets/inject/renderer-inject/84-sidebar-env-filter.js", import.meta.url), "utf8");
-  const { classifyProject, classifyThread, matches, normalize } = new Function(`${envSource}
+  const { classifyProject, classifyThread, matches, normalize, hostGone } = new Function(`${envSource}
     return {
       classifyProject: classifyCodexSidebarProject,
       classifyThread: classifyCodexSidebarThread,
       matches: codexPlusSidebarEnvMatches,
       normalize: normalizeCodexPlusSidebarEnv,
+      hostGone: codexPlusSidebarEnvHostGone,
     };
   `)();
+
+  // 记住的服务器被删后回到「全部」；主机清单还没加载时不能误判。
+  const present = new Map([["remote-ssh-discovered:gpu", {}]]);
+  assert.equal(hostGone("host:remote-ssh-discovered:old", 1, present), true);
+  assert.equal(hostGone("host:remote-ssh-discovered:gpu", 1, present), false);
+  assert.equal(hostGone("host:remote-ssh-discovered:old", 0, new Map()), false);
+  assert.equal(hostGone("remote", 1, present), false);
 
   const makeEl = (attrs: Record<string, string>, fiberGroup?: any) => {
     const el: any = {

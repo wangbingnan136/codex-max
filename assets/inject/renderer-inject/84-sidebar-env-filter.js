@@ -19,6 +19,11 @@
     return "all";
   }
 
+  /** 记住的服务器已被删除：主机清单已加载（非空），清单和侧栏里都找不到它。清单还没到时不下结论。 */
+  function codexPlusSidebarEnvHostGone(env, knownHostCount, presentHostIds) {
+    return env.startsWith("host:") && knownHostCount > 0 && !presentHostIds.has(env.slice(5));
+  }
+
   function codexPlusSidebarEnvMatches(env, item) {
     if (!item || env === "all") return true;
     if (env === "local") return item.kind === "local";
@@ -124,7 +129,11 @@
       void codexHostServices().then(async (services) => {
         if (disposed || !services?.remoteConnections?.catalog?.subscribe) return;
         let latest = null;
-        const sub = await services.remoteConnections.catalog.subscribe((snap) => { latest = snap; });
+        let gotFirst = () => {};
+        const first = new Promise((resolve) => { gotFirst = resolve; });
+        const sub = await services.remoteConnections.catalog.subscribe((snap) => { latest = snap; gotFirst(); });
+        // 首个快照可能在 subscribe 返回之后才推送：最多再等 1.5 秒再退订。
+        if (!latest) await Promise.race([first, new Promise((resolve) => setTimeout(resolve, 1500))]);
         sub?.[Symbol.dispose]?.();
         if (!disposed && Array.isArray(latest?.ssh)) {
           const next = new Map();
@@ -140,7 +149,10 @@
           catalogFallback = next;
           applyAll(true);
         }
-      }).catch(() => {});
+      }).catch(() => {
+        // 取不到就允许下次扫描再试，不能一次失败后永远没有主机列表。
+        catalogFetchStarted = false;
+      });
     };
 
     const readKnownRemoteHosts = () => {
@@ -416,7 +428,9 @@
         const cid = node.getAttribute("data-sidebar-project-container-id") || "";
         const info = classifyCodexSidebarProject(node);
         const wrapper = node.closest("[data-sidebar-archive-key]") || node;
-        const matched = codexPlusSidebarEnvMatches(currentEnv, info);
+        // 正打开的会话所在项目始终可见，不能让用户看着的对话从侧栏消失。
+        const matched = codexPlusSidebarEnvMatches(currentEnv, info)
+          || !!node.querySelector?.('[data-app-action-sidebar-thread-row][aria-current="page"]');
 
         if (matched) wrapper.removeAttribute("data-codex-plus-env-hidden");
         else wrapper.setAttribute("data-codex-plus-env-hidden", "true");
@@ -456,7 +470,7 @@
         if (cid && cid !== "pinned" && cid !== "chats") return;
         const info = classifyCodexSidebarThread(row);
         const wrapper = row.closest("[data-sidebar-archive-key]") || row;
-        const matched = codexPlusSidebarEnvMatches(currentEnv, info);
+        const matched = codexPlusSidebarEnvMatches(currentEnv, info) || !!row.matches?.('[aria-current="page"]');
         if (matched) {
           wrapper.removeAttribute("data-codex-plus-env-hidden");
           visibleThreads += 1;
@@ -477,6 +491,13 @@
         return a.label.localeCompare(b.label);
       });
 
+      // 记住的服务器已被删除：回到「全部」，不让侧栏一直空着。
+      if (codexPlusSidebarEnvHostGone(currentEnv, knownHosts.size, hostStats)) {
+        saveEnv("all");
+        applyAll(true);
+        return;
+      }
+
       lastStats = { totalProjects, localProjects, remoteProjects, visibleProjects, visibleThreads, hosts };
       const root = ensureSwitcherMounted(navRoot);
       renderSwitcher(root, forceRender);
@@ -494,6 +515,8 @@
 
     const onKeyDown = (event) => {
       if (event.key === "Escape" && menuOpen) {
+        // 这一下 Esc 只用来关菜单，不再传给 Codex 触发它自己的 Esc 行为。
+        event.stopPropagation();
         menuOpen = false;
         hostQuery = "";
         showAllOfflineHosts = false;

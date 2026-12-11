@@ -74,15 +74,15 @@ Download the package for your platform from [GitHub Releases](https://github.com
 
 #### macOS
 
-1. Download `codex-max-0.2.1-macos-universal.dmg` (universal binary for both Intel and Apple Silicon), open the disk image, and drag **codex-max.app** into **Applications**.
-2. Launch **codex-max** from **Applications**. Because `v0.2.1` is ad-hoc signed and not yet notarized by Apple, macOS may show an unverified-developer alert on first launch; dismiss that dialog first.
+1. Download `codex-max-0.2.2-macos-universal.dmg` (universal binary for both Intel and Apple Silicon), open the disk image, and drag **codex-max.app** into **Applications**.
+2. Launch **codex-max** from **Applications**. Because `v0.2.2` is ad-hoc signed and not yet notarized by Apple, macOS may show an unverified-developer alert on first launch; dismiss that dialog first.
 3. After verifying the download came from this repository's Releases page, open **System Settings -> Privacy &amp; Security**, scroll to the `codex-max` notice, click **Open Anyway**, and confirm **Open**. Subsequent launches open directly. [Apple Support](https://support.apple.com/en-us/102445)
 
 #### Windows
 
-1. Check **Settings -> System -> About -> System type**: download `codex-max-0.2.1-windows-x64-setup.exe` for x64 processors, or `codex-max-0.2.1-windows-arm64-setup.exe` for ARM64 (portable `.zip` archives are also available).
+1. Check **Settings -> System -> About -> System type**: download `codex-max-0.2.2-windows-x64-setup.exe` for x64 processors, or `codex-max-0.2.2-windows-arm64-setup.exe` for ARM64 (portable `.zip` archives are also available).
 2. Run the installer. If Windows SmartScreen displays an **unrecognized app** warning, verify the release URL and SHA-256 checksum, then select **More info -> Run anyway** (if organization policy hides that option, contact your administrator; stop immediately if Windows reports an actual malware threat or corrupted binary). [Microsoft Learn](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
-3. Follow the per-user wizard (no administrator prompt typically needed) and open **Start -> codex-max**. *Note: `v0.2.1` Windows packages have been verified via archive unpacking and PE inspection; native machine feedback is welcome in Issues.*
+3. Follow the per-user wizard (no administrator prompt typically needed) and open **Start -> codex-max**. *Note: `v0.2.2` Windows packages have been verified via archive unpacking and PE inspection; native machine feedback is welcome in Issues.*
 
 #### Linux
 
@@ -94,7 +94,7 @@ Click **Start Codex** in the `codex-max` manager (if Codex is already running st
 
 - **Enable Usage Dashboard**: Open `codex-max` settings in the left sidebar, grant **Local usage history** under extension permissions, then open **Usage**.
 - **Open Plugin Sidebar**: Open a new right-hand tab in Codex and click the **Plugins** card alongside Files, Terminal, and Changes.
-- **Upgrading from dev `2.9.7`**: If you previously used a local development build versioned `2.9.7`, install `0.2.1` manually once; future higher versions will appear in the in-app updater.
+- **Upgrading from dev `2.9.7`**: If you previously used a local development build versioned `2.9.7`, install `0.2.2` manually once; future higher versions will appear in the in-app updater.
 
 ## Build and Test from Source
 
@@ -106,7 +106,7 @@ npm run check --prefix apps/codex-max-manager
 npm test --prefix apps/codex-max-manager
 npm run vite:build --prefix apps/codex-max-manager
 node scripts/assemble-renderer-inject.mjs --check
-node scripts/release-meta.mjs check v0.2.1
+node scripts/release-meta.mjs check v0.2.2
 cargo test --locked --workspace --exclude codex-max-data
 cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager

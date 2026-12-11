@@ -1,5 +1,41 @@
 # 更新日志
 
+## 0.2.2 - 2026-12-12
+
+### 修复
+
+- 闪电加速：Codex 显示自带的速度菜单时以你在菜单里的选择为准，不再强制加速；Ultrafast 被拒后的自动重发只发回出错的那个对话；`config.toml` 读不了时后台不再退出。
+- 删除服务器：只把 `~/.ssh` 里、没有其他主机在用的私钥移入废纸篓；ssh 配置里用了 `Include` 时不移动任何私钥，避免误挪被包含文件里还在用的密钥。
+- 服务器检测与诊断：输出较多时不再被误判为超时；超时后不会因为残留的子进程卡住；以 `-` 开头的主机名不会被当成 ssh 选项。
+- 侧栏环境切换器：正在查看的对话不会被筛掉；记住的服务器被删除后自动回到「全部」；按 Esc 只关闭菜单。远程连接控制台在连接状态没有变化时不再重绘，读取主机列表也更稳定。
+- 粘贴 ssh 命令时能识别 `-i~/key`、`-lroot`、`-o Port=2222` 等写法；编辑 Windows 换行格式的 ssh 配置后不再混入不同的换行。
+- 英文界面补齐两处翻译。
+
+### 安装与升级
+
+已装 `0.0.1`、`0.2.0` 或 `0.2.1` 的用户可在管理器里点「检查更新」直接升级。首次安装请在下方 **Assets** 下载对应系统安装包（校验清单见 `SHA256SUMS.txt`）：
+
+- **macOS**：下载通用包 `codex-max-0.2.2-macos-universal.dmg`。当前包未做 Apple 公证；若提示无法验证开发者，确认下载自本发布页后前往「系统设置 -> 隐私与安全性」点击「仍要打开」。详见 [macOS 安装说明](https://github.com/wangbingnan136/codex-max/blob/main/README.md#macos)。
+- **Windows**：按处理器架构下载 `x64` 或 `arm64` 的 `setup.exe`（或便携版 `.zip`）。若 SmartScreen 提示无法识别的应用，核对来源与校验值后点击「更多信息 -> 仍要运行」。详见 [Windows 安装说明](https://github.com/wangbingnan136/codex-max/blob/main/README.md#windows)。
+- **Linux**：提供 `amd64` / `arm64` `.deb` 与 Arch Linux `.pkg.tar.zst` 包，详见 [Linux 安装说明](https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md)。
+
+### English
+
+- **Lightning speed**: When Codex shows its own speed menu, your choice there now wins; the automatic Fast retry after an Ultrafast rejection only goes to the chat that failed; an unreadable `config.toml` no longer stops the backend.
+- **Server removal**: Only keys inside `~/.ssh` that no other host uses are moved to the trash, and no keys are moved when the ssh config uses `Include`.
+- **Server probes and diagnostics**: Large outputs are no longer reported as timeouts, a timeout no longer hangs on leftover child processes, and host names starting with `-` are never treated as ssh options.
+- **Sidebar switcher and remote console**: The chat you are viewing is never filtered out, a removed server resets the filter to All, Escape only closes the menu, the console skips redundant re-renders, and the host list loads reliably.
+- **Pasted ssh commands and configs**: `-i~/key`, `-lroot` and `-o Port=2222` style options are recognized, and editing a CRLF ssh config keeps its line endings consistent.
+- **English UI**: Two missing translations added.
+
+#### Installation
+
+Users on `0.0.1`, `0.2.0` or `0.2.1` can update in place with **Check for updates** in the manager. For a fresh install, pick your package under **Assets** (`SHA256SUMS.txt` included):
+
+- **macOS**: `codex-max-0.2.2-macos-universal.dmg` (Intel & Apple Silicon). This build is not notarized; if Gatekeeper warns about an unverified developer, confirm the release source and click **Open Anyway** in **System Settings -> Privacy & Security**. See the [macOS guide](https://github.com/wangbingnan136/codex-max/blob/main/README_EN.md#macos).
+- **Windows**: the `x64` or `arm64` `setup.exe` (or portable `.zip`). On a SmartScreen prompt, verify the release URL and checksum, then choose **More info -> Run anyway**. See the [Windows guide](https://github.com/wangbingnan136/codex-max/blob/main/README_EN.md#windows).
+- **Linux**: `amd64` / `arm64` `.deb` and Arch `.pkg.tar.zst` packages. See [Linux packaging](https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md).
+
 ## 0.2.1 - 2026-12-11
 
 ### 远程连接

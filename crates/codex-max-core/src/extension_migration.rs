@@ -1,45 +1,29 @@
-//! 从旧版内置功能迁移。旧开关用于提示补装，只有用户选中包后才接管配置。
+//! 从旧版内置功能迁移。不再提示补装：常用的几项放进推荐组合，只有用户装上包后才接管配置。
 //! 只读指定数值和本机单价，绝不把整个 localStorage 送到宿主。
 
-use super::{UserScriptConfig, UserScriptManager};
+use super::UserScriptManager;
 use serde_json::{Value, json};
 use std::fs;
 
-const RETIRED: [(&str, &str, &str); 13] = [
-    ("session-delete", "codexAppSessionDelete", "会话删除"),
-    ("side-chat-save", "codexAppSideChatSave", "侧边对话保存"),
-    ("turn-rewind", "codexAppTurnRewind", "轮次回退"),
-    (
-        "thread-scroll-restore",
-        "codexAppThreadScrollRestore",
-        "切换对话保留位置",
-    ),
-    ("ssh-connection-guard", "", "SSH 连接守护"),
-    ("sidebar-env-filter", "", "侧栏环境切换器"),
-    ("markdown-export", "codexAppMarkdownExport", "Markdown 导出"),
-    (
-        "thread-id-badge",
-        "codexAppThreadIdBadge",
-        "会话创建时间与项目",
-    ),
-    ("installed-plugins", "", "插件侧栏"),
-    ("task-board", "", "任务面板"),
-    (
-        "conversation-view",
-        "codexAppConversationView",
-        "对话居中宽度",
-    ),
-    (
-        "capacity-auto-retry",
-        "codexAppCapacityAutoRetry",
-        "容量错误自动重试",
-    ),
-    ("usage-dashboard", "usageHistoryEnabled", "用量统计"),
+// 从宿主迁成独立拓展的功能：旧 id 仍可写进 replaces，首次安装时导入旧版页面里的参数。
+const RETIRED: [&str; 13] = [
+    "session-delete",
+    "side-chat-save",
+    "turn-rewind",
+    "thread-scroll-restore",
+    "ssh-connection-guard",
+    "sidebar-env-filter",
+    "markdown-export",
+    "thread-id-badge",
+    "installed-plugins",
+    "task-board",
+    "conversation-view",
+    "capacity-auto-retry",
+    "usage-dashboard",
 ];
 
 pub(super) fn replacement(id: &str) -> Option<String> {
-    (id == "usage-statusline" || RETIRED.iter().any(|entry| entry.0 == id))
-        .then(|| format!("installed:{id}"))
+    (id == "usage-statusline" || RETIRED.contains(&id)).then(|| format!("installed:{id}"))
 }
 
 impl UserScriptManager {
@@ -48,50 +32,16 @@ impl UserScriptManager {
     }
 
     pub(super) fn mark_import_done(&self, id: &str) -> anyhow::Result<()> {
-        if RETIRED.iter().any(|entry| entry.0 == id) {
+        if RETIRED.contains(&id) {
             fs::create_dir_all(self.store_dir())?;
             crate::settings::atomic_write(&self.migrated_preference(id), b"1")?;
         }
         Ok(())
     }
 
-    pub(super) fn retirement_notices(&self, config: &UserScriptConfig) -> Vec<String> {
-        let Some(path) = self.settings_path.as_ref() else {
-            return Vec::new();
-        };
-        if !path.is_file() {
-            return Vec::new();
-        }
-        // 仅按旧版确实写入的偏好提示，避免默认值让新用户收到补装提示。
-        let Ok(bytes) = fs::read(path) else {
-            return Vec::new();
-        };
-        let Ok(settings) = serde_json::from_slice::<Value>(&bytes) else {
-            return Vec::new();
-        };
-        RETIRED
-            .iter()
-            .filter_map(|(id, flag, name)| {
-                let key = format!("installed:{id}");
-                if config.scripts.contains_key(&key)
-                    || self.migrated_preference(id).exists()
-                    || self.store_dir().join("purges").join(id).exists()
-                {
-                    return None;
-                }
-                let wanted = config
-                    .scripts
-                    .get(&format!("builtin:{id}"))
-                    .copied()
-                    .unwrap_or(settings[*flag] == true);
-                wanted.then(|| format!("此前使用的「{name}」已独立，请从目录或本地 ZIP 安装。"))
-            })
-            .collect()
-    }
-
     pub(in crate::user_scripts) async fn import_page_preferences(&self, socket: &str) {
         let current = self.load_config();
-        for (id, _, _) in RETIRED {
+        for id in RETIRED {
             let key = format!("installed:{id}");
             if !current.scripts.contains_key(&key)
                 || self.migrated_preference(id).exists()
@@ -212,7 +162,6 @@ mod tests {
             r#"{"codexAppCapacityAutoRetry":true}"#,
         )
         .unwrap();
-        assert_eq!(m.retirement_notices(&m.load_config()).len(), 1);
         let dir = m.installed_dir().join("capacity-auto-retry");
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("codexpp.json"),r#"{"id":"capacity-auto-retry","version":"1.0.0","renderer":"main.js","config":{"maxAttempts":{"type":"number","min":1,"max":200,"default":15},"intervalSeconds":{"type":"number","min":0,"max":600,"default":0}}}"#).unwrap();
@@ -234,6 +183,5 @@ mod tests {
         let effective = m.effective_extension_config(k).unwrap();
         assert_eq!(effective["intervalSeconds"], 23);
         assert_eq!(effective["maxAttempts"], 200);
-        assert!(m.retirement_notices(&m.load_config()).is_empty());
     }
 }

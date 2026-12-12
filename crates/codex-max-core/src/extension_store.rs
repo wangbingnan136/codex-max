@@ -218,7 +218,6 @@ impl UserScriptManager {
                     "{id} 的旧包缺失、与本地包重名或校验未通过。已保留原设置，请确认来源后补装。"
                 )
             })
-            .chain(self.retirement_notices(config))
             .collect()
     }
 }

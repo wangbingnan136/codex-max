@@ -1,6 +1,6 @@
 # SSH 连接守护
 
-Codex 内左侧「codex-max」→「远程连接」→「SSH 连接守护」。模块默认开启，可独立关闭，受内置拓展总开关控制。
+独立拓展 `ssh-connection-guard`（[拓展仓](https://github.com/wangbingnan136/codex-max-extensions)），在管理器「功能增强 → 官方目录与导入」安装。失败阈值仍在 Codex 内「codex-max」→「远程连接」里设置，受拓展总开关控制。连接目录由宿主 `83-connection-directory.js` 统一订阅，与侧栏环境切换器和远程连接控制台共用。卸载后停止监控，已有项目和已暂停的连接偏好保留。
 
 对同一 SSH 主机观察到连续失败达到阈值（默认三次，可在「远程连接」里调为 1–20 次）的「connecting → error」后，调用 Codex 原生 `remoteConnections.setAutoConnect({ hostId, autoConnect: false })`，等同关闭该主机在原生设置里的连接开关。成功回执后提示一次。成功连接清零；用户在 Codex「设置 → 连接 → SSH」重新开启该主机时，重新获得同样次数的机会。
 
@@ -18,6 +18,7 @@ Codex 内左侧「codex-max」→「远程连接」→「SSH 连接守护」。�
 
 ```text
 node --test apps/codex-max-manager/src/ssh-connection-guard.test.ts
+(cd ../codex-max-extensions && node --test tests/ssh-connection-guard.test.ts tests/sidebar-env-filter.test.ts)
 node scripts/assemble-renderer-inject.mjs --check
 ```
 

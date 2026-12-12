@@ -71,3 +71,6 @@ windows = { version = "0.58", features = [
 ctor = "0.8"
 tempfile.workspace = true
 wiremock = "0.6"
+
+[build-dependencies]
+zstd.workspace = true

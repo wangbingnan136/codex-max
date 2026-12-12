@@ -16,7 +16,7 @@
     deletingIds: new Set(),
     // hostId -> { loading, error, data: { skills, remoteOnly }, filter, selected: Set, pushing }
     skillsByHost: new Map(),
-    // hostId -> { loading, error, data: HostDiagnostics }
+    // hostId -> { loading, error, data: HostDiagnostics, fixingAll, fixingStep, stepErrors, recentlyFixed }
     diagByHost: new Map(),
     // live Codex native SSH state: hostId -> { autoConnect, displayName, state, failures }
     nativeHosts: new Map(),
@@ -136,47 +136,22 @@
     return Number.isFinite(n) && n >= 1 ? Math.min(20, Math.round(n)) : 3;
   }
 
-  function syncCodexPlusSshNativeFromGuardSnapshot() {
-    const snap = window.__codexPlusSshGuardSnapshot;
-    if (!snap || typeof snap !== "object" || !snap.hosts) return false;
-    codexPlusSshState.nativeHosts = new Map(Object.entries(snap.hosts));
+  function syncCodexPlusSshDirectory(snapshot) {
+    if (!snapshot?.ready || !snapshot.hosts) return;
+    codexPlusSshState.nativeHosts = new Map(Object.entries(snapshot.hosts));
     codexPlusSshState.nativeReady = true;
-    return true;
   }
 
   async function refreshCodexPlusSshNativeCatalog() {
-    if (syncCodexPlusSshNativeFromGuardSnapshot()) return;
-    if (typeof codexHostServices !== "function") return;
-    try {
-      const services = await codexHostServices();
-      if (!services?.remoteConnections?.catalog?.subscribe) return;
-      let latest = null;
-      let gotFirst = () => {};
-      const first = new Promise((resolve) => { gotFirst = resolve; });
-      const sub = await services.remoteConnections.catalog.subscribe((snapshot) => { latest = snapshot; gotFirst(); });
-      // 首个快照可能在 subscribe 返回之后才推送：最多再等 1.5 秒再退订。
-      if (!latest) await Promise.race([first, new Promise((resolve) => setTimeout(resolve, 1500))]);
-      sub?.[Symbol.dispose]?.();
-      if (Array.isArray(latest?.ssh)) {
-        const next = new Map();
-        for (const host of latest.ssh) {
-          if (typeof host?.hostId === "string") {
-            next.set(host.hostId, {
-              autoConnect: !!host.autoConnect,
-              displayName: host.displayName || host.hostId,
-              state: null,
-              failures: 0,
-            });
-          }
-        }
-        codexPlusSshState.nativeHosts = next;
-        codexPlusSshState.nativeReady = true;
-      }
-    } catch {}
+    if (typeof codexMaxConnections === "undefined") return;
+    syncCodexPlusSshDirectory(await codexMaxConnections.first());
   }
 
   function codexPlusSshNativeInfo(hostId) {
-    syncCodexPlusSshNativeFromGuardSnapshot();
+    if (typeof codexMaxConnections !== "undefined") {
+      const current = codexMaxConnections.snapshot();
+      if (current.ready) return current.hosts[hostId] || null;
+    }
     return codexPlusSshState.nativeHosts.get(hostId) || null;
   }
 
@@ -387,17 +362,407 @@
     refreshCodexPlusRemoteConnectionsView();
   }
 
+  function codexPlusSshWithTimeout(promise, ms) {
+    let timer;
+    return Promise.race([
+      promise,
+      new Promise((resolve) => { timer = setTimeout(() => resolve(null), ms); }),
+    ]).finally(() => clearTimeout(timer));
+  }
+
+  function codexPlusSshNormalizeLiveModel(item) {
+    if (!item || typeof item !== "object") return null;
+    const id = String(item.id || item.model || item.slug || "").trim();
+    if (!id) return null;
+    return {
+      id,
+      model: String(item.model || id).trim(),
+      displayName: String(item.displayName || item.display_name || id).trim(),
+      description: String(item.description || "").trim(),
+      hidden: !!item.hidden,
+      defaultReasoningEffort: String(item.defaultReasoningEffort || item.default_reasoning_effort || "").trim(),
+      supportedReasoningEfforts: Array.isArray(item.supportedReasoningEfforts)
+        ? item.supportedReasoningEfforts
+          .filter((e) => e && typeof e === "object" && (e.reasoningEffort || e.reasoning_effort))
+          .map((e) => ({
+            reasoningEffort: String(e.reasoningEffort || e.reasoning_effort).trim(),
+            description: String(e.description || "").trim(),
+          }))
+        : [],
+      inputModalities: Array.isArray(item.inputModalities) ? item.inputModalities.map(String) : [],
+      serviceTiers: Array.isArray(item.serviceTiers) ? item.serviceTiers.map(String) : [],
+      additionalSpeedTiers: Array.isArray(item.additionalSpeedTiers) ? item.additionalSpeedTiers.map(String) : [],
+      defaultServiceTier: item.defaultServiceTier ?? null,
+      availabilityNux: item.availabilityNux ?? null,
+      upgrade: item.upgrade ?? null,
+    };
+  }
+
+  async function codexPlusSshReadLiveModels(hostId) {
+    if (!hostId || typeof codexHostServices !== "function") return null;
+    let op = null;
+    let mgr = null;
+    try {
+      const services = await codexHostServices();
+      if (typeof services?.appServerManagers?.open !== "function") return null;
+      if (hostId !== "local") {
+        const st = typeof services?.remoteConnections?.getState === "function"
+          ? await codexPlusSshWithTimeout(services.remoteConnections.getState(hostId).catch(() => null), 4000)
+          : null;
+        if (st?.state !== "connected") return null;
+      }
+      op = services.appServerManagers.open(hostId);
+      const conn = await codexPlusSshWithTimeout(op, 6000);
+      mgr = conn?.manager || null;
+      if (!mgr || conn?.status !== "ready" || typeof mgr.sendRequest !== "function") return null;
+
+      const models = [];
+      const seen = new Set();
+      let cursor = undefined;
+      for (let page = 0; page < 10; page += 1) {
+        const params = cursor ? { includeHidden: true, limit: 100, cursor } : { includeHidden: true, limit: 100 };
+        const res = await codexPlusSshWithTimeout(mgr.sendRequest("model/list", params), 6000);
+        if (!res) break;
+        const rows = Array.isArray(res.data) ? res.data : (Array.isArray(res.models) ? res.models : []);
+        for (const raw of rows) {
+          const item = codexPlusSshNormalizeLiveModel(raw);
+          if (item && !seen.has(item.id)) {
+            seen.add(item.id);
+            models.push(item);
+          }
+        }
+        if (!res.nextCursor) break;
+        cursor = res.nextCursor;
+      }
+      return models;
+    } catch {
+      return null;
+    } finally {
+      try { mgr?.[Symbol.dispose]?.(); } catch {}
+      try { op?.[Symbol.dispose]?.(); } catch {}
+    }
+  }
+
+  async function codexPlusSshCheckRemoteIdle(hostId) {
+    const native = codexPlusSshNativeInfo(hostId);
+    const fallback = { connected: false, autoConnect: !!native?.autoConnect, idle: null };
+    if (!hostId || typeof codexHostServices !== "function") return fallback;
+    let op = null;
+    let mgr = null;
+    try {
+      const services = await codexHostServices();
+      const st = typeof services?.remoteConnections?.getState === "function"
+        ? await codexPlusSshWithTimeout(services.remoteConnections.getState(hostId).catch(() => null), 4000)
+        : null;
+      if (st?.state !== "connected") return fallback;
+      if (typeof services?.appServerManagers?.open !== "function") {
+        return { connected: true, autoConnect: !!native?.autoConnect, idle: null };
+      }
+      op = services.appServerManagers.open(hostId);
+      const conn = await codexPlusSshWithTimeout(op, 6000);
+      mgr = conn?.manager || null;
+      if (!mgr || conn?.status !== "ready" || typeof mgr.sendRequest !== "function") {
+        return { connected: true, autoConnect: !!native?.autoConnect, idle: null };
+      }
+      const loaded = await codexPlusSshWithTimeout(mgr.sendRequest("thread/loaded/list", {}), 5000);
+      if (!loaded || !Array.isArray(loaded.data)) {
+        return { connected: true, autoConnect: !!native?.autoConnect, idle: null };
+      }
+      for (const threadId of loaded.data) {
+        if (!threadId) continue;
+        const detail = await codexPlusSshWithTimeout(
+          mgr.sendRequest("thread/read", { threadId, includeTurns: false }).catch(() => null),
+          4000,
+        );
+        const statusType = detail?.thread?.status?.type || detail?.status?.type || "";
+        if (statusType !== "idle") {
+          return { connected: true, autoConnect: !!native?.autoConnect, idle: false };
+        }
+      }
+      return { connected: true, autoConnect: !!native?.autoConnect, idle: true };
+    } catch {
+      return fallback;
+    } finally {
+      try { mgr?.[Symbol.dispose]?.(); } catch {}
+      try { op?.[Symbol.dispose]?.(); } catch {}
+    }
+  }
+
+  function codexPlusSshInvalidateRemoteModelCache(hostId) {
+    if (!hostId) return;
+    try {
+      let qc = typeof findCodexQueryClient === "function" ? findCodexQueryClient() : null;
+      if (!qc && typeof document !== "undefined") {
+        const el = document.querySelector?.("[data-sidebar-navigation-root]") || document.body?.firstElementChild;
+        const fk = el && Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
+        let cur = fk ? el[fk] : null;
+        while (cur) {
+          const val = cur.memoizedProps?.value || cur.memoizedProps?.client;
+          if (val && typeof val.getQueryCache === "function" && typeof val.invalidateQueries === "function") {
+            qc = val;
+            break;
+          }
+          cur = cur.return;
+        }
+      }
+      if (!qc) return;
+      for (const query of qc.getQueryCache().getAll() || []) {
+        const key = query?.queryKey;
+        if (Array.isArray(key) && key[0] === "models" && key[1] === "list" && key[2] === hostId) {
+          void Promise.resolve(qc.invalidateQueries({ queryKey: key, exact: true })).catch(() => {});
+        }
+      }
+    } catch {}
+  }
+
+  function codexPlusSshModelsMatch(localList, remoteList) {
+    if (!Array.isArray(localList) || !Array.isArray(remoteList) || !localList.length) return false;
+    if (localList.length !== remoteList.length) return false;
+    const localMap = new Map(localList.map((m) => [m.id, !!m.hidden]));
+    if (localMap.size !== remoteList.length) return false;
+    for (const m of remoteList) {
+      if (!localMap.has(m.id) || localMap.get(m.id) !== !!m.hidden) return false;
+    }
+    return true;
+  }
+
+  async function codexPlusSshRefreshRemoteAfterModelSync(hostId, liveLocal, idleInfo, needsDesktopReconnect) {
+    codexPlusSshInvalidateRemoteModelCache(hostId);
+    if (typeof codexHostServices !== "function") return null;
+    try {
+      const services = await codexHostServices();
+      const canBounce = (idleInfo?.connected || idleInfo?.autoConnect || codexPlusSshNativeInfo(hostId)?.autoConnect)
+        && typeof services?.remoteConnections?.setAutoConnect === "function";
+
+      if (idleInfo?.connected && !needsDesktopReconnect) {
+        await new Promise((r) => setTimeout(r, 600));
+        const liveNow = await codexPlusSshReadLiveModels(hostId);
+        if (liveNow && (!liveLocal?.length || codexPlusSshModelsMatch(liveLocal, liveNow))) {
+          codexPlusSshInvalidateRemoteModelCache(hostId);
+          return liveNow;
+        }
+      }
+
+      if (canBounce && idleInfo?.idle !== false) {
+        await services.remoteConnections.setAutoConnect({ hostId, autoConnect: false }).catch(() => {});
+        await new Promise((r) => setTimeout(r, 900));
+        await services.remoteConnections.setAutoConnect({ hostId, autoConnect: true }).catch(() => {});
+        // 等待 Codex 重新连上远端 app-server（最多 15 秒）
+        for (let i = 0; i < 30; i += 1) {
+          await new Promise((r) => setTimeout(r, 500));
+          const st = typeof services?.remoteConnections?.getState === "function"
+            ? await codexPlusSshWithTimeout(services.remoteConnections.getState(hostId).catch(() => null), 3000)
+            : null;
+          if (st?.state === "connected") break;
+        }
+        codexPlusSshInvalidateRemoteModelCache(hostId);
+        return await codexPlusSshReadLiveModels(hostId);
+      }
+
+      return await codexPlusSshReadLiveModels(hostId);
+    } catch {
+      return null;
+    }
+  }
+
   async function codexPlusSshRunDiagnose(hostId) {
     const prev = codexPlusSshState.diagByHost.get(hostId);
-    if (prev?.loading) return;
-    codexPlusSshState.diagByHost.set(hostId, { loading: true, error: "", data: prev?.data || null });
+    if (prev?.loading || prev?.fixingAll || prev?.fixingStep) return;
+    codexPlusSshState.diagByHost.set(hostId, {
+      loading: true,
+      error: "",
+      data: prev?.data || null,
+      fixingAll: false,
+      fixingStep: "",
+      stepErrors: {},
+      recentlyFixed: new Set(),
+    });
     refreshCodexPlusRemoteConnectionsView();
     try {
-      const result = await postJson("/servers", { action: "diagnose", hostId });
+      const [liveLocalModels, liveRemoteModels] = await Promise.all([
+        codexPlusSshReadLiveModels("local"),
+        codexPlusSshReadLiveModels(hostId),
+      ]);
+      const result = await postJson("/servers", {
+        action: "diagnose",
+        hostId,
+        ...(liveLocalModels ? { liveLocalModels } : {}),
+        ...(liveRemoteModels ? { liveRemoteModels } : {}),
+      });
       if (result?.status !== "ok" || !result.diagnostics) throw new Error(result?.message || "诊断失败");
-      codexPlusSshState.diagByHost.set(hostId, { loading: false, error: "", data: result.diagnostics });
+      codexPlusSshState.diagByHost.set(hostId, {
+        loading: false,
+        error: "",
+        data: result.diagnostics,
+        fixingAll: false,
+        fixingStep: "",
+        stepErrors: {},
+        recentlyFixed: new Set(),
+      });
     } catch (error) {
-      codexPlusSshState.diagByHost.set(hostId, { loading: false, error: error?.message || String(error), data: prev?.data || null });
+      codexPlusSshState.diagByHost.set(hostId, {
+        loading: false,
+        error: error?.message || String(error),
+        data: prev?.data || null,
+        fixingAll: false,
+        fixingStep: "",
+        stepErrors: prev?.stepErrors || {},
+        recentlyFixed: prev?.recentlyFixed || new Set(),
+      });
+    }
+    refreshCodexPlusRemoteConnectionsView();
+  }
+
+  function codexPlusSshHostRemoved(hostId) {
+    return Array.isArray(codexPlusSshState.hosts)
+      && !codexPlusSshState.hosts.some((h) => h.hostId === hostId);
+  }
+
+  function codexPlusSshNextFixableStep(steps, attempted) {
+    const order = ["ssh", "codex", "tunnel", "models"];
+    const ordered = [...(steps || [])].sort((a, b) => {
+      const ai = order.indexOf(a.id);
+      const bi = order.indexOf(b.id);
+      return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+    });
+    return ordered.find((step) => (
+      step && step.status !== "ok" && step.fixAction && !attempted.has(`${step.id}:${step.fixAction}`)
+    )) || null;
+  }
+
+  async function codexPlusSshRepairAll(hostId) {
+    if (!hostId) return;
+    const prev = codexPlusSshState.diagByHost.get(hostId);
+    if (!prev?.data?.steps?.length || prev.loading || prev.fixingAll || prev.fixingStep) return;
+
+    const attempted = new Set();
+    let fixedCount = 0;
+    let failedCount = 0;
+    let stepErrors = {};
+    let recentlyFixed = new Set(prev.recentlyFixed || []);
+    let latestData = prev.data;
+
+    while (true) {
+      if (codexPlusSshHostRemoved(hostId)) return;
+      const next = codexPlusSshNextFixableStep(latestData?.steps, attempted);
+      if (!next) break;
+
+      attempted.add(`${next.id}:${next.fixAction}`);
+      delete stepErrors[next.id];
+      recentlyFixed.delete(next.id);
+      codexPlusSshState.diagByHost.set(hostId, {
+        loading: false,
+        error: "",
+        data: latestData,
+        fixingAll: true,
+        fixingStep: next.id,
+        stepErrors: { ...stepErrors },
+        recentlyFixed: new Set(recentlyFixed),
+      });
+      refreshCodexPlusRemoteConnectionsView();
+
+      try {
+        const isModelsSync = next.id === "models" || next.fixAction === "models_sync";
+        let liveLocalModels = null;
+        let idleInfo = null;
+        if (isModelsSync) {
+          [liveLocalModels, idleInfo] = await Promise.all([
+            codexPlusSshReadLiveModels("local"),
+            codexPlusSshCheckRemoteIdle(hostId),
+          ]);
+        }
+        const result = await postJson("/servers", {
+          action: "repairStep",
+          hostId,
+          stepId: next.id,
+          fixAction: next.fixAction,
+          ...(liveLocalModels ? { liveLocalModels } : {}),
+          ...(idleInfo && typeof idleInfo.idle === "boolean" ? { remoteIdle: idleInfo.idle } : {}),
+        });
+        if (codexPlusSshHostRemoved(hostId)) return;
+        if (result?.status !== "ok") throw new Error(result?.message || "后台修复失败");
+        if (result.diagnostics) latestData = result.diagnostics;
+
+        let stepFixed = !!result.fixed;
+        let stepMessage = result.message || "已执行修复，但该项仍未通过体检";
+
+        if (isModelsSync && stepFixed) {
+          const liveRemoteAfter = await codexPlusSshRefreshRemoteAfterModelSync(
+            hostId,
+            liveLocalModels,
+            idleInfo,
+            !!result.needsDesktopReconnect,
+          );
+          if (codexPlusSshHostRemoved(hostId)) return;
+          if (liveRemoteAfter) {
+            const liveLocalAfter = (await codexPlusSshReadLiveModels("local")) || liveLocalModels;
+            const verified = await postJson("/servers", {
+              action: "diagnose",
+              hostId,
+              ...(liveLocalAfter ? { liveLocalModels: liveLocalAfter } : {}),
+              liveRemoteModels: liveRemoteAfter,
+            });
+            if (codexPlusSshHostRemoved(hostId)) return;
+            if (verified?.status === "ok" && verified.diagnostics) {
+              latestData = verified.diagnostics;
+              const verifiedModels = latestData.steps?.find((s) => s.id === "models");
+              stepFixed = verifiedModels?.status === "ok";
+              if (!stepFixed && verifiedModels) {
+                stepMessage = verifiedModels.summary || "远端运行中模型列表仍与本机不一致";
+              }
+            }
+          }
+        }
+
+        if (stepFixed) {
+          fixedCount += 1;
+          delete stepErrors[next.id];
+          recentlyFixed.add(next.id);
+          if (latestData?.latencyMs != null && Array.isArray(codexPlusSshState.hosts)) {
+            codexPlusSshState.hosts = codexPlusSshState.hosts.map((h) => (
+              h.hostId === hostId
+                ? { ...h, status: "online", latencyMs: latestData.latencyMs, error: "" }
+                : h
+            ));
+          }
+        } else {
+          failedCount += 1;
+          stepErrors[next.id] = stepMessage;
+        }
+      } catch (error) {
+        if (codexPlusSshHostRemoved(hostId)) return;
+        failedCount += 1;
+        stepErrors[next.id] = error?.message || String(error);
+      }
+
+      codexPlusSshState.diagByHost.set(hostId, {
+        loading: false,
+        error: "",
+        data: latestData,
+        fixingAll: true,
+        fixingStep: "",
+        stepErrors: { ...stepErrors },
+        recentlyFixed: new Set(recentlyFixed),
+      });
+      refreshCodexPlusRemoteConnectionsView();
+    }
+
+    if (codexPlusSshHostRemoved(hostId)) return;
+    codexPlusSshState.diagByHost.set(hostId, {
+      loading: false,
+      error: "",
+      data: latestData,
+      fixingAll: false,
+      fixingStep: "",
+      stepErrors: { ...stepErrors },
+      recentlyFixed: new Set(recentlyFixed),
+    });
+    if (fixedCount > 0 && failedCount === 0) {
+      codexPlusSshToast(fixedCount === 1 ? "已完成修复，体检已通过" : `已按顺序完成全部 ${fixedCount} 项修复`);
+    } else if (fixedCount > 0 && failedCount > 0) {
+      codexPlusSshToast(`已修复 ${fixedCount} 项，另有 ${failedCount} 项未通过，请查看红字提示`, true);
+    } else if (failedCount > 0) {
+      codexPlusSshToast("自动修复未通过，请查看步骤下方的错误原因", true);
     }
     refreshCodexPlusRemoteConnectionsView();
   }
@@ -432,6 +797,9 @@
 
   function codexPlusSshApplyRemovedIds(removedIds) {
     if (!removedIds || !removedIds.size) return;
+    if (typeof forgetCodexSshAutoProjectHosts === "function") {
+      forgetCodexSshAutoProjectHosts(removedIds);
+    }
     codexPlusSshState.hosts = (codexPlusSshState.hosts || []).filter((h) => !removedIds.has(h.hostId));
     removedIds.forEach((id) => {
       codexPlusSshState.selectedBatchIds.delete(id);
@@ -592,8 +960,18 @@
       });
       if (result?.status !== "ok") throw new Error(result?.message || "保存失败");
       const originalAlias = modal.originalAlias;
+      const wasEditing = !!modal.editing;
       codexPlusSshState.modal = null;
-      codexPlusSshToast(modal.editing ? `已更新「${alias}」配置` : `已添加「${alias}」到 ~/.ssh/config`);
+      codexPlusSshToast(wasEditing ? `已更新「${alias}」配置` : `已添加「${alias}」到 ~/.ssh/config`);
+      // 通知 Codex 原生 SSH 列表刷新；新增且已连通的主机直接接入自动连接，连通后会自动在「项目」里显示远程项目。
+      if (typeof codexHostServices === "function") {
+        void codexHostServices().then((services) => {
+          if (!wasEditing && result.host?.status === "online" && typeof services?.sshConnections?.add === "function") {
+            return services.sshConnections.add({ sshAlias: alias, autoConnect: true, waitForMetadata: true });
+          }
+          return services?.sshConnections?.refresh?.();
+        }).catch(() => {});
+      }
       if (codexPlusSshMergeUpsertedHost(result.host, originalAlias)) {
         refreshCodexPlusRemoteConnectionsView();
       } else {
@@ -645,6 +1023,8 @@
   }
 
   function renderCodexPlusSshGuardThresholdRow() {
+    if (typeof codexPlusExtensionInstances !== "undefined" &&
+        ![...codexPlusExtensionInstances].some(item => item.manifest?.permissions?.routes?.includes("/connections/pause"))) return "";
     const limit = codexPlusSshGuardLimit();
     const presets = [2, 3, 5].map((n) => (
       `<button type="button" class="codex-plus-ssh-chip${limit === n ? " is-active" : ""}" data-codex-ssh-guard-limit="${n}">${n} 次</button>`
@@ -798,35 +1178,51 @@
   function renderCodexPlusSshDiagnoseTab(host) {
     const diag = codexPlusSshState.diagByHost.get(host.hostId);
     const steps = diag?.data?.steps || [];
-    const iconFor = (st) => (st === "ok" ? "✓" : st === "warn" ? "!" : st === "error" ? "×" : "—");
+    const fixingAll = !!diag?.fixingAll;
+    const fixingStep = diag?.fixingStep || "";
+    const stepErrors = diag?.stepErrors || {};
+    const recentlyFixed = diag?.recentlyFixed || new Set();
+    const fixableCount = steps.filter((s) => s.status !== "ok" && s.fixAction).length;
+    const iconFor = (st, running) => (running ? "…" : st === "ok" ? "✓" : st === "warn" ? "!" : st === "error" ? "×" : "—");
     return `
       <div class="codex-plus-ssh-tab-body">
         <div class="codex-plus-ssh-panel-card">
           <div class="codex-plus-ssh-card-head">
             <div>
               <strong>四步全链路分层体检</strong>
-              <div class="codex-plus-ssh-subnote">逐层检查 SSH 免密、远端 Codex 版本、代理隧道与网关、模型目录一致性（只读，不自动改远端）。</div>
+              <div class="codex-plus-ssh-subnote">逐层检查 SSH 免密、远端 Codex 版本、代理隧道与网关、模型目录一致性；体检只读，点击「一键修复」后按顺序自动修复全部可修复项。</div>
             </div>
-            <button type="button" class="codex-plus-ssh-primary-btn" data-codex-ssh-run-diag="${escapeHtml(host.hostId)}"${diag?.loading ? " disabled" : ""}>${diag?.loading ? "体检中…" : steps.length ? "重新体检" : "开始四步体检"}</button>
+            <div class="codex-plus-ssh-inline-actions">
+              ${fixableCount > 0 || fixingAll ? `<button type="button" class="codex-plus-ssh-primary-btn" data-codex-ssh-fix-all="${escapeHtml(host.hostId)}"${fixingAll || diag?.loading ? " disabled" : ""}>${fixingAll ? "正在按序修复…" : `一键修复${fixableCount > 1 ? ` (${fixableCount})` : ""}`}</button>` : ""}
+              <button type="button" class="${fixableCount > 0 || fixingAll ? "codex-plus-action-button" : "codex-plus-ssh-primary-btn"}" data-codex-ssh-run-diag="${escapeHtml(host.hostId)}"${diag?.loading || fixingAll ? " disabled" : ""}>${diag?.loading ? "体检中…" : steps.length ? "重新体检" : "开始四步体检"}</button>
+            </div>
           </div>
           ${diag?.error ? `<div class="codex-plus-ssh-banner" data-tone="warn"><div class="codex-plus-ssh-banner-text">${escapeHtml(diag.error)}</div></div>` : ""}
           ${diag?.loading && !steps.length ? `<div class="codex-plus-ssh-muted-box">正在通过单次 SSH 采集四层状态…</div>` : ""}
           ${!diag?.loading && !steps.length ? `<div class="codex-plus-ssh-muted-box">点击右上角「开始四步体检」，快速定位「已连接但不能聊天」到底断在哪一层。</div>` : ""}
           ${steps.length ? `
             <div class="codex-plus-ssh-diag-steps">
-              ${steps.map((step, idx) => `
-                <div class="codex-plus-ssh-diag-step" data-tone="${escapeHtml(step.status)}">
-                  <span class="codex-plus-ssh-diag-icon" data-tone="${escapeHtml(step.status)}">${iconFor(step.status)}</span>
+              ${steps.map((step, idx) => {
+                const isThisFixing = fixingStep === step.id;
+                const tone = isThisFixing ? "running" : step.status;
+                const justFixed = !isThisFixing && step.status === "ok" && recentlyFixed.has(step.id);
+                const stepErr = stepErrors[step.id] || "";
+                return `
+                <div class="codex-plus-ssh-diag-step${justFixed ? " is-just-fixed" : ""}" data-tone="${escapeHtml(tone)}">
+                  <span class="codex-plus-ssh-diag-icon" data-tone="${escapeHtml(tone)}">${iconFor(step.status, isThisFixing)}</span>
                   <div class="codex-plus-ssh-diag-content">
-                    <div class="codex-plus-ssh-diag-title">${idx + 1}. ${escapeHtml(step.title)} <span class="codex-plus-ssh-diag-summary">${escapeHtml(step.summary)}</span></div>
+                    <div class="codex-plus-ssh-diag-title">${idx + 1}. ${escapeHtml(step.title)} <span class="codex-plus-ssh-diag-summary">${escapeHtml(isThisFixing ? "正在后台修复…" : step.summary)}</span></div>
                     <div class="codex-plus-ssh-diag-detail">${escapeHtml(step.detail)}</div>
                     ${step.fixCommand ? `
                       <div class="codex-plus-ssh-diag-fix">
                         <code>${escapeHtml(step.fixCommand)}</code>
                         <button type="button" class="codex-plus-action-button" data-codex-ssh-copy-text="${escapeHtml(step.fixCommand)}">${escapeHtml(step.fixLabel || "复制修复命令")}</button>
                       </div>` : ""}
+                    ${isThisFixing ? `<div class="codex-plus-ssh-diag-status is-running">正在后台自动修复并复检，完成后自动继续下一项…</div>` : ""}
+                    ${!isThisFixing && stepErr ? `<div class="codex-plus-ssh-diag-status is-error">${escapeHtml(stepErr)}</div>` : ""}
                   </div>
-                </div>`).join("")}
+                </div>`;
+              }).join("")}
             </div>` : ""}
         </div>
 
@@ -1218,7 +1614,7 @@
 
   function onCodexPlusSshGuardUpdate() {
     if (document.querySelector('[data-codex-plus-settings-group="connections"][data-active="true"]')) {
-      syncCodexPlusSshNativeFromGuardSnapshot();
+      syncCodexPlusSshDirectory(codexMaxConnections.snapshot());
       refreshCodexPlusRemoteConnectionsView();
     }
   }
@@ -1226,14 +1622,14 @@
   function activateCodexPlusRemoteConnectionsWorkbench() {
     // 重新注入后换绑到这一代的处理函数，旧闭包不再拿过期状态重绘控制台。
     if (window.__codexPlusSshGuardListener !== onCodexPlusSshGuardUpdate && typeof window.addEventListener === "function") {
-      window.removeEventListener("codex-plus:ssh-guard-update", window.__codexPlusSshGuardListener);
+      window.removeEventListener("codex-plus:connections-changed", window.__codexPlusSshGuardListener);
       window.__codexPlusSshGuardListener = onCodexPlusSshGuardUpdate;
-      window.addEventListener("codex-plus:ssh-guard-update", onCodexPlusSshGuardUpdate);
+      window.addEventListener("codex-plus:connections-changed", onCodexPlusSshGuardUpdate);
     }
     if (codexPlusSshState.hosts === null && !codexPlusSshState.loading) {
       void codexPlusSshLoadAll();
     } else {
-      syncCodexPlusSshNativeFromGuardSnapshot();
+      syncCodexPlusSshDirectory(codexMaxConnections.snapshot());
       refreshCodexPlusRemoteConnectionsView();
     }
   }
@@ -1470,6 +1866,13 @@
     const diagBtn = target?.closest?.("[data-codex-ssh-run-diag]");
     if (diagBtn) {
       void codexPlusSshRunDiagnose(diagBtn.getAttribute("data-codex-ssh-run-diag"));
+      return true;
+    }
+    const fixAllBtn = target?.closest?.("[data-codex-ssh-fix-all]");
+    if (fixAllBtn) {
+      if (!fixAllBtn.disabled) {
+        void codexPlusSshRepairAll(fixAllBtn.getAttribute("data-codex-ssh-fix-all"));
+      }
       return true;
     }
     if (target?.closest?.("[data-codex-ssh-batch-select-issues]")) {

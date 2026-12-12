@@ -11,8 +11,7 @@
     // 先同步藏起已删会话的重建行（首帧前生效，#2791），并同步补齐输入区插槽，再按原规则排扫描。
     runScanStep(() => hideDeletedSessionRowsInMutations(mutations));
     runScanStep(() => syncComposerUiSlotsInMutations(mutations));
-    // 挂载后的微任务内对齐阅读位置，避免等待轻量扫描期间先绘制原生恢复位置。
-    runScanStep(() => { if (threadScrollRestoreEnabled()) syncThreadScrollState(); });
+    for (const listener of codexPlusMutationListeners) runScanStep(() => listener(mutations));
     scheduleScan(mutations);
   });
   window.__codexSessionDeleteObserver.observe(document.body || document.documentElement, {
@@ -38,7 +37,4 @@
   // 同页重复注入：已经在跑的用户脚本还挂在上一代内核上，请求一次重载把它们搬过来（只在不会整页刷新时才做，
   // 见 91-extension-runtime.js 的 codexPlusRehomeUserScriptsAfterReinjection）。请求是异步发的，这里不等。
   codexPlusRehomeUserScriptsAfterReinjection();
-  // 内置功能挂到拓展内核上（见 96-builtin-extensions.js）。旧版直接挂在 body 上的多开身份提示先摘掉，
-  // 现在由内置拓展经 overlay 插槽画。用户脚本注入包下发停用 / 顶替状态后会再调一次。
-  window.__codexPlusSyncBuiltinExtensions = syncCodexPlusBuiltinExtensions;
-  syncCodexPlusBuiltinExtensions();
+  startCodexPlusSessionTitleService();

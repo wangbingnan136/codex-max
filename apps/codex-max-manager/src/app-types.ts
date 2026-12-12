@@ -126,6 +126,7 @@ export type BuiltinExtension = {
 };
 
 export type UserScriptInventory = {
+  migration_notices?: string[];
   enabled?: boolean;
   skip_next_start?: boolean;
   builtins?: BuiltinExtension[];

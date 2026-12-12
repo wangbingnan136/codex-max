@@ -1,6 +1,6 @@
 // 拓展页（本地拓展、内置拓展）与启动急救页。
 import { invoke } from "@tauri-apps/api/core";
-import { Blocks, Check, PowerOff, RefreshCw, Settings, Sparkles, Trash2, AppWindow, Cpu, Palette, MessageSquare, Activity, ArrowUp, Zap } from "lucide-react";
+import { Blocks, Check, PowerOff, RefreshCw, Settings, Sparkles, Trash2, AppWindow, ArrowUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ExtensionConfigForm } from "./extension-config-form";
 import { ExtensionManagerPanel } from "./ExtensionManagerPanel";
@@ -18,6 +18,7 @@ import type { Actions, BackendSettings, BuiltinExtension, SettingsResult, UserSc
 import type { ManagerExtensionPage, ManagerPageConflict } from "./extension-manager-pages";
 import { isKnownRoute, routeTitle } from "./routes";
 import { AutoSaveStatus, ToggleVisual, useEnhanceAutoSave } from "./app-shared";
+import { ExtensionCatalog } from "./ExtensionCatalog";
 
 /// 「启动急救」页：把所有能让 Codex 恢复启动 / 恢复正常显示的开关放在一处——
 /// 增强总开关（关掉后 Codex 不再注入，没法在 Codex 里再打开）、总开关关掉后仍生效的独立模式补丁、
@@ -109,6 +110,7 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
   managerPageConflicts?: Record<string, ManagerPageConflict[]>;
 }) {
   const [reloading, setReloading] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
   const reload = async () => {
     if (reloading) return;
     setReloading(true);
@@ -130,8 +132,7 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
       localizedPackageText(script.package?.locales, "title", ""), localizedPackageText(script.package?.locales, "description", "")].filter(Boolean).join(" ").toLocaleLowerCase().includes(query))
     : scripts);
   const [selection, setSelection] = useState<string | null>(null);
-  const selected = localScripts.find((item) => item.key === selection)
-    ?? localScripts.find((item) => item.package?.id === "memory-guard") ?? localScripts[0];
+  const selected = localScripts.find((item) => item.key === selection) ?? localScripts[0];
   const inspector = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const select = (key: string) => {
@@ -156,6 +157,9 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
   return (
     <div className="tp-page cx-page user-scripts-page">
       <TopbarActions>
+        <button className="cx-primary" onClick={() => setCatalogOpen(true)} type="button">
+          <Blocks />{t("官方目录与导入")}
+        </button>
         <button className="cx-secondary" disabled={reloading} onClick={() => void reload()} title={t("应用本地拓展及开关；旧版脚本可能需要刷新 Codex 页面")} type="button">
           <RefreshCw className={reloading ? "animate-spin" : ""} />
           {t("热重载拓展")}
@@ -169,6 +173,7 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
           <MenuItem onClick={onOpenRescue}>{t("打开启动急救")}</MenuItem>
         </Menu>
       </TopbarActions>
+      {catalogOpen ? <ExtensionCatalog actions={actions} onClose={() => setCatalogOpen(false)} /> : null}
       <div className="studio-columns">
         <div className="studio-list" ref={list} tabIndex={-1}>
           <p className="studio-hint">{t("选择功能，查看说明与参数。")}</p>
@@ -188,14 +193,17 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
               <button className="cx-secondary" onClick={() => void actions.setUserScriptsSkipNextStart(false)} type="button">{t("取消跳过")}</button>
             </CxBanner>
           ) : null}
+          {inventory?.migration_notices?.map((notice) => (
+            <CxBanner key={notice} title={t("目录提示")} detail={notice} tone="warn" />
+          ))}
           {localScripts.map((script) => {
             const active = script.key === selected?.key;
             const title = localizedPackageText(script.package?.locales, "title", script.name);
             const desc = localizedPackageText(script.package?.locales, "description", script.package?.description ?? "");
             return <div className="studio-feature" key={script.key} data-selected={active}>
               <button type="button" aria-pressed={active} aria-controls="studio-inspector" onClick={() => select(script.key)}>
-                <FeatureGlyph id={script.package?.id} />
-                <span className="studio-feature-copy"><strong>{title}</strong><small>{featureSummary(script.package?.id) || desc || script.key}</small></span>
+                <FeatureGlyph />
+                <span className="studio-feature-copy"><strong>{title}</strong><small>{desc || script.key}</small></span>
               </button>
               <label className="relay-bare-switch">
                 <input type="checkbox" aria-label={tf("启用 {0}", [title])} checked={script.enabled} onChange={() => void actions.setUserScriptEnabled(script.key, !script.enabled)} />
@@ -290,33 +298,8 @@ type ExtensionCreatorStatus = {
   extensionsDirectory?: string;
 };
 
-function FeatureGlyph({ id }: { id?: string }) {
-  const Icon = id === "memory-guard" ? Cpu : id === "color-themes" ? Palette : id === "reply-suggestions" ? MessageSquare : id === "usage-statusline" ? Activity : id === "relay-fast" ? Zap : Puzzle;
-  return <span className="studio-glyph" data-feature={id}><Icon aria-hidden="true" size={17} /></span>;
-}
-
-function featureSummary(id?: string) {
-  switch (id) {
-    case "color-themes": return t("切换配色与壁纸");
-    case "memory-guard": return t("监测内存与 CPU 占用");
-    case "reply-suggestions": return t("在输入框上方显示后续建议");
-    case "usage-statusline": return t("查看生成速度与缓存命中率");
-    case "relay-fast": return t("反代与中转 GPT 闪电加速");
-    default: return "";
-  }
-}
-
-function FeaturePreview({ id }: { id?: string }) {
-  let sample;
-  switch (id) {
-    case "color-themes": sample = <div className="studio-swatches">{["#529cbd","#bb9351","#587bab","#628c72"].map(color => <i key={color} style={{background:color}} />)}</div>; break;
-    case "memory-guard": sample = <code>RAM 642 MB <b>CPU 4%</b></code>; break;
-    case "usage-statusline": sample = <code>68 tok/s <b>{t("缓存")} 92%</b></code>; break;
-    case "reply-suggestions": sample = <div className="studio-chips"><span>{t("先跑一下测试")}</span><span>{t("解释这段改动")}</span></div>; break;
-    case "relay-fast": sample = <code>⚡⚡ Ultra <b>→ ⚡ Fast</b></code>; break;
-    default: return null;
-  }
-  return <figure className="studio-preview"><figcaption>{t("在 Codex 里的样式示例")}</figcaption>{sample}</figure>;
+function FeatureGlyph() {
+  return <span className="studio-glyph"><Puzzle aria-hidden="true" size={17} /></span>;
 }
 
 /// 工具条右侧的主按钮「对话造拓展」：一键把拓展创作 MCP 接入 Codex；接入后按钮变成「已接入」，再点一次取消接入。
@@ -412,6 +395,11 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
     : script.source === "builtin" ? t("内置") : t("用户");
   // 拓展包是文件夹：后端整个移进废纸篓（可找回，#2919），单文件脚本直接删除。
   const canDelete = script.source === "user";
+  const canUninstall = script.source === "installed" && script.key === `installed:${script.package?.id ?? ""}`;
+  const [uninstallOpen, setUninstallOpen] = useState(false);
+  const [purge, setPurge] = useState(false);
+  const [uninstallBusy, setUninstallBusy] = useState(false);
+  const [uninstallError, setUninstallError] = useState("");
   const state = localScriptState(script, globalEnabled);
   const { label, hint } = localScriptStateLabel(state);
   const stateHint = state === "failed" && script.error ? `${hint}\n${script.error}` : hint;
@@ -472,13 +460,12 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
   const detailHover = [displayDescription, ...plainTags.map((tag) => tag.text)].filter(Boolean).join("\n");
   return (
     <>
-      <header className="studio-detail-head"><FeatureGlyph id={pkg?.id} /><div>
+      <header className="studio-detail-head"><FeatureGlyph /><div>
         <h2>{displayName}</h2><small title={stateHint}>{pkg?.version ? `v${pkg.version}` : source} · {label}</small>
       </div></header>
       <p className="studio-description"><span title={detailHover}>{detailText || script.key}</span></p>
       {warnTags.map((tag) => <CxBadge key={tag.text} title={tag.title ?? tag.text} tone="warn">{tag.badge ?? tag.text}</CxBadge>)}
       {script.error && <p className="studio-error" role="status">{script.error}</p>}
-      <FeaturePreview id={pkg?.id} />
       <div className="studio-detail-tools"><strong>{t("参数设置")}</strong>
       {hasSettings ? (
         <button
@@ -493,7 +480,7 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
           <Settings size={16} />
         </button>
       ) : null}
-      {canDelete || managerPage ? (
+      {canDelete || canUninstall || managerPage ? (
         <Menu label={tf("{0} 的更多操作", [displayName])}>
           {managerPage ? (
             <MenuItem onClick={() => setPanelOpen((open) => !open)}>
@@ -505,10 +492,31 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
               <span className="user-script-menu-item"><Trash2 className="h-4 w-4" />{t("删除")}</span>
             </MenuItem>
           ) : null}
+          {canUninstall ? (
+            <MenuItem danger onClick={() => { setPurge(false); setUninstallError(""); setUninstallOpen(true); }}>
+              <span className="user-script-menu-item"><Trash2 className="h-4 w-4" />{t("卸载拓展")}</span>
+            </MenuItem>
+          ) : null}
         </Menu>
       ) : <span className="user-script-menu-spacer" aria-hidden="true" />}
     </div>
-    {!hasSettings && <p className="studio-description">{pkg?.id === "color-themes" ? t("在 Codex 的 codex-max 设置页选择配色与壁纸。") : t("该功能没有额外参数。")}</p>}
+    {!hasSettings && <p className="studio-description">{t("该功能没有额外参数。")}</p>}
+    {uninstallOpen && canUninstall && pkg?.id ? <section className="extension-inline-confirm" aria-label={t("确认卸载")}>
+      <strong>{tf("卸载「{0}」？", [displayName])}</strong>
+      <p>{t("将移除拓展包、缓存和专属登录凭据，保留 Codex 主账号和个人偏好。")}</p>
+      <label><input type="checkbox" checked={purge} onChange={(event) => setPurge(event.currentTarget.checked)} />{t("同时清除该拓展的个人偏好")}</label>
+      {uninstallError ? <p className="studio-error" role="alert">{uninstallError}</p> : null}
+      <div><button className="cx-secondary" type="button" disabled={uninstallBusy} onClick={() => setUninstallOpen(false)}>{t("取消")}</button>
+      <button className="cx-danger" type="button" disabled={uninstallBusy} onClick={() => void (async () => {
+        setUninstallBusy(true); setUninstallError("");
+        try {
+          const result = await invoke<{ message: string; restartRequired: boolean }>("uninstall_extension_package", { id: pkg.id, purge });
+          await actions.refreshCurrent();
+          actions.showExtensionNotice(displayName, result.message);
+          setUninstallOpen(false);
+        } catch (failure) { setUninstallError(String(failure)); } finally { setUninstallBusy(false); }
+      })()}>{uninstallBusy ? t("卸载中…") : t("确认卸载")}</button></div>
+    </section> : null}
     {panelOpen && managerPage ? (
       <ExtensionManagerPanel
         scriptKey={script.key}

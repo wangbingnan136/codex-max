@@ -53,8 +53,12 @@ impl FocusExport {
         }
         let header = format!("[{EXPORT_HEADER} {}]", self.marker);
         turn["items"].as_array().into_iter().flatten().any(|item| {
-            matches!(item["type"].as_str(), Some("userMessage" | "steeringUserMessage"))
-                && item["text"].as_str().is_some_and(|text| text.lines().any(|line| line == header))
+            matches!(
+                item["type"].as_str(),
+                Some("userMessage" | "steeringUserMessage")
+            ) && item["text"]
+                .as_str()
+                .is_some_and(|text| text.lines().any(|line| line == header))
         })
     }
 }
@@ -100,16 +104,26 @@ fn strip_export_lines(text: &str) -> Option<(String, Vec<String>)> {
 /// 去掉一轮里各条回复末尾的附件声明行，返回最终回复（最后一条非旁白回复）里的声明。
 /// 最终回复只有声明时把别的回复也拿掉，免得 [`final_reply`] 退回去把旁白当成回复转发。
 fn strip_turn_exports(turn: &mut Value) -> Vec<String> {
-    let Some(items) = turn.get_mut("items").and_then(Value::as_array_mut) else { return Vec::new() };
+    let Some(items) = turn.get_mut("items").and_then(Value::as_array_mut) else {
+        return Vec::new();
+    };
     let is_reply = |item: &Value| item.get("type").and_then(Value::as_str) == Some("agentMessage");
-    let last = items.iter().rposition(|item| is_reply(item) && item.get("phase").and_then(Value::as_str) != Some("commentary"));
+    let last = items.iter().rposition(|item| {
+        is_reply(item) && item.get("phase").and_then(Value::as_str) != Some("commentary")
+    });
     let mut declared = Vec::new();
     let mut emptied = false;
     for (index, item) in items.iter_mut().enumerate() {
         if !is_reply(item) {
             continue;
         }
-        let Some((rest, found)) = item.get("text").and_then(Value::as_str).and_then(strip_export_lines) else { continue };
+        let Some((rest, found)) = item
+            .get("text")
+            .and_then(Value::as_str)
+            .and_then(strip_export_lines)
+        else {
+            continue;
+        };
         if Some(index) == last {
             emptied = rest.is_empty();
             declared = found;
@@ -129,7 +143,11 @@ fn strip_turn_exports(turn: &mut Value) -> Vec<String> {
 
 /// 一轮结束时收拾附件回传：领走这一轮的回传登记，去掉回复末尾的声明行（不管发不发，声明行都不转给微信），
 /// 再把各条声明合并成要发的文件。普通 Markdown 链接不会触发发送。没有声明时 None。
-fn take_focus_export(pending: &mut VecDeque<FocusExport>, thread_id: &str, turn: &mut Value) -> Option<FocusDelivery> {
+fn take_focus_export(
+    pending: &mut VecDeque<FocusExport>,
+    thread_id: &str,
+    turn: &mut Value,
+) -> Option<FocusDelivery> {
     let mut matching = Vec::new();
     pending.retain(|export| {
         if export.belongs_to(thread_id, turn) {
@@ -146,13 +164,21 @@ fn take_focus_export(pending: &mut VecDeque<FocusExport>, thread_id: &str, turn:
     let Some(export) = matching.last().cloned() else {
         // 登记只在内存里：中途重启过，或 /退出、/切换、/新会话 清掉了；也可能这一轮不是从微信发起的。
         let problem = "这一轮没有可用的回传登记（不是从微信发起的，或中途重启、退出、切换过会话），附件没有发送".to_string();
-        return Some(FocusDelivery { export: None, files: Vec::new(), problems: vec![problem], registrations });
+        return Some(FocusDelivery {
+            export: None,
+            files: Vec::new(),
+            problems: vec![problem],
+            registrations,
+        });
     };
     let mut files: Vec<AttachmentArguments> = Vec::new();
     let mut problems = Vec::new();
     for line in &declared {
         // 插话时这一轮有多条登记，用哪条的标记都算。
-        let Some(payload) = matching.iter().find_map(|export| line.strip_prefix(&export.marker)?.strip_prefix(' ')) else {
+        let Some(payload) = matching
+            .iter()
+            .find_map(|export| line.strip_prefix(&export.marker)?.strip_prefix(' '))
+        else {
             problems.push("声明的标记不属于这一轮，没有发送".to_string());
             continue;
         };
@@ -169,10 +195,18 @@ fn take_focus_export(pending: &mut VecDeque<FocusExport>, thread_id: &str, turn:
         }
     }
     if files.len() > EXPORT_LIMIT {
-        problems.push(format!("一次最多回传 {EXPORT_LIMIT} 个附件，这次声明了 {} 个，都没有发送", files.len()));
+        problems.push(format!(
+            "一次最多回传 {EXPORT_LIMIT} 个附件，这次声明了 {} 个，都没有发送",
+            files.len()
+        ));
         files.clear();
     }
-    Some(FocusDelivery { export: Some(export), files, problems, registrations })
+    Some(FocusDelivery {
+        export: Some(export),
+        files,
+        problems,
+        registrations,
+    })
 }
 
 // ---------- 数据 ----------
@@ -232,11 +266,21 @@ pub trait SessionPort: Send + Sync {
     /// 会话视图（结构同远程控制网页用的那份）；会话已经不存在时 `Ok(None)`。
     async fn thread_view(&self, thread_id: &str) -> anyhow::Result<Option<Value>>;
     /// 以本人身份发消息（可带附件）：正在跑就插话。返回 true 表示是插话。
-    async fn send(&self, thread_id: &str, text: &str, attachments: &[Attachment]) -> anyhow::Result<bool>;
+    async fn send(
+        &self,
+        thread_id: &str,
+        text: &str,
+        attachments: &[Attachment],
+    ) -> anyhow::Result<bool>;
     /// 在目录里新建会话，返回会话 ID。
     async fn create_thread(&self, cwd: &str, title: &str) -> anyhow::Result<String>;
     /// 回复该会话仍在等待的审批；已处理则返回 false。
-    async fn respond(&self, thread_id: &str, request_id: &Value, body: &Value) -> anyhow::Result<bool>;
+    async fn respond(
+        &self,
+        thread_id: &str,
+        request_id: &Value,
+        body: &Value,
+    ) -> anyhow::Result<bool>;
 }
 
 /// 同进程里正在跑的远程控制服务。
@@ -245,7 +289,15 @@ pub struct LiveSessions;
 /// 远程控制报「会话不存在」的几种说法（侧车 `thread/read` 读不到 rollout 等）。
 fn is_missing_thread(error: &str) -> bool {
     let error = error.to_lowercase();
-    ["not found", "no rollout", "does not exist", "unknown thread", "找不到这个会话"].iter().any(|needle| error.contains(needle))
+    [
+        "not found",
+        "no rollout",
+        "does not exist",
+        "unknown thread",
+        "找不到这个会话",
+    ]
+    .iter()
+    .any(|needle| error.contains(needle))
 }
 
 #[async_trait]
@@ -259,10 +311,20 @@ impl SessionPort for LiveSessions {
             let list = service.list_threads(None).await?;
             let jiajia = service.jiajia();
             let mut threads = Vec::new();
-            for thread in list.get("threads").and_then(Value::as_array).into_iter().flatten() {
-                let Some(id) = thread.get("id").and_then(Value::as_str) else { continue };
+            for thread in list
+                .get("threads")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let Some(id) = thread.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
                 // 状态和加加的 list_threads 一致：加加看过的用它记的阶段，否则看列表里的运行状态。
-                let listed = thread.get("status").and_then(Value::as_str).unwrap_or_default();
+                let listed = thread
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 let state = match jiajia.known_phase(id).await {
                     Some((Phase::Waiting, _)) => "等你处理",
                     Some((Phase::Running, _)) => "运行中",
@@ -272,8 +334,16 @@ impl SessionPort for LiveSessions {
                 };
                 threads.push(ThreadSummary {
                     id: id.to_string(),
-                    title: thread.get("title").and_then(Value::as_str).unwrap_or_default().to_string(),
-                    cwd: thread.get("cwd").and_then(Value::as_str).unwrap_or_default().to_string(),
+                    title: thread
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    cwd: thread
+                        .get("cwd")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
                     state: state.to_string(),
                     updated_at: thread.get("updatedAt").and_then(Value::as_i64).unwrap_or(0),
                 });
@@ -297,8 +367,17 @@ impl SessionPort for LiveSessions {
         .await
     }
 
-    async fn send(&self, thread_id: &str, text: &str, attachments: &[Attachment]) -> anyhow::Result<bool> {
-        let (thread_id, text, attachments) = (thread_id.to_string(), text.to_string(), attachments.to_vec());
+    async fn send(
+        &self,
+        thread_id: &str,
+        text: &str,
+        attachments: &[Attachment],
+    ) -> anyhow::Result<bool> {
+        let (thread_id, text, attachments) = (
+            thread_id.to_string(),
+            text.to_string(),
+            attachments.to_vec(),
+        );
         crate::remote_control::with_weixin_focus(move |service| async move {
             let result = service.send_with(&thread_id, &text, &attachments).await?;
             Ok(result.get("kind").and_then(Value::as_str) == Some("steer"))
@@ -308,20 +387,34 @@ impl SessionPort for LiveSessions {
 
     async fn create_thread(&self, cwd: &str, title: &str) -> anyhow::Result<String> {
         let (cwd, title) = (cwd.to_string(), title.to_string());
-        crate::remote_control::with_weixin_focus(move |service| async move { service.create_thread(&cwd, &title).await }).await
+        crate::remote_control::with_weixin_focus(move |service| async move {
+            service.create_thread(&cwd, &title).await
+        })
+        .await
     }
 
-    async fn respond(&self, thread_id: &str, request_id: &Value, body: &Value) -> anyhow::Result<bool> {
-        let (thread_id, request_id, body) = (thread_id.to_string(), request_id.clone(), body.clone());
+    async fn respond(
+        &self,
+        thread_id: &str,
+        request_id: &Value,
+        body: &Value,
+    ) -> anyhow::Result<bool> {
+        let (thread_id, request_id, body) =
+            (thread_id.to_string(), request_id.clone(), body.clone());
         crate::remote_control::with_weixin_focus(move |service| async move {
             let view = service.thread_view(&thread_id).await?;
             let key = request_id.to_string();
-            if !events::snapshot(&view).requests.iter().any(|(id, _)| id == &key) {
+            if !events::snapshot(&view)
+                .requests
+                .iter()
+                .any(|(id, _)| id == &key)
+            {
                 return Ok(false);
             }
             service.respond(&thread_id, &request_id, &body).await?;
             Ok(true)
-        }).await
+        })
+        .await
     }
 }
 
@@ -336,7 +429,11 @@ fn phase_label(phase: Phase) -> &'static str {
 }
 
 fn display_title(title: &str) -> &str {
-    if title.trim().is_empty() { "未命名会话" } else { title }
+    if title.trim().is_empty() {
+        "未命名会话"
+    } else {
+        title
+    }
 }
 
 /// `/会话` 的一行：「1. 重构登录 · codex-max · 运行中 · 3 分钟前」。
@@ -352,7 +449,11 @@ pub fn session_line(no: usize, thread: &ThreadSummary, now_secs: i64, current: b
     if thread.updated_at > 0 {
         parts.push(relative_time(thread.updated_at, now_secs));
     }
-    format!("{no}. {}{}", parts.join(" · "), if current { "（当前专注）" } else { "" })
+    format!(
+        "{no}. {}{}",
+        parts.join(" · "),
+        if current { "（当前专注）" } else { "" }
+    )
 }
 
 fn is_turn_end(status: &str) -> bool {
@@ -360,7 +461,10 @@ fn is_turn_end(status: &str) -> bool {
 }
 
 fn turn_id(turn: &Value) -> Option<String> {
-    turn.get("turnId").or_else(|| turn.get("id")).and_then(Value::as_str).map(str::to_string)
+    turn.get("turnId")
+        .or_else(|| turn.get("id"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
 }
 
 /// 视图里已经结束的轮次 ID。
@@ -369,7 +473,11 @@ fn ended_turn_ids(view: &Value) -> Vec<String> {
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter(|turn| turn.get("status").and_then(Value::as_str).is_some_and(is_turn_end))
+        .filter(|turn| {
+            turn.get("status")
+                .and_then(Value::as_str)
+                .is_some_and(is_turn_end)
+        })
         .filter_map(turn_id)
         .collect()
 }
@@ -377,8 +485,17 @@ fn ended_turn_ids(view: &Value) -> Vec<String> {
 /// 一轮里最后一条 Codex 回复（过程旁白 commentary 不算，除非只有旁白）。
 fn final_reply(turn: &Value) -> Option<String> {
     let items = turn.get("items").and_then(Value::as_array)?;
-    let replies: Vec<&Value> = items.iter().filter(|item| item.get("type").and_then(Value::as_str) == Some("agentMessage")).collect();
-    let text = |item: &&Value| item.get("text").and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).map(str::to_string);
+    let replies: Vec<&Value> = items
+        .iter()
+        .filter(|item| item.get("type").and_then(Value::as_str) == Some("agentMessage"))
+        .collect();
+    let text = |item: &&Value| {
+        item.get("text")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string)
+    };
     replies
         .iter()
         .rev()
@@ -389,15 +506,36 @@ fn final_reply(turn: &Value) -> Option<String> {
 
 /// 一轮结束后转回微信的文字：最后一条回复 + 一行执行摘要；出错 / 被停止时说一句。什么都没有时 None。
 pub fn turn_report(turn: &Value) -> Option<String> {
-    let items = turn.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
-    let kind = |item: &Value| item.get("type").and_then(Value::as_str).unwrap_or_default().to_string();
-    let commands = items.iter().filter(|item| kind(item) == "commandExecution").count();
+    let items = turn
+        .get("items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let kind = |item: &Value| {
+        item.get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let commands = items
+        .iter()
+        .filter(|item| kind(item) == "commandExecution")
+        .count();
     let mut files: Vec<String> = Vec::new();
     for item in items.iter().filter(|item| kind(item) == "fileChange") {
-        if matches!(item.get("status").and_then(Value::as_str), Some("declined" | "failed")) {
+        if matches!(
+            item.get("status").and_then(Value::as_str),
+            Some("declined" | "failed")
+        ) {
             continue;
         }
-        for path in item.get("changes").and_then(Value::as_array).into_iter().flatten().filter_map(|change| change.get("path").and_then(Value::as_str)) {
+        for path in item
+            .get("changes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|change| change.get("path").and_then(Value::as_str))
+        {
             if !files.iter().any(|known| known == path) {
                 files.push(path.to_string());
             }
@@ -418,7 +556,12 @@ pub fn turn_report(turn: &Value) -> Option<String> {
         parts.push(format!("（本轮{}）", did.join("，")));
     }
     let error = turn.pointer("/error/message").and_then(Value::as_str);
-    match (turn.get("status").and_then(Value::as_str).unwrap_or_default(), error) {
+    match (
+        turn.get("status")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        error,
+    ) {
         (_, Some(error)) => parts.push(format!("（这一轮出错了：{}）", clip(error, 200))),
         ("failed", None) => parts.push("（这一轮出错了）".into()),
         ("interrupted", None) => parts.push("（这一轮被停止了）".into()),
@@ -429,11 +572,15 @@ pub fn turn_report(turn: &Value) -> Option<String> {
 
 /// 会话最近一条 Codex 回复（进入时给个上下文）。附件声明行不带出来。
 fn last_reply(view: &Value) -> Option<String> {
-    view.get("turns").and_then(Value::as_array)?.iter().rev().find_map(|turn| {
-        let mut turn = turn.clone();
-        strip_turn_exports(&mut turn);
-        final_reply(&turn)
-    })
+    view.get("turns")
+        .and_then(Value::as_array)?
+        .iter()
+        .rev()
+        .find_map(|turn| {
+            let mut turn = turn.clone();
+            strip_turn_exports(&mut turn);
+            final_reply(&turn)
+        })
 }
 
 /// `/新会话` 的第一个词是不是项目：是绝对路径目录，或和最近会话里某个项目目录名一样（不分大小写）。
@@ -447,7 +594,11 @@ pub fn pick_project(threads: &[ThreadSummary], text: &str) -> Option<(String, St
         return Some((first.to_string(), task));
     }
     let wanted = first.to_lowercase();
-    threads.iter().map(|thread| &thread.cwd).find(|cwd| !cwd.is_empty() && project_name(cwd).to_lowercase() == wanted).map(|cwd| (cwd.clone(), task))
+    threads
+        .iter()
+        .map(|thread| &thread.cwd)
+        .find(|cwd| !cwd.is_empty() && project_name(cwd).to_lowercase() == wanted)
+        .map(|cwd| (cwd.clone(), task))
 }
 
 fn remember(seen: &mut Vec<String>, id: String) {
@@ -459,7 +610,12 @@ fn remember(seen: &mut Vec<String>, id: String) {
 }
 
 /// 专注会话的审批登记成卡片，返回要发的文字。微信里答不了的只发提醒、不登记。
-fn register_focus_card(state: &mut BridgeState, thread_id: &str, title: &str, request: &Value) -> String {
+fn register_focus_card(
+    state: &mut BridgeState,
+    thread_id: &str,
+    title: &str,
+    request: &Value,
+) -> String {
     let mut card = CardRef {
         no: next_card_no(&state.cards),
         message_id: 0,
@@ -473,10 +629,18 @@ fn register_focus_card(state: &mut BridgeState, thread_id: &str, title: &str, re
         return card_text(&card, request, 0);
     }
     // 同一个会话还有一张没答的（少见）：这张带上编号，免得分不清。
-    if state.cards.iter().any(|existing| existing.thread_id == thread_id) {
+    if state
+        .cards
+        .iter()
+        .any(|existing| existing.thread_id == thread_id)
+    {
         card.focus = false;
     }
-    let text = card_text(&card, request, if card.focus { 0 } else { state.cards.len() });
+    let text = card_text(
+        &card,
+        request,
+        if card.focus { 0 } else { state.cards.len() },
+    );
     state.cards.push(card);
     text
 }
@@ -491,7 +655,11 @@ impl JiajiaBridge {
     /// 本人现在钉住的会话。
     pub(super) fn focused_thread(&self, inner: &Inner) -> Option<String> {
         let owner = self.owner.as_deref()?;
-        inner.state.focus.get(owner).map(|focus| focus.thread_id.clone())
+        inner
+            .state
+            .focus
+            .get(owner)
+            .map(|focus| focus.thread_id.clone())
     }
 
     /// 退出专注后回到哪儿（加加 / 直连）。
@@ -504,7 +672,12 @@ impl JiajiaBridge {
     /// 只在钉住的还是这个会话时退出（期间可能已经切走了）。
     fn drop_focus(&self, peer: &str, thread_id: &str) -> bool {
         let mut inner = self.inner();
-        if inner.state.focus.get(peer).is_none_or(|focus| focus.thread_id != thread_id) {
+        if inner
+            .state
+            .focus
+            .get(peer)
+            .is_none_or(|focus| focus.thread_id != thread_id)
+        {
             return false;
         }
         inner.state.focus.remove(peer);
@@ -548,12 +721,34 @@ impl JiajiaBridge {
         }
         let now = now_ms();
         let current = self.focus_of(peer).map(|focus| focus.thread_id);
-        let lines: Vec<String> =
-            threads.iter().enumerate().map(|(index, thread)| session_line(index + 1, thread, now / 1000, current.as_deref() == Some(thread.id.as_str()))).collect();
+        let lines: Vec<String> = threads
+            .iter()
+            .enumerate()
+            .map(|(index, thread)| {
+                session_line(
+                    index + 1,
+                    thread,
+                    now / 1000,
+                    current.as_deref() == Some(thread.id.as_str()),
+                )
+            })
+            .collect();
         {
             let mut inner = self.inner();
-            let listed = threads.iter().map(|thread| ListedThread { id: thread.id.clone(), title: thread.title.clone() }).collect();
-            inner.state.session_lists.insert(peer.to_string(), SessionList { at: now, threads: listed });
+            let listed = threads
+                .iter()
+                .map(|thread| ListedThread {
+                    id: thread.id.clone(),
+                    title: thread.title.clone(),
+                })
+                .collect();
+            inner.state.session_lists.insert(
+                peer.to_string(),
+                SessionList {
+                    at: now,
+                    threads: listed,
+                },
+            );
             self.save(&inner.state);
         }
         format!("{}\n\n回复 /进入 编号", lines.join("\n"))
@@ -563,18 +758,28 @@ impl JiajiaBridge {
         let target = target.trim().trim_start_matches(['#', '＃']);
         let command = if switching { "/切换" } else { "/进入" };
         if target.is_empty() {
-            return format!("回复「{command} 编号」（先发 /会话 看编号），也可以给会话 ID 前 8 位。");
+            return format!(
+                "回复「{command} 编号」（先发 /会话 看编号），也可以给会话 ID 前 8 位。"
+            );
         }
-        let (thread_id, title) = if target.len() <= 3 && target.chars().all(|c| c.is_ascii_digit()) {
+        let (thread_id, title) = if target.len() <= 3 && target.chars().all(|c| c.is_ascii_digit())
+        {
             let list = self.inner().state.session_lists.get(peer).cloned();
-            let Some(list) = list else { return format!("先发 /会话 看看有哪些会话，再回复「{command} 编号」。") };
+            let Some(list) = list else {
+                return format!("先发 /会话 看看有哪些会话，再回复「{command} 编号」。");
+            };
             if now_ms() - list.at > LIST_TTL_MS {
                 return "会话列表已经过期了，重新发 /会话 再选。".into();
             }
             let no: usize = target.parse().unwrap_or(0);
             match no.checked_sub(1).and_then(|index| list.threads.get(index)) {
                 Some(thread) => (thread.id.clone(), thread.title.clone()),
-                None => return format!("列表里没有第 {no} 个（共 {} 个），重新发 /会话 看看。", list.threads.len()),
+                None => {
+                    return format!(
+                        "列表里没有第 {no} 个（共 {} 个），重新发 /会话 看看。",
+                        list.threads.len()
+                    );
+                }
             }
         } else {
             match self.resolve_target(target).await {
@@ -590,15 +795,27 @@ impl JiajiaBridge {
         let threads = self.sessions.list_threads().await;
         if let Ok(uuid) = uuid::Uuid::parse_str(raw) {
             let id = uuid.to_string();
-            let title = threads.ok().and_then(|threads| threads.into_iter().find(|thread| thread.id == id)).map(|thread| thread.title).unwrap_or_default();
+            let title = threads
+                .ok()
+                .and_then(|threads| threads.into_iter().find(|thread| thread.id == id))
+                .map(|thread| thread.title)
+                .unwrap_or_default();
             return Ok((id, title));
         }
         let prefix = raw.to_lowercase();
-        if prefix.chars().count() < 4 || !prefix.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
-            return Err(format!("「{}」不是编号也不是会话 ID：先发 /会话，再回复「/进入 编号」。", clip(raw, 40)));
+        if prefix.chars().count() < 4 || !prefix.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+        {
+            return Err(format!(
+                "「{}」不是编号也不是会话 ID：先发 /会话，再回复「/进入 编号」。",
+                clip(raw, 40)
+            ));
         }
-        let threads = threads.map_err(|error| format!("没读到会话列表：{}", clip(&format!("{error:#}"), 160)))?;
-        let mut matches: Vec<ThreadSummary> = threads.into_iter().filter(|thread| thread.id.starts_with(&prefix)).collect();
+        let threads = threads
+            .map_err(|error| format!("没读到会话列表：{}", clip(&format!("{error:#}"), 160)))?;
+        let mut matches: Vec<ThreadSummary> = threads
+            .into_iter()
+            .filter(|thread| thread.id.starts_with(&prefix))
+            .collect();
         match matches.len() {
             1 => {
                 let thread = matches.remove(0);
@@ -610,14 +827,24 @@ impl JiajiaBridge {
     }
 
     /// 钉住一个会话：记下进入时已经结束的轮次（之后只转新的），回一句并附上它最近一条回复。
-    pub(super) async fn enter_focus(&self, peer: &str, thread_id: &str, title_hint: &str, switching: bool) -> String {
+    pub(super) async fn enter_focus(
+        &self,
+        peer: &str,
+        thread_id: &str,
+        title_hint: &str,
+        switching: bool,
+    ) -> String {
         let view = match self.sessions.thread_view(thread_id).await {
             Ok(Some(view)) => view,
             Ok(None) => return "这个会话已经不在了，重新发 /会话 看看。".into(),
             Err(error) => return format!("没打开这个会话：{}", clip(&format!("{error:#}"), 160)),
         };
         let snapshot = events::snapshot(&view);
-        let title = [snapshot.title.as_str(), title_hint].into_iter().find(|title| !title.trim().is_empty()).unwrap_or("未命名会话").to_string();
+        let title = [snapshot.title.as_str(), title_hint]
+            .into_iter()
+            .find(|title| !title.trim().is_empty())
+            .unwrap_or("未命名会话")
+            .to_string();
         let focus = FocusState {
             thread_id: thread_id.to_string(),
             title: title.clone(),
@@ -629,11 +856,17 @@ impl JiajiaBridge {
         let previous = {
             let mut inner = self.inner();
             let previous = inner.state.focus.insert(peer.to_string(), focus);
-            if previous.as_ref().is_some_and(|previous| previous.thread_id != thread_id) {
+            if previous
+                .as_ref()
+                .is_some_and(|previous| previous.thread_id != thread_id)
+            {
                 inner.focus_exports.clear();
             }
             if !snapshot.cwd.is_empty() {
-                inner.state.last_projects.insert(peer.to_string(), snapshot.cwd.clone());
+                inner
+                    .state
+                    .last_projects
+                    .insert(peer.to_string(), snapshot.cwd.clone());
             }
             inner.focus_polled_at = 0;
             inner.focus_busy = snapshot.phase != Phase::Idle;
@@ -641,7 +874,12 @@ impl JiajiaBridge {
             previous
         };
         let back = self.back_label(peer);
-        let verb = if switching && previous.is_some_and(|previous| previous.thread_id != thread_id) { "已切换到" } else { "已进入" };
+        let verb = if switching && previous.is_some_and(|previous| previous.thread_id != thread_id)
+        {
+            "已切换到"
+        } else {
+            "已进入"
+        };
         let mut text = format!("{verb}「{title}」，之后的消息直接发给它；/退出 回到{back}");
         match snapshot.phase {
             Phase::Running => text.push_str("\n它正在跑，这一轮结束会把回复转过来。"),
@@ -649,7 +887,10 @@ impl JiajiaBridge {
             Phase::Idle => {}
         }
         if let Some(reply) = last_reply(&view) {
-            text.push_str(&format!("\n\n上次 Codex 说：{}", clip(&reply, ENTRY_REPLY_LIMIT)));
+            text.push_str(&format!(
+                "\n\n上次 Codex 说：{}",
+                clip(&reply, ENTRY_REPLY_LIMIT)
+            ));
         }
         text
     }
@@ -697,9 +938,18 @@ impl JiajiaBridge {
             inner.focus_exports.clear();
             inner.state.focus.insert(
                 peer.to_string(),
-                FocusState { thread_id: thread_id.clone(), title: title.clone(), cwd: cwd.clone(), since: now_ms(), ..Default::default() },
+                FocusState {
+                    thread_id: thread_id.clone(),
+                    title: title.clone(),
+                    cwd: cwd.clone(),
+                    since: now_ms(),
+                    ..Default::default()
+                },
             );
-            inner.state.last_projects.insert(peer.to_string(), cwd.clone());
+            inner
+                .state
+                .last_projects
+                .insert(peer.to_string(), cwd.clone());
             inner.focus_polled_at = 0;
             inner.focus_busy = true;
             inner.focus_sent_at = now_ms();
@@ -708,8 +958,13 @@ impl JiajiaBridge {
         let back = self.back_label(peer);
         let project = project_name(&cwd);
         let token = self.inner().tokens.get(peer).map(|info| info.token.clone());
-        match self.send_focus_turn(peer, token.as_deref(), &thread_id, &task, &[]).await {
-            Ok(_) => format!("已在 {project} 新开「{title}」并发出任务，之后的消息直接发给它；/退出 回到{back}"),
+        match self
+            .send_focus_turn(peer, token.as_deref(), &thread_id, &task, &[])
+            .await
+        {
+            Ok(_) => format!(
+                "已在 {project} 新开「{title}」并发出任务，之后的消息直接发给它；/退出 回到{back}"
+            ),
             Err(error) => format!(
                 "已在 {project} 新开「{title}」并进入，但任务没发出去：{}。直接再发一次就行；/退出 回到{back}",
                 clip(&format!("{error:#}"), 160)
@@ -720,13 +975,22 @@ impl JiajiaBridge {
     /// 上次专注 / 新开时用的项目，再退回微信连接配置的工作目录（都得是本机存在的目录）。
     fn default_project(&self, peer: &str) -> Option<String> {
         let last = self.inner().state.last_projects.get(peer).cloned();
-        let configured = self.settings.work_dir().filter(|dir| !dir.is_empty()).unwrap_or_else(|| self.work_dir.clone());
-        [last, Some(configured)].into_iter().flatten().find(|dir| !dir.is_empty() && Path::new(dir).is_dir())
+        let configured = self
+            .settings
+            .work_dir()
+            .filter(|dir| !dir.is_empty())
+            .unwrap_or_else(|| self.work_dir.clone());
+        [last, Some(configured)]
+            .into_iter()
+            .flatten()
+            .find(|dir| !dir.is_empty() && Path::new(dir).is_dir())
     }
 
     /// `/状态` 里的一行。
     pub(super) async fn focus_status_line(&self, peer: &str) -> String {
-        let Some(focus) = self.focus_of(peer) else { return "未专注".into() };
+        let Some(focus) = self.focus_of(peer) else {
+            return "未专注".into();
+        };
         let state = if let Err(error) = self.sessions.check_access() {
             error.to_string()
         } else {
@@ -734,41 +998,85 @@ impl JiajiaBridge {
                 Ok(Some(view)) => phase_label(events::snapshot(&view).phase),
                 Ok(None) => "会话已经不在了",
                 Err(_) => "读不到状态",
-            }.to_string()
+            }
+            .to_string()
         };
         // 回传目录是微信连接设置里的工作目录，不一定是会话的项目目录：说清楚文件要放哪。
         let outbound = match self.outbound.permit(peer) {
             Ok(permit) => {
-                let elsewhere = !focus.cwd.is_empty() && Path::new(&focus.cwd).canonicalize().ok().as_deref() != Some(permit.workspace.as_path());
-                let note = if elsewhere { "（不是这个会话的项目目录）" } else { "" };
-                format!("附件回传可用，要回传的文件放在 {}{note}", permit.workspace.display())
+                let elsewhere = !focus.cwd.is_empty()
+                    && Path::new(&focus.cwd).canonicalize().ok().as_deref()
+                        != Some(permit.workspace.as_path());
+                let note = if elsewhere {
+                    "（不是这个会话的项目目录）"
+                } else {
+                    ""
+                };
+                format!(
+                    "附件回传可用，要回传的文件放在 {}{note}",
+                    permit.workspace.display()
+                )
             }
             Err(error) => format!("附件回传不可用（{}）", clip(&error.to_string(), 100)),
         };
-        format!("当前专注：{}（{state}）\n{outbound}", display_title(&focus.title))
+        format!(
+            "当前专注：{}（{state}）\n{outbound}",
+            display_title(&focus.title)
+        )
     }
 
     // ---------- 专注中收到的消息 ----------
 
     /// 本人的消息（和附件）直接发给钉住的会话。
-    pub(super) async fn send_to_focus(&self, peer: &str, token: &str, message: &WeixinMessage, text: &str, focus: &FocusState) -> Inbound {
+    pub(super) async fn send_to_focus(
+        &self,
+        peer: &str,
+        token: &str,
+        message: &WeixinMessage,
+        text: &str,
+        focus: &FocusState,
+    ) -> Inbound {
         let title = display_title(&focus.title).to_string();
         if let Err(error) = self.sessions.check_access() {
             let back = self.back_label(peer);
-            self.reply(peer, token, &format!("这条没发给「{title}」：{error}\n发 /退出 回到{back}。")).await;
+            self.reply(
+                peer,
+                token,
+                &format!("这条没发给「{title}」：{error}\n发 /退出 回到{back}。"),
+            )
+            .await;
             return Inbound::Handled;
         }
-        let (attachments, warnings, _inbox) = if message.has_attachments() { self.receive_attachments(message, &focus.cwd).await } else { (Vec::new(), Vec::new(), None) };
+        let (attachments, warnings, _inbox) = if message.has_attachments() {
+            self.receive_attachments(message, &focus.cwd).await
+        } else {
+            (Vec::new(), Vec::new(), None)
+        };
         let body = text.trim();
         if body.is_empty() && attachments.is_empty() {
             if message.has_attachments() {
-                let reason = warnings.first().map(String::as_str).unwrap_or("没有可用附件");
-                self.reply(peer, token, &format!("附件没收到，没发给「{title}」：{}", clip(reason, 160))).await;
+                let reason = warnings
+                    .first()
+                    .map(String::as_str)
+                    .unwrap_or("没有可用附件");
+                self.reply(
+                    peer,
+                    token,
+                    &format!("附件没收到，没发给「{title}」：{}", clip(reason, 160)),
+                )
+                .await;
             }
             return Inbound::Handled;
         }
-        let body = if body.is_empty() { "请看附件。" } else { body };
-        match self.send_focus_turn(peer, Some(token), &focus.thread_id, body, &attachments).await {
+        let body = if body.is_empty() {
+            "请看附件。"
+        } else {
+            body
+        };
+        match self
+            .send_focus_turn(peer, Some(token), &focus.thread_id, body, &attachments)
+            .await
+        {
             Ok(_) => {
                 {
                     let mut inner = self.inner();
@@ -777,23 +1085,46 @@ impl JiajiaBridge {
                     inner.focus_polled_at = 0;
                 }
                 if !warnings.is_empty() {
-                    self.reply(peer, token, &format!("有 {} 个附件没收到：{}", warnings.len(), clip(&warnings[0], 160))).await;
+                    self.reply(
+                        peer,
+                        token,
+                        &format!(
+                            "有 {} 个附件没收到：{}",
+                            warnings.len(),
+                            clip(&warnings[0], 160)
+                        ),
+                    )
+                    .await;
                 }
                 self.start_typing(peer, token).await;
             }
             Err(error) => {
-                if matches!(self.sessions.thread_view(&focus.thread_id).await, Ok(None)) && self.drop_focus(peer, &focus.thread_id) {
+                if matches!(self.sessions.thread_view(&focus.thread_id).await, Ok(None))
+                    && self.drop_focus(peer, &focus.thread_id)
+                {
                     let back = self.back_label(peer);
                     self.reply(peer, token, &format!("「{title}」已经不在了，已退出专注，回到{back}。这条没发出去，再发一次就交给{back}。")).await;
                 } else {
-                    self.reply(peer, token, &format!("没发给「{title}」：{}", clip(&format!("{error:#}"), 160))).await;
+                    self.reply(
+                        peer,
+                        token,
+                        &format!("没发给「{title}」：{}", clip(&format!("{error:#}"), 160)),
+                    )
+                    .await;
                 }
             }
         }
         Inbound::Handled
     }
 
-    async fn send_focus_turn(&self, peer: &str, token: Option<&str>, thread_id: &str, text: &str, attachments: &[Attachment]) -> anyhow::Result<bool> {
+    async fn send_focus_turn(
+        &self,
+        peer: &str,
+        token: Option<&str>,
+        thread_id: &str,
+        text: &str,
+        attachments: &[Attachment],
+    ) -> anyhow::Result<bool> {
         let (Some(token), Ok(permit)) = (token, self.outbound.permit(peer)) else {
             return self.sessions.send(thread_id, text, attachments).await;
         };
@@ -820,15 +1151,27 @@ impl JiajiaBridge {
         }
         let result = self.sessions.send(thread_id, &prompt, attachments).await;
         if result.is_err() {
-            self.inner().focus_exports.retain(|export| export.marker != marker);
+            self.inner()
+                .focus_exports
+                .retain(|export| export.marker != marker);
         }
         result
     }
 
     /// 微信附件下载到会话目录的 `.codex-plus/weixin/inbox/` 下（和直连一样），转成远程控制的附件。
     /// 收件目录的锁要拿到发送完，所以一起返回。
-    async fn receive_attachments(&self, message: &WeixinMessage, cwd: &str) -> (Vec<Attachment>, Vec<String>, Option<Inbox>) {
-        let failed = || (Vec::new(), vec!["无法准备微信附件收件目录".to_string()], None);
+    async fn receive_attachments(
+        &self,
+        message: &WeixinMessage,
+        cwd: &str,
+    ) -> (Vec<Attachment>, Vec<String>, Option<Inbox>) {
+        let failed = || {
+            (
+                Vec::new(),
+                vec!["无法准备微信附件收件目录".to_string()],
+                None,
+            )
+        };
         let dir = if !cwd.is_empty() && Path::new(cwd).is_dir() {
             PathBuf::from(cwd)
         } else {
@@ -838,7 +1181,9 @@ impl JiajiaBridge {
             }
             fallback
         };
-        let Ok(inbox) = Inbox::create(&dir) else { return failed() };
+        let Ok(inbox) = Inbox::create(&dir) else {
+            return failed();
+        };
         let downloaded = self.client.download_attachments(message, &inbox).await;
         let attachments = downloaded
             .attachments
@@ -848,7 +1193,11 @@ impl JiajiaBridge {
                     media::AttachmentKind::Image => AttachmentKind::Image,
                     media::AttachmentKind::File => AttachmentKind::File,
                 },
-                name: attachment.path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default(),
+                name: attachment
+                    .path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_string())
+                    .unwrap_or_default(),
                 path: attachment.path.clone(),
             })
             .collect();
@@ -859,26 +1208,38 @@ impl JiajiaBridge {
 
     /// 加加（`focus_thread`）要微信进入专注：切过去并告诉本人。
     pub async fn take_focus_request(&self) {
-        let Some(request) = self.port.take_focus_request() else { return };
-        let Some(owner) = self.owner.clone() else { return };
+        let Some(request) = self.port.take_focus_request() else {
+            return;
+        };
+        let Some(owner) = self.owner.clone() else {
+            return;
+        };
         if let Err(error) = self.sessions.check_access() {
             self.deliver(Kind::Notice, error.to_string(), None).await;
             return;
         }
-        let text = self.enter_focus(&owner, &request.thread_id, &request.title, true).await;
+        let text = self
+            .enter_focus(&owner, &request.thread_id, &request.title, true)
+            .await;
         self.deliver(Kind::Notice, text, None).await;
     }
 
     /// 看一眼本人钉住的会话：新结束的轮次把回复发回微信，新的审批发卡片，会话没了就退出。
     /// `force` 为 false 时按节奏来（忙的时候 1.5 秒一次，空闲 6 秒一次）。
     pub async fn poll_focus(&self, force: bool) {
-        let Some(owner) = self.owner.clone() else { return };
+        let Some(owner) = self.owner.clone() else {
+            return;
+        };
         let focus = {
             let mut inner = self.inner();
-            let Some(focus) = inner.state.focus.get(&owner).cloned() else { return };
+            let Some(focus) = inner.state.focus.get(&owner).cloned() else {
+                return;
+            };
             let now = now_ms();
             let busy = inner.focus_busy || now - inner.focus_sent_at < BUSY_AFTER_SEND_MS;
-            if !force && now - inner.focus_polled_at < if busy { POLL_BUSY_MS } else { POLL_IDLE_MS } {
+            if !force
+                && now - inner.focus_polled_at < if busy { POLL_BUSY_MS } else { POLL_IDLE_MS }
+            {
                 return;
             }
             inner.focus_polled_at = now;
@@ -892,7 +1253,10 @@ impl JiajiaBridge {
             Ok(None) => {
                 if self.drop_focus(&owner, &focus.thread_id) {
                     let back = self.back_label(&owner);
-                    let text = format!("专注的会话「{}」已经不在了，已退出专注，回到{back}。", display_title(&focus.title));
+                    let text = format!(
+                        "专注的会话「{}」已经不在了，已退出专注，回到{back}。",
+                        display_title(&focus.title)
+                    );
                     self.deliver(Kind::Notice, text, None).await;
                 }
                 return;
@@ -906,14 +1270,30 @@ impl JiajiaBridge {
             let mut guard = self.inner();
             let inner = &mut *guard;
             // 看的这会儿本人退出或切走了：这次的结果不要了。
-            let Some(current) = inner.state.focus.get_mut(&owner).filter(|current| current.thread_id == focus.thread_id) else { return };
+            let Some(current) = inner
+                .state
+                .focus
+                .get_mut(&owner)
+                .filter(|current| current.thread_id == focus.thread_id)
+            else {
+                return;
+            };
             let mut dirty = false;
             if !snapshot.title.is_empty() && current.title != snapshot.title {
                 current.title = snapshot.title.clone();
                 dirty = true;
             }
-            for turn in view.get("turns").and_then(Value::as_array).into_iter().flatten() {
-                if !turn.get("status").and_then(Value::as_str).is_some_and(is_turn_end) {
+            for turn in view
+                .get("turns")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                if !turn
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .is_some_and(is_turn_end)
+                {
                     continue;
                 }
                 let Some(id) = turn_id(turn) else { continue };
@@ -923,22 +1303,37 @@ impl JiajiaBridge {
                 remember(&mut current.seen_turns, id);
                 dirty = true;
                 let mut report_turn = turn.clone();
-                let delivery = take_focus_export(&mut inner.focus_exports, &focus.thread_id, &mut report_turn);
-                if let Some(report) = turn_report(&report_turn).or_else(|| delivery.as_ref().map(|_| String::new())) {
+                let delivery =
+                    take_focus_export(&mut inner.focus_exports, &focus.thread_id, &mut report_turn);
+                if let Some(report) =
+                    turn_report(&report_turn).or_else(|| delivery.as_ref().map(|_| String::new()))
+                {
                     outgoing.push((Kind::Reply, report, delivery));
                 }
             }
-            let live: Vec<String> = snapshot.requests.iter().map(|(key, _)| key.clone()).collect();
+            let live: Vec<String> = snapshot
+                .requests
+                .iter()
+                .map(|(key, _)| key.clone())
+                .collect();
             let before = current.seen_requests.len();
             current.seen_requests.retain(|key| live.contains(key));
             dirty |= current.seen_requests.len() != before;
-            let fresh: Vec<(String, Value)> = snapshot.requests.iter().filter(|(key, _)| !current.seen_requests.contains(key)).cloned().collect();
-            current.seen_requests.extend(fresh.iter().map(|(key, _)| key.clone()));
+            let fresh: Vec<(String, Value)> = snapshot
+                .requests
+                .iter()
+                .filter(|(key, _)| !current.seen_requests.contains(key))
+                .cloned()
+                .collect();
+            current
+                .seen_requests
+                .extend(fresh.iter().map(|(key, _)| key.clone()));
             dirty |= !fresh.is_empty();
             let title = current.title.clone();
             // 在别处（桌面、网页）处理掉的审批：微信里的卡片也拿掉。
             inner.state.cards.retain(|card| {
-                let keep = card.thread_id != focus.thread_id || live.contains(&card.request_id.to_string());
+                let keep = card.thread_id != focus.thread_id
+                    || live.contains(&card.request_id.to_string());
                 if !keep {
                     settled.push(card.message_id);
                 }
@@ -947,10 +1342,16 @@ impl JiajiaBridge {
             dirty |= !settled.is_empty();
             for (key, request) in fresh {
                 // 进入专注前加加那边已经贴过的卡片不再发。
-                if inner.state.cards.iter().any(|card| card.thread_id == focus.thread_id && card.request_id.to_string() == key) {
+                if inner.state.cards.iter().any(|card| {
+                    card.thread_id == focus.thread_id && card.request_id.to_string() == key
+                }) {
                     continue;
                 }
-                outgoing.push((Kind::Card, register_focus_card(&mut inner.state, &focus.thread_id, &title, &request), None));
+                outgoing.push((
+                    Kind::Card,
+                    register_focus_card(&mut inner.state, &focus.thread_id, &title, &request),
+                    None,
+                ));
             }
             inner.focus_busy = snapshot.phase != Phase::Idle;
             if dirty {
@@ -976,7 +1377,15 @@ impl JiajiaBridge {
                                 _ => anyhow::bail!("未知的附件类型"),
                             };
                             let path = Path::new(&file.path);
-                            self.client.send_workspace_attachment(&owner, path, kind, &export.token, &export.permit).await
+                            self.client
+                                .send_workspace_attachment(
+                                    &owner,
+                                    path,
+                                    kind,
+                                    &export.token,
+                                    &export.permit,
+                                )
+                                .await
                         }
                         .await;
                         match result {

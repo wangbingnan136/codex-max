@@ -17,6 +17,10 @@ type CodexPlusExtensionRoute =
   | "/diagnostics/log"
   | "/thread-usage-history"
   | "/usage/history"
+  | "/usage/rate-limits"
+  | "/plugins/installed"
+  | "/plugins/read"
+  | "/task-board"
   | "/usage/executions"
   | "/usage/archive"
   | "/archived-thread"
@@ -81,6 +85,8 @@ interface CodexPlusRowActionDefinition {
   placement?: "menu" | "inline";
   /** 出现在哪：默认 ["sidebar"]；加上 "archived" 也画在归档页的行上。 */
   surfaces?: Array<"sidebar" | "archived">;
+  /** 也画在尚未创建成功的会话行上（还没有会话 id，只能交给原生关闭）。默认只画在正式会话行上。 */
+  uncreated?: boolean;
   /** 给行内按钮 / 归档页按钮加的类名。 */
   className?: string;
   /** 行内按钮建好、套原生外观之前调用；按钮随行重建，只设属性、不挂监听。 */
@@ -187,8 +193,6 @@ interface CodexPlusExtensionApi {
   currentSessionId(): string;
   /** 当前打开的会话及所属主机；返回冻结的快照。 */
   currentSession(): CodexPlusCurrentSession;
-  /** 内置拓展的现状：codex-max 自带功能也挂在拓展内核上，可停用、可被 replaces 顶替。 */
-  builtins(): Array<{ id: string; name: string; active: boolean; disabled: boolean; replacedBy: string | null }>;
 
   /** @deprecated 早期名称，等同于 {@link CodexPlusExtensionApi.extension}。 */
   plugin: CodexPlusExtensionApi["extension"];
@@ -369,7 +373,7 @@ interface CodexPlusSlotDefinition {
    * approval 多给 kind（form / card）；projectRow.suffix 多给 projectId、label；sidebar.section 多给 section。
    */
   render(context: {
-    container: HTMLElement; slot: CodexPlusSlotName; turnKey?: string; sessionId?: string; title?: string;
+    container: HTMLElement; slot: CodexPlusSlotName; turnKey?: string; sessionId?: string; title?: string; createdAtMs?: number | null; projectLabel?: string;
     kind?: "command" | "toolCall" | "fileChange" | "reasoning" | "plan" | "error" | "other" | "form" | "card"; itemIds?: string[]; text?: string;
     projectId?: string; label?: string; section?: string; sampleClass?: string;
   }): void | (() => void);
@@ -456,7 +460,7 @@ interface CodexPlusExtensionManifest {
   version: string;
   description: string;
   engines: { codexpp: number };
-  permissions: { routes: string[] };
+  permissions: { routes: string[]; native?: boolean };
   config: Record<string, unknown>;
   /** 包内 assets/ 资源：包内路径 → data URL。 */
   assets?: Record<string, string>;
@@ -624,7 +628,71 @@ interface CodexPlusLocale {
 /** waterfall 中间件：调 next(v) 交给下一个，不调即短路。 */
 type CodexPlusInterceptor<T = unknown> = (value: T, next: (value?: T) => T | Promise<T>) => T | Promise<T>;
 
+interface CodexPlusConnectionsSnapshot {
+  readonly ready: boolean;
+  readonly version: number;
+  readonly hosts: Record<string, { displayName: string; autoConnect: boolean; state: string | null; failures: number }>;
+}
+interface CodexPlusNativeAccess {
+  readonly selectors: Readonly<Record<string, string>>;
+  readonly buttonClass: string;
+  services(): Promise<any>;
+  loadModule(prefix: string): Promise<any>;
+  loadOptionalModule(prefix: string): Promise<any | null>;
+  serviceTierDispatcherFromModule(module: unknown): any;
+  findQueryClient(): any;
+  sessionRows(...args: unknown[]): HTMLElement[];
+  sessionRefFromRow(row: Element): { session_id: string; title: string; host_id?: string | null };
+  sessionHostEvidenceFromRow(row: Element, sessionId: string): Record<string, unknown>;
+  sessionKey(sessionId: string): string;
+  currentSessionRef(): { session_id: string; title: string; host_id?: string | null };
+  currentSessionId(): string;
+  isCurrentSessionRow(row: Element, ref: { session_id: string }): boolean;
+  locationThreadId(): string;
+  normalizedThreadUuid(value: unknown): string;
+  isClientNewThreadId(value: unknown): boolean;
+  conversationRoot(): HTMLElement | null;
+  nearestScrollableAncestor(node: Element | null): HTMLElement | null;
+  scrollerViewportTop(scroller: Element): number;
+  isExtensionUiNode(node: Node | null): boolean;
+  visibleElement(node: Element | null): boolean;
+  escapeHtml(value: unknown): string;
+  releaseDeleteFocus(row: Element, button: Element): void;
+  confirmDelete(title: string, hostId?: string, uncreated?: boolean): Promise<boolean>;
+  sessionDeleteSkipsConfirm(hostId: string): boolean;
+  hideDeletedSessionRows(rawThreadId: string, sessionId?: string): string[];
+  unhideDeletedSessionRows(ids: string[]): void;
+  refreshRecentConversations(...args: unknown[]): Promise<boolean>;
+  installActionButtonEvents(row: Element, button: Element, onActivate: (event: Event) => void): void;
+  registerSelector(selector: string): void;
+  scan(): void;
+  scheduleDeferredScan(): void;
+  runScanStep(step: () => void): void;
+  /** 宿主 MutationObserver 回调里同步调用（首帧绘制前）；卸载时自动撤销。 */
+  onMutations(handler: (mutations: MutationRecord[]) => void): CodexPlusDispose;
+  diagnostic(event: string, detail?: Record<string, unknown>): void;
+  /** 只放行清单 `permissions.routes` 声明的后端路由；结果是后端原样 JSON。 */
+  postJson(route: string, payload?: unknown): Promise<any>;
+}
+
 interface CodexPlusExtensionContext {
+  /** 按清单中的 /connections/catalog、/connections/pause、/connections/project 分开授权。 */
+  readonly connections: {
+    readonly ready: boolean;
+    readonly failureLimit: number;
+    snapshot(): CodexPlusConnectionsSnapshot;
+    subscribe(listener: (state: CodexPlusConnectionsSnapshot, event: {type: "catalog" | "state" | "progress"; hostId?: string; state?: string | null}) => void, onError?: (error: unknown) => void): CodexPlusDispose;
+    openSettings(): void;
+    state(hostId: string): Promise<{state: string | null}>;
+    pause(hostId: string): Promise<boolean>;
+    reportFailures(counts: Record<string, number>): void;
+    ensureProject(hostId: string): Promise<{id: string; hostId: string; remotePath: string; label: string} | null>;
+  };
+  /**
+   * 宿主内部能力，清单须声明 `"permissions": { "native": true }`，否则读取即抛错。
+   * 都是 Codex 内部模块与宿主页面运行时的原样函数，随 Codex 版本变化，没有兼容承诺。
+   */
+  readonly native: CodexPlusNativeAccess;
   readonly id: string;
   readonly scriptKey: string;
   readonly manifest: CodexPlusExtensionManifest | null;
@@ -639,6 +707,17 @@ interface CodexPlusExtensionContext {
   };
   /** 生效配置：清单 `config` 的默认值叠加用户设置的值。只读；改配置会热重载拓展。 */
   readonly config: Readonly<Record<string, unknown>>;
+  readonly enhancementsEnabled: boolean;
+  readonly composer: {
+    editorFrom(target: EventTarget | null): HTMLElement | null;
+    hosts(): Array<{ footer: HTMLElement; editor: HTMLElement }>;
+    insertText(editor: HTMLElement, text: string): boolean;
+  };
+  panelsFor(key: string): Array<{
+    title: string;
+    render(context: { container: HTMLElement; close: () => void }): CodexPlusDispose | void;
+  }>;
+  navigate(path: `/local/${string}`): Promise<null>;
   /** 清单 `instances` 里的哪一份；没声明实例时为 null。 */
   readonly instance: { id: string; name: string } | null;
   /**

@@ -212,7 +212,15 @@ impl Read for SourceReader {
 fn source_fingerprint(path: &Path) -> anyhow::Result<String> {
     let metadata = source_metadata_stamp(path)?;
     let mut reader = SourceReader::open(path)?;
-    std::io::copy(&mut reader, &mut std::io::sink())?;
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
     if source_metadata_stamp(path)? != metadata {
         bail!("文件扫描期间仍在写入，将在下次检查");
     }
@@ -920,11 +928,7 @@ fn repair_session_index_observed(
     lock.try_lock_exclusive()
         .context("会话索引修复正在运行，请稍后查看报告")?;
     let _lock = RepairLock(lock);
-    let _lifecycle = crate::try_acquire_provider_sync_lifecycle_guard(Some(&home))?;
-    let mut report = SessionIndexRepairReport {
-        checked_at_ms: chrono::Utc::now().timestamp_millis(),
-        ..Default::default()
-    };
+    let checked_at_ms = chrono::Utc::now().timestamp_millis();
     let db_path = home.join("thread_history_1.sqlite");
     if !db_path.is_file() {
         bail!("未找到原生会话历史数据库，尚不能修复消息索引");
@@ -942,7 +946,6 @@ fn repair_session_index_observed(
         collect_files(&home.join(dir), &mut files)?;
     }
     files.sort();
-    let mut candidates = Vec::new();
     let owners = rollout_owners(&home)?;
     let mut turn_owners: HashMap<String, HashSet<String>> = HashMap::new();
     {
@@ -952,166 +955,217 @@ fn repair_session_index_observed(
             turn_owners.entry(turn).or_default().insert(thread);
         }
     }
-    let mut source_times: HashMap<(String, String, i64), i64> = HashMap::new();
-    let mut source_fingerprints = HashMap::<PathBuf, String>::new();
-    let mut thread_sources = HashMap::<String, HashSet<PathBuf>>::new();
-    let mut verified_sources = HashSet::new();
-    let mut pending_observations = Vec::new();
-    let cache_tx = cache.transaction()?;
-    for path in files {
-        report.scanned_files += 1;
-        let result: anyhow::Result<ScanResult> = (|| {
-            let metadata = source_metadata_stamp(&path)?;
-            let key = path.to_string_lossy();
-            let cached: Option<(String, String)> = cache_tx
-                .query_row(
-                    "SELECT stamp,candidates FROM files WHERE path=?1",
-                    params![key],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()?;
-            if let Some((stamp, raw)) = cached
-                && stamp.starts_with(&metadata)
-                && source_fingerprint(&path)? == stamp
-                && let Ok(items) = serde_json::from_str::<ScanResult>(&raw)
-            {
-                report.cached_files += 1;
-                source_fingerprints.insert(path.clone(), stamp);
-                return Ok(items);
-            }
-            let (items, stamp) = scan_source(&path)?;
-            cache_tx.execute(
-                "INSERT OR REPLACE INTO files VALUES(?1,?2,?3)",
-                params![key, stamp, serde_json::to_string(&items)?],
-            )?;
-            source_fingerprints.insert(path.clone(), stamp);
-            Ok(items)
-        })();
-        match result {
-            Ok(scanned) => {
-                for message in scanned.issues {
-                    issue(&mut report, format!("{}：{message}", path.display()));
+    let mut force_rescan = HashSet::<PathBuf>::new();
+    let (
+        mut report,
+        cache_updates,
+        mut pending,
+        waiting,
+        source_fingerprints,
+        source_times,
+        verified_sources,
+        mut pending_observations,
+    ) = loop {
+        let mut report = SessionIndexRepairReport {
+            checked_at_ms,
+            ..Default::default()
+        };
+        let mut candidates = Vec::new();
+        let mut source_times: HashMap<(String, String, i64), i64> = HashMap::new();
+        let mut source_fingerprints = HashMap::<PathBuf, String>::new();
+        let mut metadata_cached_sources = HashSet::<PathBuf>::new();
+        let mut cache_updates = Vec::<(String, String, String)>::new();
+        let mut thread_sources = HashMap::<String, HashSet<PathBuf>>::new();
+        let mut verified_sources = HashSet::new();
+        let mut pending_observations = Vec::new();
+        for path in &files {
+            report.scanned_files += 1;
+            let mut used_metadata_cache = false;
+            let result: anyhow::Result<ScanResult> = (|| {
+                let metadata = source_metadata_stamp(path)?;
+                let key = path.to_string_lossy();
+                if !force_rescan.contains(path) {
+                    let cached: Option<(String, String)> = cache
+                        .prepare_cached("SELECT stamp,candidates FROM files WHERE path=?1")?
+                        .query_row(params![key.as_ref()], |r| Ok((r.get(0)?, r.get(1)?)))
+                        .optional()?;
+                    // 只读扫描信任 size + mtime，避免每次巡检重读全部历史日志算 SHA-256；
+                    // 涉及实际写库的文件会在写库前补做完整 SHA-256 核验。
+                    // shortcut: non-writing files edited with identical size and nanosecond mtime stay cached until metadata changes; upgrade if in-place fixed-size edits become possible.
+                    if let Some((stamp, raw)) = cached
+                        && stamp.starts_with(&metadata)
+                        && let Ok(items) = serde_json::from_str::<ScanResult>(&raw)
+                    {
+                        report.cached_files += 1;
+                        used_metadata_cache = true;
+                        source_fingerprints.insert(path.clone(), stamp);
+                        return Ok(items);
+                    }
                 }
-                let mut items = scanned.candidates;
-                let owner = fs::canonicalize(&path)
-                    .ok()
-                    .map(|p| owners.get(&p).cloned().unwrap_or(RolloutOwner::Absent))
-                    .unwrap_or(RolloutOwner::Absent);
-                // 目录表可能仅指向当前分片而保留父任务 ID，原生完成事件证据优先。
-                // 如证据仍指向别的 owner，整文件保留待核查，禁止重复补到目录 owner。
-                let owner = match resolve_owner(&db, &path, &items, owner, &turn_owners) {
-                    Ok(owner) => owner,
-                    Err(error) => {
-                        issue(&mut report, format!("{}：{error}", path.display()));
+                let (items, stamp) = scan_source(path)?;
+                cache_updates.push((
+                    key.into_owned(),
+                    stamp.clone(),
+                    serde_json::to_string(&items)?,
+                ));
+                source_fingerprints.insert(path.clone(), stamp);
+                Ok(items)
+            })();
+            if used_metadata_cache {
+                metadata_cached_sources.insert(path.clone());
+            }
+            match result {
+                Ok(scanned) => {
+                    for message in scanned.issues {
+                        issue(&mut report, format!("{}：{message}", path.display()));
+                    }
+                    let mut items = scanned.candidates;
+                    let owner = fs::canonicalize(path)
+                        .ok()
+                        .map(|p| owners.get(&p).cloned().unwrap_or(RolloutOwner::Absent))
+                        .unwrap_or(RolloutOwner::Absent);
+                    // 目录表可能仅指向当前分片而保留父任务 ID，原生完成事件证据优先。
+                    // 如证据仍指向别的 owner，整文件保留待核查，禁止重复补到目录 owner。
+                    let owner = match resolve_owner(&db, path, &items, owner, &turn_owners) {
+                        Ok(owner) => owner,
+                        Err(error) => {
+                            issue(&mut report, format!("{}：{error}", path.display()));
+                            continue;
+                        }
+                    };
+                    let modified = fs::metadata(path)?
+                        .modified()?
+                        .duration_since(UNIX_EPOCH)?
+                        .as_millis() as i64;
+                    for item in &mut items {
+                        if let Some(owner) = &owner {
+                            item.thread.clone_from(owner);
+                            verified_sources.insert((
+                                item.thread.clone(),
+                                item.turn.clone(),
+                                item.ordinal,
+                            ));
+                        }
+                        source_times
+                            .entry((item.thread.clone(), item.turn.clone(), item.ordinal))
+                            .and_modify(|t| *t = (*t).max(modified))
+                            .or_insert(modified);
+                        thread_sources
+                            .entry(item.thread.clone())
+                            .or_default()
+                            .insert(path.clone());
+                    }
+                    candidates.extend(items);
+                }
+                Err(error)
+                    if error.to_string().contains("文件扫描期间仍在写入")
+                        || error.to_string().contains("会话记录尾行不完整") =>
+                {
+                    let modified = fs::metadata(path)
+                        .ok()
+                        .and_then(|m| m.modified().ok())
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map_or(0, |d| d.as_millis() as i64);
+                    let reason = if error.to_string().contains("会话记录尾行不完整") {
+                        "会话记录尾行不完整"
+                    } else {
+                        "文件扫描期间仍在写入"
+                    };
+                    if reason == "会话记录尾行不完整"
+                        && modified > 0
+                        && report.checked_at_ms.saturating_sub(modified) >= OLD_SOURCE_MS
+                    {
+                        issue(
+                            &mut report,
+                            format!(
+                                "{}：尾行截断且超过24小时未更新，需核查原始日志",
+                                path.display()
+                            ),
+                        );
                         continue;
                     }
-                };
-                let modified = fs::metadata(&path)?
-                    .modified()?
-                    .duration_since(UNIX_EPOCH)?
-                    .as_millis() as i64;
-                for item in &mut items {
-                    if let Some(owner) = &owner {
-                        item.thread.clone_from(owner);
-                        verified_sources.insert((
-                            item.thread.clone(),
-                            item.turn.clone(),
-                            item.ordinal,
-                        ));
-                    }
-                    source_times
-                        .entry((item.thread.clone(), item.turn.clone(), item.ordinal))
-                        .and_modify(|t| *t = (*t).max(modified))
-                        .or_insert(modified);
-                    thread_sources
-                        .entry(item.thread.clone())
-                        .or_default()
-                        .insert(path.clone());
+                    pending_observations.push(PendingObservation {
+                        candidate: None,
+                        reason: reason.into(),
+                        source: path.to_string_lossy().into_owned(),
+                        modified_ms: modified,
+                    });
                 }
-                candidates.extend(items);
+                Err(error) => issue(&mut report, format!("{}：{}", path.display(), error)),
             }
-            Err(error)
-                if error.to_string().contains("文件扫描期间仍在写入")
-                    || error.to_string().contains("会话记录尾行不完整") =>
-            {
-                let modified = fs::metadata(&path)
-                    .ok()
-                    .and_then(|m| m.modified().ok())
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map_or(0, |d| d.as_millis() as i64);
-                let reason = if error.to_string().contains("会话记录尾行不完整") {
-                    "会话记录尾行不完整"
-                } else {
-                    "文件扫描期间仍在写入"
-                };
-                if reason == "会话记录尾行不完整"
-                    && modified > 0
-                    && report.checked_at_ms.saturating_sub(modified) >= OLD_SOURCE_MS
-                {
-                    issue(
-                        &mut report,
-                        format!(
-                            "{}：尾行截断且超过24小时未更新，需核查原始日志",
-                            path.display()
-                        ),
-                    );
+        }
+        // 同目标优先保留已有原生投影；尚未恢复时才选择最早分片。
+        candidates = deduplicate_goals(&db, candidates)?;
+        candidates
+            .sort_by(|a, b| (&a.thread, &a.turn, a.ordinal).cmp(&(&b.thread, &b.turn, b.ordinal)));
+        let candidates = merge_candidates(candidates);
+        let conflicts = conflicting_candidates(&candidates);
+        let mut pending = Vec::new();
+        let mut waiting = Vec::new();
+        for (index, entry) in candidates.into_iter().enumerate() {
+            let c = entry.candidate;
+            if conflicts.contains(&index) {
+                issue(
+                    &mut report,
+                    format!(
+                        "{} / {}：候选消息身份、位置或来源证据冲突，需人工核对",
+                        c.thread, c.turn
+                    ),
+                );
+                continue;
+            }
+            match inspect_with_source(
+                &db,
+                &c,
+                verified_sources.contains(&(c.thread.clone(), c.turn.clone(), c.ordinal)),
+            )? {
+                Action::Present => report.already_present += 1,
+                Action::Skip(reason) => {
+                    issue(&mut report, format!("{} / {}：{reason}", c.thread, c.turn))
+                }
+                Action::Wait(_) => waiting.push(c),
+                _ => pending.push(c),
+            }
+        }
+        if !pending.is_empty() {
+            pending.append(&mut waiting);
+            pending.sort_by(|a, b| {
+                (&a.thread, &a.turn, a.ordinal).cmp(&(&b.thread, &b.turn, b.ordinal))
+            });
+            let write_threads: HashSet<_> =
+                pending.iter().map(|candidate| &candidate.thread).collect();
+            let write_sources: HashSet<_> = write_threads
+                .iter()
+                .filter_map(|thread| thread_sources.get(*thread))
+                .flatten()
+                .cloned()
+                .collect();
+            source_fingerprints.retain(|path, _| write_sources.contains(path));
+            let cached_write_sources: HashMap<PathBuf, String> = source_fingerprints
+                .iter()
+                .filter(|(path, _)| metadata_cached_sources.contains(*path))
+                .map(|(path, stamp)| (path.clone(), stamp.clone()))
+                .collect();
+            if !cached_write_sources.is_empty() {
+                let stale = changed_sources(&cached_write_sources);
+                if !stale.is_empty() {
+                    force_rescan.extend(stale);
                     continue;
                 }
-                pending_observations.push(PendingObservation {
-                    candidate: None,
-                    reason: reason.into(),
-                    source: path.to_string_lossy().into_owned(),
-                    modified_ms: modified,
-                });
             }
-            Err(error) => issue(&mut report, format!("{}：{}", path.display(), error)),
         }
-    }
-    // 同目标优先保留已有原生投影；尚未恢复时才选择最早分片。
-    candidates = deduplicate_goals(&db, candidates)?;
-    candidates
-        .sort_by(|a, b| (&a.thread, &a.turn, a.ordinal).cmp(&(&b.thread, &b.turn, b.ordinal)));
-    let candidates = merge_candidates(candidates);
-    let conflicts = conflicting_candidates(&candidates);
-    let mut pending = Vec::new();
-    let mut waiting = Vec::new();
-    for (index, entry) in candidates.into_iter().enumerate() {
-        let c = entry.candidate;
-        if conflicts.contains(&index) {
-            issue(
-                &mut report,
-                format!(
-                    "{} / {}：候选消息身份、位置或来源证据冲突，需人工核对",
-                    c.thread, c.turn
-                ),
-            );
-            continue;
-        }
-        match inspect_with_source(
-            &db,
-            &c,
-            verified_sources.contains(&(c.thread.clone(), c.turn.clone(), c.ordinal)),
-        )? {
-            Action::Present => report.already_present += 1,
-            Action::Skip(reason) => {
-                issue(&mut report, format!("{} / {}：{reason}", c.thread, c.turn))
-            }
-            Action::Wait(_) => waiting.push(c),
-            _ => pending.push(c),
-        }
-    }
+        break (
+            report,
+            cache_updates,
+            pending,
+            waiting,
+            source_fingerprints,
+            source_times,
+            verified_sources,
+            pending_observations,
+        );
+    };
     if !pending.is_empty() {
-        pending.append(&mut waiting);
-        pending
-            .sort_by(|a, b| (&a.thread, &a.turn, a.ordinal).cmp(&(&b.thread, &b.turn, b.ordinal)));
-        let write_threads: HashSet<_> = pending.iter().map(|candidate| &candidate.thread).collect();
-        let write_sources: HashSet<_> = write_threads
-            .iter()
-            .filter_map(|thread| thread_sources.get(*thread))
-            .flatten()
-            .cloned()
-            .collect();
-        source_fingerprints.retain(|path, _| write_sources.contains(path));
         observe(RepairStage::Scanned);
         let changed = changed_sources(&source_fingerprints);
         if !changed.is_empty() {
@@ -1124,6 +1178,8 @@ fn repair_session_index_observed(
         }
     }
     if !pending.is_empty() {
+        // 只在实际写库前拿全局生命周期锁并在事务结束后释放，避免纯只读扫描阻塞用户手动重启。
+        let _lifecycle = crate::try_acquire_provider_sync_lifecycle_guard(Some(&home))?;
         let backup = work.join(format!("before-repair-{}.sqlite", uuid::Uuid::new_v4()));
         db.execute("VACUUM INTO ?1", [backup.to_string_lossy().as_ref()])?;
         report.backup_path = Some(backup);
@@ -1211,9 +1267,14 @@ fn repair_session_index_observed(
     // 不再待处理的候选删除观察状态；以后真正再次缺失时重新计时。
     let before_cache_report = report.clone();
     let cache_result: anyhow::Result<()> = (|| {
-        if report.aborted_reason.is_some() {
-            cache_tx.rollback()?;
-        } else {
+        if report.aborted_reason.is_none() {
+            let cache_tx = cache.transaction()?;
+            for (key, stamp, raw) in cache_updates {
+                cache_tx.execute(
+                    "INSERT OR REPLACE INTO files VALUES(?1,?2,?3)",
+                    params![key, stamp, raw],
+                )?;
+            }
             for pending in pending_observations {
                 pending_issue(
                     &mut report,
@@ -1283,8 +1344,14 @@ mod tests {
             assert_eq!(report.cached_files, if attempt == 0 { 0 } else { 2 });
             SOURCE_READ_BYTES.with(|bytes| {
                 let bytes = bytes.borrow();
-                assert_eq!(bytes[&unrelated], unrelated_length);
-                assert_eq!(bytes[&path], length * if attempt == 1 { 1 } else { 4 });
+                assert_eq!(
+                    bytes.get(&unrelated).copied().unwrap_or(0),
+                    if attempt == 0 { unrelated_length } else { 0 }
+                );
+                assert_eq!(
+                    bytes.get(&path).copied().unwrap_or(0),
+                    if attempt == 1 { 0 } else { length * 4 }
+                );
             });
         }
     }
@@ -1585,6 +1652,36 @@ mod tests {
                 .repaired_items,
             1
         );
+    }
+
+    #[test]
+    fn lifecycle_lock_is_only_held_during_actual_database_write() {
+        let home = home_with_rollout();
+        let mut saw_scanned_free = false;
+        let mut saw_locked_busy = false;
+        let report = repair_session_index_observed(Some(home.path()), |stage| match stage {
+            RepairStage::Scanned => {
+                let guard = crate::try_acquire_provider_sync_lifecycle_guard(Some(home.path()));
+                saw_scanned_free = guard.is_ok();
+                drop(guard);
+            }
+            RepairStage::Locked => {
+                saw_locked_busy =
+                    crate::try_acquire_provider_sync_lifecycle_guard(Some(home.path())).is_err();
+            }
+            RepairStage::Applied => {}
+        })
+        .unwrap();
+        assert_eq!(report.repaired_items, 1);
+        assert!(saw_scanned_free, "扫描阶段不应占着全局生命周期锁");
+        assert!(saw_locked_busy, "实际写库阶段必须持有全局生命周期锁");
+
+        // 无待补项的只读巡检不依赖也不阻塞全局生命周期锁。
+        let lifecycle =
+            crate::try_acquire_provider_sync_lifecycle_guard(Some(home.path())).unwrap();
+        let noop = repair_session_index(Some(home.path())).unwrap();
+        assert_eq!(noop.repaired_items, 0);
+        drop(lifecycle);
     }
 
     #[test]

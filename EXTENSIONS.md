@@ -84,9 +84,38 @@ window.codexPlus.registerMenuItem({
 - 每个脚本 / 拓展包在独立 IIFE 里运行，互不污染
 - 改完脚本后在管理页点「热重载拓展」即可生效，无需重启 Codex
 
-脚本标识（`codexPlus.script.key`）形如 `user:my-script.js`，由来源目录与文件名拼成；拓展包是 `user:<目录名>`。
+脚本标识（`codexPlus.script.key`）形如 `user:my-script.js`，由来源目录与文件名拼成；手写拓展包是 `user:<目录名>`，管理器安装的拓展包为 `installed:<id>`。
 
 ---
+
+## 第五阶段新增接口
+
+- 清单声明 `"permissions": { "native": true }` 后可用 `ctx.native`：Codex 内部模块（`services()`、`loadModule(prefix)`、`findQueryClient()`……）与宿主页面运行时（会话行与身份、删除确认框、已删会话隐藏表、扫描调度、`onMutations(handler)`、`diagnostic`）。都是原样函数，随 Codex 版本变化，没有兼容承诺；安装前会单独列出这项权限。完整成员见 `types/codex-plus-extensions.d.ts` 的 `CodexPlusNativeAccess`。
+- `ctx.native.postJson(route, payload)` 只放行清单 `permissions.routes` 里声明的后端路由，结果是后端原样 JSON（失败也是 `{ status: "failed", message }`，不抛错）。`/delete` 对远端主机自动走 Codex 原生删除。
+- `ctx.native.onMutations(handler)` 在宿主的 MutationObserver 回调里同步调用（首帧绘制前），卸载时自动撤销，不必自己再挂一个观察器。
+- 有拓展用到 `native` 时，宿主才捕获 Codex 的原生请求客户端（远端删除、侧聊分叉依赖它）。
+- 会话行操作可声明 `uncreated: true`，也画在尚未创建成功的会话行上；宿主不再按包名决定。
+- `codexPlus.builtins()` 已移除：宿主不再有内置拓展。
+
+## 第四阶段新增接口
+
+- `ctx.connections` 读取宿主统一的 SSH 连接目录。`subscribe(change, onError)` 返回退订函数，首次就绪时推送 `{ type: "catalog" }`，之后推送 `{ type: "state", hostId, state }`。多个拓展共用一组原生订阅，最后一个使用者退订或拓展卸载时释放。
+- `ready` 和 `failureLimit` 是只读的设置就绪状态与失败阈值（1–20，默认 3）。`state(hostId)` 重新读取单台主机的最新状态。
+- 写操作须在清单 `permissions.routes` 中声明：`/connections/pause` 对应 `pause(hostId)` 和 `reportFailures(map)`，`/connections/project` 对应 `ensureProject(hostId)`。只声明 `/connections/catalog` 的拓展只能读取。
+
+## 第三阶段新增接口
+
+- `sessionRow.prefix` 和 `sessionRow.suffix` 提供可选的 `createdAtMs` 和 `projectLabel`。行操作用 `resolve()` 获取会话身份，包含归档会话。
+- `ctx.composer.editorFrom(target)`、`hosts()`、`insertText(editor, text)` 支持定位当前输入框和插入草稿。编辑器已移除时拒绝插入。此接口不发送消息。
+- `ctx.panelsFor(scriptKey)` 返回该包登记的页面和侧栏面板，调用方在关闭详情时应执行返回的清理函数。
+- `ctx.navigate("/local/<会话 ID>")` 仅接受本机会话路径。
+- `/plugins/installed` 和 `/plugins/read` 只映射到本机已安装插件及详情读取。`/task-board` 可读写任务文件。以上三条都需在清单中声明，并通过 `ctx.call` 调用。
+
+## 第二阶段新增接口
+
+- `ctx.enhancementsEnabled` 是只读的增强总开关。通过 `settings/loaded` 和 `settings/changed` 获取变更通知。
+- `ctx.call("/usage/rate-limits", {})` 读取本机 Codex 的额度窗口。清单需在 `permissions.routes` 中声明该路由，不能指定其他原生请求。用量历史仍由用户单独授权。
+- 见[拓展边界](docs/extension-boundaries.md)和[安装与迁移](docs/independent-extensions.md)。
 
 ## 生命周期契约（最重要的一节）
 
@@ -263,7 +292,7 @@ codexPlus.extension((ctx) => {
   中间件会各收到一次，要改写用户输入就两种都处理。新会话的首条消息按 `turn/start` 交给中间件，
   它的 `params` 还带着建会话用的字段（`cwd`、`workspaceRoots` 等），没有 `threadId`。
 - 要在请求**前后**都做事（拿到 app-server 的返回值）用 `codex/exchange`：值是 `{ method, params, hostId, send }`，
-  中间件换掉 `send` 包住原请求，链尾调用最终的 `send()`。内置拓展「侧聊保存」就挂在这里（临时旁支分叉时记下主历史）：
+  中间件换掉 `send` 包住原请求，链尾调用最终的 `send()`。独立拓展「侧边对话保存」就挂在这里（临时旁支分叉时记下主历史）：
 
   ```js
   ctx.intercept("codex/exchange", (exchange, next) => next({
@@ -619,46 +648,24 @@ codexPlus.extension((ctx) => {
 - 在 Codex 页面里改了一项 codex-max 设置后发 `settings/changed`（`{ key, value, persisted }`）：`key` 是改动的设置字段
   （存在 codex-max 后端的用后端字段名，如 `codexAppCapacityAutoRetry`），先按新值发一次 `persisted: false`（这时读设置已是新值），
   写进后端后再发一次 `persisted: true`。管理器里改的设置经心跳的 `settings/loaded` 过来。
-  跟着设置走的内置拓展都靠订阅这两个事件跟上设置变化，codex-max 读写设置的地方不点名任何功能。
+  跟着设置走的拓展都靠订阅这两个事件跟上设置变化，codex-max 读写设置的地方不点名任何功能。
 
-### 内置拓展与顶替
+### 顶替官方拓展包与会话标题中间件
 
-codex-max 自带的功能全部是内置拓展：管理器「Codex → 内置拓展」页与 Codex 里的 codex-max 设置页按同一份清单
-（`crates/codex-max-core/assets/enhancement-settings.json`）列出它们，每项一个开关。页面里跑的内置功能各是一个
-内置拓展实例（`scriptKey` 为 `builtin:<id>`），和第三方拓展走同一套生命周期，在 `extensions/changed` 里也能看到。
+宿主已经没有内置拓展：会话删除、侧边对话保存、轮次回退、切换对话保留位置等原内置功能都是独立拓展包（`installed:<id>`），
+设置页只保留增强总开关、「删除会话时不再确认」、会话索引修复和本机用量授权。
 
-- **每项只有一个开关**。有对应设置项的（会话删除、粘贴修复、梦皮、语音听写……），开关就是那个设置项，默认值也跟着它；
-  没有设置项的（模型分组、多开身份提示、会话标题中间件）启停记在用户脚本配置的 `scripts["builtin:<id>"]` 里。
-  子选项（删除不再确认、建议直接发送、重试间隔、对话宽度……）作为所属内置拓展的参数，开关打开后在它下面显示。
-- 「启用内置拓展」总开关关闭时暂停全部内置拓展；「独立模式」里的补丁不受它控制。
-- 页面里跑的内置拓展每个都只是一个 `apply(ctx)`，只用公开的 ctx 接口：多开身份提示挂在 `overlay` 插槽给的容器里，
-  侧聊保存挂在 `codex/exchange` 中间件上，
-  粘贴修复的监听经 `ctx.listen` 挂上；Codex 重建界面后要补回去的（语音听写、轮次回退、梦皮、会话创建时间与项目、
-  滚动位置恢复、对话宽度、已删会话的行过滤……）经 `ctx.onScan` 登记扫描步骤；跟着设置走的订阅 `settings/loaded`、`settings/changed`。
-  它们的共同写法是「装上时对齐一次、卸下时再对齐一次（这时功能读到的已是停用，自己撤下）」，第三方顶替时照抄即可。
-  codex-max 的扫描循环与读写设置的地方不再点名功能，内置拓展卸下时它的监听、中间件、扫描步骤、定时器都跟着撤掉；
-  同页重复注入时先卸下上一份注入装上的实例。会话删除、Markdown 导出也是经 `registerRowAction` 注册的会话行操作
-  （删除是 `placement: "inline"`，导出带 `surfaces: ["sidebar", "archived"]`），内核只是按注册项画按钮组的宿主；
-  语音听写的快捷键监听在内置拓展装上时才开始，没装着时什么也不跑。
-  「改 Codex 原生界面」的能力（原生菜单、原生重试按钮、原生会话管理器）刻意不开放给拓展（见「尚未开放的接口」）。
-- 拓展包在清单里声明 `replaces` 即可顶替内置功能，它启用时内置的让位、停用时内置的回来：
+- 拓展包在清单里声明 `replaces` 即可顶替同名的官方拓展包：它启用时对应的官方包让位（管理器里显示停用、`replacedBy` 是你的拓展），停用时官方包回来。
 
 ```json
 { "id": "my-statusline", "renderer": "renderer.js", "replaces": ["usage-statusline"] }
 ```
 
-  已经改成官方拓展包的原内置拓展（`usage-statusline`）仍可写进 `replaces`：
-  你的拓展启用时对应的官方拓展包让位（管理器里显示停用、`replacedBy` 是你的拓展），停用时它回来。
-
-- **官方拓展包**：随 codex-max 一起发布、来源为 `bundled` 的拓展包（脚本 key `bundled:<目录名>`），嵌在程序里，第一次用到时写到
-  `<配置目录>/bundled_extensions/` 下，之后和别的拓展包一样扫描、启停、热重载，可以停用、不能删除。
-  「用量状态栏」（`bundled:usage-statusline`）与「内存守护」（`bundled:memory-guard`）在 `assets/extensions/` 下：分别经白名单路由
-  `/thread-usage-live`、`/memory/stats` 取数，都挂在 `composer.below` 插槽里，用量状态栏提供 `codexpp.usage` 服务。
-  原来的「用量状态栏」开关在第一次用到时换算成它的启停（默认开）；「内存守护」「后续建议」「配色主题」默认开，后两个只用页面接口、不调路由。
-- `codexPlus.builtins()` 返回 `[{ id, name, active, disabled, replacedBy }]`：`active` 表示内置拓展实例在用（没停用、没被顶替）；
-  有设置项的内置拓展，功能本身是否打开还看那个设置项。「多开身份提示」完全用公开接口（`overlay` 插槽）写成，
-  可以当作写法参考；「会话标题中间件」是 `ctx.intercept("session/title", (value, next) => …)` 链：会话首轮结束后以
-  `{ sessionId, title, firstMessage, lastMessage }` 跑一遍，返回值的 `title` 与原标题不同就改名。
+- **独立拓展包** 来自管理器里的官方目录或本地 ZIP，脚本 key 为 `installed:<id>`。宿主只扫描已登记的安装包；用户自行编写的 `user:<目录名>` 脚本和包仍沿用原目录。
+  旧版随附包会按文件指纹迁移，开关和参数沿用原值。安装、卸载、可撤销的清理脚本和跨仓验收见[独立拓展](docs/independent-extensions.md)。
+- 「会话标题中间件」是宿主平台能力，没有开关：会话首轮结束后，若有拓展挂了 `ctx.intercept("session/title", (value, next) => …)`，
+  宿主以 `{ sessionId, title, firstMessage, lastMessage }` 跑一遍链，返回值的 `title` 与原标题不同就改名。
+- 「改 Codex 原生界面」的能力（原生菜单、原生重试按钮、原生会话管理器）没有稳定接口；确实需要时声明 `native` 权限，见「第五阶段新增接口」。
 
 ### 页面最早期脚本与启动前后
 
@@ -957,7 +964,7 @@ user_scripts/
 与包内 `assets/` 下的文件（写相对路径，如 `![截图](assets/shot.png)`）。最多读前 512 KB。
 
 清单不合法（JSON 错误、入口越出包目录、版本不兼容等）时包不注入，管理页显示「加载失败」和原因。
-未知字段会被忽略，后续版本会在清单里增加更多能力面。拓展包是文件夹，管理页不提供删除按钮，请在目录里手动移除。
+未知字段会被忽略，后续版本会在清单里增加更多能力面。管理器里，独立拓展用「卸载拓展」，手写的本地包用「删除」移到废纸篓。
 整体设计见 [docs/plans/2026-10-30-codexpp-extension-system-design.md](docs/plans/2026-10-30-codexpp-extension-system-design.md)。
 
 ### 在 Codex 对话里造拓展
@@ -1041,7 +1048,7 @@ try {
 ### `codexPlus.registerRowAction(definition, options?)`
 
 在会话行上加一项操作：默认进「更多操作」菜单，也可以画成行上常驻的图标按钮，或者同时出现在归档页的行上。
-内置的「删除」（行内按钮）与「导出」（菜单项 + 归档页）就是这样注册的。
+内置的「删除」（行内按钮）与独立拓展「Markdown 导出」（菜单项和归档页）就是这样注册的。
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |

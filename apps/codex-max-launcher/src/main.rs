@@ -1541,11 +1541,21 @@ impl BridgeRuntimeService for LauncherRuntimeService {
     }
 
     async fn set_user_scripts_enabled(&self, enabled: bool) -> anyhow::Result<Value> {
+        if !enabled {
+            let port = *self.debug_port.lock().unwrap();
+            codex_max_core::extension_store::pause_all(&self.user_scripts, Some(port)).await?;
+            return self.user_scripts.inventory();
+        }
         self.user_scripts.set_global_enabled(enabled)?;
         self.user_scripts.inventory()
     }
 
     async fn set_user_script_enabled(&self, key: String, enabled: bool) -> anyhow::Result<Value> {
+        if !enabled && key.starts_with("installed:") {
+            let port = *self.debug_port.lock().unwrap();
+            codex_max_core::extension_store::disable_cleanup(&self.user_scripts, &key, port).await?;
+            return self.user_scripts.inventory();
+        }
         let result = self.user_scripts.set_script_enabled(&key, enabled);
         // 与管理器一致：拓展带的钩子 / Codex 资产跟着启停写回 Codex 配置。
         codex_max_core::extension_hooks::sync_default(&self.user_scripts);

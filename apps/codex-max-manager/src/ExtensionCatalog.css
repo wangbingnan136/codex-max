@@ -1,0 +1,22 @@
+.shell .extension-catalog { position: fixed; inset: 60px 24px 24px; max-width: 920px; margin-inline: auto; z-index: 60; display: flex; flex-direction: column; overflow: hidden; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--background)); box-shadow: 0 0 0 100vmax rgb(20 16 42 / .32), 0 18px 60px #0003; }
+.shell .extension-catalog > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid hsl(var(--border)); }
+.shell .extension-catalog h2, .shell .extension-catalog h3, .shell .extension-catalog p { margin: 0; }
+.shell .extension-catalog h2 { font-size: 17px; }
+.shell .extension-catalog header p, .shell .extension-catalog small { color: hsl(var(--muted-foreground)); }
+.shell .extension-catalog-body { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; padding: 16px 20px; overflow: auto; }
+.shell .extension-catalog-actions, .shell .extension-catalog-preview-actions, .shell .extension-inline-confirm > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.shell .extension-catalog-actions svg { width: 16px; height: 16px; }
+.shell .extension-catalog-list { display: grid; gap: 8px; }
+.shell .extension-catalog-row { background: hsl(var(--card)); display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid hsl(var(--border)); border-radius: 8px; }
+.shell .extension-catalog-row > div { display: grid; gap: 3px; min-width: 0; }
+.shell .extension-catalog-row small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell .extension-catalog-preview, .shell .extension-inline-confirm { display: grid; gap: 10px; padding: 12px; border: 1px solid hsl(var(--border)); border-radius: 8px; background: hsl(var(--muted)); }
+.shell .extension-catalog-preview ul { max-height: 130px; margin: 0; padding-left: 20px; overflow: auto; }
+.shell .extension-catalog-results { padding: 10px 12px; border-radius: 8px; background: hsl(var(--muted)); }
+.shell .extension-catalog-results p + p { margin-top: 6px; }
+@media (max-width: 700px) { .shell .extension-catalog { inset: 48px 8px 8px; } .shell .extension-catalog-row { grid-template-columns: 20px minmax(0, 1fr); } .shell .extension-catalog-row > button { grid-column: 2; justify-self: start; } }
+.shell .extension-catalog-preview { overflow-wrap: anywhere; background: hsl(var(--card)); }
+.shell .extension-catalog-row > svg { color: hsl(var(--primary)); width: 20px; }
+.shell .extension-catalog-row small { line-height: 1.45; }
+.shell .extension-catalog-preview-actions { justify-content: flex-end; }
+.shell .extension-catalog-body .extension-catalog-actions > :last-child { margin-left: auto; }

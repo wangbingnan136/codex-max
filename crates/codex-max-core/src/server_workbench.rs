@@ -6,8 +6,10 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
+use std::io::Write;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
@@ -19,6 +21,8 @@ use crate::server_removal::{self, RemovalContext};
 use crate::settings::SettingsStore;
 
 const DIAGNOSE_TIMEOUT: Duration = Duration::from_secs(18);
+const CODEX_REPAIR_TIMEOUT: Duration = Duration::from_secs(300);
+const REPAIR_IO_TIMEOUT: Duration = Duration::from_secs(30);
 const SOURCE_SSH_CONFIG: &str = "sshConfig";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -106,6 +110,55 @@ pub struct DiagnosticStep {
     pub fix_label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix_command: Option<String>,
+    /// 非空时前端渲染「一键修复」按钮，点击后调用 `/servers` `action: "repairStep"` 在后台执行修复。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix_action: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveReasoningEffort {
+    #[serde(default)]
+    pub reasoning_effort: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveModelInfo {
+    pub id: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(default)]
+    pub default_reasoning_effort: String,
+    #[serde(default)]
+    pub supported_reasoning_efforts: Vec<LiveReasoningEffort>,
+    #[serde(default)]
+    pub input_modalities: Vec<String>,
+    #[serde(default)]
+    pub service_tiers: Vec<String>,
+    #[serde(default)]
+    pub additional_speed_tiers: Vec<String>,
+    #[serde(default)]
+    pub default_service_tier: Option<String>,
+    #[serde(default)]
+    pub availability_nux: Option<Value>,
+    #[serde(default)]
+    pub upgrade: Option<Value>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LiveModelContext {
+    pub local_models: Option<Vec<LiveModelInfo>>,
+    pub remote_models: Option<Vec<LiveModelInfo>>,
+    pub remote_idle: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -854,7 +907,8 @@ pub fn open_ssh_terminal(conn: &RemoteConnection) -> Result<String> {
 
 /// 单次 SSH 只读全链路诊断脚本：一次往返收集远端主机、Codex 版本/进程、网关标记、配置、监听端口与模型目录。
 pub fn diagnose_remote_script() -> &'static str {
-    r#"echo __CMX_HOST__
+    r#"export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+echo __CMX_HOST__
 hostname 2>/dev/null || true
 uname -srm 2>/dev/null || true
 echo __CMX_CODEX__
@@ -878,7 +932,7 @@ printf 'CODEX_HOME=%s\n' "$CH"
 if [ -f "$CH/codex2autodl-remote-gateway.json" ]; then echo 'REMOTE_GATEWAY=1'; else echo 'REMOTE_GATEWAY=0'; fi
 echo __CMX_CFG__
 if [ -f "$CH/config.toml" ]; then
-  grep -E '^[[:space:]]*(model|model_provider|base_url|model_catalog_json)[[:space:]]*=' "$CH/config.toml" 2>/dev/null | head -n 40 || true
+  grep -E '^[[:space:]]*(\[[^]]+\]|(model|model_provider|base_url|model_catalog_json|profile)[[:space:]]*=)' "$CH/config.toml" 2>/dev/null | head -n 80 || true
 fi
 echo __CMX_PORTS__
 if command -v ss >/dev/null 2>&1; then
@@ -921,6 +975,7 @@ pub struct ParsedRemoteDiagnosis {
     pub config_provider: String,
     pub config_base_url: String,
     pub config_catalog_json: String,
+    pub defined_providers: BTreeSet<String>,
     pub listening_ports: HashSet<u16>,
     pub remote_models: BTreeSet<String>,
     pub remote_models_error: Option<String>,
@@ -963,6 +1018,13 @@ fn extract_semver_token(raw: &str) -> Option<String> {
 pub fn parse_remote_diagnosis(output: &str) -> ParsedRemoteDiagnosis {
     let mut parsed = ParsedRemoteDiagnosis::default();
     let mut section = "";
+    let mut cfg_section = String::new();
+    let mut active_profile = String::new();
+    let mut root_base_url = String::new();
+    let mut first_base_url = String::new();
+    let mut provider_base_urls: HashMap<String, String> = HashMap::new();
+    let mut profile_overrides: HashMap<String, HashMap<String, String>> = HashMap::new();
+
     for raw_line in output.lines() {
         let line = raw_line.trim();
         match line {
@@ -984,6 +1046,7 @@ pub fn parse_remote_diagnosis(output: &str) -> ParsedRemoteDiagnosis {
             }
             "__CMX_CFG__" => {
                 section = "cfg";
+                cfg_section.clear();
                 continue;
             }
             "__CMX_PORTS__" => {
@@ -1017,19 +1080,61 @@ pub fn parse_remote_diagnosis(output: &str) -> ParsedRemoteDiagnosis {
                 }
             }
             "cfg" => {
+                let uncommented = line.split('#').next().unwrap_or(line).trim();
+                if uncommented.starts_with('[') && uncommented.ends_with(']') {
+                    cfg_section = uncommented[1..uncommented.len() - 1].trim().to_string();
+                    if let Some(provider_name) = cfg_section
+                        .strip_prefix("model_providers.")
+                        .map(|s| s.trim().trim_matches(['"', '\'']).to_string())
+                        .filter(|s| !s.is_empty())
+                    {
+                        parsed.defined_providers.insert(provider_name);
+                    }
+                    continue;
+                }
                 if let Some((key, value)) = parse_toml_string_assignment(line) {
-                    match key {
-                        "model" if parsed.config_model.is_empty() => parsed.config_model = value,
-                        "model_provider" if parsed.config_provider.is_empty() => {
-                            parsed.config_provider = value
+                    if cfg_section.is_empty() {
+                        match key {
+                            "model" if parsed.config_model.is_empty() => {
+                                parsed.config_model = value
+                            }
+                            "model_provider" if parsed.config_provider.is_empty() => {
+                                parsed.config_provider = value
+                            }
+                            "base_url" => {
+                                if root_base_url.is_empty() {
+                                    root_base_url = value.clone();
+                                }
+                                if first_base_url.is_empty() {
+                                    first_base_url = value;
+                                }
+                            }
+                            "model_catalog_json" if parsed.config_catalog_json.is_empty() => {
+                                parsed.config_catalog_json = value
+                            }
+                            "profile" if active_profile.is_empty() => active_profile = value,
+                            _ => {}
                         }
-                        "base_url" if parsed.config_base_url.is_empty() => {
-                            parsed.config_base_url = value
+                    } else if let Some(provider_name) = cfg_section
+                        .strip_prefix("model_providers.")
+                        .map(|s| s.trim().trim_matches(['"', '\'']).to_string())
+                        .filter(|s| !s.is_empty())
+                    {
+                        if key == "base_url" {
+                            if first_base_url.is_empty() {
+                                first_base_url = value.clone();
+                            }
+                            provider_base_urls.entry(provider_name).or_insert(value);
                         }
-                        "model_catalog_json" if parsed.config_catalog_json.is_empty() => {
-                            parsed.config_catalog_json = value
-                        }
-                        _ => {}
+                    } else if let Some(profile_name) = cfg_section
+                        .strip_prefix("profiles.")
+                        .map(|s| s.trim().trim_matches(['"', '\'']).to_string())
+                        .filter(|s| !s.is_empty())
+                    {
+                        profile_overrides
+                            .entry(profile_name)
+                            .or_default()
+                            .insert(key.to_string(), value);
                     }
                 }
             }
@@ -1048,6 +1153,31 @@ pub fn parse_remote_diagnosis(output: &str) -> ParsedRemoteDiagnosis {
             _ => {}
         }
     }
+
+    if !active_profile.is_empty()
+        && let Some(profile_map) = profile_overrides.get(&active_profile)
+    {
+        if let Some(model) = profile_map.get("model") {
+            parsed.config_model = model.clone();
+        }
+        if let Some(provider) = profile_map.get("model_provider") {
+            parsed.config_provider = provider.clone();
+        }
+        if let Some(catalog) = profile_map.get("model_catalog_json") {
+            parsed.config_catalog_json = catalog.clone();
+        }
+    }
+
+    parsed.config_base_url = if !parsed.config_provider.is_empty()
+        && let Some(url) = provider_base_urls.get(&parsed.config_provider)
+    {
+        url.clone()
+    } else if !root_base_url.is_empty() {
+        root_base_url
+    } else {
+        first_base_url
+    };
+
     parsed
 }
 
@@ -1055,6 +1185,8 @@ pub fn parse_remote_diagnosis(output: &str) -> ParsedRemoteDiagnosis {
 struct LocalModelSummary {
     model: String,
     provider: String,
+    base_url: String,
+    catalog_path: Option<PathBuf>,
     catalog_models: BTreeSet<String>,
 }
 
@@ -1068,10 +1200,44 @@ fn read_local_model_summary(codex_home: &Path) -> LocalModelSummary {
     if let Ok(parsed) = contents.parse::<toml::Value>()
         && let Some(root) = parsed.as_table()
     {
-        if let Some(provider) = root.get("model_provider").and_then(toml::Value::as_str) {
+        let active_profile = root
+            .get("profile")
+            .and_then(toml::Value::as_str)
+            .and_then(|name| {
+                root.get("profiles")
+                    .and_then(toml::Value::as_table)
+                    .and_then(|profiles| profiles.get(name))
+                    .and_then(toml::Value::as_table)
+            });
+
+        if let Some(provider) = active_profile
+            .and_then(|p| p.get("model_provider"))
+            .or_else(|| root.get("model_provider"))
+            .and_then(toml::Value::as_str)
+        {
             summary.provider = provider.trim().to_string();
         }
-        if let Some(cat_path) = root.get("model_catalog_json").and_then(toml::Value::as_str) {
+
+        if let Some(url) = (!summary.provider.is_empty())
+            .then(|| {
+                root.get("model_providers")
+                    .and_then(toml::Value::as_table)
+                    .and_then(|providers| providers.get(&summary.provider))
+                    .and_then(toml::Value::as_table)
+                    .and_then(|provider| provider.get("base_url"))
+                    .and_then(toml::Value::as_str)
+            })
+            .flatten()
+            .or_else(|| root.get("base_url").and_then(toml::Value::as_str))
+        {
+            summary.base_url = url.trim().to_string();
+        }
+
+        if let Some(cat_path) = active_profile
+            .and_then(|p| p.get("model_catalog_json"))
+            .or_else(|| root.get("model_catalog_json"))
+            .and_then(toml::Value::as_str)
+        {
             let expanded = if let Some(rest) = cat_path.strip_prefix("~/") {
                 crate::user_dirs::BaseDirs::new()
                     .map(|dirs| dirs.home_dir().join(rest))
@@ -1082,6 +1248,7 @@ fn read_local_model_summary(codex_home: &Path) -> LocalModelSummary {
             if let Ok(raw) = fs::read_to_string(&expanded)
                 && let Ok(val) = serde_json::from_str::<Value>(&raw)
             {
+                summary.catalog_path = Some(expanded);
                 let items = val
                     .get("models")
                     .and_then(Value::as_array)
@@ -1106,9 +1273,36 @@ fn read_local_model_summary(codex_home: &Path) -> LocalModelSummary {
     summary
 }
 
+#[derive(Debug, Clone)]
+struct LocalLaunchAgent {
+    label: String,
+    port: u16,
+    loaded: bool,
+    plist_path: PathBuf,
+}
+
 struct LocalTunnelInfo {
     remote_forwards: Vec<String>,
-    launch_agents: Vec<(String, u16, bool)>, // (label, port, loaded)
+    launch_agents: Vec<LocalLaunchAgent>,
+}
+
+/// 从 macOS LaunchAgent `.plist` 的 XML 内容里提取真实的 `<key>Label</key><string>...</string>`。
+fn parse_plist_label(contents: &str) -> Option<String> {
+    let key_idx = contents.find("<key>Label</key>")?;
+    let after_key = &contents[key_idx + "<key>Label</key>".len()..];
+    let str_start = after_key.find("<string>")? + "<string>".len();
+    let after_start = &after_key[str_start..];
+    let str_end = after_start.find("</string>")?;
+    let label = after_start[..str_end].trim();
+    if !label.is_empty()
+        && label
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        Some(label.to_string())
+    } else {
+        None
+    }
 }
 
 fn inspect_local_tunnel(alias: &str, ssh_entries: &[SshConfigEntry]) -> LocalTunnelInfo {
@@ -1130,9 +1324,17 @@ fn inspect_local_tunnel(alias: &str, ssh_entries: &[SshConfigEntry]) -> LocalTun
                 continue;
             }
             if let Some((_, port)) = server_removal::parse_codex2autodl_artifact(name) {
-                let label = name.trim_end_matches(".plist").to_string();
+                let label = fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|raw| parse_plist_label(&raw))
+                    .unwrap_or_else(|| name.trim_end_matches(".plist").to_string());
                 let loaded = is_launch_agent_loaded(&label);
-                launch_agents.push((label, port, loaded));
+                launch_agents.push(LocalLaunchAgent {
+                    label,
+                    port,
+                    loaded,
+                    plist_path: path,
+                });
             }
         }
     }
@@ -1191,12 +1393,108 @@ fn ssh_keygen_remove_hint(merged: &MergedConnection) -> String {
     }
 }
 
+fn shell_quote_if_needed(value: &str) -> String {
+    if !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'~' | b':' | b'-' | b'@'))
+    {
+        value.to_string()
+    } else {
+        server_panel::shell_quote(value)
+    }
+}
+
+fn abbreviate_home_path(path: &Path) -> String {
+    if let Some(home) = crate::user_dirs::BaseDirs::new().map(|d| d.home_dir().to_path_buf())
+        && let Ok(rest) = path.strip_prefix(&home)
+    {
+        return format!("~/{}", rest.to_string_lossy().replace('\\', "/"));
+    }
+    path.to_string_lossy().into_owned()
+}
+
+fn launchctl_fix_hint(agent: &LocalLaunchAgent) -> String {
+    if agent.loaded {
+        format!("launchctl kickstart -k \"gui/$(id -u)/{}\"", agent.label)
+    } else {
+        format!(
+            "launchctl bootstrap \"gui/$(id -u)\" {} && launchctl kickstart -k \"gui/$(id -u)/{}\"",
+            shell_quote_if_needed(&abbreviate_home_path(&agent.plist_path)),
+            agent.label
+        )
+    }
+}
+
+fn reverse_tunnel_hint(
+    conn: &RemoteConnection,
+    aliases: &HashSet<String>,
+    remote_port: u16,
+    local_port: u16,
+) -> String {
+    let target = server_panel::resolve_ssh_target(conn, aliases);
+    let mut cmd = format!(
+        "ssh -fN -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -R 127.0.0.1:{remote_port}:127.0.0.1:{local_port}"
+    );
+    if let Some(port) = target.port {
+        cmd.push_str(&format!(" -p {port}"));
+    }
+    if let Some(identity) = &target.identity {
+        cmd.push_str(&format!(" -i {}", shell_quote_if_needed(identity)));
+    }
+    cmd.push(' ');
+    cmd.push_str(&shell_quote_if_needed(&target.host));
+    cmd
+}
+
+fn scp_upload_hint(
+    conn: &RemoteConnection,
+    aliases: &HashSet<String>,
+    local_path: &Path,
+    remote_path: &str,
+) -> String {
+    let target = server_panel::resolve_ssh_target(conn, aliases);
+    let mut cmd = String::from("scp");
+    if let Some(port) = target.port {
+        cmd.push_str(&format!(" -P {port}"));
+    }
+    if let Some(identity) = &target.identity {
+        cmd.push_str(&format!(" -i {}", shell_quote_if_needed(identity)));
+    }
+    let local_display = abbreviate_home_path(local_path);
+    cmd.push(' ');
+    cmd.push_str(&shell_quote_if_needed(&local_display));
+    cmd.push(' ');
+    cmd.push_str(&format!(
+        "{}:{}",
+        shell_quote_if_needed(&target.host),
+        shell_quote_if_needed(remote_path)
+    ));
+    cmd
+}
+
 /// 四步分层诊断（严格只读）：SSH 认证 → 远端 Codex 版本与服务 → 代理隧道与网关 → 模型目录一致性。
 pub fn diagnose_merged_host(
     merged: &MergedConnection,
     ssh_entries: &[SshConfigEntry],
     local_codex_version: Option<&str>,
     codex_home: &Path,
+) -> HostDiagnostics {
+    diagnose_merged_host_with_live(
+        merged,
+        ssh_entries,
+        local_codex_version,
+        codex_home,
+        &LiveModelContext::default(),
+    )
+}
+
+pub fn diagnose_merged_host_with_live(
+    merged: &MergedConnection,
+    ssh_entries: &[SshConfigEntry],
+    local_codex_version: Option<&str>,
+    codex_home: &Path,
+    live: &LiveModelContext,
 ) -> HostDiagnostics {
     let aliases: HashSet<String> = ssh_entries.iter().map(|e| e.alias.clone()).collect();
     let alias = merged
@@ -1226,6 +1524,7 @@ pub fn diagnose_merged_host(
                         detail: error.to_string(),
                         fix_label: None,
                         fix_command: None,
+                        fix_action: None,
                     },
                     skipped_step("codex", "远端 Codex 服务与版本", "SSH 未连通，跳过远端检查"),
                     local_only_tunnel_step(&local_tunnel),
@@ -1239,19 +1538,21 @@ pub fn diagnose_merged_host(
 
     if run.timed_out || !run.success {
         let lower = stderr.to_ascii_lowercase();
-        let (summary, fix_label, fix_command) = if run.timed_out {
+        let (summary, fix_label, fix_command, fix_action) = if run.timed_out {
             (
                 "连接超时，网络不可达或主机未开机".to_string(),
-                Some("测试详细握手日志".to_string()),
+                Some("复制握手排查命令".to_string()),
                 Some(format!("{} -vvv", server_panel::ssh_preview(&merged.connection, &aliases))),
+                None,
             )
         } else if lower.contains("host key verification failed")
             || lower.contains("remote host identification has changed")
         {
             (
-                "主机指纹已变更（常见于重装镜像或换机）".to_string(),
+                "主机指纹已变更或尚未信任（常见于重装镜像或首次连接）".to_string(),
                 Some("复制清理旧指纹命令".to_string()),
                 Some(ssh_keygen_remove_hint(merged)),
+                Some("ssh_host_key".to_string()),
             )
         } else if lower.contains("permission denied")
             || lower.contains("authentication failed")
@@ -1261,11 +1562,13 @@ pub fn diagnose_merged_host(
                 "免密认证失败，服务器要求密码或公钥未部署".to_string(),
                 Some("复制部署公钥命令".to_string()),
                 Some(ssh_copy_id_hint(merged)),
+                None,
             )
         } else if lower.contains("connection refused") {
             (
                 "端口被拒绝（实例可能已关机或端口变化）".to_string(),
-                Some("检查端口与主机配置".to_string()),
+                Some("复制详细诊断命令".to_string()),
+                Some(format!("{} -v", server_panel::ssh_preview(&merged.connection, &aliases))),
                 None,
             )
         } else {
@@ -1273,6 +1576,7 @@ pub fn diagnose_merged_host(
                 "SSH 连接失败".to_string(),
                 Some("复制详细诊断命令".to_string()),
                 Some(format!("{} -v", server_panel::ssh_preview(&merged.connection, &aliases))),
+                None,
             )
         };
         let first_err = stderr
@@ -1295,6 +1599,7 @@ pub fn diagnose_merged_host(
                     detail: first_err,
                     fix_label,
                     fix_command,
+                    fix_action,
                 },
                 skipped_step("codex", "远端 Codex 服务与版本", "先打通 SSH 后再检查远端 Codex"),
                 local_only_tunnel_step(&local_tunnel),
@@ -1305,6 +1610,7 @@ pub fn diagnose_merged_host(
 
     let stdout = String::from_utf8_lossy(&run.stdout);
     let diag = parse_remote_diagnosis(&stdout);
+    let local_models = read_local_model_summary(codex_home);
 
     // Step 1: SSH OK
     let host_line = if diag.host_info.is_empty() {
@@ -1320,17 +1626,17 @@ pub fn diagnose_merged_host(
         detail: host_line,
         fix_label: None,
         fix_command: None,
+        fix_action: None,
     };
 
     // Step 2: Remote Codex binary & version parity
     let step_codex = build_codex_step(&diag, local_codex_version);
 
     // Step 3: Tunnel & Gateway
-    let step_tunnel = build_tunnel_step(&diag, &local_tunnel);
+    let step_tunnel = build_tunnel_step(&diag, &local_tunnel, &local_models, &merged.connection, &aliases);
 
-    // Step 4: Model catalog parity
-    let local_models = read_local_model_summary(codex_home);
-    let step_models = build_models_step(&diag, &local_models);
+    // Step 4: Model catalog parity (优先比对 Codex 实时 model/list，再校对磁盘目录防止重启漂移)
+    let step_models = build_models_step(&diag, &local_models, live, &merged.connection, &aliases);
 
     HostDiagnostics {
         host_id: merged.connection.host_id.clone(),
@@ -1350,31 +1656,37 @@ fn skipped_step(id: &str, title: &str, detail: &str) -> DiagnosticStep {
         detail: detail.into(),
         fix_label: None,
         fix_command: None,
+        fix_action: None,
     }
 }
 
 fn local_only_tunnel_step(local: &LocalTunnelInfo) -> DiagnosticStep {
     if !local.launch_agents.is_empty() {
-        let alive = local.launch_agents.iter().filter(|(_, _, ok)| *ok).count();
+        let alive = local.launch_agents.iter().filter(|a| a.loaded).count();
         let detail = local
             .launch_agents
             .iter()
-            .map(|(label, port, ok)| {
+            .map(|agent| {
                 format!(
-                    "{label} (端口 {port}：{})",
-                    if *ok { "本机守护已加载" } else { "本机守护未运行" }
+                    "{} (端口 {}：{})",
+                    agent.label,
+                    agent.port,
+                    if agent.loaded { "本机守护已加载" } else { "本机守护未运行" }
                 )
             })
             .collect::<Vec<_>>()
             .join("；");
+        let stopped = local.launch_agents.iter().find(|a| !a.loaded);
+        let fix_command = stopped.map(launchctl_fix_hint);
         return DiagnosticStep {
             id: "tunnel".into(),
             title: "反向代理隧道与模型网关".into(),
             status: if alive > 0 { "warn".into() } else { "error".into() },
             summary: format!("检测到 {} 个本机隧道守护，但远端未连通", local.launch_agents.len()),
             detail,
-            fix_label: None,
-            fix_command: None,
+            fix_label: fix_command.as_ref().map(|_| "复制启动隧道守护命令".into()),
+            fix_command,
+            fix_action: stopped.map(|_| "tunnel_restart".into()),
         };
     }
     if !local.remote_forwards.is_empty() {
@@ -1386,6 +1698,7 @@ fn local_only_tunnel_step(local: &LocalTunnelInfo) -> DiagnosticStep {
             detail: local.remote_forwards.join("；"),
             fix_label: None,
             fix_command: None,
+            fix_action: None,
         };
     }
     skipped_step("tunnel", "反向代理隧道与模型网关", "SSH 未连通，暂无法探测远端代理状态")
@@ -1393,6 +1706,10 @@ fn local_only_tunnel_step(local: &LocalTunnelInfo) -> DiagnosticStep {
 
 fn build_codex_step(diag: &ParsedRemoteDiagnosis, local_version: Option<&str>) -> DiagnosticStep {
     if diag.codex_bin.is_empty() {
+        let install_cmd = match local_version {
+            Some(local) => format!("npm i -g @openai/codex@{local}"),
+            None => "npm i -g @openai/codex".to_string(),
+        };
         return DiagnosticStep {
             id: "codex".into(),
             title: "远端 Codex 服务与版本".into(),
@@ -1400,7 +1717,8 @@ fn build_codex_step(diag: &ParsedRemoteDiagnosis, local_version: Option<&str>) -
             summary: "远端未找到 codex 可执行文件".into(),
             detail: "已检查 PATH、~/.local/bin、~/.npm-global/bin 与 nvm 目录，均未发现 codex。".into(),
             fix_label: Some("复制远端安装命令".into()),
-            fix_command: Some("npm i -g @openai/codex".into()),
+            fix_command: Some(install_cmd),
+            fix_action: Some("codex_install".into()),
         };
     }
     let remote_semver = extract_semver_token(&diag.codex_version_raw);
@@ -1419,6 +1737,7 @@ fn build_codex_step(diag: &ParsedRemoteDiagnosis, local_version: Option<&str>) -
                 detail: format!("路径：{}，{proc_note}", diag.codex_bin),
                 fix_label: None,
                 fix_command: None,
+                fix_action: None,
             },
             Some(_) => DiagnosticStep {
                 id: "codex".into(),
@@ -1428,6 +1747,7 @@ fn build_codex_step(diag: &ParsedRemoteDiagnosis, local_version: Option<&str>) -
                 detail: format!("路径：{}，版本差异可能导致会话协议或模型能力不同步。", diag.codex_bin),
                 fix_label: Some("复制对齐版本命令".into()),
                 fix_command: Some(format!("npm i -g @openai/codex@{local}")),
+                fix_action: Some("codex_align".into()),
             },
             None => DiagnosticStep {
                 id: "codex".into(),
@@ -1437,6 +1757,7 @@ fn build_codex_step(diag: &ParsedRemoteDiagnosis, local_version: Option<&str>) -
                 detail: format!("路径：{}，{proc_note}", diag.codex_bin),
                 fix_label: None,
                 fix_command: None,
+                fix_action: None,
             },
         },
         _ => DiagnosticStep {
@@ -1451,11 +1772,18 @@ fn build_codex_step(diag: &ParsedRemoteDiagnosis, local_version: Option<&str>) -
             detail: format!("路径：{}，{proc_note}", diag.codex_bin),
             fix_label: None,
             fix_command: None,
+            fix_action: None,
         },
     }
 }
 
-fn build_tunnel_step(diag: &ParsedRemoteDiagnosis, local: &LocalTunnelInfo) -> DiagnosticStep {
+fn build_tunnel_step(
+    diag: &ParsedRemoteDiagnosis,
+    local: &LocalTunnelInfo,
+    local_models: &LocalModelSummary,
+    conn: &RemoteConnection,
+    aliases: &HashSet<String>,
+) -> DiagnosticStep {
     if let Some(proxy_port) = extract_localhost_port_from_url(&diag.config_base_url) {
         let listening = diag.listening_ports.contains(&proxy_port);
         if listening {
@@ -1476,28 +1804,50 @@ fn build_tunnel_step(diag: &ParsedRemoteDiagnosis, local: &LocalTunnelInfo) -> D
                 detail: format!("远端 base_url 指向 {}，端口 {proxy_port} 处于 LISTEN 状态。", diag.config_base_url),
                 fix_label: None,
                 fix_command: None,
+                fix_action: None,
             };
         }
-        let fix_command = local
-            .launch_agents
-            .first()
-            .map(|(label, _, _)| format!("launchctl kickstart -k \"gui/$(id -u)/{label}\""));
+        if diag.remote_gateway_marker {
+            let inspect_cmd = format!(
+                "{} 'ss -tlnp 2>/dev/null | grep :{proxy_port} || netstat -tlnp 2>/dev/null | grep :{proxy_port}'",
+                server_panel::ssh_preview(conn, aliases)
+            );
+            return DiagnosticStep {
+                id: "tunnel".into(),
+                title: "反向代理隧道与模型网关".into(),
+                status: "error".into(),
+                summary: format!("远端代理端口 {proxy_port} 未监听（聊天会失败）"),
+                detail: format!(
+                    "远端 config.toml 配置了 {}，且标记为远端自带网关，请检查远端网关进程是否已退出。",
+                    diag.config_base_url
+                ),
+                fix_label: Some("复制排查远端端口命令".into()),
+                fix_command: Some(inspect_cmd),
+                fix_action: None,
+            };
+        }
+        let matching_agent = local.launch_agents.iter().find(|a| a.port == proxy_port);
+        let (fix_label, fix_command) = if let Some(agent) = matching_agent {
+            ("复制重启隧道守护命令".to_string(), launchctl_fix_hint(agent))
+        } else {
+            let local_port = extract_localhost_port_from_url(&local_models.base_url).unwrap_or(proxy_port);
+            (
+                "复制启动反向隧道命令".to_string(),
+                reverse_tunnel_hint(conn, aliases, proxy_port, local_port),
+            )
+        };
         return DiagnosticStep {
             id: "tunnel".into(),
             title: "反向代理隧道与模型网关".into(),
             status: "error".into(),
             summary: format!("远端代理端口 {proxy_port} 未监听（聊天会失败）"),
             detail: format!(
-                "远端 config.toml 配置了 {}，但未检测到端口 {proxy_port} 监听。{}",
-                diag.config_base_url,
-                if diag.remote_gateway_marker {
-                    "请检查远端自带网关服务是否已退出。"
-                } else {
-                    "请检查本机反向隧道或代理网关是否已启动。"
-                }
+                "远端 config.toml 配置了 {}，但未检测到端口 {proxy_port} 监听。请检查本机反向隧道或代理网关是否已启动。",
+                diag.config_base_url
             ),
-            fix_label: fix_command.as_ref().map(|_| "复制重启隧道守护命令".into()),
-            fix_command,
+            fix_label: Some(fix_label),
+            fix_command: Some(fix_command),
+            fix_action: Some("tunnel_restart".into()),
         };
     }
 
@@ -1510,6 +1860,7 @@ fn build_tunnel_step(diag: &ParsedRemoteDiagnosis, local: &LocalTunnelInfo) -> D
             detail: "检测到 codex2autodl-remote-gateway.json，无需本机建立反向隧道。".into(),
             fix_label: None,
             fix_command: None,
+            fix_action: None,
         };
     }
 
@@ -1522,19 +1873,23 @@ fn build_tunnel_step(diag: &ParsedRemoteDiagnosis, local: &LocalTunnelInfo) -> D
             detail: format!("远端 base_url：{}", diag.config_base_url),
             fix_label: None,
             fix_command: None,
+            fix_action: None,
         };
     }
 
     if !local.launch_agents.is_empty() {
-        let alive = local.launch_agents.iter().filter(|(_, _, ok)| *ok).count();
+        let alive = local.launch_agents.iter().filter(|a| a.loaded).count();
+        let stopped = (alive == 0).then(|| local.launch_agents.first()).flatten();
+        let fix_command = stopped.map(launchctl_fix_hint);
         return DiagnosticStep {
             id: "tunnel".into(),
             title: "反向代理隧道与模型网关".into(),
             status: if alive > 0 { "ok".into() } else { "warn".into() },
             summary: format!("本机隧道守护 {alive}/{} 运行中", local.launch_agents.len()),
             detail: "远端 config.toml 未指定自定义 base_url，当前按默认入口或隧道运行。".into(),
-            fix_label: None,
-            fix_command: None,
+            fix_label: fix_command.as_ref().map(|_| "复制启动隧道守护命令".into()),
+            fix_command,
+            fix_action: stopped.map(|_| "tunnel_restart".into()),
         };
     }
 
@@ -1546,36 +1901,228 @@ fn build_tunnel_step(diag: &ParsedRemoteDiagnosis, local: &LocalTunnelInfo) -> D
         detail: "未配置自定义本地代理端口，将按远端默认网络与登录态请求模型。".into(),
         fix_label: None,
         fix_command: None,
+        fix_action: None,
     }
 }
 
-fn build_models_step(diag: &ParsedRemoteDiagnosis, local: &LocalModelSummary) -> DiagnosticStep {
+fn remote_catalog_target_path(diag: &ParsedRemoteDiagnosis, local_catalog: &Path) -> String {
+    if !diag.config_catalog_json.trim().is_empty() {
+        return diag.config_catalog_json.trim().to_string();
+    }
+    let file_name = local_catalog
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty() && !n.contains(['/', '\\', '\n', '\r']))
+        .unwrap_or("models.json");
+    let remote_home = diag.codex_home.trim();
+    if remote_home.is_empty() {
+        format!("~/.codex/{file_name}")
+    } else {
+        format!("{}/{file_name}", remote_home.trim_end_matches('/'))
+    }
+}
+
+fn format_model_diff_notes(
+    expected: &BTreeSet<String>,
+    actual: &BTreeSet<String>,
+) -> Vec<String> {
+    let missing: Vec<&String> = expected.difference(actual).collect();
+    let extra: Vec<&String> = actual.difference(expected).collect();
+    let mut notes = Vec::new();
+    if !missing.is_empty() {
+        let sample = missing
+            .iter()
+            .take(4)
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        notes.push(format!("远端缺少 {} 个（如 {sample}）", missing.len()));
+    }
+    if !extra.is_empty() {
+        let sample = extra
+            .iter()
+            .take(4)
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        notes.push(format!("远端多出 {} 个（如 {sample}）", extra.len()));
+    }
+    notes
+}
+
+fn live_model_sets(models: &[LiveModelInfo]) -> (BTreeSet<String>, BTreeSet<String>) {
+    let mut all = BTreeSet::new();
+    let mut visible = BTreeSet::new();
+    for m in models {
+        let id = if !m.id.trim().is_empty() {
+            m.id.trim()
+        } else {
+            m.model.trim()
+        };
+        if id.is_empty() {
+            continue;
+        }
+        all.insert(id.to_string());
+        if !m.hidden {
+            visible.insert(id.to_string());
+        }
+    }
+    (all, visible)
+}
+
+fn build_models_step(
+    diag: &ParsedRemoteDiagnosis,
+    local: &LocalModelSummary,
+    live: &LiveModelContext,
+    conn: &RemoteConnection,
+    aliases: &HashSet<String>,
+) -> DiagnosticStep {
+    let ssh_cmd = server_panel::ssh_preview(conn, aliases);
+    let reload_cmd = format!(
+        "{ssh_cmd} 'export PATH=\"$HOME/.local/bin:/usr/local/bin:$PATH\"; codex app-server daemon restart'"
+    );
+    let sync_hint = if let Some(local_path) = &local.catalog_path {
+        let remote_path = remote_catalog_target_path(diag, local_path);
+        (
+            "复制同步模型目录命令".to_string(),
+            scp_upload_hint(conn, aliases, local_path, &remote_path),
+        )
+    } else {
+        ("复制重载远端服务命令".to_string(), reload_cmd.clone())
+    };
+
+    // 1. 若拿到了本机和远端 Codex 正在运行的实时 model/list，直接以实时集合为准（磁盘一致但常驻进程旧也不能算绿）。
+    if let (Some(live_local), Some(live_remote)) = (&live.local_models, &live.remote_models)
+        && !live_local.is_empty()
+    {
+        let (local_all, local_vis) = live_model_sets(live_local);
+        let (remote_all, remote_vis) = live_model_sets(live_remote);
+        let disk_matches = diag.remote_models_error.is_none() && diag.remote_models == local_all;
+
+        if local_all != remote_all || local_vis != remote_vis {
+            let mut notes = format_model_diff_notes(&local_all, &remote_all);
+            if notes.is_empty() && local_vis != remote_vis {
+                notes.push(format!(
+                    "可见模型数量不同（本机可见 {} 个，远端可见 {} 个）",
+                    local_vis.len(),
+                    remote_vis.len()
+                ));
+            }
+            if disk_matches {
+                return DiagnosticStep {
+                    id: "models".into(),
+                    title: "模型目录一致性".into(),
+                    status: "warn".into(),
+                    summary: format!(
+                        "远端运行中模型列表未更新（本机 {} 个，远端常驻服务 {} 个）",
+                        local_all.len(),
+                        remote_all.len()
+                    ),
+                    detail: format!(
+                        "远端磁盘目录已与本机一致，但运行中的 Codex 服务仍缓存旧列表：{}。点击「一键修复」将重载远端服务并刷新菜单。",
+                        notes.join("；")
+                    ),
+                    fix_label: Some("复制重载远端服务命令".into()),
+                    fix_command: Some(reload_cmd),
+                    fix_action: Some("models_sync".into()),
+                };
+            }
+            return DiagnosticStep {
+                id: "models".into(),
+                title: "模型目录一致性".into(),
+                status: "warn".into(),
+                summary: format!(
+                    "模型目录存在差异（本机 {} 个，远端 {} 个）",
+                    local_all.len(),
+                    remote_all.len()
+                ),
+                detail: notes.join("；"),
+                fix_label: Some(sync_hint.0),
+                fix_command: Some(sync_hint.1),
+                fix_action: Some("models_sync".into()),
+            };
+        }
+
+        if !disk_matches {
+            let disk_notes = if let Some(err) = &diag.remote_models_error {
+                format!("远端磁盘目录解析失败：{err}")
+            } else {
+                let parts = format_model_diff_notes(&local_all, &diag.remote_models);
+                format!("远端磁盘目录尚未同步（{}），重启后会漂移", parts.join("；"))
+            };
+            return DiagnosticStep {
+                id: "models".into(),
+                title: "模型目录一致性".into(),
+                status: "warn".into(),
+                summary: format!(
+                    "远端磁盘目录与当前本机列表不一致（本机 {} 个，磁盘 {} 个）",
+                    local_all.len(),
+                    diag.remote_models.len()
+                ),
+                detail: disk_notes,
+                fix_label: Some(sync_hint.0),
+                fix_command: Some(sync_hint.1),
+                fix_action: Some("models_sync".into()),
+            };
+        }
+
+        return DiagnosticStep {
+            id: "models".into(),
+            title: "模型目录一致性".into(),
+            status: "ok".into(),
+            summary: format!(
+                "本机与远端共 {} 个模型完全一致（已校验运行中列表）",
+                local_all.len()
+            ),
+            detail: format!(
+                "默认模型：本机 {} / 远端 {}",
+                non_empty_or(&local.model, "默认"),
+                non_empty_or(&diag.config_model, "默认")
+            ),
+            fix_label: None,
+            fix_command: None,
+            fix_action: None,
+        };
+    }
+
+    // 2. 未连接远端实时服务时，退回到以本机实时列表（或本机磁盘目录）比对远端磁盘目录。
+    let effective_local: BTreeSet<String> = match &live.local_models {
+        Some(rows) if !rows.is_empty() => live_model_sets(rows).0,
+        _ => local.catalog_models.clone(),
+    };
+
     if let Some(err) = &diag.remote_models_error {
+        let (fix_label, fix_command, fix_action) = if !effective_local.is_empty() {
+            (Some(sync_hint.0), Some(sync_hint.1), Some("models_sync".to_string()))
+        } else {
+            let cmd = format!(
+                "{ssh_cmd} 'sed -i.bak \"/^[[:space:]]*model_catalog_json[[:space:]]*=/d\" \"${{CODEX_HOME:-$HOME/.codex}}/config.toml\"'"
+            );
+            (
+                Some("复制清理目录配置命令".to_string()),
+                Some(cmd),
+                Some("models_sync".to_string()),
+            )
+        };
         return DiagnosticStep {
             id: "models".into(),
             title: "模型目录一致性".into(),
             status: "warn".into(),
             summary: "远端模型目录文件解析失败".into(),
             detail: format!("{}：{err}", diag.config_catalog_json),
-            fix_label: None,
-            fix_command: None,
+            fix_label,
+            fix_command,
+            fix_action,
         };
     }
-    if !local.catalog_models.is_empty() || !diag.remote_models.is_empty() {
-        let missing_on_remote: Vec<&String> = local
-            .catalog_models
-            .difference(&diag.remote_models)
-            .collect();
-        let extra_on_remote: Vec<&String> = diag
-            .remote_models
-            .difference(&local.catalog_models)
-            .collect();
-        if missing_on_remote.is_empty() && extra_on_remote.is_empty() {
+    if !effective_local.is_empty() || !diag.remote_models.is_empty() {
+        let notes = format_model_diff_notes(&effective_local, &diag.remote_models);
+        if notes.is_empty() {
             return DiagnosticStep {
                 id: "models".into(),
                 title: "模型目录一致性".into(),
                 status: "ok".into(),
-                summary: format!("本机与远端共 {} 个模型完全一致", local.catalog_models.len()),
+                summary: format!("本机与远端共 {} 个模型完全一致", effective_local.len()),
                 detail: format!(
                     "默认模型：本机 {} / 远端 {}",
                     non_empty_or(&local.model, "默认"),
@@ -1583,67 +2130,1268 @@ fn build_models_step(diag: &ParsedRemoteDiagnosis, local: &LocalModelSummary) ->
                 ),
                 fix_label: None,
                 fix_command: None,
+                fix_action: None,
             };
         }
-        let mut notes = Vec::new();
-        if !missing_on_remote.is_empty() {
-            let sample = missing_on_remote
-                .iter()
-                .take(4)
-                .map(|s| s.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            notes.push(format!("远端缺少 {} 个（如 {sample}）", missing_on_remote.len()));
-        }
-        if !extra_on_remote.is_empty() {
-            let sample = extra_on_remote
-                .iter()
-                .take(4)
-                .map(|s| s.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            notes.push(format!("远端多出 {} 个（如 {sample}）", extra_on_remote.len()));
-        }
+        let (fix_label, fix_command) = if !effective_local.is_empty() {
+            sync_hint
+        } else {
+            (
+                "复制清理目录配置命令".to_string(),
+                format!(
+                    "{ssh_cmd} 'sed -i.bak \"/^[[:space:]]*model_catalog_json[[:space:]]*=/d\" \"${{CODEX_HOME:-$HOME/.codex}}/config.toml\"'"
+                ),
+            )
+        };
         return DiagnosticStep {
             id: "models".into(),
             title: "模型目录一致性".into(),
             status: "warn".into(),
             summary: format!(
                 "模型目录存在差异（本机 {} 个，远端 {} 个）",
-                local.catalog_models.len(),
+                effective_local.len(),
                 diag.remote_models.len()
             ),
             detail: notes.join("；"),
-            fix_label: None,
-            fix_command: None,
+            fix_label: Some(fix_label),
+            fix_command: Some(fix_command),
+            fix_action: Some("models_sync".into()),
         };
     }
 
     let provider_match = local.provider == diag.config_provider;
     let model_match = local.model == diag.config_model;
+    if provider_match && model_match {
+        return DiagnosticStep {
+            id: "models".into(),
+            title: "模型目录一致性".into(),
+            status: "ok".into(),
+            summary: "默认供应商与模型配置一致".into(),
+            detail: format!(
+                "本机：{} / {}；远端：{} / {}",
+                non_empty_or(&local.provider, "官方默认"),
+                non_empty_or(&local.model, "默认模型"),
+                non_empty_or(&diag.config_provider, "官方默认"),
+                non_empty_or(&diag.config_model, "默认模型")
+            ),
+            fix_label: None,
+            fix_command: None,
+            fix_action: None,
+        };
+    }
+
+    let can_align_provider = local.provider.is_empty()
+        || local.provider == diag.config_provider
+        || diag.defined_providers.contains(&local.provider);
+    let mut cfg_parts = Vec::new();
+    if !model_match && !local.model.is_empty() {
+        cfg_parts.push(format!("model = {:?}", local.model));
+    }
+    if !provider_match && !local.provider.is_empty() {
+        cfg_parts.push(format!("model_provider = {:?}", local.provider));
+    }
+    let hint_cmd = if cfg_parts.is_empty() {
+        format!(
+            "{ssh_cmd} 'sed -i.bak -E \"/^[[:space:]]*(model|model_provider)[[:space:]]*=/d\" \"${{CODEX_HOME:-$HOME/.codex}}/config.toml\"'"
+        )
+    } else {
+        format!(
+            "{ssh_cmd} 'cat \"${{CODEX_HOME:-$HOME/.codex}}/config.toml\"' # 对齐顶层 {}",
+            cfg_parts.join("，")
+        )
+    };
     DiagnosticStep {
         id: "models".into(),
         title: "模型目录一致性".into(),
-        status: if provider_match && model_match {
-            "ok".into()
+        status: "warn".into(),
+        summary: "本机与远端默认配置不同".into(),
+        detail: if can_align_provider {
+            format!(
+                "本机：{} / {}；远端：{} / {}",
+                non_empty_or(&local.provider, "官方默认"),
+                non_empty_or(&local.model, "默认模型"),
+                non_empty_or(&diag.config_provider, "官方默认"),
+                non_empty_or(&diag.config_model, "默认模型")
+            )
         } else {
-            "warn".into()
+            format!(
+                "本机：{} / {}；远端：{} / {}（远端 config.toml 未定义 [model_providers.{}]，需先配置供应商）",
+                non_empty_or(&local.provider, "官方默认"),
+                non_empty_or(&local.model, "默认模型"),
+                non_empty_or(&diag.config_provider, "官方默认"),
+                non_empty_or(&diag.config_model, "默认模型"),
+                local.provider
+            )
         },
-        summary: if provider_match && model_match {
-            "默认供应商与模型配置一致".into()
-        } else {
-            "本机与远端默认配置不同".into()
-        },
-        detail: format!(
-            "本机：{} / {}；远端：{} / {}",
-            non_empty_or(&local.provider, "官方默认"),
-            non_empty_or(&local.model, "默认模型"),
-            non_empty_or(&diag.config_provider, "官方默认"),
-            non_empty_or(&diag.config_model, "默认模型")
-        ),
-        fix_label: None,
-        fix_command: None,
+        fix_label: Some("复制对齐配置命令".into()),
+        fix_command: Some(hint_cmd),
+        fix_action: can_align_provider.then(|| "models_sync".to_string()),
     }
+}
+
+/// 在 TOML 文本的顶层区域（首个 `[section]` 之前）新增、更新或删除单个标量字符串键，保留其它段与换行风格。
+fn upsert_top_level_toml_key(contents: &str, key: &str, value: Option<&str>) -> String {
+    let eol = if contents.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = contents
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line).to_string())
+        .collect();
+    if contents.ends_with('\n') {
+        lines.pop();
+    }
+
+    let first_section = lines
+        .iter()
+        .position(|line| {
+            let trimmed = line.split('#').next().unwrap_or(line).trim();
+            trimmed.starts_with('[') && trimmed.ends_with(']')
+        })
+        .unwrap_or(lines.len());
+
+    let formatted = value.map(|v| {
+        let quoted = serde_json::to_string(v).unwrap_or_else(|_| format!("\"{v}\""));
+        format!("{key} = {quoted}")
+    });
+
+    let mut replaced = false;
+    let mut out: Vec<String> = Vec::with_capacity(lines.len() + 1);
+    for (idx, line) in lines.iter().enumerate() {
+        if idx < first_section {
+            let trimmed = line.trim();
+            let is_match = !trimmed.starts_with('#')
+                && trimmed
+                    .split_once('=')
+                    .is_some_and(|(lhs, _)| lhs.trim() == key);
+            if is_match {
+                if let Some(new_line) = &formatted
+                    && !replaced
+                {
+                    out.push(new_line.clone());
+                    replaced = true;
+                }
+                continue;
+            }
+        }
+        if idx == first_section
+            && !replaced
+            && let Some(new_line) = &formatted
+        {
+            out.push(new_line.clone());
+            replaced = true;
+        }
+        out.push(line.clone());
+    }
+    if !replaced
+        && let Some(new_line) = &formatted
+    {
+        out.push(new_line.clone());
+    }
+
+    if out.is_empty() {
+        String::new()
+    } else {
+        format!("{}{eol}", out.join(eol))
+    }
+}
+
+fn first_non_empty_line<'a>(text: &'a str, fallback: &'a str) -> &'a str {
+    text.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or(fallback)
+}
+
+/// 通过 SSH stdin 安全写入内容并带超时保护，避免大输出或大输入堵死管道。
+fn run_ssh_with_stdin(
+    conn: &RemoteConnection,
+    aliases: &HashSet<String>,
+    remote_script: &str,
+    input: &[u8],
+    timeout: Duration,
+) -> Result<server_panel::RawRun> {
+    let mut command = server_panel::ssh_command(conn, aliases, remote_script);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("无法运行 ssh")?;
+
+    let payload = input.to_vec();
+    if let Some(mut stdin) = child.stdin.take() {
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&payload);
+        });
+    }
+
+    let (out_tx, out_rx) = std::sync::mpsc::channel();
+    if let Some(mut pipe) = child.stdout.take() {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut pipe, &mut buf);
+            let _ = out_tx.send(buf);
+        });
+    }
+    let (err_tx, err_rx) = std::sync::mpsc::channel();
+    if let Some(mut pipe) = child.stderr.take() {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut pipe, &mut buf);
+            let _ = err_tx.send(buf);
+        });
+    }
+
+    let deadline = Instant::now() + timeout;
+    let mut timed_out = false;
+    loop {
+        if child.try_wait()?.is_some() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            #[cfg(unix)]
+            // SAFETY: 只向当前 process_group(0) 创建的子进程组发 SIGKILL。
+            unsafe {
+                libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+            timed_out = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let success = if timed_out {
+        false
+    } else {
+        child.wait()?.success()
+    };
+    let grace = Duration::from_secs(2);
+    Ok(server_panel::RawRun {
+        success,
+        stdout: out_rx.recv_timeout(grace).unwrap_or_default(),
+        stderr: err_rx.recv_timeout(grace).unwrap_or_default(),
+        timed_out,
+    })
+}
+
+fn build_codex_repair_script(local_version: Option<&str>) -> Result<String> {
+    let ver = match local_version {
+        Some(v) => {
+            let trimmed = v.trim();
+            if crate::codex_cli_version::CodexVersion::parse(trimmed).is_none() {
+                bail!("本机 Codex 版本格式无效：{trimmed}");
+            }
+            trimmed.to_string()
+        }
+        None => String::new(),
+    };
+    Ok(format!(
+        r#"set -eu
+VER='{ver}'
+export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+for d in "$HOME/.nvm"/versions/node/*/bin "$HOME/.volta/bin" "$HOME/.fnm/current/bin" /opt/homebrew/bin; do
+  [ -d "$d" ] && PATH="$PATH:$d"
+done
+export PATH
+
+find_codex() {{
+  c=$(command -v codex 2>/dev/null || true)
+  if [ -z "$c" ]; then
+    for p in "$HOME/.local/bin/codex" "$HOME/.npm-global/bin/codex" "/usr/local/bin/codex" "$HOME/.nvm"/versions/node/*/bin/codex; do
+      if [ -x "$p" ]; then c="$p"; break; fi
+    done
+  fi
+  printf '%s' "$c"
+}}
+
+matches_ver() {{
+  [ -n "$VER" ] || return 0
+  bin="$1"
+  [ -x "$bin" ] || return 1
+  out=$("$bin" --version 2>/dev/null | head -n 1 || true)
+  case " $out " in
+    *" $VER "*|*" v$VER "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}}
+
+install_standalone() {{
+  [ -n "$VER" ] || return 1
+  [ "$(uname -s 2>/dev/null || true)" = "Linux" ] || return 1
+  arch=$(uname -m 2>/dev/null || true)
+  case "$arch" in
+    x86_64|amd64) NPM_PLAT="linux-x64"; TARGET="x86_64-unknown-linux-musl" ;;
+    aarch64|arm64) NPM_PLAT="linux-arm64"; TARGET="aarch64-unknown-linux-musl" ;;
+    *) return 1 ;;
+  esac
+  command -v tar >/dev/null 2>&1 || return 1
+  NPM_URL="https://registry.npmjs.org/@openai/codex/-/codex-${{VER}}-${{NPM_PLAT}}.tgz"
+  GH_URL="https://github.com/openai/codex/releases/download/rust-v${{VER}}/codex-npm-${{NPM_PLAT}}-${{VER}}.tgz"
+  TMP_DIR="/tmp/codex-fix-${{VER}}-$$"
+  ARCHIVE="$TMP_DIR/codex.tgz"
+  rm -rf "$TMP_DIR"
+  mkdir -p "$TMP_DIR" || return 1
+  dl() {{
+    url="$1"
+    if command -v curl >/dev/null 2>&1; then
+      curl -fL --connect-timeout 15 --max-time 240 --retry 2 --retry-delay 2 -o "$ARCHIVE" "$url" >/dev/null 2>&1
+    elif command -v wget >/dev/null 2>&1; then
+      wget -q --timeout=20 --tries=2 -O "$ARCHIVE" "$url" >/dev/null 2>&1
+    else
+      return 1
+    fi
+  }}
+  GOT=0
+  if [ -r /etc/network_turbo ]; then
+    if ( . /etc/network_turbo >/dev/null 2>&1; dl "$GH_URL" ) && tar -tzf "$ARCHIVE" >/dev/null 2>&1; then
+      GOT=1
+    fi
+  fi
+  if [ "$GOT" -eq 0 ]; then
+    if dl "$NPM_URL" && tar -tzf "$ARCHIVE" >/dev/null 2>&1; then
+      GOT=1
+    elif dl "$GH_URL" && tar -tzf "$ARCHIVE" >/dev/null 2>&1; then
+      GOT=1
+    fi
+  fi
+  if [ "$GOT" -ne 1 ]; then rm -rf "$TMP_DIR"; return 1; fi
+  tar -xzf "$ARCHIVE" -C "$TMP_DIR" || {{ rm -rf "$TMP_DIR"; return 1; }}
+  VENDOR="$TMP_DIR/package/vendor/$TARGET"
+  if [ ! -x "$VENDOR/bin/codex" ]; then rm -rf "$TMP_DIR"; return 1; fi
+  REL_DIR="$HOME/.codex/packages/standalone/releases/${{VER}}-${{TARGET}}"
+  STAGE="${{REL_DIR}}.staging.$$"
+  rm -rf "$STAGE"
+  mkdir -p "$STAGE" "$HOME/.local/bin" || {{ rm -rf "$TMP_DIR" "$STAGE"; return 1; }}
+  cp -R "$VENDOR/." "$STAGE/" || {{ rm -rf "$TMP_DIR" "$STAGE"; return 1; }}
+  chmod 0755 "$STAGE/bin/codex" || {{ rm -rf "$TMP_DIR" "$STAGE"; return 1; }}
+  [ ! -f "$STAGE/codex-path/rg" ] || chmod 0755 "$STAGE/codex-path/rg"
+  if [ -e "$REL_DIR" ] || [ -L "$REL_DIR" ]; then
+    rm -rf "${{REL_DIR}}.prev"
+    mv "$REL_DIR" "${{REL_DIR}}.prev" || {{ rm -rf "$TMP_DIR" "$STAGE"; return 1; }}
+  fi
+  mv "$STAGE" "$REL_DIR" || {{ rm -rf "$TMP_DIR" "$STAGE"; return 1; }}
+  ln -sfn "$REL_DIR" "$HOME/.codex/packages/standalone/current" || true
+  ln -sfn "bin/codex" "$REL_DIR/codex" || true
+  ln -sfn "$REL_DIR/bin/codex" "$HOME/.local/bin/codex" || {{ rm -rf "$TMP_DIR"; return 1; }}
+  rm -rf "$TMP_DIR"
+  return 0
+}}
+
+install_npm() {{
+  command -v npm >/dev/null 2>&1 || return 1
+  PKG="@openai/codex"
+  [ -n "$VER" ] && PKG="@openai/codex@${{VER}}"
+  npm i -g "$PKG"
+}}
+
+CUR=$(find_codex)
+PREFER_STANDALONE=0
+case "$CUR" in
+  ""|"$HOME/.local/bin/"*|"$HOME/.codex/"*) PREFER_STANDALONE=1 ;;
+esac
+
+DONE=0
+if [ "$PREFER_STANDALONE" -eq 1 ] && [ -n "$VER" ]; then
+  if install_standalone; then DONE=1; fi
+fi
+if [ "$DONE" -eq 0 ]; then
+  if install_npm; then
+    NEW_BIN=$(find_codex)
+    if [ -n "$NEW_BIN" ] && matches_ver "$NEW_BIN"; then
+      DONE=1
+    fi
+  fi
+fi
+if [ "$DONE" -eq 0 ] && [ -n "$VER" ]; then
+  if install_standalone; then DONE=1; fi
+fi
+
+FINAL=$(find_codex)
+if [ -z "$FINAL" ]; then
+  echo "安装后仍未找到 codex 可执行文件" >&2
+  exit 1
+fi
+if [ -n "$VER" ] && ! matches_ver "$FINAL"; then
+  echo "当前版本为 $("$FINAL" --version 2>/dev/null | head -n 1)，未对齐到 $VER（路径：$FINAL）" >&2
+  exit 1
+fi
+printf 'OK:%s:%s\n' "$FINAL" "$("$FINAL" --version 2>/dev/null | head -n 1)"
+"#
+    ))
+}
+
+fn repair_ssh_host_key(merged: &MergedConnection, aliases: &HashSet<String>) -> Result<()> {
+    let home = crate::user_dirs::BaseDirs::new()
+        .map(|d| d.home_dir().to_path_buf())
+        .ok_or_else(|| anyhow::anyhow!("找不到用户家目录"))?;
+    let known_hosts = home.join(".ssh").join("known_hosts");
+    if known_hosts.is_file() {
+        let _ = server_removal::copy_to_trash(&known_hosts, &server_removal::default_trash_dir());
+    }
+
+    let mut targets = Vec::new();
+    if !merged.hostname.trim().is_empty() {
+        if let Some(p) = merged.port.filter(|p| *p != 22) {
+            targets.push(format!("[{}]:{p}", merged.hostname.trim()));
+        }
+        targets.push(merged.hostname.trim().to_string());
+    }
+    if let Some(alias) = merged.connection.alias.as_deref().map(str::trim)
+        && !alias.is_empty()
+        && !targets.iter().any(|t| t == alias)
+    {
+        targets.push(alias.to_string());
+    }
+
+    for entry in &targets {
+        if entry.starts_with('-') || entry.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            continue;
+        }
+        let mut cmd = Command::new("ssh-keygen");
+        cmd.arg("-R").arg(entry);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let _ = server_panel::run_with_timeout(cmd, Duration::from_secs(10));
+    }
+
+    // 兜底清理未哈希行（例如缺少 ssh-keygen 时）
+    if known_hosts.is_file()
+        && !merged.hostname.trim().is_empty()
+        && let Ok(contents) = fs::read_to_string(&known_hosts)
+    {
+        let (updated, removed) =
+            server_removal::remove_known_hosts_host(&contents, merged.hostname.trim(), merged.port);
+        if removed > 0 {
+            let _ = crate::settings::atomic_write(&known_hosts, updated.as_bytes());
+        }
+    }
+
+    // 重新握手并按 OpenSSH 标准格式写入新指纹
+    let target = server_panel::resolve_ssh_target(&merged.connection, aliases);
+    let mut ssh = Command::new("ssh");
+    ssh.args([
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=8",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+    ]);
+    if let Some(port) = target.port {
+        ssh.arg("-p").arg(port.to_string());
+    }
+    if let Some(identity) = &target.identity {
+        ssh.arg("-i").arg(identity);
+    }
+    ssh.arg("--").arg(&target.host).arg("true");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        ssh.creation_flags(0x0800_0000);
+    }
+    let run = server_panel::run_with_timeout(ssh, Duration::from_secs(15)).context("无法运行 ssh")?;
+    if run.timed_out {
+        bail!("清理旧指纹后重新连接超时");
+    }
+    if !run.success {
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        bail!(
+            "旧指纹已清理，但重新连接仍失败：{}",
+            first_non_empty_line(&stderr, "ssh 返回非零退出码")
+        );
+    }
+    Ok(())
+}
+
+fn repair_remote_codex(
+    merged: &MergedConnection,
+    aliases: &HashSet<String>,
+    local_version: Option<&str>,
+) -> Result<()> {
+    let script = build_codex_repair_script(local_version)?;
+    let cmd = server_panel::ssh_command(&merged.connection, aliases, &script);
+    let run = server_panel::run_with_timeout(cmd, CODEX_REPAIR_TIMEOUT).context("无法运行 ssh")?;
+    if run.timed_out {
+        bail!("远端安装/对齐 Codex 超时（超过 5 分钟），请检查远端网络或代理");
+    }
+    if !run.success {
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        let stdout = String::from_utf8_lossy(&run.stdout);
+        let err = first_non_empty_line(
+            if stderr.trim().is_empty() { &stdout } else { &stderr },
+            "远端安装脚本退出异常",
+        );
+        bail!("对齐远端 Codex 失败：{err}");
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn restart_macos_launch_agent(agent: &LocalLaunchAgent) -> Result<()> {
+    let uid_out = Command::new("id")
+        .arg("-u")
+        .output()
+        .context("获取当前用户 UID 失败")?;
+    let uid = String::from_utf8_lossy(&uid_out.stdout).trim().to_string();
+    if uid.is_empty() {
+        bail!("无法获取当前用户 UID");
+    }
+    let domain = format!("gui/{uid}");
+    let target = format!("{domain}/{}", agent.label);
+
+    if !is_launch_agent_loaded(&agent.label) {
+        #[cfg(target_os = "macos")]
+        let _ = Command::new("launchctl")
+            .args(["bootstrap", &domain])
+            .arg(&agent.plist_path)
+            .output();
+    }
+
+    #[cfg(target_os = "macos")]
+    let kick = Command::new("launchctl")
+        .args(["kickstart", "-k", &target])
+        .output()
+        .context("执行 launchctl kickstart 失败")?;
+    if kick.status.success() {
+        return Ok(());
+    }
+
+    // 若原服务处于异常退出状态，尝试 bootout -> bootstrap -> kickstart
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("launchctl")
+        .args(["bootout", &domain])
+        .arg(&agent.plist_path)
+        .output();
+    #[cfg(target_os = "macos")]
+    let boot = Command::new("launchctl")
+        .args(["bootstrap", &domain])
+        .arg(&agent.plist_path)
+        .output()
+        .context("执行 launchctl bootstrap 失败")?;
+    #[cfg(target_os = "macos")]
+    let kick2 = Command::new("launchctl")
+        .args(["kickstart", "-k", &target])
+        .output()
+        .context("重试 launchctl kickstart 失败")?;
+    if kick2.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&kick2.stderr);
+    let boot_err = String::from_utf8_lossy(&boot.stderr);
+    let msg = first_non_empty_line(
+        if stderr.trim().is_empty() { &boot_err } else { &stderr },
+        "launchctl 启动失败",
+    );
+    bail!("重启隧道守护失败：{msg}")
+}
+
+fn check_remote_port_listening(
+    conn: &RemoteConnection,
+    aliases: &HashSet<String>,
+    port: u16,
+) -> bool {
+    let script = "if command -v ss >/dev/null 2>&1; then ss -tln 2>/dev/null | awk 'NR>1{print $4}'; elif command -v netstat >/dev/null 2>&1; then netstat -tln 2>/dev/null | awk 'NR>2{print $4}'; fi";
+    let cmd = server_panel::ssh_command(conn, aliases, script);
+    let Ok(run) = server_panel::run_with_timeout(cmd, Duration::from_secs(8)) else {
+        return false;
+    };
+    if !run.success || run.timed_out {
+        return false;
+    }
+    String::from_utf8_lossy(&run.stdout)
+        .lines()
+        .filter_map(|line| extract_port_from_addr(line.trim()))
+        .any(|p| p == port)
+}
+
+fn start_direct_reverse_tunnel(
+    conn: &RemoteConnection,
+    aliases: &HashSet<String>,
+    remote_port: u16,
+    local_port: u16,
+) -> Result<()> {
+    let local_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), local_port);
+    if TcpStream::connect_timeout(&local_addr, Duration::from_millis(600)).is_err() {
+        bail!("本机代理端口 {local_port} 未监听，请先启动本地代理网关（如 Magpie / CCR）后再一键修复");
+    }
+
+    let err_path = std::env::temp_dir().join(format!(
+        "codex-max-tunnel-{}-{}.err",
+        std::process::id(),
+        now_epoch_ms()
+    ));
+    let err_file = fs::File::create(&err_path).context("创建隧道错误日志文件失败")?;
+
+    let target = server_panel::resolve_ssh_target(conn, aliases);
+    let mut cmd = Command::new("ssh");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd.args([
+        "-fN",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "ExitOnForwardFailure=yes",
+        "-o",
+        "ServerAliveInterval=15",
+        "-o",
+        "ServerAliveCountMax=3",
+        "-R",
+        &format!("127.0.0.1:{remote_port}:127.0.0.1:{local_port}"),
+    ]);
+    if let Some(port) = target.port {
+        cmd.arg("-p").arg(port.to_string());
+    }
+    if let Some(identity) = &target.identity {
+        cmd.arg("-i").arg(identity);
+    }
+    cmd.arg("--")
+        .arg(&target.host)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(err_file));
+
+    let mut child = cmd.spawn().context("无法启动 ssh 反向隧道")?;
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut status = None;
+    loop {
+        if let Some(s) = child.try_wait()? {
+            status = Some(s);
+            break;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let stderr = fs::read_to_string(&err_path).unwrap_or_default();
+    let _ = fs::remove_file(&err_path);
+
+    let Some(exit) = status else {
+        bail!("启动反向隧道超时");
+    };
+    if !exit.success() {
+        bail!(
+            "启动反向隧道失败：{}",
+            first_non_empty_line(&stderr, "ssh 反向转发返回非零退出码")
+        );
+    }
+    Ok(())
+}
+
+fn repair_tunnel(
+    merged: &MergedConnection,
+    aliases: &HashSet<String>,
+    diag: Option<&ParsedRemoteDiagnosis>,
+    local_tunnel: &LocalTunnelInfo,
+    local_models: &LocalModelSummary,
+) -> Result<()> {
+    let proxy_port = diag.and_then(|d| extract_localhost_port_from_url(&d.config_base_url));
+    if diag.is_some_and(|d| d.remote_gateway_marker) {
+        bail!("该主机已标记为远端自带网关，请在远端手动重启对应网关服务");
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let target_agents: Vec<&LocalLaunchAgent> = if let Some(port) = proxy_port {
+            local_tunnel
+                .launch_agents
+                .iter()
+                .filter(|a| a.port == port)
+                .collect()
+        } else {
+            let stopped: Vec<&LocalLaunchAgent> = local_tunnel
+                .launch_agents
+                .iter()
+                .filter(|a| !a.loaded)
+                .collect();
+            if !stopped.is_empty() {
+                stopped
+            } else {
+                local_tunnel.launch_agents.iter().collect()
+            }
+        };
+
+        if !target_agents.is_empty() {
+            for agent in &target_agents {
+                restart_macos_launch_agent(agent)?;
+            }
+            if let Some(port) = proxy_port {
+                // 等待 watchdog 拉起 SSH 反向隧道并完成远端端口监听（最多约 7.5 秒）
+                for _ in 0..5 {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    if check_remote_port_listening(&merged.connection, aliases, port) {
+                        return Ok(());
+                    }
+                }
+            }
+            return Ok(());
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    let _ = local_tunnel;
+
+    if let Some(remote_port) = proxy_port {
+        let local_port = extract_localhost_port_from_url(&local_models.base_url).unwrap_or(remote_port);
+        start_direct_reverse_tunnel(&merged.connection, aliases, remote_port, local_port)?;
+        std::thread::sleep(Duration::from_millis(300));
+        return Ok(());
+    }
+
+    bail!("未找到可重启的本机隧道守护或远端代理端口配置")
+}
+
+fn read_remote_config_toml(conn: &RemoteConnection, aliases: &HashSet<String>) -> Result<String> {
+    let script = r#"CH="${CODEX_HOME:-$HOME/.codex}"; [ -f "$CH/config.toml" ] && cat "$CH/config.toml" || true"#;
+    let cmd = server_panel::ssh_command(conn, aliases, script);
+    let run = server_panel::run_with_timeout(cmd, REPAIR_IO_TIMEOUT).context("读取远端 config.toml 失败")?;
+    if run.timed_out || !run.success {
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        bail!(
+            "读取远端 config.toml 失败：{}",
+            first_non_empty_line(&stderr, "ssh 执行失败")
+        );
+    }
+    Ok(String::from_utf8_lossy(&run.stdout).into_owned())
+}
+
+fn write_remote_config_toml(
+    conn: &RemoteConnection,
+    aliases: &HashSet<String>,
+    contents: &str,
+) -> Result<()> {
+    let script = r#"set -eu
+CH="${CODEX_HOME:-$HOME/.codex}"
+mkdir -p "$CH"
+CFG="$CH/config.toml"
+[ -f "$CFG" ] && cp -f "$CFG" "$CFG.bak" 2>/dev/null || true
+TMP="$CFG.tmp.$$"
+cat > "$TMP"
+mv -f "$TMP" "$CFG"
+"#;
+    let run = run_ssh_with_stdin(conn, aliases, script, contents.as_bytes(), REPAIR_IO_TIMEOUT)?;
+    if run.timed_out || !run.success {
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        bail!(
+            "写入远端 config.toml 失败：{}",
+            first_non_empty_line(&stderr, "ssh 写入失败")
+        );
+    }
+    Ok(())
+}
+
+fn synthesize_catalog_entry(row: &LiveModelInfo, fallback_map: &HashMap<String, Value>) -> Value {
+    let model_id = if !row.id.trim().is_empty() {
+        row.id.trim()
+    } else {
+        row.model.trim()
+    };
+    if let Some(existing) = fallback_map.get(model_id) {
+        let mut cloned = existing.clone();
+        if let Some(obj) = cloned.as_object_mut() {
+            obj.insert(
+                "visibility".to_string(),
+                Value::String(if row.hidden { "hide" } else { "list" }.to_string()),
+            );
+        }
+        return cloned;
+    }
+
+    let efforts: Vec<(String, String)> = row
+        .supported_reasoning_efforts
+        .iter()
+        .filter(|e| !e.reasoning_effort.trim().is_empty())
+        .map(|e| {
+            let eff = e.reasoning_effort.trim().to_string();
+            let desc = if e.description.trim().is_empty() {
+                eff.clone()
+            } else {
+                e.description.trim().to_string()
+            };
+            (eff, desc)
+        })
+        .collect();
+    let efforts = if efforts.is_empty() {
+        vec![
+            ("low".into(), "Low".into()),
+            ("medium".into(), "Medium".into()),
+            ("high".into(), "High".into()),
+            ("xhigh".into(), "Xhigh".into()),
+        ]
+    } else {
+        efforts
+    };
+    let effort_names: Vec<String> = efforts.iter().map(|(e, _)| e.clone()).collect();
+    let default_effort = if !row.default_reasoning_effort.trim().is_empty() {
+        row.default_reasoning_effort.trim().to_string()
+    } else {
+        effort_names
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "medium".to_string())
+    };
+    let display_name = if !row.display_name.trim().is_empty() {
+        row.display_name.trim().to_string()
+    } else {
+        model_id.to_string()
+    };
+    let description = if !row.description.trim().is_empty() {
+        row.description.trim().to_string()
+    } else {
+        format!("Codex model {model_id}")
+    };
+    let modalities = if row.input_modalities.is_empty() {
+        vec!["text".to_string(), "image".to_string()]
+    } else {
+        row.input_modalities.clone()
+    };
+    let model_name = if !row.model.trim().is_empty() {
+        row.model.trim()
+    } else {
+        model_id
+    };
+
+    json!({
+        "additional_speed_tiers": row.additional_speed_tiers,
+        "apply_patch_tool_type": "freeform",
+        "availability_nux": row.availability_nux,
+        "base_instructions": "You are Codex, a coding agent working with the user in a shared workspace.",
+        "context_window": 999997,
+        "defaultReasoningEffort": default_effort,
+        "default_reasoning_level": default_effort,
+        "default_reasoning_effort": default_effort,
+        "default_reasoning_summary": "none",
+        "default_service_tier": row.default_service_tier,
+        "description": description,
+        "displayName": display_name,
+        "display_name": display_name,
+        "effective_context_window_percent": 100,
+        "experimental_supported_tools": [],
+        "id": model_id,
+        "input_modalities": modalities,
+        "max_context_window": 999997,
+        "model": model_name,
+        "priority": 0,
+        "service_tiers": row.service_tiers,
+        "shell_type": "shell_command",
+        "slug": model_id,
+        "support_verbosity": true,
+        "supported_in_api": true,
+        "supportedReasoningEfforts": efforts.iter().map(|(e, d)| json!({ "reasoningEffort": e, "description": d })).collect::<Vec<_>>(),
+        "supported_reasoning_efforts": effort_names,
+        "supported_reasoning_levels": efforts.iter().map(|(e, d)| json!({ "effort": e, "description": d })).collect::<Vec<_>>(),
+        "supports_image_detail_original": true,
+        "supports_parallel_tool_calls": false,
+        "supports_reasoning_summaries": true,
+        "supports_search_tool": true,
+        "truncation_policy": { "mode": "tokens", "limit": 10000 },
+        "upgrade": row.upgrade,
+        "visibility": if row.hidden { "hide" } else { "list" },
+        "web_search_tool_type": "text_and_image"
+    })
+}
+
+/// 按本机实时 model/list（支持增删模型）构造与 Codex schema 完全兼容的 model_catalog_json 字节；
+/// 若本机磁盘 catalog 已包含同 ID 条目则直接沿用其完整元数据，移除的模型自动剔除。
+fn build_synced_catalog_bytes(
+    local: &LocalModelSummary,
+    live_local: Option<&[LiveModelInfo]>,
+) -> Result<Option<Vec<u8>>> {
+    let mut local_entries_by_id: HashMap<String, Value> = HashMap::new();
+    let mut local_raw_bytes: Option<Vec<u8>> = None;
+    if let Some(local_path) = &local.catalog_path
+        && let Ok(bytes) = fs::read(local_path)
+        && let Ok(parsed) = serde_json::from_slice::<Value>(&bytes)
+    {
+        if let Some(items) = parsed
+            .get("models")
+            .and_then(Value::as_array)
+            .or_else(|| parsed.as_array())
+        {
+            for item in items {
+                if let Some(slug) = item
+                    .get("slug")
+                    .or_else(|| item.get("id"))
+                    .or_else(|| item.get("model"))
+                    .and_then(Value::as_str)
+                {
+                    local_entries_by_id.insert(slug.to_string(), item.clone());
+                }
+            }
+        }
+        local_raw_bytes = Some(bytes);
+    }
+
+    if let Some(rows) = live_local
+        && !rows.is_empty()
+    {
+        let mut seen = HashSet::new();
+        let mut entries = Vec::with_capacity(rows.len());
+        let mut live_ids = BTreeSet::new();
+        for row in rows {
+            let id = if !row.id.trim().is_empty() {
+                row.id.trim()
+            } else {
+                row.model.trim()
+            };
+            if id.is_empty() || !seen.insert(id.to_string()) {
+                continue;
+            }
+            live_ids.insert(id.to_string());
+            entries.push(synthesize_catalog_entry(row, &local_entries_by_id));
+        }
+        // 当本机磁盘 catalog 的模型集合与实时列表完全一致且可见性也一致时，直接复用原件保留全部扩展字段。
+        if let Some(raw) = local_raw_bytes
+            && !local.catalog_models.is_empty()
+            && local.catalog_models == live_ids
+            && rows.iter().all(|row| {
+                let id = if !row.id.trim().is_empty() { row.id.trim() } else { row.model.trim() };
+                local_entries_by_id.get(id).is_some_and(|v| {
+                    let is_hidden = v.get("visibility").and_then(Value::as_str) == Some("hide");
+                    is_hidden == row.hidden
+                })
+            })
+        {
+            return Ok(Some(raw));
+        }
+        let mut payload = serde_json::to_vec_pretty(&json!({ "models": entries }))
+            .context("序列化同步模型目录失败")?;
+        payload.push(b'\n');
+        return Ok(Some(payload));
+    }
+
+    if let Some(raw) = local_raw_bytes
+        && !local.catalog_models.is_empty()
+    {
+        return Ok(Some(raw));
+    }
+    Ok(None)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RemoteReloadResult {
+    NotRunning,
+    DaemonRestarted,
+    NeedsDesktopReconnect,
+}
+
+fn reload_remote_app_server(
+    conn: &RemoteConnection,
+    aliases: &HashSet<String>,
+    remote_idle: Option<bool>,
+) -> Result<RemoteReloadResult> {
+    if remote_idle == Some(false) {
+        bail!("模型目录已写入服务器，但检测到远端有正在运行的对话，暂未重启远端服务；请等对话结束后再点「一键修复」");
+    }
+    let allow_idle_stop = if remote_idle == Some(true) { "1" } else { "0" };
+    let script = format!(
+        r#"set -u
+export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+ALLOW_IDLE_STOP={allow_idle_stop}
+find_app_servers() {{
+  ps -u "$(id -u)" -o pid=,args= 2>/dev/null | awk '/codex/ && /app-server/ && /--listen[[:space:]]+unix:\/\// && !/proxy/ && !/--stdio/ {{print $1}}'
+}}
+PIDS=$(find_app_servers)
+if [ -z "$PIDS" ]; then
+  echo 'RELOAD=NONE'
+  exit 0
+fi
+OUT=$(codex app-server daemon restart 2>&1)
+RC=$?
+if [ "$RC" -eq 0 ]; then
+  echo 'RELOAD=DAEMON_RESTARTED'
+  exit 0
+fi
+case "$OUT" in
+  *"not managed by codex app-server daemon"*|*"Not managed by codex app-server daemon"*)
+    if [ "$ALLOW_IDLE_STOP" = "1" ]; then
+      for p in $PIDS; do kill -TERM "$p" 2>/dev/null || true; done
+      i=0
+      while [ "$i" -lt 10 ]; do
+        [ -z "$(find_app_servers)" ] && break
+        sleep 0.5
+        i=$((i + 1))
+      done
+      echo 'RELOAD=IDLE_STOPPED'
+      exit 0
+    fi
+    echo 'RELOAD=DESKTOP_OWNED'
+    exit 0
+    ;;
+  *)
+    printf '%s\n' "$OUT" >&2
+    exit 1
+    ;;
+esac
+"#
+    );
+    let cmd = server_panel::ssh_command(conn, aliases, &script);
+    let run = server_panel::run_with_timeout(cmd, Duration::from_secs(30))
+        .context("重载远端 Codex app-server 失败")?;
+    if run.timed_out {
+        bail!("重载远端 Codex 服务超时，请稍后重试");
+    }
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    if !run.success {
+        bail!(
+            "模型目录已同步，但重载远端服务失败：{}",
+            first_non_empty_line(&stderr, "codex app-server daemon restart 退出异常")
+        );
+    }
+    if stdout.contains("RELOAD=DAEMON_RESTARTED") {
+        Ok(RemoteReloadResult::DaemonRestarted)
+    } else if stdout.contains("RELOAD=IDLE_STOPPED") || stdout.contains("RELOAD=DESKTOP_OWNED") {
+        Ok(RemoteReloadResult::NeedsDesktopReconnect)
+    } else {
+        Ok(RemoteReloadResult::NotRunning)
+    }
+}
+
+fn repair_models(
+    merged: &MergedConnection,
+    aliases: &HashSet<String>,
+    diag: &ParsedRemoteDiagnosis,
+    local: &LocalModelSummary,
+    live: &LiveModelContext,
+) -> Result<bool> {
+    if let Some(raw_bytes) = build_synced_catalog_bytes(local, live.local_models.as_deref())? {
+        let fallback_name = local
+            .catalog_path
+            .as_deref()
+            .unwrap_or_else(|| Path::new("codex-synced-models.json"));
+        let remote_target = remote_catalog_target_path(diag, fallback_name);
+        if remote_target.contains(['\n', '\r', '\0']) {
+            bail!("远端模型目录路径非法");
+        }
+        let quoted_target = server_panel::shell_quote(&remote_target);
+        let upload_script = format!(
+            r#"set -eu
+TARGET={quoted_target}
+case "$TARGET" in "~/"*) TARGET="$HOME/${{TARGET#\~/}}" ;; esac
+mkdir -p "$(dirname "$TARGET")"
+[ -f "$TARGET" ] && cp -f "$TARGET" "$TARGET.bak" 2>/dev/null || true
+TMP="$TARGET.tmp.$$"
+cat > "$TMP"
+mv -f "$TMP" "$TARGET"
+printf 'RESOLVED=%s\n' "$TARGET"
+"#
+        );
+        let run = run_ssh_with_stdin(
+            &merged.connection,
+            aliases,
+            &upload_script,
+            &raw_bytes,
+            REPAIR_IO_TIMEOUT,
+        )?;
+        if run.timed_out || !run.success {
+            let stderr = String::from_utf8_lossy(&run.stderr);
+            bail!(
+                "上传模型目录失败：{}",
+                first_non_empty_line(&stderr, "ssh 写入失败")
+            );
+        }
+
+        // 若远端 config.toml 未设置 model_catalog_json 或默认模型不一致，一并安全对齐。
+        let resolved = String::from_utf8_lossy(&run.stdout)
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("RESOLVED="))
+            .map(str::to_string)
+            .unwrap_or(remote_target);
+        let need_catalog_key = diag.config_catalog_json.trim().is_empty();
+        let need_model_key = !local.model.is_empty() && local.model != diag.config_model;
+        if need_catalog_key || need_model_key {
+            let mut updated = read_remote_config_toml(&merged.connection, aliases)?;
+            if need_catalog_key {
+                updated = upsert_top_level_toml_key(&updated, "model_catalog_json", Some(&resolved));
+            }
+            if need_model_key {
+                updated = upsert_top_level_toml_key(&updated, "model", Some(&local.model));
+            }
+            write_remote_config_toml(&merged.connection, aliases, &updated)?;
+        }
+
+        let reload = reload_remote_app_server(&merged.connection, aliases, live.remote_idle)?;
+        return Ok(matches!(
+            reload,
+            RemoteReloadResult::DaemonRestarted | RemoteReloadResult::NeedsDesktopReconnect
+        ));
+    }
+
+    // 本机没有模型列表也没有自定义模型目录文件：清理远端残留的 model_catalog_json 并按安全条件对齐默认配置。
+    let mut cfg = read_remote_config_toml(&merged.connection, aliases)?;
+    let mut changed = false;
+
+    if !diag.config_catalog_json.trim().is_empty() || !diag.remote_models.is_empty() {
+        cfg = upsert_top_level_toml_key(&cfg, "model_catalog_json", None);
+        changed = true;
+    }
+
+    if local.provider != diag.config_provider {
+        if !local.provider.is_empty() && !diag.defined_providers.contains(&local.provider) {
+            bail!(
+                "远端 config.toml 未定义 [model_providers.{}]，无法自动切换供应商",
+                local.provider
+            );
+        }
+        let next_provider = (!local.provider.is_empty()).then_some(local.provider.as_str());
+        cfg = upsert_top_level_toml_key(&cfg, "model_provider", next_provider);
+        changed = true;
+    }
+
+    if local.model != diag.config_model {
+        let next_model = (!local.model.is_empty()).then_some(local.model.as_str());
+        cfg = upsert_top_level_toml_key(&cfg, "model", next_model);
+        changed = true;
+    }
+
+    if changed {
+        write_remote_config_toml(&merged.connection, aliases, &cfg)?;
+    }
+    let reload = reload_remote_app_server(&merged.connection, aliases, live.remote_idle)?;
+    Ok(matches!(
+        reload,
+        RemoteReloadResult::DaemonRestarted | RemoteReloadResult::NeedsDesktopReconnect
+    ))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepairStepOutcome {
+    pub fixed: bool,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diagnostics: Option<HostDiagnostics>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_desktop_reconnect: bool,
+}
+
+/// 按白名单动作在后台执行单项修复，然后重新做四步体检返回真实最新状态。
+pub fn repair_host_step(
+    merged: &MergedConnection,
+    ssh_entries: &[SshConfigEntry],
+    step_id: &str,
+    fix_action: &str,
+    local_codex_version: Option<&str>,
+    codex_home: &Path,
+    live: &LiveModelContext,
+) -> Result<RepairStepOutcome> {
+    let aliases: HashSet<String> = ssh_entries.iter().map(|e| e.alias.clone()).collect();
+    let alias = merged
+        .connection
+        .alias
+        .clone()
+        .unwrap_or_else(|| merged.hostname.clone());
+
+    let mut needs_desktop_reconnect = false;
+    let repair_result: Result<()> = match fix_action {
+        "ssh_host_key" => repair_ssh_host_key(merged, &aliases),
+        "codex_install" | "codex_align" => {
+            repair_remote_codex(merged, &aliases, local_codex_version)
+        }
+        "tunnel_restart" => {
+            let local_tunnel = inspect_local_tunnel(&alias, ssh_entries);
+            let local_models = read_local_model_summary(codex_home);
+            let probe_cmd =
+                server_panel::ssh_command(&merged.connection, &aliases, diagnose_remote_script());
+            let parsed_diag = server_panel::run_with_timeout(probe_cmd, DIAGNOSE_TIMEOUT)
+                .ok()
+                .filter(|r| r.success && !r.timed_out)
+                .map(|r| parse_remote_diagnosis(&String::from_utf8_lossy(&r.stdout)));
+            repair_tunnel(
+                merged,
+                &aliases,
+                parsed_diag.as_ref(),
+                &local_tunnel,
+                &local_models,
+            )
+        }
+        "models_sync" => {
+            let local_models = read_local_model_summary(codex_home);
+            let probe_cmd =
+                server_panel::ssh_command(&merged.connection, &aliases, diagnose_remote_script());
+            let run = server_panel::run_with_timeout(probe_cmd, DIAGNOSE_TIMEOUT)
+                .context("连接远端读取模型配置失败")?;
+            if run.timed_out || !run.success {
+                let stderr = String::from_utf8_lossy(&run.stderr);
+                bail!(
+                    "无法连接远端同步模型目录：{}",
+                    first_non_empty_line(&stderr, "SSH 连接失败")
+                );
+            }
+            let parsed_diag = parse_remote_diagnosis(&String::from_utf8_lossy(&run.stdout));
+            needs_desktop_reconnect =
+                repair_models(merged, &aliases, &parsed_diag, &local_models, live)?;
+            Ok(())
+        }
+        other => bail!("不支持的修复动作：{other}"),
+    };
+
+    if let Err(err) = repair_result {
+        // 清理指纹后即便密码认证仍失败，也重测一次把最新错误刷新给前端。
+        let refreshed = (fix_action == "ssh_host_key").then(|| {
+            diagnose_merged_host_with_live(
+                merged,
+                ssh_entries,
+                local_codex_version,
+                codex_home,
+                live,
+            )
+        });
+        return Ok(RepairStepOutcome {
+            fixed: false,
+            message: err.to_string(),
+            diagnostics: refreshed,
+            needs_desktop_reconnect: false,
+        });
+    }
+
+    // models_sync 后远端实时列表需要等前端刷新桌面连接再复核；先按当前磁盘 + 本机实时列表给出中间体检结果。
+    let post_live = LiveModelContext {
+        local_models: live.local_models.clone(),
+        remote_models: if fix_action == "models_sync" {
+            None
+        } else {
+            live.remote_models.clone()
+        },
+        remote_idle: live.remote_idle,
+    };
+    let fresh = diagnose_merged_host_with_live(
+        merged,
+        ssh_entries,
+        local_codex_version,
+        codex_home,
+        &post_live,
+    );
+    let target_step = fresh.steps.iter().find(|s| s.id == step_id);
+    let fixed = target_step.is_some_and(|s| s.status == "ok");
+    let message = match target_step {
+        Some(step) if fixed => format!("已修复「{}」", step.title),
+        Some(step) => format!("已执行修复，但当前仍显示：{}", step.summary),
+        None => "已完成修复并重新体检".to_string(),
+    };
+    Ok(RepairStepOutcome {
+        fixed,
+        message,
+        diagnostics: Some(fresh),
+        needs_desktop_reconnect,
+    })
 }
 
 fn non_empty_or<'a>(value: &'a str, fallback: &'a str) -> &'a str {
@@ -1771,6 +3519,24 @@ fn string_list(payload: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn parse_live_models_field(payload: &Value, key: &str) -> Option<Vec<LiveModelInfo>> {
+    let items = payload.get(key)?.as_array()?;
+    let parsed: Vec<LiveModelInfo> = items
+        .iter()
+        .filter_map(|item| serde_json::from_value::<LiveModelInfo>(item.clone()).ok())
+        .filter(|m| !m.id.trim().is_empty() || !m.model.trim().is_empty())
+        .collect();
+    Some(parsed)
+}
+
+fn parse_live_model_context(payload: &Value) -> LiveModelContext {
+    LiveModelContext {
+        local_models: parse_live_models_field(payload, "liveLocalModels"),
+        remote_models: parse_live_models_field(payload, "liveRemoteModels"),
+        remote_idle: payload.get("remoteIdle").and_then(Value::as_bool),
+    }
+}
+
 /// `/servers` 内部桥接路由分发（仅限内置 codex-max 设置页使用，不在第三方拓展白名单里）。
 pub async fn bridge_route(payload: Value) -> Result<Value> {
     let action = payload
@@ -1868,19 +3634,67 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
                 .filter(|v| !v.is_empty())
                 .ok_or_else(|| anyhow::anyhow!("缺少 hostId"))?
                 .to_string();
+            let live = parse_live_model_context(&payload);
             let local_version = crate::codex_cli_version::installed_codex_version().await;
             let report = tokio::task::spawn_blocking(move || -> Result<HostDiagnostics> {
                 let (merged, ssh_entries) = find_merged_host(&host_id)?;
                 let codex_home = crate::codex_home::default_codex_home_dir();
-                Ok(diagnose_merged_host(
+                Ok(diagnose_merged_host_with_live(
                     &merged,
                     &ssh_entries,
                     local_version.as_deref(),
                     &codex_home,
+                    &live,
                 ))
             })
             .await??;
             Ok(json!({ "status": "ok", "diagnostics": report }))
+        }
+        "repairStep" => {
+            let host_id = payload
+                .get("hostId")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| anyhow::anyhow!("缺少 hostId"))?
+                .to_string();
+            let step_id = payload
+                .get("stepId")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| anyhow::anyhow!("缺少 stepId"))?
+                .to_string();
+            let fix_action = payload
+                .get("fixAction")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| anyhow::anyhow!("缺少 fixAction"))?
+                .to_string();
+            let live = parse_live_model_context(&payload);
+            let local_version = crate::codex_cli_version::installed_codex_version().await;
+            let outcome = tokio::task::spawn_blocking(move || -> Result<RepairStepOutcome> {
+                let (merged, ssh_entries) = find_merged_host(&host_id)?;
+                let codex_home = crate::codex_home::default_codex_home_dir();
+                repair_host_step(
+                    &merged,
+                    &ssh_entries,
+                    &step_id,
+                    &fix_action,
+                    local_version.as_deref(),
+                    &codex_home,
+                    &live,
+                )
+            })
+            .await??;
+            Ok(json!({
+                "status": "ok",
+                "fixed": outcome.fixed,
+                "message": outcome.message,
+                "diagnostics": outcome.diagnostics,
+                "needsDesktopReconnect": outcome.needs_desktop_reconnect
+            }))
         }
         "setHidden" => {
             let host_id = payload
@@ -2323,6 +4137,9 @@ REMOTE_GATEWAY=0
 __CMX_CFG__
 model = \"gpt-5\"
 model_provider = \"magpie\"
+[model_providers.old_unused]
+base_url = \"http://127.0.0.1:9999/v1\"
+[model_providers.magpie]
 base_url = \"http://127.0.0.1:18890/v1\"
 model_catalog_json = \"/root/.codex/models.json\"
 __CMX_PORTS__
@@ -2333,32 +4150,178 @@ o3
 ";
         let diag = parse_remote_diagnosis(sample);
         assert_eq!(diag.codex_bin, "/usr/local/bin/codex");
+        // 多供应商 config.toml 必须选中当前生效 model_provider 的 base_url，而不是前面无关段的。
         assert_eq!(diag.config_base_url, "http://127.0.0.1:18890/v1");
+        assert!(diag.defined_providers.contains("magpie"));
         assert!(diag.remote_models.contains("gpt-5"));
 
-        let codex_step = build_codex_step(&diag, Some("0.104.2"));
-        assert_eq!(codex_step.status, "ok");
+        let conn = RemoteConnection {
+            alias: Some("gpu".into()),
+            host_id: "remote-ssh-discovered:gpu".into(),
+            ..Default::default()
+        };
+        let aliases: HashSet<String> = ["gpu".to_string()].into_iter().collect();
 
-        let tunnel_step = build_tunnel_step(
-            &diag,
-            &LocalTunnelInfo {
-                remote_forwards: vec![],
-                launch_agents: vec![("codex2autodl-gpu-proxy-18890".into(), 18890, false)],
-            },
-        );
-        assert_eq!(tunnel_step.status, "error");
-        assert!(tunnel_step.fix_command.unwrap().contains("launchctl kickstart"));
+        let codex_ok = build_codex_step(&diag, Some("0.104.2"));
+        assert_eq!(codex_ok.status, "ok");
+        assert_eq!(codex_ok.fix_action, None);
+
+        let codex_mismatch = build_codex_step(&diag, Some("0.176.0-alpha.10"));
+        assert_eq!(codex_mismatch.status, "warn");
+        assert_eq!(codex_mismatch.fix_action.as_deref(), Some("codex_align"));
+        assert!(codex_mismatch.fix_command.unwrap().contains("0.176.0-alpha.10"));
 
         let mut local_summary = LocalModelSummary {
             model: "gpt-5".into(),
             provider: "magpie".into(),
+            base_url: "http://127.0.0.1:3425/v1".into(),
+            catalog_path: Some(PathBuf::from("/tmp/local-models.json")),
             catalog_models: BTreeSet::new(),
         };
         local_summary.catalog_models.insert("gpt-5".into());
         local_summary.catalog_models.insert("o3".into());
         local_summary.catalog_models.insert("o4-mini".into());
-        let models_step = build_models_step(&diag, &local_summary);
+
+        let tunnel_step = build_tunnel_step(
+            &diag,
+            &LocalTunnelInfo {
+                remote_forwards: vec![],
+                launch_agents: vec![LocalLaunchAgent {
+                    label: "com.codex2autodl.tunnel.gpu.proxy.18890".into(),
+                    port: 18890,
+                    loaded: true,
+                    plist_path: PathBuf::from("/tmp/codex2autodl-gpu-proxy-18890.plist"),
+                }],
+            },
+            &local_summary,
+            &conn,
+            &aliases,
+        );
+        assert_eq!(tunnel_step.status, "error");
+        assert_eq!(tunnel_step.fix_action.as_deref(), Some("tunnel_restart"));
+        assert!(
+            tunnel_step
+                .fix_command
+                .unwrap()
+                .contains("launchctl kickstart -k \"gui/$(id -u)/com.codex2autodl.tunnel.gpu.proxy.18890\"")
+        );
+
+        // 当本机守护端口与远端 base_url 端口不一致时，展示并执行精准的 ssh -fN -R 反向隧道命令。
+        let tunnel_fallback = build_tunnel_step(
+            &diag,
+            &LocalTunnelInfo {
+                remote_forwards: vec![],
+                launch_agents: vec![LocalLaunchAgent {
+                    label: "com.codex2autodl.tunnel.gpu.proxy.3425".into(),
+                    port: 3425,
+                    loaded: true,
+                    plist_path: PathBuf::from("/tmp/codex2autodl-gpu-proxy-3425.plist"),
+                }],
+            },
+            &local_summary,
+            &conn,
+            &aliases,
+        );
+        assert_eq!(tunnel_fallback.fix_action.as_deref(), Some("tunnel_restart"));
+        assert!(
+            tunnel_fallback
+                .fix_command
+                .unwrap()
+                .contains("-R 127.0.0.1:18890:127.0.0.1:3425 gpu")
+        );
+
+        let models_step = build_models_step(
+            &diag,
+            &local_summary,
+            &LiveModelContext::default(),
+            &conn,
+            &aliases,
+        );
         assert_eq!(models_step.status, "warn");
         assert!(models_step.detail.contains("o4-mini"));
+        assert_eq!(models_step.fix_action.as_deref(), Some("models_sync"));
+        assert!(
+            models_step
+                .fix_command
+                .unwrap()
+                .starts_with("scp /tmp/local-models.json gpu:")
+        );
+
+        // 磁盘已一致，但远端常驻 app-server 仍缓存旧模型时，不能误报绿色，必须标 warn 并提示重载。
+        let mut synced_diag = parse_remote_diagnosis(sample);
+        synced_diag.remote_models = ["gpt-5", "o3"].into_iter().map(str::to_string).collect();
+        let live_stale = LiveModelContext {
+            local_models: Some(vec![
+                LiveModelInfo { id: "gpt-5".into(), ..Default::default() },
+                LiveModelInfo { id: "o3".into(), ..Default::default() },
+            ]),
+            remote_models: Some(vec![
+                LiveModelInfo { id: "gpt-5".into(), ..Default::default() },
+                LiveModelInfo { id: "o3".into(), ..Default::default() },
+                LiveModelInfo { id: "stale-old-model".into(), ..Default::default() },
+            ]),
+            remote_idle: Some(true),
+        };
+        let stale_step = build_models_step(&synced_diag, &local_summary, &live_stale, &conn, &aliases);
+        assert_eq!(stale_step.status, "warn");
+        assert!(stale_step.summary.contains("未更新"));
+        assert!(stale_step.detail.contains("stale-old-model"));
+        assert_eq!(stale_step.fix_action.as_deref(), Some("models_sync"));
+
+        // 实时列表动态增删模型时，生成的 catalog 字节严格与本机实时列表 1:1 一致（新增保留、删减剔除）。
+        let dynamic_bytes = build_synced_catalog_bytes(
+            &local_summary,
+            Some(&[
+                LiveModelInfo {
+                    id: "auto/gpt-6.2-sol".into(),
+                    display_name: "GPT 6.2 Sol".into(),
+                    ..Default::default()
+                },
+                LiveModelInfo {
+                    id: "auto/hidden-test".into(),
+                    hidden: true,
+                    ..Default::default()
+                },
+            ]),
+        )
+        .unwrap()
+        .unwrap();
+        let parsed_dyn: Value = serde_json::from_slice(&dynamic_bytes).unwrap();
+        let dyn_models = parsed_dyn["models"].as_array().unwrap();
+        assert_eq!(dyn_models.len(), 2);
+        assert_eq!(dyn_models[0]["slug"], "auto/gpt-6.2-sol");
+        assert_eq!(dyn_models[0]["visibility"], "list");
+        assert_eq!(dyn_models[1]["slug"], "auto/hidden-test");
+        assert_eq!(dyn_models[1]["visibility"], "hide");
+    }
+
+    #[test]
+    fn parses_launch_agent_label_and_updates_top_level_toml_safely() {
+        let plist = r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.codex2autodl.tunnel.tencent-vps.proxy.3425</string>
+</dict>
+</plist>"#;
+        assert_eq!(
+            parse_plist_label(plist).as_deref(),
+            Some("com.codex2autodl.tunnel.tencent-vps.proxy.3425")
+        );
+        assert_eq!(parse_plist_label("<key>Label</key><string>bad label;rm</string>"), None);
+
+        let cfg = "model = \"old\"\r\nmodel_provider = \"magpie\"\r\n\r\n[model_providers.magpie]\r\nbase_url = \"http://127.0.0.1:3425/v1\"\r\n";
+        let added = upsert_top_level_toml_key(cfg, "model_catalog_json", Some("/home/u/.codex/m.json"));
+        assert!(added.contains("model_catalog_json = \"/home/u/.codex/m.json\"\r\n[model_providers.magpie]"));
+        let replaced = upsert_top_level_toml_key(&added, "model", Some("gpt-5"));
+        assert!(replaced.contains("model = \"gpt-5\"\r\n"));
+        assert!(!replaced.contains("model = \"old\""));
+        let removed = upsert_top_level_toml_key(&replaced, "model_catalog_json", None);
+        assert!(!removed.contains("model_catalog_json"));
+        assert!(removed.contains("base_url = \"http://127.0.0.1:3425/v1\""));
+        assert_eq!(removed.matches('\n').count(), removed.matches("\r\n").count());
+
+        assert!(build_codex_repair_script(Some("0.176.0-alpha.10")).is_ok());
+        assert!(build_codex_repair_script(Some("0.176.0; rm -rf /")).is_err());
     }
 }

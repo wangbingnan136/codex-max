@@ -40,13 +40,12 @@ const MAX_REQUEST_BYTES: usize = 2 * 1024 * 1024;
 /// 热重载后再等一会儿读一次运行状态，捕捉拓展异步阶段报的错。
 const SETTLE_DELAY: Duration = Duration::from_millis(800);
 
-const GUIDE: &str = include_str!("../../../assets/extension-creator/guide.md");
+
 /// 只读页面查看脚本：以 `(脚本)(参数)` 求值，agent 只能传参数，不能传代码。
-const INSPECT_SCRIPT: &str = include_str!("../../../assets/extension-creator/inspect.js");
+fn inspect_script() -> &'static str { crate::assets::packed_text!("creator-inspect") }
 /// 截图宽度上限（CSS 像素），超出时按比例缩小，免得图片撑爆对话。
 const SCREENSHOT_MAX_WIDTH: f64 = 1400.0;
-const EXTENSION_API_SOURCE: &str =
-    include_str!("../../../assets/inject/renderer-inject/91-extension-api.js");
+
 
 /// Codex 把 MCP 工具折叠成「Deferred tool namespaces」，只给模型看说明的前 ~240 字，
 /// 工具要模型先调 `tool_search` 才加载。所以触发条件、加载方式和「别改仓库源码」必须放在最前面。
@@ -764,7 +763,7 @@ fn configure_for_conversation(creator: &ExtensionCreator, arguments: Value, meta
 async fn call_tool(creator: &ExtensionCreator, name: &str, arguments: Value, meta: &Value) -> anyhow::Result<Value> {
     match name {
         "codexpp_extension_guide" => Ok(json!({
-            "guide": GUIDE,
+            "guide": crate::assets::packed_text!("creator-guide"),
             "apiVersion": user_scripts::EXTENSION_API_VERSION,
             "availableRoutes": extension_routes(),
             "extensionsDirectory": creator.manager.user_dir().to_string_lossy(),
@@ -823,7 +822,7 @@ async fn call_tool(creator: &ExtensionCreator, name: &str, arguments: Value, met
             let arguments: InspectArguments =
                 serde_json::from_value(arguments).context("codexpp_extension_inspect 参数无效")?;
             let websocket = codex_page_websocket(&creator.debug_ports).await?;
-            evaluate_value(&websocket, &format!("({})({})", INSPECT_SCRIPT.trim(), serde_json::to_string(&arguments)?)).await
+            evaluate_value(&websocket, &format!("({})({})", inspect_script().trim(), serde_json::to_string(&arguments)?)).await
         }
         "codexpp_extension_screenshot" => {
             let arguments: ScreenshotArguments =
@@ -1123,13 +1122,14 @@ fn mask_package_secrets(package: &Value) -> Value {
 
 /// 从拓展接口层源码里读路由白名单，免得两处维护漂移。
 fn extension_routes() -> Vec<String> {
-    let Some(start) = EXTENSION_API_SOURCE.find("const codexPlusExtensionRoutes = new Set([") else {
+    let source = crate::assets::packed_text!("extension-api");
+    let Some(start) = source.find("const codexPlusExtensionRoutes = new Set([") else {
         return Vec::new();
     };
-    let Some(end) = EXTENSION_API_SOURCE[start..].find("]);") else {
+    let Some(end) = source[start..].find("]);") else {
         return Vec::new();
     };
-    EXTENSION_API_SOURCE[start..start + end]
+    source[start..start + end]
         .lines()
         .map(str::trim)
         .filter(|line| line.starts_with('"'))

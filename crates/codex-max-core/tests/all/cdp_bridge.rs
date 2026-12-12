@@ -292,53 +292,6 @@ fn injection_script_loads_backend_settings_before_initial_scan() {
 }
 
 #[test]
-fn conversation_view_scope_regressions() {
-    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(std::path::Path::parent)
-        .unwrap();
-    let output = Command::new("node")
-        .arg(repo.join("assets/inject/conversation-view.test.cjs"))
-        .output()
-        .expect("node should run the conversation view regression harness");
-    assert!(
-        output.status.success(),
-        "conversation view harness failed\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-#[test]
-fn injection_script_exposes_conversation_view_width_control() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("conversationView: false"));
-    assert!(script.contains("conversationView"));
-    assert!(script.contains("conversationViewMaxWidth"));
-    let item = assert_codex_setting_row(&script, "codexAppConversationView", "conversationView");
-    assert_eq!(item["title"], "对话居中宽度");
-    assert_eq!(item["codexInputs"][0]["id"], "conversationViewMaxWidth");
-    assert!(script.contains("data-codex-plus-conversation-view-width"));
-    assert!(script.contains("conversationViewWidth()"));
-    assert!(script.contains("normalizeConversationViewWidth"));
-}
-
-#[test]
-fn injection_script_conversation_view_engine_drops_background_poll() {
-    let script = assets::injection_script(57321);
-
-    // 对齐引擎不应再有常驻的 350ms 轮询托底（issue #2221 的 layout thrashing 根因之一）。
-    assert!(!script.contains("setInterval(() => scheduleConversationViewAlign"));
-    // 运行时用独立标志防 observer 泄漏，而不是借用 pollId 作守卫。
-    assert!(script.contains("runtimeStarted"));
-    // 批量两阶段对齐：先统一应用宽度/复位，再批量读取几何。
-    assert!(script.contains("conversationViewHasRoomForHtmlCenterAt"));
-    // 事件驱动的 16 帧 settle 保留。
-    assert!(script.contains("function scheduleConversationViewAlign"));
-}
-
-#[test]
 fn injection_script_heartbeat_syncs_backend_settings() {
     let script = assets::injection_script(57321);
 
@@ -347,76 +300,43 @@ fn injection_script_heartbeat_syncs_backend_settings() {
     assert!(script.contains("syncBackendSettingsInFlight"));
     assert!(script.contains("void syncBackendSettingsFromHeartbeat().then((loaded) =>"));
     assert!(script.contains("if (loaded && codexPlusBackendGeneration === window.__codexPlusBackendGeneration)"));
-    // 跟着设置走的功能由内置拓展订阅 settings/loaded（对话宽度开关变了就重算宽度）。
+    // 跟着设置走的功能订阅公开的 settings/loaded，独立拓展自行决定是否重算。
     // 心跳还带上变了的设置字段名。
     assert!(script.contains("emitCodexPlusSettingsLoaded(\"heartbeat\", "));
-    assert!(script.contains("function codexPlusConversationViewExtension"));
-    assert!(script.contains("runScanStep(refreshConversationView);"));
+    assert!(script.contains(r#"codexPlusEmitExtensionEvent("settings/loaded", [detail]);"#));
+    assert!(!script.contains("function codexPlusConversationViewExtension"));
 }
 
 #[test]
-fn injection_script_exposes_sidebar_thread_id_badge_control() {
+fn session_row_slots_expose_metadata_without_installing_a_badge() {
     let script = assets::injection_script(57321);
-
-    assert!(script.contains("threadIdBadge: false"));
-    let item = assert_codex_setting_row(&script, "codexAppThreadIdBadge", "threadIdBadge");
-    assert_eq!(item["title"], "会话创建时间与项目");
-    assert!(script.contains("codex-thread-id-badge"));
-    assert!(script.contains("data-codex-thread-id-badge-wrap=\"true\""));
-    assert!(script.contains("let threadIdBadgeActive = false"));
-    assert!(script.contains("if (threadIdBadgeActive)"));
-    assert!(script.contains("function refreshThreadIdBadges()"));
-    assert!(script.contains("uuidV7TimestampMs(sessionId)"));
-    // 由内置拓展「会话创建时间与项目」经公开的 ctx.onScan 登记扫描步骤（卸下时再对齐一次把角标撤掉）。
-    assert!(script.contains(r#"{ id: "thread-id-badge", name: "会话创建时间与项目", apply: codexPlusThreadIdBadgeExtension }"#));
-    assert!(script.contains(r#"codexPlusAlignWith(ctx, refreshThreadIdBadges, { scan: "deferred" });"#));
+    assert!(script.contains("createdAtMs: sessionCreatedAtMs(sessionId)"));
+    assert!(script.contains("projectLabel: sessionProjectLabel(row, sessionId, projectLabels)"));
+    assert!(!script.contains("function refreshThreadIdBadges()"));
+    assert!(!script.contains("codex-thread-id-badge"));
 }
 
 #[test]
-fn injection_script_exposes_capacity_auto_retry_control() {
-    let script = assets::injection_script(57321);
-
-    // 开关接线：默认值 → 后端映射 → 中文标签 → 菜单 DOM → 设置面板输入框。
-    assert!(script.contains("capacityAutoRetry: false"));
-    let item = assert_codex_setting_row(&script, "codexAppCapacityAutoRetry", "capacityAutoRetry");
-    assert_eq!(item["title"], "容量错误自动重试");
-    let inputs: Vec<&str> = item["codexInputs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|input| input["id"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        inputs,
-        ["capacityAutoRetryIntervalSeconds", "capacityAutoRetryMaxAttempts"]
-    );
-    assert!(script.contains(r#"attribute: "data-codex-plus-capacity-retry-max-attempts""#));
-    assert!(script.contains(r#"attribute: "data-codex-plus-capacity-retry-interval""#));
-
-    // 运行逻辑：横幅识别只看语义结构（aside + 重试按钮），不绑 Codex 的 hash 类名。
-    assert!(script.contains("function findCapacityAutoRetryBanner"));
-    assert!(script.contains("function capacityAutoRetryTick"));
-    assert!(script.contains("function syncCodexPlusCapacityAutoRetry"));
-    assert!(script.contains("querySelectorAll(\"aside\")"));
-    assert!(script.contains("capacityAutoRetryLabelPattern"));
-    // 原生倒计时在跑时让路，避免和 Codex 自己的自动重试撞车。
-    assert!(script.contains("capacityAutoRetryCountdownPattern"));
-    assert!(script.contains("capacityAutoRetryNativeCountdownRunning"));
-    // 0 秒间隔必须合法（用户要求"失败就立刻重试"），但有 1 秒地板值防热循环。
-    assert!(script.contains("capacityAutoRetryMinIntervalMs = 1000"));
-    assert!(script.contains("capacityAutoRetryDefaultIntervalSeconds = 0"));
-    // 插进 DOM 的浮标必须带归属标记，否则会触发自喂扫描循环（issue #1960）。
-    assert!(script.contains("data-codex-plus-ext\", \"capacity-auto-retry\""));
-    // 定时器随内置拓展「容量不足自动重试」装卸，读到 / 改了设置后由它订阅的 settings/loaded、settings/changed 同步。
-    assert!(script.contains(r#"codexPlusAlignWith(ctx, syncCodexPlusCapacityAutoRetry, { settings: "heartbeat" });"#));
-    assert!(script.contains(r#"ctx.on("settings/changed", run);"#));
+fn independent_features_are_absent_from_the_host() {
+    let script = include_str!("../../../../assets/inject/renderer-inject.js");
+    assert_codex_setting_row(script, "codexAppSessionDeleteSkipConfirm", "sessionDeleteSkipConfirm");
+    for marker in ["function openDeleteConfirmForRow", "function installDeleteButtonEventDelegation", "function syncThreadScrollState",
+        "function createCodexPlusTurnRewindController", "function codexPlusSideChatSaveExtension", "function syncWeixinDesktopThreads",
+        "function syncCodexPlusBuiltinExtensions", "function capacityAutoRetryTick", "function conversationViewAlignNow", "function codexMaxRenderUsage", "function codexMaxRenderPlugins", "function codexPlusTaskRun", "function exportMarkdown", "function saveMarkdown",
+        "data-codex-plus-capacity-retry-interval", "data-codex-plus-conversation-view-width"] {
+        assert!(!script.contains(marker), "{marker}");
+    }
+    for id in ["capacity-auto-retry", "conversation-view", "usage-dashboard", "thread-id-badge", "markdown-export", "installed-plugins", "task-board",
+        "session-delete", "side-chat-save", "turn-rewind", "thread-scroll-restore", "session-title-hook", "weixin-desktop-sync"] {
+        assert!(codex_max_core::settings_catalog::builtin_extension_def(id).is_none());
+    }
 }
 
 #[test]
 fn usage_status_line_left_the_injection_script() {
     let script = assets::injection_script(57321);
 
-    // 用量状态栏已改成官方拓展包（assets/extensions/usage-statusline），见 bundled_builtins.rs；
+    // 用量状态栏已改成独立拓展包；
     // 注入脚本里不再有它的代码、设置开关和内置拓展项，也不再自己轮询 /thread-usage-live。
     for gone in [
         "codexPlusUsageState",
@@ -471,15 +391,8 @@ fn injection_script_keeps_session_action_buttons_in_pr_style() {
 }
 
 #[test]
-fn injection_script_activates_session_delete_once_per_click() {
+fn injection_script_activates_row_actions_once_per_click() {
     let script = assets::injection_script(57321);
-    let delegated_delete = script
-        .split_once("function installDeleteButtonEventDelegation()")
-        .expect("delete event delegation should exist")
-        .1
-        .split_once("function actionGroupFromRow")
-        .expect("delete event delegation should end before action group helpers")
-        .0;
     let action_button_events = script
         .split_once("function installActionButtonEvents")
         .expect("action button event setup should exist")
@@ -488,8 +401,6 @@ fn injection_script_activates_session_delete_once_per_click() {
         .expect("action button setup should end before more button setup")
         .0;
 
-    assert!(delegated_delete.contains("document.addEventListener(\"click\", handler, true);"));
-    assert!(!delegated_delete.contains("document.addEventListener(\"pointerup\", handler, true);"));
     assert!(
         !action_button_events.contains("button.addEventListener(\"pointerup\", onActivate, true);")
     );
@@ -536,10 +447,6 @@ fn injection_script_guards_temporary_new_thread_ids_before_delete() {
     assert!(script.contains(
         "? canonicalHrefId || (!hrefIsTemporary ? reactConversationIdFromRow(row) : \"\")"
     ));
-    // 正式会话按当下的行解析；临时 id 走原生 pending 清理，不发送到持久会话删除接口。
-    assert!(script.contains("onActivate: ({ row, button, event }) => openDeleteConfirmForRow(row, button, sessionRefFromRow(row), event)"));
-    assert!(script.contains("return deleteUncreatedSession(row, button);"));
-    assert!(script.contains("function uncreatedSessionActionFromRow(row)"));
     // 会话切换后历史容器上的 conversation id 也会变，观察器要跟着重扫（#3126 的阅读位置对齐）。
     assert!(script.contains(
         "attributeFilter: [\"data-app-action-sidebar-thread-id\", \"href\", \"data-above-composer-conversation-id\", \"style\"]"
@@ -719,8 +626,8 @@ process.stdout.write(JSON.stringify(cases));
 fn remote_delete_uses_only_the_matching_native_host_without_local_fallback() {
     let shard = std::fs::read_to_string("../../assets/inject/renderer-inject/60-session-runtime.js").unwrap();
     let helpers = &shard[shard.find("  function isClientNewThreadId(value)").unwrap()..shard.find("  if (window.__CODEX_PLUS_TEST_SESSION_REF__)").unwrap()];
-    let native = &shard[shard.find("  const codexNativeHostClients =").unwrap()..shard.find("  function threadIdBadgeTitleNode(row)").unwrap()];
-    let post = &shard[shard.find("  async function postJson(path, payload)").unwrap()..shard.find("  function downloadMarkdownFallback(").unwrap()];
+    let native = &shard[shard.find("  const codexNativeHostClients =").unwrap()..shard.find("  function codexPlusDiagnosticPayload(").unwrap()];
+    let post = &shard[shard.find("  async function postJson(path, payload)").unwrap()..shard.find("  let codexStateApiPromise =").unwrap()];
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("native-delete.cjs");
     std::fs::write(&path, format!(r#"
@@ -818,8 +725,8 @@ fn injection_script_moves_export_and_project_move_into_more_menu() {
     assert!(
         script.contains("configureSvgActionButton(moreButton, \"更多操作\", ellipsisIconSvg())")
     );
-    // 导出是内置拓展「Markdown 导出」注册的菜单项（会话行操作），由宿主画进「…」菜单。
-    assert!(script.contains("id: \"markdown-export\","));
+    // 导出包从公开的行操作接口注册入口。
+    assert!(!script.contains("id: \"markdown-export\","));
     assert!(script.contains("appendCodexPlusExtensionRowActions(moreMenu, row, moreButton)"));
     assert!(!script.contains("createSessionMoreMenuItem(\"移动\""));
     assert!(script.contains("group.appendChild(moreButton)"));
@@ -851,23 +758,18 @@ fn injection_script_does_not_add_delete_controls_on_archived_page() {
     assert!(script.contains("data-codex-archive-row-action"));
     // 归档页只画 surfaces 含 "archived" 的会话行操作：导出声明了，删除没有。
     assert!(script.contains("button.dataset.codexArchiveRowAction = item.id"));
-    assert!(script.contains("surfaces: [\"sidebar\", \"archived\"],"));
-    let delete_action = script.split("id: \"session-delete\",").nth(1).unwrap();
-    assert!(!delete_action.split("onActivate").next().unwrap().contains("archived"));
+    assert!(script.contains(r#"sessionRowActionItems("archived")"#));
+    assert!(script.contains(r#"item.surfaces : ["sidebar"]).includes(surface)"#));
     assert!(!script.contains("installArchivedDeleteAllButton"));
     assert!(!script.contains("删除全部归档"));
 }
 
 #[test]
-fn injection_script_prompts_for_markdown_export_path_when_supported() {
+fn markdown_export_route_survives_without_the_bundled_file_picker() {
     let script = assets::injection_script(57321);
-
-    assert!(script.contains("showSaveFilePicker"));
-    assert!(script.contains("suggestedName: filename"));
-    assert!(script.contains("createWritable()"));
-    assert!(script.contains("await writable.write(markdown)"));
-    assert!(script.contains("status: \"cancelled\""));
-    assert!(script.contains("导出已取消"));
+    assert!(script.contains(r#""/export-markdown""#));
+    assert!(!script.contains("function saveMarkdown("));
+    assert!(script.contains("resolve: () => (archived ? resolveArchivedThread(row)"));
 }
 
 #[test]
@@ -925,17 +827,6 @@ fn injection_script_leaves_new_threads_to_the_codex_app() {
     assert!(script.contains("installCodexServiceTierDispatcherPatch"));
     assert!(script.contains("installAppServerModelRequestPatch"));
     assert!(script.contains("originalSendRequest(method, params, options)"));
-}
-
-#[test]
-fn injection_script_restores_thread_scroll_positions() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("threadScrollRestore"));
-    assert!(script.contains("codexThreadScroll"));
-    assert!(script.contains("installThreadScrollRouteHooks"));
-    assert!(script.contains("scheduleThreadScrollSync"));
-    assert!(script.contains("localStorage.removeItem(codexThreadScrollKey)"));
 }
 
 #[test]

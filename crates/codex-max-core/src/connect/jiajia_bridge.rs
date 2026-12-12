@@ -97,7 +97,11 @@ pub fn owner_peer(linked_user_id: &str, allow_from: &str) -> Option<String> {
     if !linked.is_empty() {
         return Some(linked.to_string());
     }
-    let ids: Vec<&str> = allow_from.split(',').map(str::trim).filter(|id| !id.is_empty()).collect();
+    let ids: Vec<&str> = allow_from
+        .split(',')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .collect();
     match ids.as_slice() {
         [only] if *only != "*" => Some((*only).to_string()),
         _ => None,
@@ -148,14 +152,24 @@ const COMMANDS: &[(&str, bool)] = &[
 /// 不带参数的命令后面跟了别的字就不算命令（「/加加 帮我看看」照常当消息）。
 pub fn parse_command(text: &str) -> Option<Command> {
     let text = text.trim();
-    let rest = text.strip_prefix('/').or_else(|| text.strip_prefix('／'))?.trim();
+    let rest = text
+        .strip_prefix('/')
+        .or_else(|| text.strip_prefix('／'))?
+        .trim();
     for (word, takes_arg) in COMMANDS {
         // 命令字按 ASCII 忽略大小写比较；参数保留原文。
-        let Some(head) = rest.get(..word.len()).filter(|head| head.eq_ignore_ascii_case(word)) else { continue };
+        let Some(head) = rest
+            .get(..word.len())
+            .filter(|head| head.eq_ignore_ascii_case(word))
+        else {
+            continue;
+        };
         let after = &rest[head.len()..];
         let arg = if after.is_empty() {
             ""
-        } else if after.starts_with(char::is_whitespace) || (*takes_arg && !word.is_ascii() && after.starts_with(|c: char| c.is_ascii_digit())) {
+        } else if after.starts_with(char::is_whitespace)
+            || (*takes_arg && !word.is_ascii() && after.starts_with(|c: char| c.is_ascii_digit()))
+        {
             after.trim()
         } else {
             continue;
@@ -271,16 +285,27 @@ fn decision_label(decision: &str) -> &str {
 
 /// 按请求实际支持的选项生成卡片选项；微信里答不了的（多个问题、权限申请等）返回空。
 pub fn card_options(request: &Value) -> Vec<CardOption> {
-    let method = request.get("method").and_then(Value::as_str).unwrap_or_default();
+    let method = request
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let params = request.get("params").cloned().unwrap_or(Value::Null);
     match method {
         "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
             // 和网页端的审批卡片一致：只认字符串选项，没有拒绝就补一个，最多三个。
-            let mut decisions: Vec<String> = match params.get("availableDecisions").and_then(Value::as_array) {
-                Some(list) => list.iter().filter_map(Value::as_str).map(str::to_string).collect(),
-                None => vec!["accept".into(), "decline".into()],
-            };
-            if !decisions.iter().any(|decision| decision == "decline" || decision == "cancel") {
+            let mut decisions: Vec<String> =
+                match params.get("availableDecisions").and_then(Value::as_array) {
+                    Some(list) => list
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect(),
+                    None => vec!["accept".into(), "decline".into()],
+                };
+            if !decisions
+                .iter()
+                .any(|decision| decision == "decline" || decision == "cancel")
+            {
                 decisions.push("decline".into());
             }
             decisions.truncate(3);
@@ -295,9 +320,17 @@ pub fn card_options(request: &Value) -> Vec<CardOption> {
         }
         "item/tool/requestUserInput" => {
             // 只有一个带选项的问题时能在微信里答：回答格式同网页端 `{ answers: { 问题id: { answers: [选项] } } }`。
-            let questions = params.get("questions").and_then(Value::as_array).cloned().unwrap_or_default();
-            let [question] = questions.as_slice() else { return Vec::new() };
-            let Some(id) = question.get("id").and_then(Value::as_str) else { return Vec::new() };
+            let questions = params
+                .get("questions")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let [question] = questions.as_slice() else {
+                return Vec::new();
+            };
+            let Some(id) = question.get("id").and_then(Value::as_str) else {
+                return Vec::new();
+            };
             question
                 .get("options")
                 .and_then(Value::as_array)
@@ -320,10 +353,19 @@ pub fn card_options(request: &Value) -> Vec<CardOption> {
 
 /// 卡片转成微信里的一段文字。`others` 是同时还有几张待处理（大于 0 时提示带编号回复）。
 pub fn card_text(card: &CardRef, request: &Value, others: usize) -> String {
-    let title = if card.title.is_empty() { "未命名会话" } else { card.title.as_str() };
+    let title = if card.title.is_empty() {
+        "未命名会话"
+    } else {
+        card.title.as_str()
+    };
     let summary = events::request_summary(request);
-    let is_question = request.get("method").and_then(Value::as_str) == Some("item/tool/requestUserInput");
-    let tag = if card.focus { String::new() } else { format!("#{} ", card.no) };
+    let is_question =
+        request.get("method").and_then(Value::as_str) == Some("item/tool/requestUserInput");
+    let tag = if card.focus {
+        String::new()
+    } else {
+        format!("#{} ", card.no)
+    };
     let mut text = if is_question {
         format!("❓ {tag}会话「{title}」{summary}")
     } else {
@@ -336,17 +378,27 @@ pub fn card_text(card: &CardRef, request: &Value, others: usize) -> String {
     text.push_str("\n回复 ");
     text.push_str(&options_line(&card.options));
     if others > 0 && !card.focus {
-        text.push_str(&format!("\n同时还有 {others} 张待处理，回复时带上编号，如「1 #{}」", card.no));
+        text.push_str(&format!(
+            "\n同时还有 {others} 张待处理，回复时带上编号，如「1 #{}」",
+            card.no
+        ));
     }
     text
 }
 
 fn options_line(options: &[CardOption]) -> String {
-    options.iter().enumerate().map(|(index, option)| format!("{} {}", index + 1, option.label)).collect::<Vec<_>>().join(" · ")
+    options
+        .iter()
+        .enumerate()
+        .map(|(index, option)| format!("{} {}", index + 1, option.label))
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 fn next_card_no(cards: &[CardRef]) -> u32 {
-    (1..).find(|no| !cards.iter().any(|card| card.no == *no)).unwrap_or(1)
+    (1..)
+        .find(|no| !cards.iter().any(|card| card.no == *no))
+        .unwrap_or(1)
 }
 
 // ---------- 持久化 ----------
@@ -400,7 +452,12 @@ pub trait JiajiaPort: Send + Sync {
     async fn send(&self, text: &str, by: Option<String>, role: Role) -> anyhow::Result<()>;
     /// 会话当前还挂着的请求（请求 id 的 JSON 文本）。
     async fn live_requests(&self, thread_id: &str) -> anyhow::Result<Vec<String>>;
-    async fn respond(&self, thread_id: &str, request_id: &Value, body: &Value) -> anyhow::Result<()>;
+    async fn respond(
+        &self,
+        thread_id: &str,
+        request_id: &Value,
+        body: &Value,
+    ) -> anyhow::Result<()>;
     /// 把聊天记录里的卡片标成已处理。
     fn resolve_card(&self, message_id: u64);
     /// 加加（`focus_thread` 工具）要微信进入专注的请求，取一次就没了。
@@ -425,14 +482,19 @@ impl LiveJiajia {
         T: Send + 'static,
     {
         let (service, runtime) = crate::remote_control::hosted_service().context("远程控制没开")?;
-        runtime.spawn(work(service)).await.context("远程控制服务已停止")?
+        runtime
+            .spawn(work(service))
+            .await
+            .context("远程控制服务已停止")?
     }
 }
 
 #[async_trait]
 impl JiajiaPort for LiveJiajia {
     async fn unavailable_reason(&self) -> Option<String> {
-        let Some(jiajia) = Self::jiajia() else { return Some("远程控制没开".into()) };
+        let Some(jiajia) = Self::jiajia() else {
+            return Some("远程控制没开".into());
+        };
         if !jiajia.is_configured() {
             return Some("加加还没选模型，先在远程控制网页里打开加加选一个".into());
         }
@@ -446,7 +508,9 @@ impl JiajiaPort for LiveJiajia {
     }
 
     fn changed_since(&self, rev: u64) -> Vec<ChatMessage> {
-        Self::jiajia().map(|jiajia| jiajia.changed_since(rev)).unwrap_or_default()
+        Self::jiajia()
+            .map(|jiajia| jiajia.changed_since(rev))
+            .unwrap_or_default()
     }
 
     async fn wait_changed(&self, timeout: Duration) {
@@ -465,21 +529,40 @@ impl JiajiaPort for LiveJiajia {
 
     async fn send(&self, text: &str, by: Option<String>, role: Role) -> anyhow::Result<()> {
         let text = text.to_string();
-        Self::on_service(move |service| async move { service.jiajia().send(&text, by, role).await.map(|_| ()) }).await
+        Self::on_service(move |service| async move {
+            service.jiajia().send(&text, by, role).await.map(|_| ())
+        })
+        .await
     }
 
     async fn live_requests(&self, thread_id: &str) -> anyhow::Result<Vec<String>> {
         let thread_id = thread_id.to_string();
         Self::on_service(move |service| async move {
             let view = service.thread_view(&thread_id).await?;
-            Ok(events::snapshot(&view).requests.into_iter().map(|(key, _)| key).collect())
+            Ok(events::snapshot(&view)
+                .requests
+                .into_iter()
+                .map(|(key, _)| key)
+                .collect())
         })
         .await
     }
 
-    async fn respond(&self, thread_id: &str, request_id: &Value, body: &Value) -> anyhow::Result<()> {
-        let (thread_id, request_id, body) = (thread_id.to_string(), request_id.clone(), body.clone());
-        Self::on_service(move |service| async move { service.respond(&thread_id, &request_id, &body).await.map(|_| ()) }).await
+    async fn respond(
+        &self,
+        thread_id: &str,
+        request_id: &Value,
+        body: &Value,
+    ) -> anyhow::Result<()> {
+        let (thread_id, request_id, body) =
+            (thread_id.to_string(), request_id.clone(), body.clone());
+        Self::on_service(move |service| async move {
+            service
+                .respond(&thread_id, &request_id, &body)
+                .await
+                .map(|_| ())
+        })
+        .await
     }
 
     fn resolve_card(&self, message_id: u64) {
@@ -600,7 +683,10 @@ impl JiajiaBridge {
         fallback: BridgeSettings,
         log: PushLog,
     ) -> Self {
-        let state = std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+        let state = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
         Self {
             port,
             sessions: Arc::new(focus::LiveSessions),
@@ -629,7 +715,12 @@ impl JiajiaBridge {
     }
 
     /// 专注模式用的会话操作和默认工作目录。
-    pub fn with_focus(mut self, sessions: Arc<dyn focus::SessionPort>, work_dir: &str, outbound: super::outbound::OutboundPolicy) -> Self {
+    pub fn with_focus(
+        mut self,
+        sessions: Arc<dyn focus::SessionPort>,
+        work_dir: &str,
+        outbound: super::outbound::OutboundPolicy,
+    ) -> Self {
         self.sessions = sessions;
         self.work_dir = work_dir.trim().to_string();
         self.outbound = outbound;
@@ -663,7 +754,11 @@ impl JiajiaBridge {
     pub fn seed_tokens(&self, tokens: &BTreeMap<String, String>) {
         let mut inner = self.inner();
         for (peer, token) in tokens {
-            inner.tokens.entry(peer.clone()).or_insert(TokenInfo { token: token.clone(), at: None, failed: false });
+            inner.tokens.entry(peer.clone()).or_insert(TokenInfo {
+                token: token.clone(),
+                at: None,
+                failed: false,
+            });
         }
     }
 
@@ -671,15 +766,30 @@ impl JiajiaBridge {
         if token.trim().is_empty() {
             return;
         }
-        self.inner().tokens.insert(peer.to_string(), TokenInfo { token: token.to_string(), at: Some(now_ms()), failed: false });
+        self.inner().tokens.insert(
+            peer.to_string(),
+            TokenInfo {
+                token: token.to_string(),
+                at: Some(now_ms()),
+                failed: false,
+            },
+        );
     }
 
     fn mode_of(&self, inner: &Inner, peer: &str, settings: &BridgeSettings) -> PeerMode {
-        inner.state.peer_modes.get(peer).copied().unwrap_or(settings.default_mode)
+        inner
+            .state
+            .peer_modes
+            .get(peer)
+            .copied()
+            .unwrap_or(settings.default_mode)
     }
 
     async fn reply(&self, peer: &str, context_token: &str, text: &str) {
-        let _ = self.client.send_text_chunks(peer, text, context_token).await;
+        let _ = self
+            .client
+            .send_text_chunks(peer, text, context_token)
+            .await;
     }
 
     // ---------- 收到微信消息 ----------
@@ -690,7 +800,9 @@ impl JiajiaBridge {
         let token = message.context_token.as_str();
         self.note_token(peer, token);
         let is_owner = self.is_owner(peer);
-        let approval = (is_owner && !message.has_attachments()).then(|| parse_approval(text)).flatten();
+        let approval = (is_owner && !message.has_attachments())
+            .then(|| parse_approval(text))
+            .flatten();
         if approval.is_none() && parse_command(text).is_none() {
             // 本人说了别的：之后光秃秃的数字不再默认指卡片。
             self.inner().card_prompt = false;
@@ -759,18 +871,35 @@ impl JiajiaBridge {
             }
         }
         if message.has_attachments() {
-            self.reply(peer, token, "加加暂时只看文字，切到 /直连 可以发图片和文件。").await;
+            self.reply(
+                peer,
+                token,
+                "加加暂时只看文字，切到 /直连 可以发图片和文件。",
+            )
+            .await;
             if text.trim().is_empty() {
                 return Inbound::Handled;
             }
         }
-        match self.port.send(text, Some(SENDER_NAME.to_string()), Role::Full).await {
+        match self
+            .port
+            .send(text, Some(SENDER_NAME.to_string()), Role::Full)
+            .await
+        {
             Ok(()) => {
                 self.inner().last_weixin_at = Some(now_ms());
                 self.start_typing(peer, token).await;
             }
             Err(error) => {
-                self.reply(peer, token, &format!("加加没收到这条消息：{}", events::clip(&format!("{error:#}"), 160))).await;
+                self.reply(
+                    peer,
+                    token,
+                    &format!(
+                        "加加没收到这条消息：{}",
+                        events::clip(&format!("{error:#}"), 160)
+                    ),
+                )
+                .await;
             }
         }
         Inbound::Handled
@@ -787,9 +916,13 @@ impl JiajiaBridge {
                     };
                 }
                 self.set_mode(peer, PeerMode::Jiajia);
-                let mut text = String::from("已切到加加：消息交给加加，它替你照看 Codex 里的会话。发 /直连 切回直连。");
+                let mut text = String::from(
+                    "已切到加加：消息交给加加，它替你照看 Codex 里的会话。发 /直连 切回直连。",
+                );
                 if let Some(reason) = self.port.unavailable_reason().await {
-                    text.push_str(&format!("\n不过加加现在用不了（{reason}），可用之前消息先直接交给 Codex。"));
+                    text.push_str(&format!(
+                        "\n不过加加现在用不了（{reason}），可用之前消息先直接交给 Codex。"
+                    ));
                 }
                 text
             }
@@ -817,16 +950,26 @@ impl JiajiaBridge {
     async fn status_text(&self, peer: &str) -> String {
         let settings = self.settings();
         let unavailable = self.port.unavailable_reason().await;
-        let focus_line = if self.is_owner(peer) { Some(self.focus_status_line(peer).await) } else { None };
+        let focus_line = if self.is_owner(peer) {
+            Some(self.focus_status_line(peer).await)
+        } else {
+            None
+        };
         let inner = self.inner();
         let explicit = inner.state.peer_modes.get(peer).copied();
         let mode = explicit.unwrap_or(settings.default_mode);
-        let source = if explicit.is_some() { "你选的" } else { "默认" };
+        let source = if explicit.is_some() {
+            "你选的"
+        } else {
+            "默认"
+        };
         let mut lines = Vec::new();
         if !self.is_owner(peer) {
             lines.push("当前模式：直连（加加只对扫码绑定的本人开放）".to_string());
         } else if mode == PeerMode::Jiajia && unavailable.is_some() {
-            lines.push(format!("当前模式：加加（{source}），加加现在用不了，先按直连处理"));
+            lines.push(format!(
+                "当前模式：加加（{source}），加加现在用不了，先按直连处理"
+            ));
         } else {
             lines.push(format!("当前模式：{}（{source}）", mode.label()));
         }
@@ -834,19 +977,47 @@ impl JiajiaBridge {
             None => "加加：可用".to_string(),
             Some(reason) => format!("加加：不可用（{reason}）"),
         });
-        lines.push(format!("推送到微信：{}", if settings.push { "开" } else { "关（在 codex-max 管理器的微信设置里打开）" }));
+        lines.push(format!(
+            "推送到微信：{}",
+            if settings.push {
+                "开"
+            } else {
+                "关（在 codex-max 管理器的微信设置里打开）"
+            }
+        ));
         lines.extend(focus_line);
         if self.is_owner(peer) {
             let cards = &inner.state.cards;
             if !cards.is_empty() {
-                let list = cards.iter().map(|card| format!("#{}「{}」", card.no, if card.title.is_empty() { "未命名会话" } else { &card.title })).collect::<Vec<_>>().join("、");
+                let list = cards
+                    .iter()
+                    .map(|card| {
+                        format!(
+                            "#{}「{}」",
+                            card.no,
+                            if card.title.is_empty() {
+                                "未命名会话"
+                            } else {
+                                &card.title
+                            }
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("、");
                 lines.push(format!("待处理：{list}（回复「1 #编号」这样带编号处理）"));
             }
             if !inner.state.pending.is_empty() {
-                lines.push(format!("还有 {} 条推送没送达，你发消息时会补发", inner.state.pending.len()));
+                lines.push(format!(
+                    "还有 {} 条推送没送达，你发消息时会补发",
+                    inner.state.pending.len()
+                ));
             }
         }
-        lines.push(if self.is_owner(peer) { "命令：/加加 /直连 /状态 /会话 /进入 编号 /新会话 任务 /退出".to_string() } else { "命令：/加加 /直连 /状态".to_string() });
+        lines.push(if self.is_owner(peer) {
+            "命令：/加加 /直连 /状态 /会话 /进入 编号 /新会话 任务 /退出".to_string()
+        } else {
+            "命令：/加加 /直连 /状态".to_string()
+        });
         lines.join("\n")
     }
 
@@ -856,24 +1027,49 @@ impl JiajiaBridge {
         let card = {
             let inner = self.inner();
             let cards = &inner.state.cards;
-            let numbers = || cards.iter().map(|card| format!("#{}", card.no)).collect::<Vec<_>>().join(" ");
+            let numbers = || {
+                cards
+                    .iter()
+                    .map(|card| format!("#{}", card.no))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
             let focused = self.focused_thread(&inner);
-            let focus_cards: Vec<&CardRef> = cards.iter().filter(|card| Some(&card.thread_id) == focused.as_ref()).collect();
+            let focus_cards: Vec<&CardRef> = cards
+                .iter()
+                .filter(|card| Some(&card.thread_id) == focused.as_ref())
+                .collect();
             match reply.card {
                 Some(no) => match cards.iter().find(|card| card.no == no) {
                     Some(card) => card.clone(),
-                    None => return format!("没有编号 #{no} 的待处理卡片。现在待处理的是：{}", numbers()),
+                    None => {
+                        return format!(
+                            "没有编号 #{no} 的待处理卡片。现在待处理的是：{}",
+                            numbers()
+                        );
+                    }
                 },
                 None if cards.len() == 1 => cards[0].clone(),
                 // 专注会话的卡片不带编号：它只有一张时，光秃秃的数字就是答它。
                 None if focus_cards.len() == 1 => focus_cards[0].clone(),
                 None => {
                     let last = cards.last().map(|card| card.no).unwrap_or(1);
-                    return format!("现在有 {} 张待处理的卡片（{}），回复时带上编号，例如「1 #{last}」。", cards.len(), numbers());
+                    return format!(
+                        "现在有 {} 张待处理的卡片（{}），回复时带上编号，例如「1 #{last}」。",
+                        cards.len(),
+                        numbers()
+                    );
                 }
             }
         };
-        let wanted = |decisions: &[&str]| card.options.iter().find(|option| option.decision.as_deref().is_some_and(|decision| decisions.contains(&decision)));
+        let wanted = |decisions: &[&str]| {
+            card.options.iter().find(|option| {
+                option
+                    .decision
+                    .as_deref()
+                    .is_some_and(|decision| decisions.contains(&decision))
+            })
+        };
         let option = match reply.choice {
             Choice::Index(index) => card.options.get(index - 1),
             Choice::Accept => wanted(&["accept"]),
@@ -881,19 +1077,34 @@ impl JiajiaBridge {
             Choice::Decline => wanted(&["decline"]).or_else(|| wanted(&["cancel"])),
         };
         let Some(option) = option.cloned() else {
-            return format!("卡片 #{} 可以回复：{}", card.no, options_line(&card.options));
+            return format!(
+                "卡片 #{} 可以回复：{}",
+                card.no,
+                options_line(&card.options)
+            );
         };
         // 和网页端一样，先核对这张卡片的请求还是当前待处理的请求：已处理 / 过期的不再发。
         let result = if card.focus {
             if let Err(error) = self.sessions.check_access() {
                 return error.to_string();
             }
-            self.sessions.respond(&card.thread_id, &card.request_id, &option.body).await
+            self.sessions
+                .respond(&card.thread_id, &card.request_id, &option.body)
+                .await
         } else {
             match self.port.live_requests(&card.thread_id).await {
                 Ok(live) if !live.contains(&card.request_id.to_string()) => Ok(false),
-                Ok(_) => self.port.respond(&card.thread_id, &card.request_id, &option.body).await.map(|_| true),
-                Err(error) => return format!("没能确认这个请求的状态：{}", events::clip(&format!("{error:#}"), 120)),
+                Ok(_) => self
+                    .port
+                    .respond(&card.thread_id, &card.request_id, &option.body)
+                    .await
+                    .map(|_| true),
+                Err(error) => {
+                    return format!(
+                        "没能确认这个请求的状态：{}",
+                        events::clip(&format!("{error:#}"), 120)
+                    );
+                }
             }
         };
         match result {
@@ -903,7 +1114,11 @@ impl JiajiaBridge {
             }
             Ok(true) => {
                 self.finish_card(&card);
-                let title = if card.title.is_empty() { "未命名会话" } else { card.title.as_str() };
+                let title = if card.title.is_empty() {
+                    "未命名会话"
+                } else {
+                    card.title.as_str()
+                };
                 if card.focus {
                     format!("已回复「{}」：会话「{title}」。", option.label)
                 } else {
@@ -955,7 +1170,11 @@ impl JiajiaBridge {
             match inner.cursor {
                 Some(cursor) if cursor.instance == instance && cursor.rev <= rev => cursor,
                 _ => {
-                    inner.cursor = Some(Cursor { instance, rev, max_id });
+                    inner.cursor = Some(Cursor {
+                        instance,
+                        rev,
+                        max_id,
+                    });
                     return;
                 }
             }
@@ -976,8 +1195,17 @@ impl JiajiaBridge {
                 cursor.rev = cursor.rev.max(message.rev);
                 if message.id <= cursor.max_id {
                     // 旧记录有改动：只关心卡片在别处（网页、桌面）被处理了。
-                    if message.resolved && inner.state.cards.iter().any(|card| card.message_id == message.id) {
-                        inner.state.cards.retain(|card| card.message_id != message.id);
+                    if message.resolved
+                        && inner
+                            .state
+                            .cards
+                            .iter()
+                            .any(|card| card.message_id == message.id)
+                    {
+                        inner
+                            .state
+                            .cards
+                            .retain(|card| card.message_id != message.id);
                         dirty = true;
                     }
                     continue;
@@ -986,7 +1214,11 @@ impl JiajiaBridge {
                 match message.role.as_str() {
                     // 用户发的话不回显：只记下是谁说的（决定加加接下来的回复发不发到微信）。
                     "user" => {
-                        inner.last_input = if message.by.as_deref() == Some(SENDER_NAME) { LastInput::Weixin } else { LastInput::Web };
+                        inner.last_input = if message.by.as_deref() == Some(SENDER_NAME) {
+                            LastInput::Weixin
+                        } else {
+                            LastInput::Web
+                        };
                     }
                     "event" => inner.last_input = LastInput::Event,
                     "bot" | "notice" => {
@@ -997,23 +1229,38 @@ impl JiajiaBridge {
                         } else {
                             Kind::Notice
                         };
-                        if (kind == Kind::Card && message.resolved) || !self.should_deliver(&inner, kind, &settings, now) {
+                        if (kind == Kind::Card && message.resolved)
+                            || !self.should_deliver(&inner, kind, &settings, now)
+                        {
                             continue;
                         }
                         // 专注会话的审批由专注那边直接发（不带编号），这里不重复发。
-                        let card_thread = message.request.as_ref().and_then(|info| info.get("threadId")).and_then(Value::as_str);
-                        if kind == Kind::Card && card_thread.is_some() && card_thread.map(str::to_string) == self.focused_thread(&inner) {
+                        let card_thread = message
+                            .request
+                            .as_ref()
+                            .and_then(|info| info.get("threadId"))
+                            .and_then(Value::as_str);
+                        if kind == Kind::Card
+                            && card_thread.is_some()
+                            && card_thread.map(str::to_string) == self.focused_thread(&inner)
+                        {
                             continue;
                         }
                         match kind {
                             Kind::Card => {
-                                if let Some((text, card)) = register_card(&mut inner.state, &message) {
+                                if let Some((text, card)) =
+                                    register_card(&mut inner.state, &message)
+                                {
                                     dirty |= card.is_some();
                                     outgoing.push((kind, text, card));
                                 }
                             }
-                            Kind::Reply => outgoing.push((kind, message.text.trim().to_string(), None)),
-                            Kind::Notice => outgoing.push((kind, format!("🔔 {}", message.text.trim()), None)),
+                            Kind::Reply => {
+                                outgoing.push((kind, message.text.trim().to_string(), None))
+                            }
+                            Kind::Notice => {
+                                outgoing.push((kind, format!("🔔 {}", message.text.trim()), None))
+                            }
                         }
                     }
                     _ => {}
@@ -1036,8 +1283,16 @@ impl JiajiaBridge {
     }
 
     /// 这条加加的消息要不要发到本人的微信。
-    fn should_deliver(&self, inner: &Inner, kind: Kind, settings: &BridgeSettings, now: i64) -> bool {
-        let Some(owner) = self.owner.as_deref() else { return false };
+    fn should_deliver(
+        &self,
+        inner: &Inner,
+        kind: Kind,
+        settings: &BridgeSettings,
+        now: i64,
+    ) -> bool {
+        let Some(owner) = self.owner.as_deref() else {
+            return false;
+        };
         // 回本人在微信里说的话：总是发回去。
         if kind == Kind::Reply && inner.last_input == LastInput::Weixin {
             return true;
@@ -1046,7 +1301,9 @@ impl JiajiaBridge {
         // 专注中不算在和加加对话（消息没经过加加）。
         let conversing = self.mode_of(inner, owner, settings) == PeerMode::Jiajia
             && !inner.state.focus.contains_key(owner)
-            && inner.last_weixin_at.is_some_and(|at| now - at < CONVERSATION_WINDOW_MS);
+            && inner
+                .last_weixin_at
+                .is_some_and(|at| now - at < CONVERSATION_WINDOW_MS);
         if conversing {
             return true;
         }
@@ -1060,26 +1317,47 @@ impl JiajiaBridge {
 
     /// 用本人最近的 token 发出去；没有 token、token 刚失败过或这次发送失败，就存起来等补发。
     async fn deliver(&self, kind: Kind, text: String, card: Option<u64>) {
-        let Some(owner) = self.owner.clone() else { return };
+        let Some(owner) = self.owner.clone() else {
+            return;
+        };
         let (token, has_failed_token) = {
             let inner = self.inner();
             let info = inner.tokens.get(&owner);
-            (info.filter(|info| !info.failed).map(|info| (info.token.clone(), info.at)), info.is_some_and(|info| info.failed))
+            (
+                info.filter(|info| !info.failed)
+                    .map(|info| (info.token.clone(), info.at)),
+                info.is_some_and(|info| info.failed),
+            )
         };
         let Some((token, received_at)) = token else {
             let queued = self.enqueue(&text, card);
-            let reason = if has_failed_token { "tokenFailed" } else { "noToken" };
-            (self.log)("weixin.jiajia_push", json!({ "kind": kind.id(), "ok": false, "reason": reason, "queued": queued }));
+            let reason = if has_failed_token {
+                "tokenFailed"
+            } else {
+                "noToken"
+            };
+            (self.log)(
+                "weixin.jiajia_push",
+                json!({ "kind": kind.id(), "ok": false, "reason": reason, "queued": queued }),
+            );
             return;
         };
         let token_age_ms = received_at.map(|at| now_ms() - at);
         match self.client.send_text_chunks(&owner, &text, &token).await {
             Ok(()) => {
                 self.inner().card_prompt = kind == Kind::Card;
-                (self.log)("weixin.jiajia_push", json!({ "kind": kind.id(), "ok": true, "tokenAgeMs": token_age_ms }));
+                (self.log)(
+                    "weixin.jiajia_push",
+                    json!({ "kind": kind.id(), "ok": true, "tokenAgeMs": token_age_ms }),
+                );
             }
             Err(error) => {
-                if let Some(info) = self.inner().tokens.get_mut(&owner).filter(|info| info.token == token) {
+                if let Some(info) = self
+                    .inner()
+                    .tokens
+                    .get_mut(&owner)
+                    .filter(|info| info.token == token)
+                {
                     info.failed = true;
                 }
                 let queued = self.enqueue(&text, card);
@@ -1095,7 +1373,11 @@ impl JiajiaBridge {
     fn enqueue(&self, text: &str, card: Option<u64>) -> usize {
         let mut inner = self.inner();
         let text: String = text.chars().take(PENDING_TEXT_LIMIT).collect();
-        inner.state.pending.push_back(PendingPush { at: now_ms(), text, card });
+        inner.state.pending.push_back(PendingPush {
+            at: now_ms(),
+            text,
+            card,
+        });
         while inner.state.pending.len() > PENDING_LIMIT {
             inner.state.pending.pop_front();
         }
@@ -1110,9 +1392,21 @@ impl JiajiaBridge {
             if inner.state.pending.is_empty() {
                 return;
             }
-            let Some(token) = inner.tokens.get(peer).map(|info| info.token.clone()) else { return };
-            let cards: Vec<u64> = inner.state.cards.iter().map(|card| card.message_id).collect();
-            let kept: Vec<&PendingPush> = inner.state.pending.iter().filter(|entry| entry.card.is_none_or(|id| cards.contains(&id))).collect();
+            let Some(token) = inner.tokens.get(peer).map(|info| info.token.clone()) else {
+                return;
+            };
+            let cards: Vec<u64> = inner
+                .state
+                .cards
+                .iter()
+                .map(|card| card.message_id)
+                .collect();
+            let kept: Vec<&PendingPush> = inner
+                .state
+                .pending
+                .iter()
+                .filter(|entry| entry.card.is_none_or(|id| cards.contains(&id)))
+                .collect();
             let has_card = kept.iter().any(|entry| entry.card.is_some());
             let entries: Vec<String> = kept.iter().map(|entry| entry.text.clone()).collect();
             let taken = inner.state.pending.len();
@@ -1132,10 +1426,16 @@ impl JiajiaBridge {
                 // 补发里有卡片：接下来回的数字就是审批。
                 inner.card_prompt = has_card;
                 self.save(&inner.state);
-                (self.log)("weixin.jiajia_backlog", json!({ "ok": true, "count": entries.len() }));
+                (self.log)(
+                    "weixin.jiajia_backlog",
+                    json!({ "ok": true, "count": entries.len() }),
+                );
             }
             Err(error) => {
-                (self.log)("weixin.jiajia_backlog", json!({ "ok": false, "count": entries.len(), "error": events::clip(&format!("{error:#}"), 160) }));
+                (self.log)(
+                    "weixin.jiajia_backlog",
+                    json!({ "ok": false, "count": entries.len(), "error": events::clip(&format!("{error:#}"), 160) }),
+                );
             }
         }
     }
@@ -1144,7 +1444,13 @@ impl JiajiaBridge {
 
     async fn start_typing(&self, peer: &str, token: &str) {
         self.stop_typing().await;
-        let ticket = tokio::time::timeout(Duration::from_secs(2), self.client.start_typing(peer, token)).await.ok().and_then(Result::ok);
+        let ticket = tokio::time::timeout(
+            Duration::from_secs(2),
+            self.client.start_typing(peer, token),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok);
         if let Some(ticket) = ticket {
             self.inner().typing = Some((peer.to_string(), ticket, now_ms()));
         }
@@ -1153,12 +1459,20 @@ impl JiajiaBridge {
     async fn stop_typing(&self) {
         let typing = self.inner().typing.take();
         if let Some((peer, ticket, _)) = typing {
-            let _ = tokio::time::timeout(Duration::from_secs(2), self.client.stop_typing(&peer, &ticket)).await;
+            let _ = tokio::time::timeout(
+                Duration::from_secs(2),
+                self.client.stop_typing(&peer, &ticket),
+            )
+            .await;
         }
     }
 
     async fn expire_typing(&self) {
-        let expired = self.inner().typing.as_ref().is_some_and(|(_, _, at)| now_ms() - at > TYPING_LIMIT_MS);
+        let expired = self
+            .inner()
+            .typing
+            .as_ref()
+            .is_some_and(|(_, _, at)| now_ms() - at > TYPING_LIMIT_MS);
         if expired {
             self.stop_typing().await;
         }
@@ -1169,8 +1483,16 @@ impl JiajiaBridge {
 fn register_card(state: &mut BridgeState, message: &ChatMessage) -> Option<(String, Option<u64>)> {
     let info = message.request.as_ref()?;
     let request = info.get("request").cloned().unwrap_or(Value::Null);
-    let thread_id = info.get("threadId").and_then(Value::as_str).unwrap_or_default().to_string();
-    let title = info.get("title").and_then(Value::as_str).unwrap_or_default().to_string();
+    let thread_id = info
+        .get("threadId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let title = info
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
     let options = card_options(&request);
     let card = CardRef {
         no: next_card_no(&state.cards),

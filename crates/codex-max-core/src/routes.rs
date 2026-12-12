@@ -266,7 +266,7 @@ pub async fn handle_bridge_request(
         // 只读：设置项清单（标题、说明、分组等），注入页据此生成设置行。
         "/settings/catalog" => crate::settings_catalog::enhancement_settings_catalog(),
         "/settings/usage-history-storage" => ctx.data.usage_history_storage_info().await,
-        // Codex 页面里的「任务面板」（47-task-board-page.js）。不在拓展路由白名单里：能新建、改、删任务文件。
+        // 独立任务面板通过清单声明 /task-board。文件读写和路径检查仍由 task_board 负责。
         "/task-board" => {
             let payload = payload.clone();
             tokio::task::spawn_blocking(move || crate::task_board::bridge_route(&payload))
@@ -354,13 +354,7 @@ pub async fn handle_bridge_request(
         "/manager/open" => ctx.runtime.open_manager(payload.clone()).await,
         "/manager/open-transient" => ctx.runtime.open_transient_manager(payload.clone()).await,
         "/backend/status" => {
-            let status = ctx.runtime.backend_status().await;
-            let settings = ctx.settings.get_settings().await;
-            let home = ctx.settings.codex_home_dir();
-            tokio::task::spawn_blocking(move || backend_status_value(status, settings, &home))
-            .await
-            .map_err(anyhow::Error::from)
-            .and_then(std::convert::identity)
+            backend_status_value(ctx.runtime.backend_status().await, ctx.settings.get_settings().await)
         }
         "/codex-model-catalog" | "/codex-config-model" => ctx.runtime.codex_model_catalog().await,
         // 开放给拓展的模型目录：只给模型列表与每模型元数据（含上下文窗口），去掉来源地址、config 路径。
@@ -829,10 +823,6 @@ fn settings_payload_value(settings: BackendSettings, codex_app_version: String) 
     let mut value = serde_json::to_value(settings)?;
     if let Some(object) = value.as_object_mut() {
         object.insert(
-            "weixinDesktopSync".to_string(),
-            serde_json::to_value(crate::connect::desktop_sync::pending())?,
-        );
-        object.insert(
             "codexAppVersion".to_string(),
             Value::String(codex_app_version),
         );
@@ -888,7 +878,6 @@ async fn settings_value(
 fn backend_status_value(
     status: anyhow::Result<Value>,
     settings: anyhow::Result<BackendSettings>,
-    home: &std::path::Path,
 ) -> anyhow::Result<Value> {
     let mut status = status?;
     if let Some(object) = status.as_object_mut() {
@@ -900,18 +889,6 @@ fn backend_status_value(
             .map(|settings| settings.settings_revision.clone())
             .unwrap_or_default();
         object.insert("settingsRevision".to_string(), Value::from(revision));
-        match crate::connect::desktop_sync::revision(home) {
-            Ok(Some(revision)) => {
-                object.insert("weixinDesktopSyncRevision".to_string(), Value::from(revision));
-            }
-            Ok(None) => {}
-            Err(error) => {
-                let _ = crate::diagnostic_log::append_diagnostic_log(
-                    "weixin.desktop_sync_revision_failed",
-                    json!({"error": error.to_string()}),
-                );
-            }
-        }
     }
     Ok(status)
 }

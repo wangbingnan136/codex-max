@@ -1,0 +1,23 @@
+{
+  "color-themes": [
+    "c80483c068754887e8628760ea323d5cf43ee4113557f7ad2620eff74c362223"
+  ],
+  "dot-chat": [
+    "e3b29581b9542d1453f6488f4fdf55d4d2043e27750189d8515313878e90b028"
+  ],
+  "memory-guard": [
+    "b3d5699cc31d158c257e6ca66129aa7c0e55cc5c2ceeca29e1da2fad7ae241bc"
+  ],
+  "relay-fast": [
+    "5dda2ff5a1ea2a18a33abbdcc94162c60ec4e3472bc0f0be4b5fe52fb7e5ebd0",
+    "8f4b0af4adb39150cf6cfa8230f0e934d57488514fe6cfc495289bfce04c3105"
+  ],
+  "reply-suggestions": [
+    "681e691aca2836abcf6bcb609e3eef16c8a402a0fb0145f650c6907ef720e783",
+    "acf0d68bd32cf7e1858beb4c663ce26faf88c6304e0775c6e58b0855e36dcfcf"
+  ],
+  "usage-statusline": [
+    "70e267e554f32b903458ec22b9931d08372a70e4e30a22be408ea9a223d7302a",
+    "cdf1459b90eba0e74cb959569f547fdaafef92fd21db70d7778ac0e6fc7de88c"
+  ]
+}

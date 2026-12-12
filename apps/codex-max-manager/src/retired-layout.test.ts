@@ -21,7 +21,7 @@ function fixture() {
   const start = style.indexOf("  function defaultCodexPlusSettings()");
   const end = style.indexOf("  function setCodexPlusSetting(key, value)", start);
   const setterStart = style.indexOf("  function setCodexPlusSetting(");
-  const setterEnd = style.indexOf("  function normalizeConversationViewWidth(", setterStart);
+  const setterEnd = style.length;
   assert.ok(start >= 0 && end > start && setterStart >= 0 && setterEnd > setterStart);
   vm.runInContext(`${style.slice(start, end)}\n${style.slice(setterStart, setterEnd)}`, context);
   return { context, stored, writes };
@@ -45,15 +45,15 @@ test("retired layout preferences are hidden while existing local enhancement cho
 test("a stale backend layout flag cannot reappear during partial updates to retained enhancements", async () => {
   const { context, stored, writes } = fixture();
   stored.set("settings", JSON.stringify({ customLayout: true, conversationView: true }));
-  context.codexPlusBackendSettings = { enhancementsEnabled: true, codexAppCustomLayoutEnabled: true, codexAppMarkdownExport: false };
+  context.codexPlusBackendSettings = { enhancementsEnabled: true, codexAppCustomLayoutEnabled: true, codexAppSessionDeleteSkipConfirm: false };
   assert.equal("customLayout" in context.codexPlusSettings(), false);
-  context.setCodexPlusSetting("threadIdBadge", true);
-  context.setCodexPlusSetting("markdownExport", true);
+  context.setCodexPlusSetting("nativeMenuPlacement", true);
+  context.setCodexPlusSetting("sessionDeleteSkipConfirm", true);
   await Promise.resolve();
-  assert.deepEqual(writes, [["codexAppThreadIdBadge", true], ["codexAppMarkdownExport", true]]);
+  assert.deepEqual(writes, [["codexAppNativeMenuPlacement", true], ["codexAppSessionDeleteSkipConfirm", true]]);
   const settings = context.codexPlusSettings();
   assert.equal("customLayout" in settings, false);
-  assert.equal(settings.threadIdBadge, true); assert.equal(settings.markdownExport, true);
+  assert.equal(settings.nativeMenuPlacement, true); assert.equal(settings.sessionDeleteSkipConfirm, true);
   assert.equal(settings.conversationView, true);
   assert.equal(JSON.parse(stored.get("settings")!).conversationView, true);
 });

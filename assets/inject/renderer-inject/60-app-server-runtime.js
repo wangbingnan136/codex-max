@@ -545,7 +545,7 @@
 
     function installCodexAppServerClientPrototypePatch() {
     if (window.__codexPlusAppServerClientPrototypePatchInstalled === codexAppServerModelRequestPatchVersion) return true;
-    const wanted = codexPlusSettings().sessionDelete || codexPlusSettings().sideChatSave
+    const wanted = codexPlusNativeUsers.size > 0
       || (typeof codexPlusExtensionWantsRequestMiddleware === "function" && codexPlusExtensionWantsRequestMiddleware());
     if (!wanted) return false;
     const klass = window.__codexPlusAppServerClientClass;
@@ -685,8 +685,7 @@
   function ensureCodexAppServerRuntimeInstalls() {
     const extensionWantsRequests = typeof codexPlusExtensionWantsRequestMiddleware === "function"
       && codexPlusExtensionWantsRequestMiddleware();
-    if (codexPlusSettings().sessionDelete || codexPlusSettings().sideChatSave
-          || extensionWantsRequests) {
+    if (codexPlusNativeUsers.size > 0 || extensionWantsRequests) {
       installAppServerModelRequestPatch();
       void installCodexAppServerClientCapture().catch(() => {});
     }

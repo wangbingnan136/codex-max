@@ -183,6 +183,79 @@ export default ({ config, dataDir, emit }) => {
 }
 
 #[tokio::test]
+async fn stop_waits_for_exit_without_holding_the_global_backend_lock() {
+    if codex_max_core::extension_node::locate_node().is_none() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let manager = manager(&temp);
+    let suffix = format!("{}-{}", std::process::id(), uuid::Uuid::new_v4().simple());
+    let slow = format!("stop-slow-{suffix}");
+    let fast = format!("stop-fast-{suffix}");
+    let slow_script = r#"import fs from "node:fs";
+export default ({ dataDir }) => {
+  const stopping = `${dataDir}/stopping.txt`;
+  const stopped = `${dataDir}/stopped.txt`;
+  process.on("exit", () => {
+    fs.writeFileSync(stopping, "started");
+    const until = Date.now() + 750;
+    while (Date.now() < until) {}
+    fs.writeFileSync(stopped, "stopped");
+  });
+  return { marker: () => stopped };
+};"#;
+    let fast_script = r#"import fs from "node:fs";
+export default ({ dataDir }) => {
+  const stopped = `${dataDir}/stopped.txt`;
+  process.on("exit", () => {
+    const until = Date.now() + 250;
+    while (Date.now() < until) {}
+    fs.writeFileSync(stopped, "stopped");
+  });
+  return { marker: () => stopped };
+};"#;
+    write_package(&temp, &slow, json!({"backend": {"script": "backend/main.mjs"}}), &[("backend/main.mjs", slow_script)]);
+    write_package(&temp, &fast, json!({"backend": {"script": "backend/main.mjs"}}), &[("backend/main.mjs", fast_script)]);
+    let slow_key = format!("user:{slow}");
+    let fast_key = format!("user:{fast}");
+
+    with_extension_backend_cleanup(&[&manager], async {
+        let slow_marker = call(&manager, &slow_key, "marker", json!(null), Duration::from_secs(10), None).await.unwrap();
+        let slow_marker = slow_marker.as_str().unwrap().to_string();
+        let fast_marker = call(&manager, &fast_key, "marker", json!(null), Duration::from_secs(10), None).await.unwrap();
+        let fast_marker = fast_marker.as_str().unwrap().to_string();
+
+        let stopper = tokio::spawn({
+            let manager = manager.clone();
+            let slow_key = slow_key.clone();
+            async move { stop(&manager, &slow_key, None).await }
+        });
+        let stopping = std::path::Path::new(&slow_marker).with_file_name("stopping.txt");
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while !stopping.exists() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(stopping.exists(), "慢后台没有进入退出流程");
+
+        // stop 正在等待慢后台，但锁已释放，另一个后台仍可立即查询。
+        let other = tokio::time::timeout(
+            Duration::from_millis(200),
+            events(&manager, &fast_key, 0, Duration::ZERO),
+        )
+        .await
+        .expect("等待子进程停止时占用了全局后台锁");
+        assert_eq!(other["running"], true);
+        assert!(tokio::time::timeout(Duration::from_secs(3), stopper).await.unwrap().unwrap());
+        assert_eq!(fs::read_to_string(slow_marker).unwrap(), "stopped");
+
+        // stop_all 同样等到退出处理完成并写出标记后才返回。
+        tokio::time::timeout(Duration::from_secs(3), stop_all(&manager)).await.expect("stop_all 没有等待子进程退出");
+        assert_eq!(fs::read_to_string(fast_marker).unwrap(), "stopped");
+        assert_eq!(events(&manager, &fast_key, 0, Duration::ZERO).await["running"], false);
+    }).await;
+}
+
+#[tokio::test]
 async fn backend_startup_failures_are_reported() {
     if codex_max_core::extension_node::locate_node().is_none() {
         return;

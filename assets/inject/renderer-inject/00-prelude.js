@@ -13,26 +13,11 @@
 
   const helperBase = window.__CODEX_SESSION_DELETE_HELPER__ || "http://127.0.0.1:57321";
   const buttonClass = "codex-delete-button";
-  const exportButtonClass = "codex-export-button";
   const actionButtonClass = "codex-session-action-button";
   const actionGroupClass = "codex-session-actions";
   const moreButtonClass = "codex-session-more-button";
   const moreMenuClass = "codex-session-more-menu";
   const actionTooltipClass = "codex-session-action-tooltip";
-  const threadIdBadgeClass = "codex-thread-id-badge";
-  const conversationViewMinWidth = 320;
-  const conversationViewMaxAllowedWidth = 4000;
-  const conversationViewDefaultWidth = 900;
-  const conversationViewLegacyWidthKey = "codexPlus.threadCenter.maxWidth";
-  // 模型容量错误自动重试的次数上下限。放在 prelude 是因为默认设置
-  // （10-style.js 的 defaultCodexPlusSettings）和运行逻辑（81-capacity-auto-retry.js）
-  // 都要用，而后者的 const 在 IIFE 里初始化得更晚。
-  const capacityAutoRetryDefaultMaxAttempts = 15;
-  const capacityAutoRetryMaxAttemptsCeiling = 200;
-  // 默认 0 秒 = 上一轮失败后立刻重试（与手动点击的手感一致），
-  // 运行逻辑里另有 1 秒地板值防热循环。
-  const capacityAutoRetryDefaultIntervalSeconds = 0;
-  const capacityAutoRetryIntervalCeilingSeconds = 600;
   // 已发布的旧类名保留兼容；对应功能不再安装。
   const sessionShareButtonClass = "codex-session-share-button";
   const upstreamWorktreeDialogClass = "codex-upstream-worktree-dialog";
@@ -46,54 +31,28 @@
   const codexPlusSidebarNavId = "codex-plus-sidebar-nav";
   const codexPlusPageClass = "codex-plus-page-overlay";
   // 新版 Codex 在最左侧多出一条导航图标栏（navigation rail）。
-  // 两个入口分别挂进去：codex-max 主页和任务面板。
   const codexPlusRailNavId = "codex-plus-rail-nav";
-  // 「任务面板」：记下要做什么、看清每件事到了哪一步（47-task-board-page.js）。
-  const codexPlusRailTasksId = "codex-plus-rail-tasks";
   const codexPlusRailSelector = "nav[data-app-navigation-rail]";
   const codexPlusRailDestinationSelector = "[data-sidebar-destination]";
-  const codexPlusTaskBoardTab = "task-board";
   // Codex 的界面缩放是给内层布局节点设 CSS zoom，不是改 documentElement。
   // 我们的 overlay 挂在 body 下、落在那棵缩放子树之外，只能自己读这个变量跟随。
   const codexPlusWindowZoomVar = "--codex-window-zoom";
-  const codexDeleteVersion = "7";
-  const codexExportVersion = "1";
+  // 用到 ctx.native 的拓展（按 scriptKey）。有拓展在用时宿主才捕获原生请求客户端；页面变更监听挂在宿主的 MutationObserver 上。
+  const codexPlusNativeUsers = new Set();
+  const codexPlusMutationListeners = new Set();
   const codexActionGroupVersion = "8";
   const codexArchiveRowActionsVersion = "1";
   const codexArchiveDeleteAllVersion = "2";
-  const codexConversationViewVersion = "1";
-  const codexThreadScrollVersion = "1";
-  const codexThreadIdBadgeVersion = "1";
   const codexServiceTierBadgeClass = "codex-service-tier-badge";
   const codexServiceTierBadgeVersion = "3";
   let codexPlusVersion = window.__CODEX_PLUS_VERSION__ || "unknown";
   const codexPlusBuild = window.__CODEX_PLUS_BUILD__ || "unknown";
   const codexPlusSettingsKey = "codexPlusSettings";
-  const codexThreadScrollKey = "codexThreadScroll";
   const codexServiceTierRequestOverrideVersion = "10";
   const codexAppServerModelRequestPatchVersion = "51";
   const codexAppServerClientCaptureMarker = "AppServerRequestClient is missing a message dispatcher";
   const codexAppServerClientCaptureAnchor = "async sendRequest(";
   const codexRemoteSessionRecoveryVersion = "8";
-  const codexThreadScrollMaxEntries = 120;
-  const codexThreadScrollAnchorBlocks = "p, pre, li, h1, h2, h3, h4, h5, h6, table, blockquote";
-  const codexThreadScrollSaveThrottleMs = 120;
-  const codexThreadScrollRestoreWindowMs = 3200;
-  const codexThreadScrollRestoreDelaysMs = [0, 80, 220, 500, 1000, 1800, 2800];
-  const codexThreadScrollUserIntentWindowMs = 1200;
-  const codexThreadScrollProgrammaticGuardVersion = "dispatcher:3";
-  const codexThreadScrollRouteHooksVersion = "dispatcher:3";
-  const codexThreadScrollListenerVersion = "6";
-  const codexThreadScrollUserIntentVersion = "dispatcher:2";
-  clearTimeout(window.__codexThreadScrollSaveTimer);
-  window.__codexThreadScrollSaveTimer = null;
-  (window.__codexThreadScrollRestoreTimers || []).forEach((timer) => clearTimeout(timer));
-  window.__codexThreadScrollRestoreTimers = [];
-  (window.__codexThreadScrollSyncTimers || []).forEach((timer) => clearTimeout(timer));
-  window.__codexThreadScrollSyncTimers = [];
-  window.__codexThreadScrollRestoreRevision = (window.__codexThreadScrollRestoreRevision || 0) + 1;
-
-  window.__codexThreadScrollSyncRevision = (window.__codexThreadScrollSyncRevision || 0) + 1;
   ["__codexPlusHtmlCenteredThreadWidth", "__codexPlusViewportCenteredThreadWidth", "__codexPlusBoundedThreadCenter"].forEach((key) => {
     try {
       window[key]?.cleanup?.();
@@ -110,11 +69,6 @@
     archiveNav: 'button[aria-label="已归档对话"], button[aria-label="Archived conversations"]',
     pluginNavButton: 'nav[role="navigation"] button.h-token-nav-row.w-full',
     pluginSvgPath: 'svg path[d^="M7.94562 14.0277"]',
-    // 会话视图对齐的目标锚点。全部走 data-* / 结构性写法，不绑 Codex 的哈希类名，
-    // 见 90-action-groups.js 的候选链说明（issue #2258）。
-    conversationViewScrollContainer: ".thread-scroll-container",
-    conversationViewContentAnchor: "[data-thread-user-message-navigation-content]",
-    conversationViewFooter: "[data-thread-scroll-footer]",
   };
 
   // #3036 / #3078：经 codex-max 启动后新建对话报「Maximum call stack size exceeded」。页面里的异常不进日志，

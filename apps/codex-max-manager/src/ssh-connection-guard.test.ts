@@ -2,280 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const source = readFileSync(new URL("../../../assets/inject/renderer-inject/83-ssh-connection-guard.js", import.meta.url), "utf8");
-const { create, subscribe } = new Function(`${source}\nreturn { create: createCodexSshConnectionGuard, subscribe: subscribeCodexSshConnectionGuard };`)();
+const source = readFileSync(new URL("../../../assets/inject/renderer-inject/83-connection-directory.js", import.meta.url), "utf8");
 const A = "remote-ssh-discovered:alpha";
 const B = "remote-ssh-codex-managed:beta";
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 const host = (id: string, autoConnect = true) => ({ hostId: id, displayName: id, autoConnect });
-
-function harness(options: { failures?: Map<string, number>; getState?: (id: string) => Promise<unknown>; setAutoConnect?: (request: any) => Promise<unknown> } = {}) {
-  const failures = options.failures ?? new Map<string, number>();
-  const writes: any[] = [];
-  const paused: string[] = [];
-  const errors: unknown[] = [];
-  const guard = create({
-    failures,
-    getState: options.getState ?? (async () => ({ state: "disconnected" })),
-    setAutoConnect: options.setAutoConnect ?? (async (request: any) => {
-      writes.push(request);
-      return { remoteConnections: [host(request.hostId, false)] };
-    }),
-    onPaused: (id: string) => paused.push(id),
-    onError: (error: unknown) => errors.push(error),
-  });
-  guard.catalog({ ssh: [host(A), host(B)] });
-  const state = (id: string, value: string | null) => guard.state(id, value === null ? null : { state: value });
-  const fail = (id = A) => {
-    state(id, "connecting");
-    state(id, "error");
-    state(id, "disconnected");
-  };
-  return { guard, failures, writes, paused, errors, state, fail };
-}
-
-test("真实连接事件序列：第三次失败才关闭，进程清理不清零，同一错误不重复计数", async () => {
-  const h = harness();
-  h.state(A, "error"); // 订阅时的旧快照不是一次新失败。
-  h.fail();
-  h.state(A, "error");
-  h.state(A, "error");
-  h.state(A, null);
-  h.fail();
-  await flush();
-  assert.equal(h.failures.get(A), 2);
-  assert.deepEqual(h.writes, []);
-  h.fail();
-  await flush();
-  assert.deepEqual(h.writes, [{ hostId: A, autoConnect: false }]);
-  assert.deepEqual(h.paused, [A]);
-  h.fail();
-  await flush();
-  assert.equal(h.writes.length, 1);
-});
-
-test("不同主机独立计数，成功连接清零，手动重新启用有新的三次机会", async () => {
-  const h = harness();
-  h.fail(A); h.fail(B); h.fail(A);
-  h.state(A, "connected");
-  assert.equal(h.failures.has(A), false);
-  h.fail(A); h.fail(A);
-  await flush();
-  assert.equal(h.writes.length, 0);
-  assert.equal(h.failures.get(B), 1);
-  h.fail(A);
-  await flush();
-  h.guard.catalog({ ssh: [host(A, false), host(B)] });
-  h.guard.catalog({ ssh: [host(A), host(B)] });
-  h.fail(A); h.fail(A);
-  await flush();
-  assert.equal(h.writes.length, 1);
-  h.fail(A);
-  await flush();
-  assert.equal(h.writes.length, 2);
-});
-
-test("不处理本地、WSL、手机远控、已停用或不在SSH目录内的主机", async () => {
-  const h = harness();
-  const ignored = ["local", "remote-wsl:ubuntu", "remote-control:phone", "remote-ssh:missing", B];
-  h.guard.catalog({ ssh: [host(A), host(B, false), ...ignored.slice(0, 3).map((id) => host(id))] });
-  for (const id of ignored) for (let i = 0; i < 4; i++) h.fail(id);
-  await flush();
-  assert.equal(h.writes.length, 0);
-  assert.equal(h.failures.size, 0);
-});
-
-test("重注入保留主机次数；暂停时仍核对最新状态", async () => {
-  const h = harness();
-  h.fail(); h.fail(); h.guard.dispose();
-  const next = harness({ failures: h.failures });
-  next.fail();
-  await flush();
-  assert.equal(next.writes.length, 1);
-  const recovered = harness({ getState: async () => ({ state: "connected" }) });
-  recovered.fail(); recovered.fail(); recovered.fail();
-  await flush();
-  assert.equal(recovered.writes.length, 0);
-  assert.equal(recovered.failures.has(A), false);
-});
-
-test("异步核对期间成功、手动开关、卸载或新一轮连接时，不执行过期的暂停", async () => {
-  for (const action of ["connected", "manual-toggle", "dispose", "connecting"]) {
-    let resolve!: (snapshot: unknown) => void;
-    const h = harness({ getState: () => new Promise((r) => { resolve = r; }) });
-    h.fail(); h.fail(); h.fail();
-    if (action === "manual-toggle") {
-      h.guard.catalog({ ssh: [host(A, false), host(B)] });
-      h.guard.catalog({ ssh: [host(A), host(B)] });
-    } else if (action === "dispose") h.guard.dispose();
-    else h.state(A, action);
-    resolve({ state: "disconnected" });
-    await flush();
-    assert.deepEqual(h.writes, [], action);
-  }
-});
-
-test("关闭失败或回执不确认时不报成功；下一次真实失败可以重试关闭", async () => {
-  let calls = 0;
-  const h = harness({ setAutoConnect: async () => {
-    calls += 1;
-    if (calls === 1) throw Error("RPC unavailable");
-    return { remoteConnections: [host(A, calls === 2)] };
-  } });
-  h.fail(); h.fail(); h.fail(); await flush();
-  assert.equal(h.paused.length, 0);
-  h.fail(); await flush();
-  assert.equal(h.paused.length, 0);
-  h.fail(); await flush();
-  assert.equal(h.errors.length, 2);
-  assert.deepEqual(h.paused, [A]);
-});
-
-test("关闭请求返回前先收到目录变化，仍只通知一次；随后手动开启不被旧回执覆盖", async () => {
-  for (const reenable of [false, true]) {
-    let resolve!: (result: unknown) => void;
-    const h = harness({ setAutoConnect: () => new Promise((r) => { resolve = r; }) });
-    h.fail(); h.fail(); h.fail(); await flush();
-    h.guard.catalog({ ssh: [host(A, false), host(B)] });
-    if (reenable) h.guard.catalog({ ssh: [host(A), host(B)] });
-    resolve({ remoteConnections: [host(A, false)] });
-    await flush();
-    assert.equal(h.paused.length, reenable ? 0 : 1);
-    assert.equal(h.failures.has(A), false);
-  }
-});
-
-test("卸载时取消全部原生订阅，异步返回的订阅也回收", async () => {
-  for (const pending of [false, true]) {
-    const controller = new AbortController();
-    const h = harness();
-    const released: string[] = [];
-    let resolve!: (value: unknown) => void;
-    let subscribedState = false;
-    const ticket = (name: string) => ({ [Symbol.dispose]: () => released.push(name) });
-    const services = {
-      remoteConnections: { catalog: { subscribe: async (callback: any) => {
-        callback({ ssh: [host(A)] });
-        if (pending) return new Promise((r) => { resolve = r; });
-        return ticket("catalog");
-      } } },
-      appServerLifecycle: { subscribeConnectionState: async () => { subscribedState = true; return ticket("states"); } },
-    };
-    const promise = subscribe(services, h.guard, controller.signal, (e: unknown) => h.errors.push(e));
-    if (pending) { controller.abort(); resolve(ticket("catalog")); }
-    const dispose = await promise;
-    controller.abort(); dispose();
-    assert.deepEqual(released.sort(), pending ? ["catalog"] : ["catalog", "states"]);
-    assert.equal(subscribedState, !pending);
-    h.fail(); h.fail(); h.fail(); await flush();
-    assert.deepEqual(h.writes, []);
-  }
-});
-
-test("内置拓展等待设置加载、尊重总开关，单次订阅并在停用后释放窗口锁", async () => {
-  let catalogCallback: any;
-  let stateCallback: any;
-  let locks = 0;
-  let unlocks = 0;
-  let subscriptions = 0;
-  let releases = 0;
-  const writes: any[] = [];
-  const errors: string[] = [];
-  const events = new Map<string, () => void>();
-  const cleanups: Array<() => void> = [];
-  const ticket = () => ({ [Symbol.dispose]: () => { releases++; } });
-  const services = {
-    windowAppServerEvents: "all",
-    remoteConnections: {
-      catalog: { subscribe: async (fn: any) => { subscriptions++; catalogCallback = fn; fn({ ssh: [host(A)] }); return ticket(); } },
-      getState: async () => ({ state: "disconnected" }),
-      setAutoConnect: async (request: any) => { writes.push(request); return { remoteConnections: [host(A, false)] }; },
-    },
-    appServerLifecycle: { subscribeConnectionState: async (fn: any) => { subscriptions++; stateCallback = fn; return ticket(); } },
-  };
-  const settings = { enhancementsEnabled: true };
-  const start = new Function("window", "navigator", "codexHostServices", "codexPlusBackendSettings", `${source}
-    let codexPlusBackendSettingsLoaded = false;
-    return {start:codexPlusSshConnectionGuardExtension, loaded(){codexPlusBackendSettingsLoaded=true;}};
-  `)({}, { locks: { request: async (_name: string, _options: any, fn: () => Promise<void>) => { locks++; try { await fn(); } finally { unlocks++; } } } }, async () => services, settings);
-  start.start({
-    on: (name: string, fn: () => void) => events.set(name, fn),
-    effect: (fn: () => () => void) => cleanups.push(fn()),
-    fail: (message: string) => errors.push(message),
-    toast: () => {},
-  });
-  assert.equal(locks, 0);
-  start.loaded(); events.get("settings/loaded")!(); await flush();
-  events.get("settings/loaded")!(); await flush();
-  assert.equal(locks, 1);
-  assert.equal(subscriptions, 2);
-  for (let i = 0; i < 3; i++) { stateCallback(A, { state: "connecting" }); stateCallback(A, { state: "error" }); stateCallback(A, null); }
-  await flush();
-  assert.equal(writes.length, 1);
-  settings.enhancementsEnabled = false; events.get("settings/changed")!(); await flush();
-  assert.equal(releases, 2);
-  assert.equal(unlocks, 1);
-  catalogCallback({ ssh: [host(A)] });
-  for (let i = 0; i < 3; i++) { stateCallback(A, { state: "connecting" }); stateCallback(A, { state: "error" }); }
-  await flush();
-  assert.equal(writes.length, 1);
-  settings.enhancementsEnabled = true; events.get("settings/changed")!(); await flush();
-  assert.equal(locks, 2);
-  cleanups.forEach((fn) => fn()); await flush();
-  assert.equal(releases, 4);
-  assert.equal(unlocks, 2);
-  assert.deepEqual(errors, []);
-});
-
-test("支持自定义连接守护失败次数并向外暴露实时主机快照", async () => {
-  let limit = 2;
-  const writes: any[] = [];
-  const paused: Array<[string, number]> = [];
-  let changes = 0;
-  const guard = create({
-    failures: new Map(),
-    maxFailures: () => limit,
-    getState: async () => ({ state: "disconnected" }),
-    setAutoConnect: async (request: any) => {
-      writes.push(request);
-      return { remoteConnections: [host(request.hostId, false)] };
-    },
-    onPaused: (id: string, count: number) => paused.push([id, count]),
-    onError: () => {},
-    onChange: () => { changes += 1; },
-  });
-  guard.catalog({ ssh: [host(A), host(B)] });
-  guard.state(A, { state: "connecting" });
-  guard.state(A, { state: "error" });
-  guard.state(A, { state: "disconnected" });
-  await flush();
-  assert.equal(writes.length, 0);
-  assert.equal(guard.snapshot().hosts[A].failures, 1);
-  assert.equal(guard.snapshot().maxFailures, 2);
-
-  guard.state(A, { state: "connecting" });
-  guard.state(A, { state: "error" });
-  await flush();
-  assert.equal(writes.length, 1);
-  assert.deepEqual(paused, [[A, 2]]);
-  assert.equal(guard.snapshot().hosts[A].autoConnect, false);
-  assert.ok(changes > 0);
-
-  // 动态调高阈值到 5 后，B 在第 2 次不会暂停，第 5 次才暂停。
-  limit = 5;
-  for (let i = 0; i < 4; i += 1) {
-    guard.state(B, { state: "connecting" });
-    guard.state(B, { state: "error" });
-    guard.state(B, { state: "disconnected" });
-  }
-  await flush();
-  assert.equal(writes.length, 1);
-  guard.state(B, { state: "connecting" });
-  guard.state(B, { state: "error" });
-  await flush();
-  assert.equal(writes.length, 2);
-  assert.deepEqual(paused[1], [B, 5]);
-});
 
 test("远程连接工作台本地 SSH 命令解析覆盖常见云主机格式", () => {
   const wbSource = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
@@ -385,63 +116,398 @@ test("切换 SSH 主机重画工作台时保留外层页面和左侧主机列表
   assert.equal(currentDetail.scrollTop, 0);
 });
 
-test("侧栏环境切换器准确识别本地与远程项目并按环境匹配过滤", () => {
-  const envSource = readFileSync(new URL("../../../assets/inject/renderer-inject/84-sidebar-env-filter.js", import.meta.url), "utf8");
-  const { classifyProject, classifyThread, matches, normalize, hostGone } = new Function(`${envSource}
+test("四步体检只展示一个顶部一键修复按钮，点击后按顺序连续修复全部问题并逐项变绿", async () => {
+  const wbSource = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  const calls: Array<{ path: string; payload: any }> = [];
+  const toasts: Array<{ msg: string; err: boolean }> = [];
+  const resolvers: Array<(value: any) => void> = [];
+  const doc = { querySelectorAll: () => [], activeElement: null };
+  const ctx = new Function("window", "document", "escapeHtml", "postJson", "showToast", `${wbSource}
     return {
-      classifyProject: classifyCodexSidebarProject,
-      classifyThread: classifyCodexSidebarThread,
-      matches: codexPlusSidebarEnvMatches,
-      normalize: normalizeCodexPlusSidebarEnv,
-      hostGone: codexPlusSidebarEnvHostGone,
+      state: codexPlusSshState,
+      repairAll: codexPlusSshRepairAll,
+      renderDiag: renderCodexPlusSshDiagnoseTab,
     };
-  `)();
+  `)({}, doc, (v: string) => String(v ?? ""), (path: string, payload: any) => {
+    calls.push({ path, payload });
+    return new Promise((r) => { resolvers.push(r); });
+  }, (msg: string, opts?: { tone?: string }) => {
+    toasts.push({ msg, err: opts?.tone === "error" });
+  });
 
-  // 记住的服务器被删后回到「全部」；主机清单还没加载时不能误判。
-  const present = new Map([["remote-ssh-discovered:gpu", {}]]);
-  assert.equal(hostGone("host:remote-ssh-discovered:old", 1, present), true);
-  assert.equal(hostGone("host:remote-ssh-discovered:gpu", 1, present), false);
-  assert.equal(hostGone("host:remote-ssh-discovered:old", 0, new Map()), false);
-  assert.equal(hostGone("remote", 1, present), false);
-
-  const makeEl = (attrs: Record<string, string>, fiberGroup?: any) => {
-    const el: any = {
-      getAttribute: (name: string) => (name in attrs ? attrs[name] : null),
-      querySelector: () => null,
-    };
-    if (fiberGroup) {
-      el.__reactFiber$test = { memoizedProps: { group: fiberGroup }, return: null };
-    }
-    return el;
+  const host = { hostId: A, alias: "tencent-vps", displayName: "tencent-vps", hidden: false, status: "online" };
+  ctx.state.hosts = [host];
+  const stepSshOk = { id: "ssh", title: "SSH 握手与免密认证", status: "ok", summary: "免密已连通", detail: "Linux" };
+  const stepCodexWarn = {
+    id: "codex",
+    title: "远端 Codex 服务与版本",
+    status: "warn",
+    summary: "版本不一致",
+    detail: "路径：/home/ubuntu/.local/bin/codex",
+    fixLabel: "复制对齐版本命令",
+    fixCommand: "npm i -g @openai/codex@0.176.0-alpha.10",
+    fixAction: "codex_align",
   };
+  const stepCodexOk = { id: "codex", title: "远端 Codex 服务与版本", status: "ok", summary: "版本一致", detail: "ok" };
+  const stepTunnelErr = {
+    id: "tunnel",
+    title: "反向代理隧道与模型网关",
+    status: "error",
+    summary: "远端代理端口 3425 未监听",
+    detail: "未监听",
+    fixLabel: "复制启动反向隧道命令",
+    fixCommand: "ssh -fN -R 127.0.0.1:3425:127.0.0.1:3425 tencent-vps",
+    fixAction: "tunnel_restart",
+  };
+  const stepTunnelOk = { id: "tunnel", title: "反向代理隧道与模型网关", status: "ok", summary: "已就绪", detail: "ok" };
+  const stepModelsWarn = {
+    id: "models",
+    title: "模型目录一致性",
+    status: "warn",
+    summary: "模型目录存在差异",
+    detail: "远端多出 20 个",
+    fixLabel: "复制同步模型目录命令",
+    fixCommand: "scp ~/.codex/magpie-models.json tencent-vps:~/.codex/magpie-models.json",
+    fixAction: "models_sync",
+  };
+  const stepModelsOk = { id: "models", title: "模型目录一致性", status: "ok", summary: "完全一致", detail: "ok" };
 
-  const localProj = classifyProject(makeEl({ "data-sidebar-project-kind": "local" }, { projectKind: "local", label: "CodexPlusPlus" }));
-  assert.deepEqual(localProj, { kind: "local", hostId: "local", hostLabel: null });
+  ctx.state.diagByHost.set(A, {
+    loading: false,
+    error: "",
+    fixingAll: false,
+    fixingStep: "",
+    stepErrors: {},
+    recentlyFixed: new Set(),
+    data: {
+      hostId: A,
+      alias: "tencent-vps",
+      latencyMs: 120,
+      steps: [stepSshOk, stepCodexWarn, stepTunnelErr, stepModelsWarn],
+    },
+  });
 
-  const remoteProj = classifyProject(makeEl(
-    { "data-sidebar-project-kind": "remote" },
-    { projectKind: "remote", hostId: A, hostDisplayName: "alpha-gpu", label: "train" },
-  ));
-  assert.deepEqual(remoteProj, { kind: "remote", hostId: A, hostLabel: "alpha-gpu" });
+  const beforeHtml = ctx.renderDiag(host);
+  assert.match(beforeHtml, /data-codex-ssh-fix-all=/);
+  assert.match(beforeHtml, /一键修复 \(3\)/);
+  assert.doesNotMatch(beforeHtml, /data-codex-ssh-fix-action=/);
+  assert.match(beforeHtml, /npm i -g @openai\/codex@0\.176\.0-alpha\.10/);
+  assert.match(beforeHtml, /scp ~\/\.codex\/magpie-models\.json/);
 
-  const remoteThread = classifyThread(makeEl({
-    "data-app-action-sidebar-thread-host-id": B,
-    "data-app-action-sidebar-thread-kind": "remote",
-  }));
-  assert.deepEqual(remoteThread, { kind: "remote", hostId: B, hostLabel: "beta" });
+  const pending = ctx.repairAll(A);
+  // 第 1 步先修 codex
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].payload, { action: "repairStep", hostId: A, stepId: "codex", fixAction: "codex_align" });
+  const duringCodexHtml = ctx.renderDiag(host);
+  assert.match(duringCodexHtml, /正在按序修复…/);
+  assert.match(duringCodexHtml, /data-tone="running"/);
 
-  assert.equal(normalize("local"), "local");
-  assert.equal(normalize("remote"), "remote");
-  assert.equal(normalize(`host:${A}`), `host:${A}`);
-  assert.equal(normalize("invalid"), "all");
+  resolvers.shift()!({
+    status: "ok",
+    fixed: true,
+    message: "已修复「远端 Codex 服务与版本」",
+    diagnostics: { hostId: A, alias: "tencent-vps", latencyMs: 100, steps: [stepSshOk, stepCodexOk, stepTunnelErr, stepModelsWarn] },
+  });
+  await new Promise((r) => setTimeout(r, 0));
 
-  assert.equal(matches("all", localProj), true);
-  assert.equal(matches("all", remoteProj), true);
-  assert.equal(matches("local", localProj), true);
-  assert.equal(matches("local", remoteProj), false);
-  assert.equal(matches("remote", localProj), false);
-  assert.equal(matches("remote", remoteProj), true);
-  assert.equal(matches(`host:${A}`, remoteProj), true);
-  assert.equal(matches(`host:${A}`, remoteThread), false);
-  assert.equal(matches(`host:${B}`, remoteThread), true);
+  // 自动衔接第 2 步修 tunnel，同时 codex 已经变绿
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].payload, { action: "repairStep", hostId: A, stepId: "tunnel", fixAction: "tunnel_restart" });
+  assert.match(ctx.renderDiag(host), /codex-plus-ssh-diag-step is-just-fixed" data-tone="ok"/);
+
+  // 模拟 tunnel 失败，但流程仍继续自动修第 3 步 models
+  resolvers.shift()!({
+    status: "ok",
+    fixed: false,
+    message: "本机代理端口 3425 未监听",
+    diagnostics: null,
+  });
+  await new Promise((r) => setTimeout(r, 0));
+
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls[2].payload, { action: "repairStep", hostId: A, stepId: "models", fixAction: "models_sync" });
+  resolvers.shift()!({
+    status: "ok",
+    fixed: true,
+    message: "已修复「模型目录一致性」",
+    diagnostics: { hostId: A, alias: "tencent-vps", latencyMs: 95, steps: [stepSshOk, stepCodexOk, stepTunnelErr, stepModelsOk] },
+  });
+  await pending;
+
+  const afterHtml = ctx.renderDiag(host);
+  assert.match(afterHtml, /本机代理端口 3425 未监听/);
+  assert.match(afterHtml, /一键修复/);
+  assert.equal(toasts[0]?.err, true);
+  assert.match(toasts[0]?.msg || "", /已修复 2 项，另有 1 项未通过/);
+
+  // 全部通过后顶部「一键修复」按钮自动隐藏
+  ctx.state.diagByHost.set(A, {
+    loading: false,
+    error: "",
+    fixingAll: false,
+    fixingStep: "",
+    stepErrors: {},
+    recentlyFixed: new Set(["codex", "tunnel", "models"]),
+    data: { hostId: A, alias: "tencent-vps", latencyMs: 95, steps: [stepSshOk, stepCodexOk, stepTunnelOk, stepModelsOk] },
+  });
+  assert.doesNotMatch(ctx.renderDiag(host), /data-codex-ssh-fix-all=/);
+});
+
+test("SSH 主机连上且尚无远程项目时自动创建默认远程项目；已有项目或用户手动删过时不重复创建", async () => {
+  const { createProvisioner, forgetHosts } = new Function("window", `${source}
+    return {
+      createProvisioner: createCodexSshRemoteProjectProvisioner,
+      forgetHosts: forgetCodexSshAutoProjectHosts,
+    };
+  `)({});
+
+  const store = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => { store.set(k, v); },
+  };
+  let remoteProjects: any[] = [
+    { id: "existing-b", hostId: B, remotePath: "/workspace", label: "已有项目B" },
+  ];
+  const writes: any[][] = [];
+  const created: any[] = [];
+  let seq = 0;
+
+  const provisioner = createProvisioner({
+    readRemoteProjects: async () => ({ value: [...remoteProjects] }),
+    writeRemoteProjects: async (next: any[]) => {
+      writes.push(next);
+      remoteProjects = next;
+      return { success: true };
+    },
+    readHomeDirectory: async (id: string) => (
+      id === A ? { homeDirectory: "/home/ubuntu/" } : Promise.reject(new Error("offline"))
+    ),
+    storage,
+    randomId: () => `uuid-${++seq}`,
+    onCreated: (entry: any) => created.push(entry),
+  });
+
+  // 1. 主机 A 连上但尚无远程项目：读取远端家目录并自动建出一条原生远程项目。
+  const entryA = await provisioner.ensure(A, "tencent-vps");
+  assert.deepEqual(entryA, {
+    id: "uuid-1",
+    hostId: A,
+    remotePath: "/home/ubuntu",
+    label: "tencent-vps",
+  });
+  assert.equal(writes.length, 1);
+  assert.equal(remoteProjects.length, 2);
+  assert.equal(remoteProjects[0].hostId, A);
+  assert.equal(created.length, 1);
+
+  // 2. 主机 B 已有远程项目：不重复创建。
+  assert.equal(await provisioner.ensure(B, "beta"), null);
+  assert.equal(writes.length, 1);
+
+  // 3. 用户手动删掉了自动创建的 A 项目：重连时不反复复活。
+  remoteProjects = remoteProjects.filter((p) => p.hostId !== A);
+  assert.equal(await provisioner.ensure(A, "tencent-vps"), null);
+  assert.equal(writes.length, 1);
+
+  // 4. 删除服务器本身后清理记忆，再重连时允许重新自动补建（且家目录取不到时回落 /root）。
+  forgetHosts([A], storage);
+  const C = "remote-ssh-discovered:new-gpu";
+  const entryC = await provisioner.ensure(C, "");
+  assert.deepEqual(entryC, {
+    id: "uuid-2",
+    hostId: C,
+    remotePath: "/root",
+    label: "new-gpu",
+  });
+  assert.equal(writes.length, 2);
+
+  // 5. 读取 remote-projects 失败时绝不覆盖已有项目。
+  const failProvisioner = createProvisioner({
+    readRemoteProjects: async () => { throw new Error("rpc broken"); },
+    writeRemoteProjects: async () => { throw new Error("must not write"); },
+    storage,
+  });
+  assert.equal(await failProvisioner.ensure("remote-ssh-discovered:safe", "safe"), null);
+});
+
+test("第 4 步模型同步传入本机实时 model/list、校验远端空闲后重载并刷新桌面端模型缓存", async () => {
+  const wbSource = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  const calls: Array<{ path: string; payload: any }> = [];
+  const toggles: Array<{ hostId: string; autoConnect: boolean }> = [];
+  const invalidated: any[] = [];
+  let remoteModelsNow = [
+    { id: "auto/gpt-6.2-sol", model: "auto/gpt-6.2-sol", displayName: "Sol", hidden: false },
+    { id: "stale/removed-model", model: "stale/removed-model", displayName: "Old", hidden: false },
+  ];
+  const localModelsNow = [
+    { id: "auto/gpt-6.2-sol", model: "auto/gpt-6.2-sol", displayName: "Sol", hidden: false },
+    { id: "auto/new-added-model", model: "auto/new-added-model", displayName: "New", hidden: false },
+  ];
+  const fakeServices = {
+    remoteConnections: {
+      getState: async () => ({ state: "connected" }),
+      setAutoConnect: async (req: { hostId: string; autoConnect: boolean }) => {
+        toggles.push(req);
+        // 模拟重连后远端 app-server 加载到新目录
+        if (req.autoConnect) remoteModelsNow = [...localModelsNow];
+        return { remoteConnections: [{ hostId: req.hostId, autoConnect: req.autoConnect }] };
+      },
+    },
+    appServerManagers: {
+      open: (id: string) => Promise.resolve({
+        status: "ready",
+        manager: {
+          sendRequest: async (method: string) => {
+            if (method === "model/list") {
+              return { data: id === "local" ? localModelsNow : remoteModelsNow };
+            }
+            if (method === "thread/loaded/list") return { data: [] };
+            return {};
+          },
+        },
+      }),
+    },
+  };
+  const fakeQueryClient = {
+    getQueryCache: () => ({
+      getAll: () => [
+        { queryKey: ["models", "list", A, "no-auth", 100] },
+        { queryKey: ["models", "list", "local", "no-auth", 100] },
+      ],
+    }),
+    invalidateQueries: (opts: any) => { invalidated.push(opts.queryKey); },
+  };
+  const doc = { querySelectorAll: () => [], activeElement: null };
+  const ctx = new Function("window", "document", "escapeHtml", "postJson", "showToast", "codexHostServices", "findCodexQueryClient", `const codexMaxConnections = {snapshot: () => window.connections};\n${wbSource}
+    return {
+      state: codexPlusSshState,
+      runDiag: codexPlusSshRunDiagnose,
+      repairAll: codexPlusSshRepairAll,
+    };
+  `)(
+    { connections: { ready: true, hosts: { [A]: { autoConnect: true, state: "connected", displayName: "tencent-vps" } } } },
+    doc,
+    (v: string) => String(v ?? ""),
+    async (path: string, payload: any) => {
+      calls.push({ path, payload });
+      if (payload.action === "diagnose") {
+        const same = payload.liveRemoteModels?.length === payload.liveLocalModels?.length
+          && payload.liveRemoteModels?.every((m: any) => payload.liveLocalModels.some((l: any) => l.id === m.id));
+        return {
+          status: "ok",
+          diagnostics: {
+            hostId: A,
+            alias: "tencent-vps",
+            latencyMs: 50,
+            steps: [{
+              id: "models",
+              title: "模型目录一致性",
+              status: same ? "ok" : "warn",
+              summary: same ? "一致" : "不一致",
+              detail: "",
+              ...(same ? {} : { fixAction: "models_sync", fixCommand: "scp ..." }),
+            }],
+          },
+        };
+      }
+      if (payload.action === "repairStep") {
+        return {
+          status: "ok",
+          fixed: true,
+          needsDesktopReconnect: true,
+          message: "已同步",
+          diagnostics: {
+            hostId: A,
+            alias: "tencent-vps",
+            latencyMs: 50,
+            steps: [{ id: "models", title: "模型目录一致性", status: "ok", summary: "一致", detail: "" }],
+          },
+        };
+      }
+      return { status: "ok" };
+    },
+    () => {},
+    async () => fakeServices,
+    () => fakeQueryClient,
+  );
+
+  ctx.state.hosts = [{ hostId: A, alias: "tencent-vps", displayName: "tencent-vps", status: "online", hidden: false }];
+  await ctx.runDiag(A);
+  assert.equal(calls[0].payload.action, "diagnose");
+  assert.deepEqual(calls[0].payload.liveLocalModels.map((m: any) => m.id), ["auto/gpt-6.2-sol", "auto/new-added-model"]);
+  assert.deepEqual(calls[0].payload.liveRemoteModels.map((m: any) => m.id), ["auto/gpt-6.2-sol", "stale/removed-model"]);
+  assert.equal(ctx.state.diagByHost.get(A).data.steps[0].status, "warn");
+
+  await ctx.repairAll(A);
+  const repairCall = calls.find((c) => c.payload.action === "repairStep");
+  assert.equal(repairCall?.payload.remoteIdle, true);
+  assert.deepEqual(repairCall?.payload.liveLocalModels.map((m: any) => m.id), ["auto/gpt-6.2-sol", "auto/new-added-model"]);
+  assert.deepEqual(toggles, [{ hostId: A, autoConnect: false }, { hostId: A, autoConnect: true }]);
+  assert.ok(invalidated.some((k) => k[2] === A));
+  assert.equal(ctx.state.diagByHost.get(A).data.steps[0].status, "ok");
+});
+
+function directoryFixture(pending = false) {
+  const releases: string[] = [];
+  let catalog: Function = () => {}, state: Function = () => {};
+  let subscriptions = 0, finish!: Function;
+  const ticket = (name: string) => ({ [Symbol.dispose]: () => releases.push(name) });
+  const services = {
+    remoteConnections: {
+      catalog: { subscribe(fn: Function) {
+        subscriptions++; catalog = fn; fn({ssh:[host(A),host("local")]});
+        if (pending) return new Promise(resolve => {finish=()=>resolve(ticket("catalog"));});
+        return ticket("catalog");
+      } },
+      getState: async () => ({state:"disconnected"}),
+    },
+    appServerLifecycle: {subscribeConnectionState(fn: Function) { subscriptions++; state=fn; return ticket("state"); }},
+  };
+  const props = new Function("window","codexHostServices","codexPlusBackendSettingsLoaded","codexPlusBackendSettings",
+    source+"\nreturn {directory:codexMaxConnections,access:connectionAccess};")({}, async()=>services, true,{});
+  return {...props, releases, catalog:(s:any)=>catalog(s), state:(s:string)=>state(A,{state:s}),
+    finish:()=>finish(), count:()=>subscriptions};
+}
+
+test("两个连接消费者复用一组原生订阅，移除最后一个后才释放，晚到事件不复活", async()=>{
+  const f=directoryFixture();
+  const views:any[]=[];
+  const first=f.directory.subscribe((v:any)=>views.push(v));
+  const second=f.directory.subscribe(()=>{});
+  await flush();
+  assert.equal(f.count(),2);
+  assert.deepEqual(Object.keys(f.directory.snapshot().hosts),[A]);
+  const view=f.directory.snapshot(); view.hosts[A].displayName="changed";
+  assert.equal(f.directory.snapshot().hosts[A].displayName,A);
+  first(); first();
+  assert.deepEqual(f.releases,[]);
+  const seen=views.length;
+  f.state("connected");
+  assert.equal(views.length,seen);
+  assert.equal(f.directory.snapshot().hosts[A].state,"connected");
+  second();
+  assert.deepEqual(f.releases.sort(),["catalog","state"]);
+  f.state("error"); f.catalog({ssh:[host(B)]});
+  assert.deepEqual(f.directory.snapshot().hosts,{});
+  assert.equal(f.directory.snapshot().ready,false);
+});
+
+test("取消还在等待的连接订阅，迟到的资源立即归还",async()=>{
+  const f=directoryFixture(true);
+  const off=f.directory.subscribe(()=>{});
+  await flush(); off(); f.finish(); await flush();
+  assert.deepEqual(f.releases,["catalog"]);
+  assert.equal(f.count(),1);
+});
+
+test("筛选器只读权限不能暂停主机、写项目或修改失败次数",async()=>{
+  const f=directoryFixture();
+  const read=f.access({permissions:{routes:["/connections/catalog"]}},(f:Function)=>f,()=>false);
+  const off=read.subscribe(()=>{}); await flush();
+  await assert.rejects(read.pause(A),/权限/);
+  assert.throws(()=>read.ensureProject(A),/权限/);
+  assert.throws(()=>read.reportFailures({}),/权限/);
+  off();
+  await assert.rejects(read.state(A),/订阅已结束/);
 });

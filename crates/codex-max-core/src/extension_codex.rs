@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use toml_edit::{DocumentMut, Item, Table, value};
 
 use crate::user_scripts::UserScriptManager;
@@ -355,21 +356,91 @@ fn snake_case(key: &str) -> String {
     out
 }
 
-/// 同步状态：记下自己写过的配置项名，下次只增删这些。
+/// 同步状态：记下自己写过的配置项名与内容摘要，下次只增删未被用户改过的条目。
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 struct SyncState {
     #[serde(default)]
     mcp_servers: Vec<String>,
     #[serde(default)]
     agents: Vec<String>,
+    /// 旧版状态没有摘要；读取仍兼容，但摘要缺失时只认“当前内容恰好等于本次期望内容”的条目。
+    #[serde(default)]
+    mcp_server_summaries: BTreeMap<String, String>,
+    #[serde(default)]
+    agent_summaries: BTreeMap<String, String>,
 }
 
 fn sync_dir(manager: &UserScriptManager) -> PathBuf {
     manager.tool_exec_dir().with_file_name(".codex-sync")
 }
 
+fn item_summary(item: &Item) -> String {
+    format!("sha256:{:x}", Sha256::digest(item.to_string().as_bytes()))
+}
+
+fn sync_config_section(
+    document: &mut DocumentMut,
+    section: &str,
+    owned: &[String],
+    summaries: &BTreeMap<String, String>,
+    wanted: &BTreeMap<String, Table>,
+    conflicts: &mut Vec<String>,
+) -> anyhow::Result<(Vec<String>, BTreeMap<String, String>)> {
+    let mut next_owned = Vec::new();
+    let mut next_summaries = BTreeMap::new();
+    if document.get(section).is_none() {
+        if wanted.is_empty() {
+            return Ok((next_owned, next_summaries));
+        }
+        let mut table = Table::new();
+        table.set_implicit(true);
+        document.insert(section, Item::Table(table));
+    }
+    let table = document
+        .get_mut(section)
+        .and_then(Item::as_table_mut)
+        .with_context(|| format!("{section} 必须是 TOML 表，未修改配置"))?;
+
+    // 停用、更新或卸载：只有当前内容仍等于我们上次写入的摘要时才能删除。
+    for name in owned {
+        if wanted.contains_key(name) {
+            continue;
+        }
+        let Some(existing) = table.get(name) else {
+            continue;
+        };
+        if summaries.get(name).is_some_and(|recorded| *recorded == item_summary(existing)) {
+            table.remove(name);
+        } else {
+            conflicts.push(format!("{section}.{name}"));
+        }
+    }
+
+    for (name, entry) in wanted {
+        let desired = Item::Table(entry.clone());
+        let desired_summary = item_summary(&desired);
+        if let Some(existing) = table.get(name) {
+            let was_owned = owned.contains(name);
+            let current_summary = item_summary(existing);
+            let unchanged_since_write = summaries.get(name).is_some_and(|recorded| *recorded == current_summary);
+            // 老状态没有摘要时，只有当前内容与本次期望完全一致才可无损迁移，否则按用户改动保留。
+            let safe_legacy_match = !summaries.contains_key(name) && current_summary == desired_summary;
+            if !was_owned || (!unchanged_since_write && !safe_legacy_match) {
+                conflicts.push(format!("{section}.{name}"));
+                continue;
+            }
+        }
+        if table.get(name).map(item_summary).as_deref() != Some(desired_summary.as_str()) {
+            table.insert(name, desired);
+        }
+        next_owned.push(name.clone());
+        next_summaries.insert(name.clone(), desired_summary);
+    }
+    Ok((next_owned, next_summaries))
+}
+
 /// 把 config.toml 文本里 codex-max 拥有的 agents / mcp_servers 条目调整成 `wanted`。
-/// 返回新文本与新的归属列表；同名的用户条目不动，并记进 `conflicts`。
+/// 返回新文本与新的归属状态；同名或用户改过的条目不动，并记进 `conflicts`。
 fn sync_config_text(
     contents: &str,
     state: &SyncState,
@@ -379,41 +450,22 @@ fn sync_config_text(
 ) -> anyhow::Result<(String, SyncState)> {
     let mut document = contents.parse::<DocumentMut>().map_err(|_| anyhow::anyhow!("Codex 配置不是有效 TOML，未修改"))?;
     let mut next = SyncState::default();
-    for (section, owned, wanted, out) in [
-        ("agents", &state.agents, agents, &mut next.agents),
-        ("mcp_servers", &state.mcp_servers, servers, &mut next.mcp_servers),
-    ] {
-        if document.get(section).is_none() {
-            if wanted.is_empty() {
-                continue;
-            }
-            let mut table = Table::new();
-            table.set_implicit(true);
-            document.insert(section, Item::Table(table));
-        }
-        let table = document
-            .get_mut(section)
-            .and_then(Item::as_table_mut)
-            .with_context(|| format!("{section} 必须是 TOML 表，未修改配置"))?;
-        for name in owned {
-            if !wanted.contains_key(name) {
-                table.remove(name);
-            }
-        }
-        for (name, entry) in wanted {
-            let ours = owned.contains(name);
-            if table.contains_key(name) && !ours {
-                conflicts.push(format!("{section}.{name}"));
-                continue;
-            }
-            // 已有且内容一致就不动，保留原有格式。
-            let same = table.get(name).and_then(Item::as_table).is_some_and(|existing| existing.to_string() == entry.to_string());
-            if !same {
-                table.insert(name, Item::Table(entry.clone()));
-            }
-            out.push(name.clone());
-        }
-    }
+    (next.agents, next.agent_summaries) = sync_config_section(
+        &mut document,
+        "agents",
+        &state.agents,
+        &state.agent_summaries,
+        agents,
+        conflicts,
+    )?;
+    (next.mcp_servers, next.mcp_server_summaries) = sync_config_section(
+        &mut document,
+        "mcp_servers",
+        &state.mcp_servers,
+        &state.mcp_server_summaries,
+        servers,
+        conflicts,
+    )?;
     Ok((document.to_string(), next))
 }
 

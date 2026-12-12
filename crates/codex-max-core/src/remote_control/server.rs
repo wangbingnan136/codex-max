@@ -31,7 +31,7 @@ const MAX_HEADER_BYTES: usize = 16 * 1024;
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 /// 上传图片 / 文件的大小上限（手机原图常见 3–10 MB，网页端会先把大图压缩）。
 pub const MAX_UPLOAD_BYTES: usize = 30 * 1024 * 1024;
-const PAGE: &str = include_str!("../../assets/remote-control/index.html");
+
 const MANIFEST: &str = r##"{"name":"codex-max 远程控制","short_name":"codex-max","start_url":"/","display":"standalone","background_color":"#0f1115","theme_color":"#0f1115"}"##;
 /// 推送合并窗口：流式输出时状态每秒变几十次，合并后再推。
 const PUSH_COALESCE: Duration = Duration::from_millis(80);
@@ -709,15 +709,16 @@ async fn write_json<S: Connection>(stream: &mut S, status: u16, body: &Value) ->
 }
 
 async fn write_page<S: Connection>(stream: &mut S, host: &str) -> anyhow::Result<()> {
+    let page = crate::assets::packed_text!("remote-control");
     let csp = format!(
         "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; connect-src 'self' ws://{host} wss://{host}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     );
     let head = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nContent-Security-Policy: {csp}\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n",
-        PAGE.len()
+        page.len()
     );
     stream.write_all(head.as_bytes()).await?;
-    stream.write_all(PAGE.as_bytes()).await?;
+    stream.write_all(page.as_bytes()).await?;
     stream.shutdown().await?;
     Ok(())
 }

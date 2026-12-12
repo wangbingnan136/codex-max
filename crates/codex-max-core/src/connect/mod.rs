@@ -1,6 +1,5 @@
 pub mod app_server;
 pub mod controls;
-pub mod desktop_sync;
 mod inbox;
 pub mod jiajia_bridge;
 pub mod media;
@@ -106,7 +105,9 @@ impl WeixinConnectConfig {
         self.sandbox = normalize_sandbox(&self.sandbox);
         self.codex_path = self.codex_path.trim().to_string();
         self.linked_user_id = self.linked_user_id.trim().to_string();
-        self.default_mode = jiajia_bridge::PeerMode::parse(&self.default_mode).as_str().to_string();
+        self.default_mode = jiajia_bridge::PeerMode::parse(&self.default_mode)
+            .as_str()
+            .to_string();
         self
     }
 
@@ -116,7 +117,6 @@ impl WeixinConnectConfig {
             push: self.push_to_weixin,
         }
     }
-
 }
 
 /// 微信连接保留的最近失败消息记录上限（#3278）。
@@ -218,7 +218,9 @@ impl WeixinCodexPath {
             config.project_id.clone_from(&defaults.project_id);
             config.work_dir.clone_from(&defaults.work_dir);
             config.sandbox = normalize_sandbox(&defaults.sandbox);
-            config.default_mode = jiajia_bridge::PeerMode::parse(&defaults.default_mode).as_str().to_string();
+            config.default_mode = jiajia_bridge::PeerMode::parse(&defaults.default_mode)
+                .as_str()
+                .to_string();
             config.push_to_weixin = defaults.push_to_weixin;
         }
     }
@@ -226,16 +228,22 @@ impl WeixinCodexPath {
     /// 管理器保存过的加加设置；还没保存过（刚启动）时 None，用启动时的配置。
     fn bridge_settings(&self) -> Option<jiajia_bridge::BridgeSettings> {
         let saved = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        saved.1.as_ref().map(|defaults| jiajia_bridge::BridgeSettings {
-            default_mode: jiajia_bridge::PeerMode::parse(&defaults.default_mode),
-            push: defaults.push_to_weixin,
-        })
+        saved
+            .1
+            .as_ref()
+            .map(|defaults| jiajia_bridge::BridgeSettings {
+                default_mode: jiajia_bridge::PeerMode::parse(&defaults.default_mode),
+                push: defaults.push_to_weixin,
+            })
     }
 
     /// 管理器保存过的工作目录（专注模式 /新会话 的默认项目）；没保存过时 None。
     fn work_dir(&self) -> Option<String> {
         let saved = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        saved.1.as_ref().map(|defaults| defaults.work_dir.trim().to_string())
+        saved
+            .1
+            .as_ref()
+            .map(|defaults| defaults.work_dir.trim().to_string())
     }
 
     fn apply(&self, config: &mut AppServerConfig) -> bool {
@@ -339,18 +347,26 @@ async fn run_weixin_connect_with_jiajia(
     let client = WeixinClient::new(&config.base_url, &config.token, &config.route_tag)?;
     let mut state = store.load()?;
     // 微信里的加加：模式、命令、审批在消息进直连流程前处理；加加的回复由后台任务转发。
-    let bridge = Arc::new(jiajia_bridge::JiajiaBridge::new(
-        jiajia,
-        client.clone(),
-        store.sibling_path("jiajia"),
-        jiajia_bridge::owner_peer(&config.linked_user_id, &config.allow_from),
-        codex_path.clone(),
-        config.bridge_settings(),
-        push_log,
-    )
-    .with_focus(Arc::new(jiajia_bridge::LiveSessions), &config.work_dir, outbound.clone()));
+    let bridge = Arc::new(
+        jiajia_bridge::JiajiaBridge::new(
+            jiajia,
+            client.clone(),
+            store.sibling_path("jiajia"),
+            jiajia_bridge::owner_peer(&config.linked_user_id, &config.allow_from),
+            codex_path.clone(),
+            config.bridge_settings(),
+            push_log,
+        )
+        .with_focus(
+            Arc::new(jiajia_bridge::LiveSessions),
+            &config.work_dir,
+            outbound.clone(),
+        ),
+    );
     bridge.seed_tokens(&state.context_tokens);
-    let _forwarder = AbortOnDrop(tokio::spawn(Arc::clone(&bridge).run_forwarder(Arc::clone(&stop))));
+    let _forwarder = AbortOnDrop(tokio::spawn(
+        Arc::clone(&bridge).run_forwarder(Arc::clone(&stop)),
+    ));
     let mut app_config = AppServerConfig {
         executable: config.codex_path.clone(),
         work_dir,
@@ -519,7 +535,8 @@ async fn run_weixin_connect_with_jiajia(
                             current.message = outbound.status_message("最近一条微信消息已处理。");
                             current.last_peer_id = message.from_user_id.clone();
                             current.last_message_at_ms = now_ms();
-                            current.processed_messages = current.processed_messages.saturating_add(1);
+                            current.processed_messages =
+                                current.processed_messages.saturating_add(1);
                         });
                     }
                     Err(error) => {
@@ -536,7 +553,8 @@ async fn run_weixin_connect_with_jiajia(
                         update_status(&status, &config, |current| {
                             let failed_at = now_ms();
                             current.state = "running".to_string();
-                            current.message = format!("处理微信消息失败，等待下一条消息重试：{error}");
+                            current.message =
+                                format!("处理微信消息失败，等待下一条消息重试：{error}");
                             current.last_peer_id = message.from_user_id.clone();
                             current.last_message_at_ms = failed_at;
                             current.record_failure(
@@ -578,7 +596,10 @@ async fn run_weixin_connect_with_jiajia(
     Ok(())
 }
 
-fn connection_work_dir(config: &WeixinConnectConfig, state_dir: &std::path::Path) -> anyhow::Result<PathBuf> {
+fn connection_work_dir(
+    config: &WeixinConnectConfig,
+    state_dir: &std::path::Path,
+) -> anyhow::Result<PathBuf> {
     let work_dir = if config.work_dir.is_empty() {
         std::env::current_dir().context("无法读取当前工作目录")?
     } else {
@@ -797,7 +818,10 @@ async fn process_weixin_message(
     };
     let mut catalog = crate::model_catalog::read_codex_model_catalog().await;
     let unresolved = options.resolve(&defaults, &catalog);
-    if defaults.model.is_empty() || unresolved.model.is_empty() || unresolved.reasoning_effort.is_empty() {
+    if defaults.model.is_empty()
+        || unresolved.model.is_empty()
+        || unresolved.reasoning_effort.is_empty()
+    {
         let models = server
             .api_request("model/list", serde_json::json!({"includeHidden":true}))
             .await
@@ -824,7 +848,11 @@ async fn process_weixin_message(
             allow_attachments,
         )
         .await
-        .map_err(|error| anyhow::anyhow!("无法准备微信会话，原映射已保留：{error}；可发送 /reset 重置当前微信会话后重试"))?;
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "无法准备微信会话，原映射已保留：{error}；可发送 /reset 重置当前微信会话后重试"
+            )
+        })?;
     state
         .thread_ids
         .insert(message.from_user_id.clone(), thread_id.clone());
@@ -847,7 +875,6 @@ async fn process_weixin_message(
             )
             .await;
     }
-    let _ = desktop_sync::record(&thread_id, project.as_ref());
 
     let turn_result = {
         let turn = server.run_turn_with_images_and_release(
@@ -882,7 +909,6 @@ async fn process_weixin_message(
     } else {
         turn_result.reply.trim()
     };
-    let _ = desktop_sync::record(&thread_id, project.as_ref());
     let reply = if input.warnings.is_empty() {
         reply.to_owned()
     } else {
@@ -1267,13 +1293,26 @@ mod tests {
         let fallback = connection_work_dir(&config, &state_dir).unwrap();
         assert_eq!(fallback, state_dir.join("weixin-text-workspace"));
         assert!(fallback.is_dir());
-        assert!(!workspace.exists(), "the unavailable workspace must not be recreated");
-        assert!(!config.allow_outbound_attachments, "runtime permission must not rewrite the startup snapshot");
+        assert!(
+            !workspace.exists(),
+            "the unavailable workspace must not be recreated"
+        );
+        assert!(
+            !config.allow_outbound_attachments,
+            "runtime permission must not rewrite the startup snapshot"
+        );
         assert!(policy.permit("peer").is_err());
-        assert!(policy.status_message("running").contains("附件回传暂不可用"));
+        assert!(
+            policy
+                .status_message("running")
+                .contains("附件回传暂不可用")
+        );
         let client = WeixinClient::new("http://127.0.0.1:1", "test", "").unwrap();
-        let message: WeixinMessage = serde_json::from_value(serde_json::json!({"item_list":[]})).unwrap();
-        let input = prepare_weixin_input(&client, &fallback, &message, "still text").await.unwrap();
+        let message: WeixinMessage =
+            serde_json::from_value(serde_json::json!({"item_list":[]})).unwrap();
+        let input = prepare_weixin_input(&client, &fallback, &message, "still text")
+            .await
+            .unwrap();
         assert_eq!(input.prompt, "still text");
         assert!(input._inbox.is_none());
         std::fs::create_dir(&workspace).unwrap();
@@ -1635,8 +1674,8 @@ mod tests {
             .and(wiremock::matchers::path("/ilink/bot/getupdates"))
             .respond_with(move |_request: &wiremock::Request| {
                 let first = response_requests.fetch_add(1, Ordering::SeqCst) == 0;
-                let response = wiremock::ResponseTemplate::new(200)
-                    .set_body_json(serde_json::json!({
+                let response =
+                    wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
                         "ret": 0,
                         "msgs": [],
                         "longpolling_timeout_ms": 1000
@@ -1777,7 +1816,11 @@ mod tests {
 
         // 超过上限时仅保留最新 MAX_RECENT_FAILURES 条，但累计失败计数准确。
         for index in 0..(MAX_RECENT_FAILURES + 5) {
-            status.record_failure(format!("peer-{index}"), 1_700_000_000_001 + index as u64, "err".to_string());
+            status.record_failure(
+                format!("peer-{index}"),
+                1_700_000_000_001 + index as u64,
+                "err".to_string(),
+            );
         }
         assert_eq!(status.failed_messages as usize, MAX_RECENT_FAILURES + 6);
         assert_eq!(status.recent_failures.len(), MAX_RECENT_FAILURES);

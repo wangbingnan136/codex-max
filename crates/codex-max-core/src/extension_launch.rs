@@ -227,6 +227,7 @@ pub async fn run_scripts(event: &str, context: &LaunchContext, entries: &[(Strin
                 "extension": id,
                 "codexHome": context.codex_home,
                 "stateDir": context.state_dir,
+                "dataDir": crate::user_scripts::default_user_scripts_config_dir().join("extension-data").join(id),
                 "appDir": context.app_dir,
                 "platform": std::env::consts::OS,
                 "config": config,

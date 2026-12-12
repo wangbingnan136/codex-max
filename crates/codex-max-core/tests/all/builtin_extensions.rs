@@ -1,24 +1,14 @@
-//! 内置拓展：codex-max 自带功能挂在拓展内核上，可单独停用，也可被拓展包的 `replaces` 顶替。
-//! 有设置字段的内置拓展，开关就是那个设置项；没有的记在用户脚本配置里。
+//! 内置功能已全部迁成独立拓展。这里只剩 `replaces`：拓展包可声明顶替同名的官方拓展包。
 
 use std::fs;
 
-use codex_max_core::settings::SettingsStore;
 use codex_max_core::settings_catalog::builtin_extension_defs;
 use codex_max_core::user_scripts::UserScriptManager;
-use serde_json::{Value, json};
+use serde_json::json;
 
 fn manager(root: &std::path::Path) -> UserScriptManager {
     UserScriptManager::new(root.join("builtin"), root.join("user"), root.join("user_scripts.json"))
         .with_settings_path(root.join("settings.json"))
-}
-
-fn builtin(manager: &UserScriptManager, id: &str) -> Value {
-    manager.builtin_extensions().unwrap().as_array().unwrap().iter().find(|item| item["id"] == id).cloned().unwrap()
-}
-
-fn settings(root: &std::path::Path) -> Value {
-    serde_json::to_value(SettingsStore::new(root.join("settings.json")).load().unwrap()).unwrap()
 }
 
 fn write_package(root: &std::path::Path, id: &str, manifest: serde_json::Value) {
@@ -29,77 +19,16 @@ fn write_package(root: &std::path::Path, id: &str, manifest: serde_json::Value) 
 }
 
 #[test]
-fn builtins_without_a_setting_are_enabled_by_default_and_can_be_disabled() {
+fn standalone_connection_features_are_absent_and_do_not_change_ssh_settings() {
     let temp = tempfile::tempdir().unwrap();
     let manager = manager(temp.path());
-    let builtins = manager.builtin_extensions().unwrap();
-    assert_eq!(builtins.as_array().unwrap().len(), builtin_extension_defs().len());
-    assert_eq!(builtin(&manager, "session-title-hook")["enabled"], true);
-    assert_eq!(builtin(&manager, "session-title-hook")["setting"], Value::Null);
-
-    manager.set_script_enabled("builtin:session-title-hook", false).unwrap();
-    let state = manager.builtin_extension_state().unwrap();
-    assert_eq!(state["disabled"], json!(["session-title-hook"]));
-    assert_eq!(builtin(&manager, "session-title-hook")["enabled"], false);
-
-    // 状态总随注入包下发，用户脚本总开关关着也一样（页面据此卸下内置功能）。
-    manager.set_global_enabled(false).unwrap();
-    let bundle = manager.build_enabled_bundle().unwrap();
-    assert!(bundle.contains("window.__codexPlusBuiltinExtensionState"), "{bundle}");
-    assert!(bundle.contains("\"session-title-hook\""));
-}
-
-#[test]
-fn builtins_with_a_setting_use_that_setting_as_their_switch() {
-    let temp = tempfile::tempdir().unwrap();
-    let manager = manager(temp.path());
-    // 默认值跟着设置走：会话删除默认开、轮次回退默认关。
-    assert_eq!(builtin(&manager, "session-delete")["enabled"], true);
-    assert_eq!(builtin(&manager, "session-delete")["setting"], "codexAppSessionDelete");
-    assert_eq!(builtin(&manager, "session-delete")["params"], json!(["codexAppSessionDeleteSkipConfirm"]));
-    assert_eq!(builtin(&manager, "turn-rewind")["enabled"], false);
-    assert_eq!(builtin(&manager, "turn-rewind")["setting"], "codexAppTurnRewind");
-    assert_eq!(builtin(&manager, "turn-rewind")["restartRequired"], false);
-
-    manager.set_script_enabled("builtin:session-delete", false).unwrap();
-    assert_eq!(settings(temp.path())["codexAppSessionDelete"], false);
-    assert_eq!(builtin(&manager, "session-delete")["enabled"], false);
-    manager.set_script_enabled("builtin:turn-rewind", true).unwrap();
-    assert_eq!(settings(temp.path())["codexAppTurnRewind"], true);
-    assert_eq!(builtin(&manager, "turn-rewind")["enabled"], true);
-
-    // 有设置字段的不进下发的停用集合，功能自己读设置；也不在用户脚本配置里另记一份。
-    let state = manager.builtin_extension_state().unwrap();
-    assert_eq!(state["disabled"], json!([]));
-    assert!(manager.load_config().scripts.keys().all(|key| !key.starts_with("builtin:")));
-}
-
-#[test]
-fn ssh_connection_guard_uses_the_builtin_toggle_without_changing_ssh_settings() {
-    let temp = tempfile::tempdir().unwrap();
-    let manager = manager(temp.path());
-    let initial = builtin(&manager, "ssh-connection-guard");
-    assert_eq!(initial["enabled"], true);
-    assert_eq!(initial["group"], "connections");
-    assert_eq!(initial["setting"], Value::Null);
-    assert_eq!(initial["masterGated"], true);
-    manager.set_script_enabled("builtin:ssh-connection-guard", false).unwrap();
-    assert_eq!(builtin(&manager, "ssh-connection-guard")["enabled"], false);
-    manager.set_script_enabled("builtin:ssh-connection-guard", true).unwrap();
-    assert_eq!(builtin(&manager, "ssh-connection-guard")["enabled"], true);
+    for id in ["ssh-connection-guard", "sidebar-env-filter"] {
+        assert!(builtin_extension_defs().iter().all(|def| def.id != id));
+        let key = format!("installed:{id}");
+        manager.set_script_enabled(&key, false).unwrap();
+        assert_eq!(manager.load_config().scripts[&key], false);
+    }
     assert!(!temp.path().join("settings.json").exists());
-}
-
-#[test]
-fn stale_disable_flags_for_setting_backed_builtins_are_ignored_and_cleared() {
-    let temp = tempfile::tempdir().unwrap();
-    // 旧版本把会话删除记成停用。
-    fs::write(temp.path().join("user_scripts.json"), json!({ "enabled": true, "scripts": { "builtin:session-delete": false } }).to_string()).unwrap();
-    let manager = manager(temp.path());
-    assert_eq!(manager.builtin_extension_state().unwrap()["disabled"], json!([]));
-    assert_eq!(builtin(&manager, "session-delete")["enabled"], true);
-    manager.set_script_enabled("builtin:session-delete", true).unwrap();
-    assert!(!manager.load_config().scripts.contains_key("builtin:session-delete"));
 }
 
 #[test]
@@ -195,28 +124,14 @@ fn retired_history_recovery_still_accepts_existing_replacements() {
     assert_eq!(manager.builtin_extension_state().unwrap()["replacedBy"]["history-turn-recovery"], "user:compact");
 }
 
+/// 内置功能都已迁成独立拓展：宿主没有内置拓展，也不下发停用集合；旧 id 仍可写在 replaces 里。
 #[test]
-fn builtin_extension_active_follows_disable_and_replaces() {
+fn host_has_no_builtin_extensions_left() {
     let temp = tempfile::tempdir().unwrap();
     let manager = manager(temp.path());
-    assert!(manager.builtin_extension_active("session-title-hook"));
-    manager.set_script_enabled("builtin:session-title-hook", false).unwrap();
-    assert!(!manager.builtin_extension_active("session-title-hook"));
-    assert!(manager.builtin_extension_active("turn-rewind"));
+    assert!(builtin_extension_defs().is_empty());
+    assert_eq!(manager.builtin_extensions().unwrap(), json!([]));
+    assert_eq!(manager.builtin_extension_state().unwrap()["disabled"], json!([]));
     write_package(temp.path(), "my-rewind", json!({ "id": "my-rewind", "renderer": "renderer.js", "replaces": ["turn-rewind"] }));
-    assert!(!manager.builtin_extension_active("turn-rewind"));
-}
-
-/// 内置拓展的 id 在清单（enhancement-settings.json）与页面清单两处要一致，且不重复。
-#[test]
-fn builtin_extension_ids_match_page_catalog() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let catalog = fs::read_to_string(root.join("assets/inject/renderer-inject/96-builtin-extensions.js")).unwrap();
-    let mut seen = std::collections::BTreeSet::new();
-    for def in builtin_extension_defs() {
-        let id = &def.id;
-        assert!(seen.insert(id.clone()), "内置拓展 id 重复：{id}");
-        assert!(!def.name.is_empty() && !def.description.is_empty() && !def.group.is_empty(), "{id} 缺名称、说明或分组");
-        assert!(catalog.contains(&format!("id: \"{id}\"")), "页面内置拓展清单缺 {id}");
-    }
+    assert_eq!(manager.builtin_extension_state().unwrap()["replacedBy"]["turn-rewind"], "user:my-rewind");
 }

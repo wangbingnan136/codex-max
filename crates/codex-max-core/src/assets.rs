@@ -1,10 +1,22 @@
 use crate::settings::BackendSettings;
 
-const RENDERER_SCRIPT: &str = include_str!("../../../assets/inject/renderer-inject.js");
+// 静态文本首次请求时解压一次。构建脚本已逐字节校验 UTF-8 及往返结果。
+macro_rules! packed_text {
+    ($file:literal) => {{
+        static TEXT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+            let packed = include_bytes!(concat!(env!("OUT_DIR"), "/", $file, ".zst"));
+            let bytes = zstd::stream::decode_all(&packed[..]).expect("invalid embedded zstd data");
+            String::from_utf8(bytes).expect("invalid embedded UTF-8")
+        });
+        TEXT.as_str()
+    }};
+}
+pub(crate) use packed_text;
+
 pub const DIAGNOSTIC_BUILD_ID: &str = "diag-20260518-1";
 
 pub fn renderer_script() -> &'static str {
-    RENDERER_SCRIPT
+    packed_text!("renderer")
 }
 
 pub fn injection_script(helper_port: u16) -> String {
@@ -39,6 +51,16 @@ pub fn injection_script_with_settings(helper_port: u16, _settings: &BackendSetti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedded_resources_match_source_and_share_storage() {
+        assert_eq!(renderer_script(), include_str!("../../../assets/inject/renderer-inject.js"));
+        assert_eq!(renderer_script().as_ptr(), renderer_script().as_ptr());
+        assert_eq!(packed_text!("remote-control"), include_str!("../assets/remote-control/index.html"));
+        assert_eq!(packed_text!("creator-guide"), include_str!("../../../assets/extension-creator/guide.md"));
+        assert_eq!(packed_text!("creator-inspect"), include_str!("../../../assets/extension-creator/inspect.js"));
+        assert_eq!(packed_text!("extension-api"), include_str!("../../../assets/inject/renderer-inject/91-extension-api.js"));
+    }
 
     #[test]
     fn native_fast_renderer_waits_for_dom_and_reinjection_runs_immediately() {

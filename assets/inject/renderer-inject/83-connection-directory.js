@@ -1,0 +1,364 @@
+  const codexPlusSshAutoProjectStorageKey = "codex-plus:ssh-auto-project-hosts";
+
+  function normalizeCodexSshGuardMaxFailures(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return 3;
+    return Math.max(1, Math.min(20, Math.round(num)));
+  }
+
+  function isCodexSshRemoteHostId(id) {
+    return typeof id === "string" && /^remote-ssh(?:-discovered|-codex-managed)?:[^\s]+$/.test(id);
+  }
+
+  function normalizeCodexRemoteProjectPath(value) {
+    const trimmed = typeof value === "string" ? value.trim() : "";
+    if (!trimmed) return "";
+    if (/^\/+$/.test(trimmed)) return "/";
+    return trimmed.replace(/\/+$/, "");
+  }
+
+  function codexSshHostDefaultLabel(hostId, displayName) {
+    const clean = typeof displayName === "string" ? displayName.trim() : "";
+    if (clean && !clean.startsWith("remote-ssh")) return clean;
+    if (typeof hostId !== "string") return "";
+    return hostId.replace(/^remote-ssh(?:-discovered|-codex-managed)?:/, "").trim() || hostId;
+  }
+
+  function readCodexSshAutoProjectMap(storage) {
+    try {
+      const raw = storage?.getItem?.(codexPlusSshAutoProjectStorageKey);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writeCodexSshAutoProjectMap(storage, map) {
+    try {
+      storage?.setItem?.(codexPlusSshAutoProjectStorageKey, JSON.stringify(map));
+    } catch {}
+  }
+
+  function forgetCodexSshAutoProjectHosts(hostIds, storage = window?.localStorage) {
+    const list = [...(hostIds || [])].filter((id) => typeof id === "string" && id);
+    if (!list.length || !storage) return;
+    const map = readCodexSshAutoProjectMap(storage);
+    let changed = false;
+    for (const id of list) {
+      if (Object.prototype.hasOwnProperty.call(map, id)) {
+        delete map[id];
+        changed = true;
+      }
+    }
+    if (changed) writeCodexSshAutoProjectMap(storage, map);
+  }
+
+  function createCodexSshRemoteProjectId(randomId) {
+    if (typeof randomId === "function") return randomId();
+    if (typeof crypto?.randomUUID === "function") return crypto.randomUUID();
+    return `ssh-proj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+
+  /**
+   * 当 SSH 主机连通且在 Codex 的 remote-projects 里还没有任何项目时，自动补建一个指向其家目录的原生远程项目，
+   * 让侧边栏「项目」无需先发生对话或手动添加就能直接看到该远程服务器。
+   */
+  function createCodexSshRemoteProjectProvisioner({
+    readRemoteProjects,
+    writeRemoteProjects,
+    readHomeDirectory,
+    storage,
+    randomId,
+    onCreated,
+  }) {
+    let queue = Promise.resolve();
+    const inFlight = new Set();
+
+    const extractList = (res) => {
+      const val = res && typeof res === "object" && Object.prototype.hasOwnProperty.call(res, "value")
+        ? res.value
+        : res;
+      if (val == null) return [];
+      if (!Array.isArray(val)) return null;
+      return val;
+    };
+
+    const ensure = (hostId, displayName) => {
+      if (!isCodexSshRemoteHostId(hostId)) return Promise.resolve(null);
+      if (typeof readRemoteProjects !== "function" || typeof writeRemoteProjects !== "function") {
+        return Promise.resolve(null);
+      }
+      if (inFlight.has(hostId)) return Promise.resolve(null);
+      const remembered = readCodexSshAutoProjectMap(storage);
+      if (Object.prototype.hasOwnProperty.call(remembered, hostId)) {
+        return Promise.resolve(null);
+      }
+
+      inFlight.add(hostId);
+      const task = queue.then(async () => {
+        const latestRemembered = readCodexSshAutoProjectMap(storage);
+        if (Object.prototype.hasOwnProperty.call(latestRemembered, hostId)) return null;
+
+        let currentList;
+        try {
+          currentList = extractList(await readRemoteProjects());
+        } catch {
+          return null;
+        }
+        // 读取失败或返回非法结构时绝不盲写，避免覆盖已有远程项目。
+        if (!currentList) return null;
+        if (currentList.some((p) => p && p.hostId === hostId)) return null;
+
+        let remotePath = "";
+        if (typeof readHomeDirectory === "function") {
+          try {
+            const homeRes = await readHomeDirectory(hostId);
+            remotePath = normalizeCodexRemoteProjectPath(
+              typeof homeRes === "string" ? homeRes : homeRes?.homeDirectory,
+            );
+          } catch {}
+        }
+        if (!remotePath) remotePath = "/root";
+
+        // 写之前再读一次，避免覆盖用户或 Codex 在这期间刚新增的远程项目。
+        let freshList;
+        try {
+          freshList = extractList(await readRemoteProjects());
+        } catch {
+          return null;
+        }
+        if (!freshList || freshList.some((p) => p && p.hostId === hostId)) return null;
+
+        const entry = {
+          id: createCodexSshRemoteProjectId(randomId),
+          hostId,
+          remotePath,
+          label: codexSshHostDefaultLabel(hostId, displayName),
+        };
+        const writeRes = await writeRemoteProjects([entry, ...freshList]);
+        if (writeRes && writeRes.success === false) return null;
+
+        const updatedMap = readCodexSshAutoProjectMap(storage);
+        updatedMap[hostId] = entry.id;
+        writeCodexSshAutoProjectMap(storage, updatedMap);
+        try { onCreated?.(entry); } catch {}
+        return entry;
+      }).catch(() => null).finally(() => {
+        inFlight.delete(hostId);
+      });
+
+      queue = task.then(() => undefined, () => undefined);
+      return task;
+    };
+
+    return { ensure };
+  }
+
+  // 一个页面只有一组原生订阅。最后一个消费者退出后，立即失效并归还订阅。
+  function createConnectionDirectory(loadServices) {
+    const subscribers = new Set();
+    const hosts = new Map();
+    let session = null;
+    let ready = false;
+    let version = 0;
+    const snapshot = () => ({
+      ready, version,
+      hosts: Object.fromEntries([...hosts].map(([id, host]) => [id, { ...host }])),
+    });
+    const notify = (event) => {
+      version++;
+      for (const handle of [...subscribers]) {
+        if (!subscribers.has(handle)) continue;
+        try { handle.change(snapshot(), event); } catch (error) { handle.error?.(error); }
+      }
+      if (typeof window !== "undefined" && typeof CustomEvent !== "undefined") {
+        window.dispatchEvent?.(new CustomEvent("codex-plus:connections-changed"));
+      }
+    };
+    const release = (token) => {
+      if (session !== token) return;
+      session = null;
+      ready = false;
+      hosts.clear();
+      for (const ticket of token.subs.splice(0)) {
+        try { ticket?.[Symbol.dispose]?.(); } catch {}
+      }
+      if (token.retry) clearTimeout(token.retry);
+    };
+    async function start() {
+      if (session || !subscribers.size) return;
+      const token = session = { subs: [], retry: 0, services: null };
+      const failed = (error) => {
+        if (session !== token || token.failed) return;
+        token.failed = true;
+        for (const h of [...subscribers]) { try { h.error?.(error); } catch {} }
+        if (session === token) {
+          token.retry = setTimeout(() => { if (session === token) { release(token); void start(); } }, 5000);
+        }
+      };
+      const alive = () => session === token && !token.failed;
+      const track = async (result) => {
+        const sub = await result;
+        if (!alive()) { sub?.[Symbol.dispose]?.(); return; }
+        token.subs.push(sub);
+        sub?.onRpcBroken?.(failed);
+      };
+      const update = (hostId, value) => {
+        if (!alive() || !hosts.has(hostId)) return;
+        const host = hosts.get(hostId);
+        const state = value?.state || null;
+        if (host.state === state) return;
+        host.state = state;
+        notify({ type: "state", hostId, state });
+      };
+      try {
+        const services = await loadServices();
+        if (!alive()) return;
+        token.services = services;
+        const remote = services.remoteConnections;
+        await track(remote.catalog.subscribe((data) => {
+          if (!alive() || !Array.isArray(data?.ssh)) return;
+          const next = new Map();
+          for (const item of data.ssh) {
+            const id = item?.hostId;
+            if (!isCodexSshRemoteHostId(id) || typeof item.autoConnect !== "boolean") continue;
+            const old = hosts.get(id);
+            next.set(id, { displayName: String(item.displayName || id), autoConnect: item.autoConnect,
+              state: old?.state ?? null, failures: item.autoConnect ? old?.failures || 0 : 0 });
+          }
+          const changed = !ready || JSON.stringify([...hosts]) !== JSON.stringify([...next]);
+          hosts.clear();
+          for (const [id, host] of next) hosts.set(id, host);
+          ready = true;
+          if (changed) notify({ type: "catalog" });
+          for (const [id, host] of hosts) {
+            if (host.autoConnect && !host.state && remote.getState) {
+              void Promise.resolve(remote.getState(id)).then((result) => {
+                if (hosts.get(id) === host && !host.state) update(id, result);
+              }).catch(() => {});
+            }
+          }
+        }));
+        if (!alive()) return;
+        if (services.windowAppServerEvents !== "none" && services.appServerLifecycle?.subscribeConnectionState) {
+          await track(services.appServerLifecycle.subscribeConnectionState(update));
+        } else failed(new Error("当前窗口没有 SSH 状态事件"));
+      } catch (error) { failed(error); }
+    }
+    function subscribe(change, error) {
+      const h = { change, error };
+      subscribers.add(h);
+      if (ready) { try { change(snapshot(), { type: "catalog" }); } catch (e) { error?.(e); } }
+      void start();
+      return () => {
+        subscribers.delete(h);
+        if (session && !subscribers.size) release(session);
+      };
+    }
+    async function first() {
+      if (ready) return snapshot();
+      let done, off, timer;
+      const waiting = new Promise(resolve => { done = resolve; });
+      try {
+        off = subscribe((data) => done(data), () => done(null));
+        timer = setTimeout(() => done(null), 1500);
+        return await waiting;
+      } finally {
+        clearTimeout(timer);
+        off?.();
+      }
+    }
+    return {
+      subscribe, snapshot, first,
+      services(id) {
+        if (!session?.services || session.failed || !hosts.has(id)) throw Error("SSH 主机已失效");
+        return session.services;
+      },
+      report(counts) {
+        let changed = false;
+        for (const [id, value] of hosts) {
+          const count = Math.min(20, Math.max(0, Math.round(Number(counts?.[id]) || 0)));
+          if (count !== value.failures) { value.failures = count; changed = true; }
+        }
+        if (changed) notify({ type: "progress" });
+      },
+      dispose() {
+        subscribers.clear();
+        if (session) release(session);
+      },
+    };
+  }
+
+  window.__codexMaxConnectionDirectory?.dispose?.();
+  const codexMaxConnections = window.__codexMaxConnectionDirectory = createConnectionDirectory(() => codexHostServices());
+
+  function connectionAccess(manifest, track, isDisposed) {
+    let active = 0;
+    let project = null;
+    let projectServices = null;
+    const access = (capability) => {
+      if (isDisposed() || !manifest?.permissions?.routes?.includes("/connections/" + capability)) {
+        throw Error("拓展已停用或未声明连接权限");
+      }
+    };
+    const services = (id, capability) => {
+      access(capability);
+      if (!active || !isCodexSshRemoteHostId(id)) throw Error("SSH 订阅已结束或主机无效");
+      return codexMaxConnections.services(id);
+    };
+    return Object.freeze({
+      get ready() { return codexPlusBackendSettingsLoaded; },
+      get failureLimit() { return normalizeCodexSshGuardMaxFailures(codexPlusBackendSettings?.sshConnectionGuardMaxFailures); },
+      snapshot() { access("catalog"); return codexMaxConnections.snapshot(); },
+      subscribe(change, onError) {
+        access("catalog");
+        if (typeof change !== "function") throw Error("需要连接事件处理函数");
+        active++;
+        const off = codexMaxConnections.subscribe(change, onError);
+        return track(() => {
+          active--;
+          off();
+          if (!active && manifest?.permissions?.routes?.includes("/connections/pause")) codexMaxConnections.report({});
+        });
+      },
+      openSettings() { access("catalog"); openCodexPlusPage(); selectCodexPlusSettingsGroup("connections"); },
+      async state(id) {
+        const value = await services(id, "catalog").remoteConnections.getState(id);
+        return { state: value?.state ?? null };
+      },
+      async pause(id) {
+        const remote = services(id, "pause").remoteConnections;
+        // 只支持暂停。调用方已在状态机中二次核对失败状态及当前连接代次。
+        const host = codexMaxConnections.snapshot().hosts[id];
+        if (!host?.autoConnect || !["disconnected", "error"].includes(host.state)) throw Error("SSH 状态已变化，未暂停");
+        const saved = await remote.setAutoConnect({ hostId: id, autoConnect: false });
+        return saved?.remoteConnections?.some(h => h.hostId === id && h.autoConnect === false) === true;
+      },
+      reportFailures(counts) {
+        access("pause");
+        codexMaxConnections.report(counts);
+      },
+      ensureProject(id) {
+        const api = services(id, "project");
+        const connected = (id) => {
+          const h = codexMaxConnections.snapshot().hosts[id];
+          return !isDisposed() && active > 0 && h?.state === "connected" && h.autoConnect;
+        };
+        if (!connected(id)) return Promise.resolve(null);
+        if (api !== projectServices) { project = null; projectServices = api; }
+        project ||= createCodexSshRemoteProjectProvisioner({
+          readRemoteProjects: () => api.applicationState?.read
+            ? api.applicationState.read("remote-projects") : api.projectCatalog.readRemoteProjects(),
+          writeRemoteProjects(list) {
+            if (!connected(list[0]?.hostId)) return { success: false };
+            return api.applicationState.write("remote-projects", list);
+          },
+          readHomeDirectory: (hostId) => api.executionPaths?.readHomeDirectory?.(hostId),
+          storage: window.localStorage,
+        });
+        return project.ensure(id, codexMaxConnections.snapshot().hosts[id]?.displayName);
+      },
+    });
+  }

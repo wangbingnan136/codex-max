@@ -399,8 +399,8 @@ impl WeixinClient {
                 "获取微信输入状态配置",
             )
             .await?;
-        let result: WeixinTypingConfigResponse = serde_json::from_slice(&response)
-            .context("微信输入状态配置响应格式无效")?;
+        let result: WeixinTypingConfigResponse =
+            serde_json::from_slice(&response).context("微信输入状态配置响应格式无效")?;
         if result.ret != 0 || result.errcode != 0 {
             bail!(
                 "获取微信输入状态配置被拒绝：ret={} errcode={} {}",
@@ -423,8 +423,7 @@ impl WeixinClient {
         to_user_id: &str,
         typing_ticket: &str,
     ) -> anyhow::Result<()> {
-        self.send_typing_status(to_user_id, typing_ticket, 2)
-            .await
+        self.send_typing_status(to_user_id, typing_ticket, 2).await
     }
 
     async fn send_typing_status(

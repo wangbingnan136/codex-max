@@ -8,6 +8,9 @@ use anyhow::Context;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+#[path = "extension_store.rs"]
+pub mod store;
+
 pub const BOOTSTRAP_SCRIPT: &str = include_str!("../../../assets/inject/user-scripts-bootstrap.js");
 const RUNTIME_SCRIPT: &str = include_str!("../../../assets/inject/user-scripts-runtime.js");
 
@@ -65,6 +68,8 @@ pub async fn reload_scripts_at(
     websocket: &str,
     manager: &UserScriptManager,
 ) -> anyhow::Result<Value> {
+    manager.complete_purges(websocket).await;
+    manager.import_page_preferences(websocket).await;
     let bundle = manager.build_reload_bundle()?;
     // 拓展重载后旧后台的方法表、配置都过期了：先全部停掉，下次调用按新代码重起。
     crate::extension_backend::stop_all(manager).await;
@@ -75,6 +80,13 @@ pub async fn reload_scripts_at(
     // 页内重载成功：拓展又在跑了。退回整页刷新（mode 为 page）的由新页面的初始化去记。
     if inventory["reload_mode"] != "page" {
         manager.end_skipped_session()?;
+        if store::settle_updates(manager, &inventory)? {
+            crate::extension_hooks::sync_default(manager);
+            let bundle = manager.build_reload_bundle()?;
+            return apply_scripts_at(websocket, manager, bundle, Some(Duration::from_secs(15)), |broken| {
+                manager.reload_bundle(broken)
+            }).await;
+        }
     }
     Ok(inventory)
 }
@@ -87,10 +99,16 @@ pub async fn load_scripts_at(
     crate::extension_backend::stop_all(manager).await;
     // 跳过标记只消费一次：注入包因语法错误重拼时沿用这次的结果。
     let skip = manager.consume_skip_next_start()?;
+    manager.complete_purges(websocket).await;
+    if !skip { manager.import_page_preferences(websocket).await; }
     let bundle = manager.initial_bundle(skip, &BrokenScripts::new())?;
     let inventory = apply_scripts_at(websocket, manager, bundle, None, |broken| manager.initial_bundle(skip, broken)).await?;
     if let Some(ran) = inventory.get("initial_ran").and_then(Value::as_bool) {
         manager.settle_initial_load(inventory["reload_mode"] == "skipped", ran)?;
+    }
+    if !skip && store::settle_updates(manager, &inventory)? {
+        crate::extension_hooks::sync_default(manager);
+        return reload_scripts_at(websocket, manager).await;
     }
     Ok(inventory)
 }
@@ -252,8 +270,6 @@ pub struct UserScriptManager {
     config_lock: Arc<Mutex<()>>,
     /// 后台设置文件。内置拓展里有对应设置字段的，启停就读写这里（见 [`Self::with_settings_path`]）。
     settings_path: Option<PathBuf>,
-    /// 随 codex-max 发布的官方拓展包所在目录（来源 `bundled`），见 [`crate::bundled_extensions`]。
-    bundled_dir: Option<PathBuf>,
 }
 
 impl UserScriptManager {
@@ -268,44 +284,7 @@ impl UserScriptManager {
             config_path: config_path.into(),
             config_lock: Arc::new(Mutex::new(())),
             settings_path: None,
-            bundled_dir: None,
         }
-    }
-
-    /// 指定官方拓展包目录（来源 `bundled`，脚本 key 为 `bundled:<目录名>`）。只扫描，不在这里写文件。
-    pub fn with_bundled_dir(mut self, directory: impl Into<PathBuf>) -> Self {
-        self.bundled_dir = Some(directory.into());
-        self
-    }
-
-    /// 原来的用量状态栏改成了官方拓展包：第一次见到时按旧设置写入配置与启停，迁移过就不再动。
-    pub fn migrate_bundled_builtins(&self, settings: &crate::settings::BackendSettings) -> anyhow::Result<()> {
-        let (config, enabled) = crate::bundled_extensions::usage_statusline_migration(settings);
-        self.migrate_bundled(crate::bundled_extensions::USAGE_STATUSLINE_KEY, config, enabled)?;
-        // 新增的官方拓展包没有旧设置可迁移，默认开（配色主题默认选项不改颜色）；用户停用后不会被改回来。
-        for key in [
-            crate::bundled_extensions::MEMORY_GUARD_KEY,
-            crate::bundled_extensions::REPLY_SUGGESTIONS_KEY,
-            crate::bundled_extensions::COLOR_THEMES_KEY,
-        ] {
-            self.migrate_bundled(key, Map::new(), true)?;
-        }
-        // 闪电加速会改模型目录文件、并让 GPT 请求走更贵的加速档，必须用户自己打开。
-        self.migrate_bundled(crate::bundled_extensions::RELAY_FAST_KEY, Map::new(), false)?;
-        Ok(())
-    }
-
-    /// 官方拓展包的一次性迁移：配置与开关里都还没有它时写入；返回是否写了。
-    fn migrate_bundled(&self, key: &str, values: Map<String, Value>, enabled: bool) -> anyhow::Result<bool> {
-        let _guard = self.lock_for_update()?;
-        let mut config = self.load_config_for_update()?;
-        if config.configs.contains_key(key) || config.scripts.contains_key(key) {
-            return Ok(false);
-        }
-        config.configs.insert(key.to_string(), values);
-        config.scripts.insert(key.to_string(), enabled);
-        self.save_config_unlocked(&config)?;
-        Ok(true)
     }
 
     /// 指定后台设置文件：有设置字段的内置拓展（会话删除、粘贴修复……）启停时读写它，
@@ -1120,6 +1099,7 @@ impl UserScriptManager {
         let config = self.load_config();
         let scripts = self.scan_scripts(&config, runtime_status)?;
         Ok(json!({
+            "migration_notices": self.notices(&config),
             "builtins": self.builtin_extensions()?,
             "enabled": config.enabled,
             "skip_next_start": config.skip_next_start,
@@ -1437,16 +1417,14 @@ impl UserScriptManager {
         })?;
         let mut scripts = Vec::new();
         self.append_scripts("builtin", &self.builtin_dir, config, &mut scripts)?;
-        if let Some(bundled) = &self.bundled_dir {
-            self.append_scripts(crate::bundled_extensions::BUNDLED_SOURCE, bundled, config, &mut scripts)?;
-        }
+        self.append_scripts("installed", &self.installed_dir(), config, &mut scripts)?;
         self.append_scripts("user", &self.user_dir, config, &mut scripts)?;
         // 第三方拓展包的 replaces 写了改成官方拓展包的原内置拓展 id（如 usage-statusline）：
         // 它启用时对应的官方拓展包让位，停用时回来，和顶替内置拓展的效果一致。
         if config.enabled {
             let takeovers = scripts
                 .iter()
-                .filter(|script| script.enabled && script.source != crate::bundled_extensions::BUNDLED_SOURCE)
+                .filter(|script| script.enabled)
                 .filter_map(|script| {
                     let package = script.package.as_ref().filter(|package| package.error.is_none())?;
                     Some((script.key.clone(), package))
@@ -1455,11 +1433,11 @@ impl UserScriptManager {
                     package
                         .replaces
                         .iter()
-                        .filter_map(move |id| crate::bundled_extensions::retired_builtin_key(id).map(|bundled| (bundled, key.clone())))
+                        .filter_map(move |id| store::retired_builtin_key(id).map(|bundled| (bundled, key.clone())))
                 })
                 .collect::<Vec<_>>();
             for (bundled, replacer) in takeovers {
-                if let Some(script) = scripts.iter_mut().find(|script| script.key == bundled && script.replaced_by.is_none()) {
+                if let Some(script) = scripts.iter_mut().find(|script| script.key == bundled && script.key != replacer && script.replaced_by.is_none()) {
                     script.enabled = false;
                     script.replaced_by = Some(replacer);
                 }
@@ -1504,8 +1482,15 @@ impl UserScriptManager {
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_default();
             let key = format!("{source}:{name}");
+            if source == "installed" && (validate_extension_id(&name).is_err() || !path.is_dir()
+                || path.is_symlink() || !config.scripts.contains_key(&key)) {
+                continue;
+            }
             let package = path.is_dir().then(|| {
                 let mut package = load_extension_package(&path);
+                if source == "installed" && package.id != name {
+                    package.error = Some("安装目录与清单 ID 不一致".into());
+                }
                 package.config = resolve_extension_config(&package.config_schema, config.configs.get(&key));
                 package
             });
@@ -1552,6 +1537,8 @@ struct ExtensionPackage {
     icon: Option<String>,
     engine: u64,
     routes: Vec<String>,
+    /// `permissions.native`：页面脚本可用 `ctx.native` 调用 Codex 内部模块和宿主页面运行时。
+    native: bool,
     renderer: Vec<PathBuf>,
     hooks: Vec<ExtensionHook>,
     tools: Vec<ExtensionTool>,
@@ -1668,24 +1655,13 @@ pub(crate) fn default_user_script_manager_for_settings(settings_path: PathBuf) -
         .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
         .map(|path| path.join("user_scripts"))
         .unwrap_or_else(|| PathBuf::from("user_scripts"));
-    let bundled_dir = config_dir.join("bundled_extensions");
     let manager = UserScriptManager::new(builtin_dir, config_dir.join("user_scripts"), config_dir.join("user_scripts.json"))
-        .with_settings_path(settings_path.clone())
-        .with_bundled_dir(bundled_dir.clone());
-    // 每个进程第一次用到时写出官方拓展包、迁移旧的用量状态栏设置；失败只记日志，不影响别的拓展。
-    static BUNDLED_READY: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-    BUNDLED_READY.get_or_init(|| {
-        if let Err(error) = crate::bundled_extensions::materialize(&bundled_dir) {
+        .with_settings_path(settings_path);
+    static MIGRATED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    MIGRATED.get_or_init(|| {
+        if let Err(error) = manager.migrate_legacy_extensions() {
             let _ = crate::diagnostic_log::append_diagnostic_log(
-                "bundled_extensions.materialize_failed",
-                json!({ "error": format!("{error:#}") }),
-            );
-        }
-        let settings = crate::settings::SettingsStore::new(settings_path).load().unwrap_or_default();
-        if let Err(error) = manager.migrate_bundled_builtins(&settings) {
-            let _ = crate::diagnostic_log::append_diagnostic_log(
-                "bundled_extensions.builtin_migration_failed",
-                json!({ "error": format!("{error:#}") }),
+                "extensions.migration_failed", json!({ "error": format!("{error:#}") }),
             );
         }
     });
@@ -1850,7 +1826,7 @@ impl ExtensionPackage {
             "version": self.version,
             "description": self.description,
             "engines": { "codexpp": self.engine },
-            "permissions": { "routes": self.routes },
+            "permissions": { "routes": self.routes, "native": self.native },
             "config": self.config,
             "instances": self.instances,
             "locales": self.locales,
@@ -2077,6 +2053,7 @@ fn load_extension_package(directory: &std::path::Path) -> ExtensionPackage {
         icon: None,
         engine: EXTENSION_API_VERSION,
         routes: Vec::new(),
+        native: false,
         renderer: Vec::new(),
         hooks: Vec::new(),
         backend_provides: Vec::new(),
@@ -2291,6 +2268,11 @@ fn parse_extension_manifest(
             .context("permissions.routes 只能是字符串数组")?,
         Some(_) => anyhow::bail!("permissions.routes 只能是字符串数组"),
     };
+    package.native = match raw.get("permissions").and_then(|value| value.get("native")) {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => anyhow::bail!("permissions.native 只能是布尔值"),
+    };
     let entries = match raw.get("renderer") {
         None => Vec::new(),
         Some(Value::String(entry)) => vec![entry.clone()],
@@ -2405,7 +2387,7 @@ fn parse_extension_replaces(value: Option<&Value>) -> anyhow::Result<Vec<String>
         let id = item.as_str().context("replaces 只能是内置拓展 id 的字符串数组")?;
         let id = id.strip_prefix("builtin:").unwrap_or(id);
         // 改成官方拓展包的内置拓展：原 id 仍可写，启用时让对应的官方拓展包让位。
-        if id == "history-turn-recovery" || crate::bundled_extensions::retired_builtin_key(id).is_some() {
+        if id == "history-turn-recovery" || store::retired_builtin_key(id).is_some() {
             if !replaces.iter().any(|existing| existing == id) {
                 replaces.push(id.to_string());
             }

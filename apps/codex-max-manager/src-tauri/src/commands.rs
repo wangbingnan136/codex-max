@@ -3,7 +3,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use codex_max_core::settings::{BackendSettings, SettingsStore};
 use codex_max_core::status::{LaunchStatus, StatusStore};
@@ -2218,8 +2218,14 @@ pub async fn reload_user_scripts() -> CommandResult<SettingsPayload> {
 }
 
 #[tauri::command]
-pub fn set_user_scripts_enabled(enabled: bool) -> CommandResult<SettingsPayload> {
+pub async fn set_user_scripts_enabled(enabled: bool) -> CommandResult<SettingsPayload> {
     let manager = default_user_script_manager();
+    if !enabled {
+        return match codex_max_core::extension_store::pause_all(&manager, Some(extension_debug_port())).await {
+            Ok(()) => settings_payload("本地拓展整体已关闭。", "读取拓展失败"),
+            Err(e) => failed(&format!("拓展停用未完成：{e:#}"), fallback_settings_payload()),
+        };
+    }
     let result = manager.set_global_enabled(enabled);
     // 拓展声明的 Codex 钩子跟着拓展开关走：同步 Codex 配置里的分发条目（失败只记日志）。
     codex_max_core::extension_hooks::sync_default(&manager);
@@ -2363,13 +2369,46 @@ pub async fn update_extension_config_live(key: String) -> Result<String, String>
         .unwrap_or_else(|_| "reload".to_string()))
 }
 
+fn extension_debug_port() -> u16 {
+    StatusStore::default().load_latest().ok().flatten().and_then(|s| s.debug_port).unwrap_or_else(default_debug_port)
+}
+
 #[tauri::command]
-pub fn set_user_script_enabled(key: String, enabled: bool) -> CommandResult<SettingsPayload> {
+pub async fn extension_catalog() -> Result<Value, String> {
+    codex_max_core::extension_store::catalog(&default_user_script_manager()).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn preview_extension_install(source: String) -> Result<Value, String> {
+    codex_max_core::extension_store::preview(&default_user_script_manager(), &source).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn install_extension_package(source: String, sha256: String, allow_new_permissions: bool) -> Result<Value, String> {
+    codex_max_core::extension_store::install(&default_user_script_manager(), &source, &sha256, allow_new_permissions, Some(extension_debug_port()))
+        .await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn uninstall_extension_package(id: String, purge: bool) -> Result<Value, String> {
+    codex_max_core::extension_store::uninstall(&default_user_script_manager(), &id, purge, Some(extension_debug_port()))
+        .await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn set_user_script_enabled(key: String, enabled: bool) -> CommandResult<SettingsPayload> {
     let trimmed = key.trim();
     if trimmed.is_empty() {
         return failed("脚本 key 不能为空。", fallback_settings_payload());
     }
     let manager = default_user_script_manager();
+    if !enabled && trimmed.starts_with("installed:") {
+        return match codex_max_core::extension_store::disable_cleanup(&manager, trimmed, extension_debug_port()).await {
+            Ok(true) => settings_payload("已停用，等待重启 Codex 后完全生效。", "读取拓展失败"),
+            Ok(false) => settings_payload("拓展已停用。", "读取拓展失败"),
+            Err(e) => failed(&format!("拓展清理未完成：{e:#}"), fallback_settings_payload()),
+        };
+    }
     let result = manager.set_script_enabled(trimmed, enabled);
     codex_max_core::extension_hooks::sync_default(&manager);
     match result {
@@ -3463,11 +3502,45 @@ pub(crate) fn failed<T: Serialize>(message: &str, payload: T) -> CommandResult<T
     }
 }
 
+const PROVIDER_SYNC_WAIT_TIMEOUT: Duration = Duration::from_secs(8);
+const PROVIDER_SYNC_WAIT_POLL: Duration = Duration::from_millis(150);
+
+fn is_provider_sync_lock_contention(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::AlreadyExists
+    )
+}
+
+fn acquire_provider_sync_guard_with_wait(
+    codex_home: Option<&Path>,
+    timeout: Duration,
+    poll_interval: Duration,
+) -> Result<codex_max_data::ProviderSyncLifecycleGuard, String> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match codex_max_data::try_acquire_provider_sync_lifecycle_guard(codex_home) {
+            Ok(guard) => return Ok(guard),
+            Err(error) => {
+                if !is_provider_sync_lock_contention(&error) {
+                    return Err(format!("会话锁不可用，未执行操作；请检查目录权限后重试：{error}"));
+                }
+                let now = Instant::now();
+                if now >= deadline {
+                    return Err(format!(
+                        "后台会话索引维护或历史同步正在进行，等待锁释放超时，未执行操作；请稍后重试：{error}"
+                    ));
+                }
+                std::thread::sleep(deadline.saturating_duration_since(now).min(poll_interval));
+            }
+        }
+    }
+}
+
 // Hold ownership across stop and config sync, then release before the successor starts.
 fn ensure_provider_sync_is_idle_before_stop()
 -> Result<codex_max_data::ProviderSyncLifecycleGuard, String> {
-    codex_max_data::try_acquire_provider_sync_lifecycle_guard(None)
-        .map_err(|error| format!("历史会话同步正在进行或锁不可用，未执行重启；请稍后重试：{error}"))
+    acquire_provider_sync_guard_with_wait(None, PROVIDER_SYNC_WAIT_TIMEOUT, PROVIDER_SYNC_WAIT_POLL)
 }
 
 fn default_debug_port() -> u16 {
@@ -3657,6 +3730,33 @@ mod tests {
             .is_err()
         );
         assert!(!spawned.get());
+    }
+
+    #[test]
+    fn restart_provider_guard_waits_briefly_until_lock_is_released() {
+        let temp = tempfile::tempdir().unwrap();
+        let guard =
+            codex_max_data::try_acquire_provider_sync_lifecycle_guard(Some(temp.path())).unwrap();
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            drop(guard);
+        });
+        let acquired = acquire_provider_sync_guard_with_wait(
+            Some(temp.path()),
+            Duration::from_secs(2),
+            Duration::from_millis(20),
+        )
+        .expect("短等待期间旧锁释放后应顺利拿到锁");
+        holder.join().unwrap();
+
+        let err = acquire_provider_sync_guard_with_wait(
+            Some(temp.path()),
+            Duration::from_millis(60),
+            Duration::from_millis(15),
+        )
+        .unwrap_err();
+        assert!(err.contains("等待锁释放超时"), "unexpected error: {err}");
+        drop(acquired);
     }
 
     #[test]

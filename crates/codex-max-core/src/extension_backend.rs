@@ -150,11 +150,13 @@ struct Backend {
     fingerprint: String,
     /// 最近一次调用来自哪个页面实例；旧实例卸载时发来的 stop 只在它仍是最近调用方时生效。
     instance: Option<String>,
-    _child: tokio::process::Child,
+    child: tokio::process::Child,
 }
 
 /// 往后台写一条调用最多等多久。
 const BACKEND_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+/// 关闭 stdin 后给后台自行退出的时间，超时再强制终止并回收。
+const BACKEND_STOP_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// 在跑的后台，按 [`slot`] 登记：同一进程里不同拓展目录的同名拓展各起各的，停一个目录的后台也不波及别的目录。
 static BACKENDS: std::sync::LazyLock<Mutex<HashMap<String, Backend>>> =
@@ -265,7 +267,8 @@ async fn spawn(
         let pending = pending.clone();
         let events = events.clone();
         let notify = notify.clone();
-        let host_stdin = stdin.clone();
+        // 只持弱引用：stop 释放最后一个写端后 Node 才能收到 EOF 并正常退出。
+        let host_stdin = Arc::downgrade(&stdin);
         // 后台的宿主调用（例如调用别的后台服务）沿用启动它的那个拓展目录。
         let host_manager = manager.clone();
         let mut ready_tx = Some(ready_tx);
@@ -276,8 +279,10 @@ async fn spawn(
                     continue;
                 };
                 if let Some(host_id) = message.get("host").and_then(Value::as_u64) {
+                    let Some(host_stdin) = host_stdin.upgrade() else {
+                        continue;
+                    };
                     // 宿主调用另起任务处理，不挡住后台的其它输出。
-                    let host_stdin = host_stdin.clone();
                     let host_manager = host_manager.clone();
                     tokio::spawn(async move {
                         let result = host_call(&message, &host_manager).await;
@@ -337,7 +342,7 @@ async fn spawn(
         next_id: 1,
         fingerprint,
         instance: None,
-        _child: child,
+        child,
     })
 }
 
@@ -786,28 +791,57 @@ async fn latest_seq(manager: &UserScriptManager, key: &str) -> Option<u64> {
     Some(last)
 }
 
-/// 停掉这个拓展目录的全部后台（页面加载、热重载拓展时调用）。进程随 Child 释放被杀掉。
-pub async fn stop_all(manager: &UserScriptManager) {
-    let prefix = slot_prefix(manager);
-    BACKENDS.lock().await.retain(|slot, _| !slot.starts_with(&prefix));
+async fn wait_for_backend_stop(backend: Backend) {
+    let Backend { stdin, mut child, .. } = backend;
+    let close_stdin = async move {
+        let mut writer = stdin.lock().await;
+        let result = writer.shutdown().await;
+        drop(writer);
+        drop(stdin);
+        result
+    };
+    let _ = tokio::time::timeout(BACKEND_WRITE_TIMEOUT, close_stdin).await;
+    if tokio::time::timeout(BACKEND_STOP_TIMEOUT, child.wait()).await.is_err() {
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+    }
 }
 
-
+/// 停掉这个拓展目录的全部后台（页面加载、热重载拓展时调用），等每个子进程真正退出后返回。
+pub async fn stop_all(manager: &UserScriptManager) {
+    let prefix = slot_prefix(manager);
+    let stopping = {
+        let mut backends = BACKENDS.lock().await;
+        let keys = backends
+            .keys()
+            .filter(|slot| slot.starts_with(&prefix))
+            .cloned()
+            .collect::<Vec<_>>();
+        keys.into_iter().filter_map(|key| backends.remove(&key)).collect::<Vec<_>>()
+    };
+    for backend in stopping {
+        wait_for_backend_stop(backend).await;
+    }
+}
 
 /// 停掉一个拓展的后台。给了 `instance` 时，只在最近一次调用也来自它时才停：
 /// 热重载时旧实例的 stop 可能晚于新实例的首次调用到达，不能把新后台停了。返回是否停掉。
 pub async fn stop(manager: &UserScriptManager, key: &str, instance: Option<&str>) -> bool {
     let key = &slot(manager, key);
-    let mut backends = BACKENDS.lock().await;
-    let matches = match (backends.get(key), instance) {
-        (None, _) => false,
-        (Some(_), None) => true,
-        (Some(backend), Some(instance)) => backend.instance.as_deref().is_none_or(|last| last == instance),
+    let backend = {
+        let mut backends = BACKENDS.lock().await;
+        let matches = match (backends.get(key), instance) {
+            (None, _) => false,
+            (Some(_), None) => true,
+            (Some(backend), Some(instance)) => backend.instance.as_deref().is_none_or(|last| last == instance),
+        };
+        matches.then(|| backends.remove(key)).flatten()
     };
-    if matches {
-        backends.remove(key);
-    }
-    matches
+    let Some(backend) = backend else {
+        return false;
+    };
+    wait_for_backend_stop(backend).await;
+    true
 }
 
 /// 拓展的 HTTP 路由：`/ext/<拓展 id>/<路径>?<查询>` 交给该拓展后台导出的 `http(request)`。

@@ -1047,6 +1047,7 @@
   /** 创建并应用一个拓展实例。inject 里的服务挂到 ctx 上；fiber 是它所属的生命周期句柄（可无）。 */
   function codexPlusInstantiateExtension({ apply, scriptKey, manifest, extensionId, inject = [], fiber = null }) {
     const disposers = [];
+    const provisions = new Set();
     let disposed = false;
 
     /** 登记一个撤销函数，返回「提前撤销」。实例已卸载时立刻执行。 */
@@ -1161,7 +1162,11 @@
       if (backendStopTracked) return;
       backendStopTracked = true;
       track(() => {
-        void backendBridge("/extensions/backend/stop", {}).catch(() => {});
+        const stops = window.__codexPlusPendingBackendStops ||= new Map();
+        const pending = backendBridge("/extensions/backend/stop", {});
+        stops.set(backendInstance, { key: scriptKey, pending });
+        const done = () => stops.delete(backendInstance);
+        void pending.then(done, done);
       });
     };
     const backendBridge = (path, payload) => {
@@ -1220,12 +1225,55 @@
         });
       },
     };
+    let connectionApi;
+    let nativeApi;
     const ctx = {
+      get connections() {
+        return connectionApi ||= connectionAccess(manifest, track, () => disposed);
+      },
+      get native() {
+        if (manifest?.permissions?.native !== true) throw new Error(`拓展 ${extensionId} 未在 codexpp.json 声明 native 权限`);
+        return nativeApi ||= codexPlusNativeAccess(manifest, () => disposed, track, scriptKey);
+      },
       id: extensionId,
       scriptKey,
       manifest,
       /** 清单 instances 里的哪一份（{ id, name }）；没声明实例时为 null。 */
       instance: manifest?.instance ?? null,
+      // 目标编辑器在切换会话后可能失效，禁止在旧节点写入，也不暴露发送操作。
+      composer: Object.freeze({
+        editorFrom(target) { return disposed ? null : codexPlusComposerEditorFrom(target); },
+        hosts() { return disposed ? [] : codexPlusComposerActionHosts(); },
+        insertText(editor, text) {
+          if (disposed || !editor?.isConnected || !codexPlusComposerActionHosts().some((h) => h.editor === editor)) return false;
+          return codexPlusInsertComposerText(editor, text);
+        },
+      }),
+      panelsFor(key) {
+        if (disposed || !key) return [];
+        return [codexPlusRegistry.pages, codexPlusRegistry.sidePanels].flatMap((items) =>
+          [...items.entries()].filter(([, item]) => item.scriptKey === key && typeof item.render === "function")
+            .map(([id, item]) => ({
+              title: item.title,
+              render({ container, close }) {
+                if (disposed || items.get(id) !== item) return;
+                const result = runCodexPlusExtensionCallback(key, "panel.render", () => item.render({ container, close, script: key }));
+                if (!result.ok) return;
+                const release = typeof result.value === "function" ? result.value : item.onCleanup;
+                if (typeof release === "function") return track(() => runCodexPlusExtensionCallback(key, "panel.cleanup", release));
+              },
+            })));
+      },
+      async navigate(path) {
+        if (disposed || typeof path !== "string" || !/^\/local\/[a-zA-Z0-9_-]{1,128}$/.test(path)) {
+          throw new Error("只能定位到本地会话");
+        }
+        window.dispatchEvent(new MessageEvent("message", { data: { type: "navigate-to-route", path } }));
+        return null;
+      },
+      get enhancementsEnabled() {
+        return typeof codexPlusBackendSettings === "undefined" || codexPlusBackendSettings.enhancementsEnabled !== false;
+      },
       get config() {
         return config;
       },
@@ -1272,7 +1320,14 @@
 
       /** 提供一个服务（扁平命名空间，重名抛错）；随实例卸载撤销，依赖它的拓展随之卸载。 */
       provide(name, value) {
-        return track(codexPlusProvideService(String(name), value, scriptKey || extensionId));
+        const release = codexPlusProvideService(String(name), value, scriptKey || extensionId);
+        const unregister = () => {
+          provisions.delete(unregister);
+          release();
+        };
+        if (disposed) unregister();
+        else provisions.add(unregister);
+        return unregister;
       },
       /** 取一个服务，不存在时返回 undefined（可选依赖用这个；必需依赖请在 inject 里声明）。 */
       get(name) {
@@ -1470,7 +1525,7 @@
             return Promise.reject(new Error(`拓展 ${extensionId} 未在 codexpp.json 声明路由权限：${route}`));
           }
         }
-        return codexPlusExtensionCall(route, payload, callOptions);
+        return codexPlusExtensionCall(route, payload, callOptions, !!manifest);
       },
       toast(message, toastOptions) {
         return runCodexPlusExtensionCallback(scriptKey, `${extensionId}.toast`, () => showToast(String(message ?? ""), toastOptions || {}));
@@ -1483,6 +1538,8 @@
       dispose() {
         if (disposed) return;
         disposed = true;
+        // 撤回服务会同步通知依赖方先退出。此时提供方的其他资源仍可用于清理。
+        for (const release of [...provisions].reverse()) release();
         for (const entry of disposers.splice(0).reverse()) {
           runCodexPlusExtensionCallback(scriptKey, `${extensionId}.dispose`, entry);
         }

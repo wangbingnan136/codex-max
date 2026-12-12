@@ -8,7 +8,7 @@ pub mod assets;
 pub mod auto_takeover;
 pub mod bridge;
 pub mod builtin_takeover;
-pub mod bundled_extensions;
+pub use user_scripts::store as extension_store;
 pub mod cdp;
 pub mod codex_app_state;
 pub mod codex_cli_version;

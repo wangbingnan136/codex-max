@@ -129,7 +129,9 @@ fn resolve_startup_executable(configured: &str) -> String {
             let settings = crate::settings::SettingsStore::default().load().ok();
             let app_dir = crate::app_paths::resolve_codex_app_dir_with_saved(
                 None,
-                settings.as_ref().map(|settings| settings.codex_app_path.as_str()),
+                settings
+                    .as_ref()
+                    .map(|settings| settings.codex_app_path.as_str()),
             );
             return macos_startup_executable(app_dir.as_deref());
         }
@@ -1459,14 +1461,26 @@ mod tests {
                 Some("permissionProfile/list") => {
                     if let Some(case) = mode.strip_prefix("optional-permissions-") {
                         let error = match case {
-                            "unknown-variant" => "Invalid request: unknown variant `permissionProfile/list`, expected one of `initialize`, `thread/start`, `thread/resume`, `turn/start`",
-                            "unknown-method" => "Invalid request: unknown method `permissionProfile/list`",
-                            "unknown-method-unprefixed" => "unknown method \"permissionProfile/list\"",
+                            "unknown-variant" => {
+                                "Invalid request: unknown variant `permissionProfile/list`, expected one of `initialize`, `thread/start`, `thread/resume`, `turn/start`"
+                            }
+                            "unknown-method" => {
+                                "Invalid request: unknown method `permissionProfile/list`"
+                            }
+                            "unknown-method-unprefixed" => {
+                                "unknown method \"permissionProfile/list\""
+                            }
                             "invalid-request" => "Invalid request: missing field `cwd`",
-                            "invalid-variant" => "Invalid request: unknown variant `invalid`, expected `read-only` or `workspace-write`",
+                            "invalid-variant" => {
+                                "Invalid request: unknown variant `invalid`, expected `read-only` or `workspace-write`"
+                            }
                             "invalid-method" => "Invalid request: unknown method `another/method`",
-                            "invalid-nested-message" => "Invalid request: invalid cwd: unknown method `permissionProfile/list`",
-                            "invalid-active-writer" => "thread original already has an active writer",
+                            "invalid-nested-message" => {
+                                "Invalid request: invalid cwd: unknown method `permissionProfile/list`"
+                            }
+                            "invalid-active-writer" => {
+                                "thread original already has an active writer"
+                            }
                             _ => panic!("Unexpected permission fixture: {case}"),
                         };
                         emit(json!({"id":id,"error":{"code":-32600,"message":error}}));
@@ -1787,7 +1801,11 @@ mod tests {
             }
             let api = MockServer::start().await;
             let cdn = MockServer::start().await;
-            let count = if enabled && !mode.starts_with("missing-turn") { 1 } else { 0 };
+            let count = if enabled && !mode.starts_with("missing-turn") {
+                1
+            } else {
+                0
+            };
             Mock::given(method("POST"))
                 .and(path("/ilink/bot/getuploadurl"))
                 .respond_with(
@@ -1956,7 +1974,10 @@ mod tests {
     async fn optional_permissions_invalid_requests_are_not_downgraded() {
         let root = tempfile::tempdir().unwrap();
         for (mode, expected) in [
-            ("optional-permissions-invalid-request", "missing field `cwd`"),
+            (
+                "optional-permissions-invalid-request",
+                "missing field `cwd`",
+            ),
             (
                 "optional-permissions-invalid-variant",
                 "unknown variant `invalid`",
@@ -2035,8 +2056,14 @@ mod tests {
         server.as_mut().unwrap().close().await;
 
         let error = result.unwrap_err();
-        assert!(error.to_string().contains("读取所选工作项目失败"), "{error:#}");
-        assert_eq!(error.root_cause().to_string(), "Codex app-server 不支持 project/read");
+        assert!(
+            error.to_string().contains("读取所选工作项目失败"),
+            "{error:#}"
+        );
+        assert_eq!(
+            error.root_cause().to_string(),
+            "Codex app-server 不支持 project/read"
+        );
         assert_eq!(state, original);
         assert_eq!(store.load().unwrap(), original);
         assert!(api.received_requests().await.unwrap().is_empty());

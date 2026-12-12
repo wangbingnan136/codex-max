@@ -41,6 +41,10 @@
     "/diagnostics/log",
     "/thread-usage-history",
     "/usage/history",
+    "/usage/rate-limits",
+    "/plugins/installed",
+    "/plugins/read",
+    "/task-board",
     "/usage/executions",
     // Daily 固定 schema 的消费者封存；写入只影响其独立数据库。
     "/usage/archive",
@@ -150,9 +154,43 @@
    * 会话删除）、没有超时、错误风格不统一（路由层返回 {status:"failed"}，浮层面板
    * 返回 {error}）。这里统一成 Promise reject，让拓展用 try/catch。
    */
-  function codexPlusExtensionCall(route, payload = {}, options = {}) {
+  async function readLocalCodexResource(method, params = {}) {
+    let operation, client;
+    try {
+      const services = await codexHostServices();
+      operation = services.appServerManagers.open("local");
+      const connection = await operation;
+      client = connection?.manager;
+      if (connection?.status !== "ready" || !client || await client.getHostId() !== "local") throw Error("本机 Codex 尚未连接");
+      return await client.sendRequest(method, params);
+    } finally {
+      try { client?.[Symbol.dispose]?.(); } catch {}
+      try { operation?.[Symbol.dispose]?.(); } catch {}
+    }
+  }
+
+  function codexPlusExtensionCall(route, payload = {}, options = {}, declared = false) {
     if (typeof route !== "string" || !codexPlusExtensionRoutes.has(route)) {
       return Promise.reject(new Error(`未开放的路由：${route}`));
+    }
+    // 任务可读写，原生插件信息也只对明确声明了对应路由的包开放。
+    if (["/task-board", "/plugins/read", "/plugins/installed"].includes(route) && !declared) {
+      return Promise.reject(new Error("需要在拓展清单中声明此路由"));
+    }
+    if (route === "/plugins/installed") {
+      return codexPlusExtensionCallOnce(route, {}, options, () => readLocalCodexResource("plugin/installed"));
+    }
+    if (route === "/plugins/read") {
+      const { pluginName, marketplacePath } = payload ?? {};
+      if (typeof pluginName !== "string" || !pluginName || (marketplacePath != null && typeof marketplacePath !== "string")) {
+        return Promise.reject(new Error("插件名称或来源无效"));
+      }
+      return codexPlusExtensionCallOnce(route, {}, options, () =>
+        readLocalCodexResource("plugin/read", { pluginName, marketplacePath }));
+    }
+    // 仅允许读取本机额度，包不能指定原生请求名、账号或参数。
+    if (route === "/usage/rate-limits") {
+      return codexPlusExtensionCallOnce(route, {}, options, () => readLocalCodexResource("account/rateLimits/read"));
     }
     const bridge = window.__codexSessionDeleteBridge;
     if (typeof bridge !== "function") {
@@ -423,10 +461,6 @@
         return Object.freeze({ id: String(ref.session_id || ""), title: String(ref.title || ""), hostId, remote: hostId !== "local" });
       },
 
-      /** 内置拓展的现状：[{ id, name, active, disabled, replacedBy }]。见 96-builtin-extensions.js。 */
-      builtins() {
-        return codexPlusBuiltinExtensionList();
-      },
 
       /** 显示提示。type: info | success | warn | error */
       toast(message, options) {
@@ -569,4 +603,66 @@
         );
       },
     };
+  }
+
+  /**
+   * ctx.native：宿主内部能力，供从宿主迁出的会话类拓展使用。清单须声明 "permissions": { "native": true }。
+   * 这些是 Codex 内部模块与 codex-max 页面运行时的原样函数，随 Codex 版本变化，没有兼容承诺。
+   * postJson 只放行清单 permissions.routes 里声明过的后端路由。
+   */
+  function codexPlusNativeAccess(manifest, isDisposed, track, scriptKey) {
+    codexPlusNativeUsers.add(scriptKey);
+    track(() => codexPlusNativeUsers.delete(scriptKey));
+    const routes = Array.isArray(manifest?.permissions?.routes) ? manifest.permissions.routes : [];
+    const live = (fn) => (...args) => {
+      if (isDisposed()) throw new Error("拓展已停用");
+      return fn(...args);
+    };
+    return Object.freeze({
+      selectors,
+      buttonClass,
+      services: live(() => codexHostServices()),
+      loadModule: live((prefix) => loadCodexAppModule(prefix)),
+      loadOptionalModule: live((prefix) => loadOptionalCodexAppModule(prefix)),
+      serviceTierDispatcherFromModule: (module) => codexServiceTierDispatcherFromModule(module),
+      findQueryClient: () => findCodexQueryClient(),
+      sessionRows: (...args) => sessionRows(...args),
+      sessionRefFromRow: (row) => sessionRefFromRow(row),
+      sessionHostEvidenceFromRow: (row, sessionId) => sessionHostEvidenceFromRow(row, sessionId),
+      sessionKey: (sessionId) => sessionKey(sessionId),
+      currentSessionRef: () => currentSessionRef(),
+      currentSessionId: () => codexPlusCurrentSessionId(),
+      isCurrentSessionRow: (row, ref) => isCurrentSessionRow(row, ref),
+      locationThreadId: () => locationThreadId(),
+      normalizedThreadUuid: (value) => normalizedCodexThreadUuid(value),
+      isClientNewThreadId: (value) => isClientNewThreadId(value),
+      conversationRoot: () => conversationRoot(),
+      nearestScrollableAncestor: (node) => nearestScrollableAncestor(node),
+      scrollerViewportTop: (scroller) => scrollerViewportTop(scroller),
+      isExtensionUiNode: (node) => isExtensionUiNode(node),
+      visibleElement: (node) => visibleElement(node),
+      escapeHtml: (value) => escapeHtml(value),
+      releaseDeleteFocus: (row, button) => releaseDeleteFocus(row, button),
+      confirmDelete: (title, hostId, uncreated) => confirmDelete(title, hostId, uncreated),
+      sessionDeleteSkipsConfirm: (hostId) => sessionDeleteSkipsConfirm(hostId),
+      hideDeletedSessionRows: (rawThreadId, sessionId) => hideDeletedSessionRows(rawThreadId, sessionId),
+      unhideDeletedSessionRows: (ids) => unhideDeletedSessionRows(ids),
+      refreshRecentConversations: live((...args) => refreshRecentConversationsForHost(...args)),
+      installActionButtonEvents: (row, button, onActivate) => installActionButtonEvents(row, button, onActivate),
+      registerSelector: (selector) => registerCodexPlusExtensionSelector(selector),
+      scan: () => scan(),
+      scheduleDeferredScan: () => scheduleDeferredScan(),
+      runScanStep: (step) => runScanStep(step),
+      /** 宿主观察器回调里同步调用（首帧绘制前），返回撤销函数；卸载时自动撤销。 */
+      onMutations(handler) {
+        if (typeof handler !== "function") throw new Error("需要页面变更处理函数");
+        const entry = (mutations) => { if (!isDisposed()) handler(mutations); };
+        codexPlusMutationListeners.add(entry);
+        return track(() => codexPlusMutationListeners.delete(entry));
+      },
+      diagnostic: (event, detail) => sendCodexPlusDiagnostic(event, detail),
+      postJson: live((route, payload) => routes.includes(route)
+        ? postJson(route, payload)
+        : Promise.reject(new Error(`未在 codexpp.json 声明路由权限：${route}`))),
+    });
   }

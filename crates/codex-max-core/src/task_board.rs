@@ -803,7 +803,7 @@ fn board_payload(dir: &Path) -> Value {
     json!({ "dir": dir.display().to_string(), "tasks": tasks, "runs": runs, "projects": recent_projects(&codex_home()) })
 }
 
-/// Codex 页面（`47-task-board-page.js`）经 bridge 路由 `/task-board` 调用：`{ action, ...args }`。
+/// 任务面板拓展经 bridge 路由 `/task-board` 调用：`{ action, ...args }`。
 /// 只读写本地任务文件，不依赖管理器是否在跑。
 pub fn bridge_route(payload: &Value) -> anyhow::Result<Value> {
     let action = payload.get("action").and_then(Value::as_str).unwrap_or("list");

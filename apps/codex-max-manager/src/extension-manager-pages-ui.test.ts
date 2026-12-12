@@ -49,7 +49,7 @@ const routeLabels: Record<string, string> = { gatewayUsage: "用量", gatewaySet
 
 /** 执行真实的 ScriptRow（React 换成只记录元素树的桩），返回它渲染出来的元素。 */
 function renderRow(props: Record<string, unknown>, component = "ScriptRow") {
-  const source = [component, "featureSummary", "localScriptStateLabel", "localizedPackageText", "managerRouteLabel"].map(functionSource).join("\n");
+  const source = [component, "localScriptStateLabel", "localizedPackageText", "managerRouteLabel", "FeatureGlyph"].map(functionSource).join("\n");
   const componentNames = [...source.matchAll(/<([A-Z]\w*)\b/g)].map((match) => match[1]);
   const states: unknown[] = [];
   let cursor = 0;
@@ -155,19 +155,19 @@ test("被顶替的页面有横幅：可以切回内置页面，也能再换回�
 
 test("工作室选中功能只切换详情，搜索无匹配时不保留过期配置", () => {
   const first = extension();
-  const memory = { ...first, key: "user:memory", name: "Memory", package: { ...first.package, id: "memory-guard" } };
+  const memory = { ...first, key: "user:second", name: "Second", package: { ...first.package, id: "second" } };
   const changes: unknown[] = [];
   const screen = renderRow({
     settings: { user_scripts: { scripts: [first, memory] } },
     actions: { setUserScriptEnabled: (...args: unknown[]) => changes.push(args) },
   }, "UserScriptsScreen");
   const detail = () => screen.render().find((node) => node.type === "ScriptRow");
-  assert.equal(detail()?.props.script, memory);
-  screen.render().find((node) => node.props["aria-pressed"] === false)!.props.onClick();
   assert.equal(detail()?.props.script, first);
+  screen.render().find((node) => node.props["aria-pressed"] === false)!.props.onClick();
+  assert.equal(detail()?.props.script, memory);
   assert.deepEqual(changes, []);
-  screen.render().find((node) => node.type === "input" && node.props.type === "checkbox")!.props.onChange();
-  assert.deepEqual(changes, [[first.key, false]]);
+  screen.render().find((node) => node.type === "input" && node.props.type === "checkbox" && node.props["aria-label"] === "启用 Second")!.props.onChange();
+  assert.deepEqual(changes, [[memory.key, false]]);
   screen.render().find((node) => node.type === "CxToolbar")!.props.onQuery("nonexistent");
   assert.equal(detail(), undefined);
 });

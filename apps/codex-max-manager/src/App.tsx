@@ -424,7 +424,7 @@ export function App() {
     if (!result) return;
     setSettings(result);
     showResultNotice(t("本地拓展"), result);
-    if (isSuccessStatus(result.status)) await reloadUserScripts();
+    if (enabled && isSuccessStatus(result.status)) await reloadUserScripts();
   };
 
   const setUserScriptsSkipNextStart = async (skip: boolean) => {
@@ -457,7 +457,11 @@ export function App() {
     const result = await run(() => call<SettingsResult>("set_user_script_enabled", { key, enabled }));
     if (result) {
       setSettings(result);
-      if (isSuccessStatus(result.status)) {
+      if (!enabled && key.startsWith("installed:")) {
+        // 受管理拓展的停用命令已等待清理并重载。保留它的重启提示。
+        showResultNotice(t("本地拓展"), result);
+        await refreshUserScriptInventory();
+      } else if (isSuccessStatus(result.status)) {
         const reloadStatus = await reloadUserScripts();
         if (reloadStatus !== "warning") await refreshUserScriptInventory();
       } else {

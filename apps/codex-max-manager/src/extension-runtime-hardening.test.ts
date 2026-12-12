@@ -404,3 +404,20 @@ describe("没有归属脚本的失败进诊断日志", () => {
     assert.deepEqual(env.kernelFailures(), ["codex/request 中间件必须同步返回，本次请求已原样发出"]);
   });
 });
+
+it("提供者最后登记的资源仍要等所有依赖方退出后再清理", () => {
+  const k = harness();
+  const seen: string[] = [];
+  k.create({ inject: ["b"], apply(ctx: any) { ctx.effect(() => () => seen.push("C")); } });
+  k.create({ inject: ["a"], apply(ctx: any) {
+    ctx.provide("b", 2);
+    ctx.effect(() => () => seen.push("B"));
+  } });
+  const provider = k.create((ctx: any) => {
+    ctx.provide("a", 1);
+    ctx.effect(() => () => seen.push("A"));
+  });
+  provider.dispose();
+  provider.dispose();
+  assert.deepEqual(seen, ["C", "B", "A"]);
+});

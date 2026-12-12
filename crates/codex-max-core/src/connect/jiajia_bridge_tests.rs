@@ -26,7 +26,10 @@ struct MockJiajia(Mutex<MockState>);
 
 impl MockJiajia {
     fn new() -> Arc<Self> {
-        Arc::new(Self(Mutex::new(MockState { next_id: 1, ..Default::default() })))
+        Arc::new(Self(Mutex::new(MockState {
+            next_id: 1,
+            ..Default::default()
+        })))
     }
 
     fn lock(&self) -> MutexGuard<'_, MockState> {
@@ -61,9 +64,18 @@ impl MockJiajia {
     /// 贴一张审批卡片（结构同加加 `route()` 里贴的），并把请求登记成「还挂着」。
     fn push_card(&self, thread_id: &str, title: &str, request: Value) -> u64 {
         let key = request["id"].to_string();
-        self.lock().live.entry(thread_id.to_string()).or_default().push(key);
+        self.lock()
+            .live
+            .entry(thread_id.to_string())
+            .or_default()
+            .push(key);
         let text = events::request_summary(&request);
-        self.push("notice", &text, None, Some(json!({ "threadId": thread_id, "title": title, "request": request })))
+        self.push(
+            "notice",
+            &text,
+            None,
+            Some(json!({ "threadId": thread_id, "title": title, "request": request })),
+        )
     }
 
     /// 卡片在网页上被处理了。
@@ -93,11 +105,20 @@ impl JiajiaPort for MockJiajia {
         if state.unavailable.is_some() {
             return None;
         }
-        Some((1, state.rev, state.messages.last().map(|message| message.id).unwrap_or(0)))
+        Some((
+            1,
+            state.rev,
+            state.messages.last().map(|message| message.id).unwrap_or(0),
+        ))
     }
 
     fn changed_since(&self, rev: u64) -> Vec<ChatMessage> {
-        self.lock().messages.iter().filter(|message| message.rev > rev).cloned().collect()
+        self.lock()
+            .messages
+            .iter()
+            .filter(|message| message.rev > rev)
+            .cloned()
+            .collect()
     }
 
     async fn wait_changed(&self, timeout: Duration) {
@@ -114,9 +135,16 @@ impl JiajiaPort for MockJiajia {
         Ok(self.lock().live.get(thread_id).cloned().unwrap_or_default())
     }
 
-    async fn respond(&self, thread_id: &str, request_id: &Value, body: &Value) -> anyhow::Result<()> {
+    async fn respond(
+        &self,
+        thread_id: &str,
+        request_id: &Value,
+        body: &Value,
+    ) -> anyhow::Result<()> {
         let mut state = self.lock();
-        state.responded.push((thread_id.to_string(), request_id.clone(), body.clone()));
+        state
+            .responded
+            .push((thread_id.to_string(), request_id.clone(), body.clone()));
         let key = request_id.to_string();
         if let Some(live) = state.live.get_mut(thread_id) {
             live.retain(|existing| existing != &key);
@@ -158,18 +186,32 @@ impl Gateway {
             .respond_with(move |request: &Request| {
                 if failing.load(Ordering::SeqCst) {
                     // token 失效时网关的样子：HTTP 200 但 ret 非 0。
-                    return ResponseTemplate::new(200).set_body_json(json!({ "ret": -14, "errmsg": "session timeout" }));
+                    return ResponseTemplate::new(200)
+                        .set_body_json(json!({ "ret": -14, "errmsg": "session timeout" }));
                 }
                 let body: Value = serde_json::from_slice(&request.body).unwrap();
-                sent.lock().unwrap().push(body["msg"]["item_list"][0]["text_item"]["text"].as_str().unwrap_or_default().to_string());
-                used.lock().unwrap().push(body["msg"]["context_token"].as_str().unwrap_or_default().to_string());
+                sent.lock().unwrap().push(
+                    body["msg"]["item_list"][0]["text_item"]["text"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                );
+                used.lock().unwrap().push(
+                    body["msg"]["context_token"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                );
                 ResponseTemplate::new(200).set_body_json(json!({ "ret": 0 }))
             })
             .mount(&server)
             .await;
         Mock::given(method("POST"))
             .and(path("/ilink/bot/getconfig"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ret": 0, "typing_ticket": "ticket" })))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "ret": 0, "typing_ticket": "ticket" })),
+            )
             .mount(&server)
             .await;
         let statuses = typing.clone();
@@ -177,17 +219,29 @@ impl Gateway {
             .and(path("/ilink/bot/sendtyping"))
             .respond_with(move |request: &Request| {
                 let body: Value = serde_json::from_slice(&request.body).unwrap();
-                statuses.lock().unwrap().push(body["status"].as_i64().unwrap_or_default());
+                statuses
+                    .lock()
+                    .unwrap()
+                    .push(body["status"].as_i64().unwrap_or_default());
                 ResponseTemplate::new(200).set_body_json(json!({ "ret": 0 }))
             })
             .mount(&server)
             .await;
-        Self { server, texts, tokens, fail, typing }
+        Self {
+            server,
+            texts,
+            tokens,
+            fail,
+            typing,
+        }
     }
 
     fn client(&self) -> WeixinClient {
         // 附件也从假网关下载（专注模式转附件的用例）。
-        WeixinClient::new(&self.server.uri(), "fixture-token", "").unwrap().with_media_base_url(&self.server.uri()).unwrap()
+        WeixinClient::new(&self.server.uri(), "fixture-token", "")
+            .unwrap()
+            .with_media_base_url(&self.server.uri())
+            .unwrap()
     }
 
     fn texts(&self) -> Vec<String> {
@@ -235,7 +289,11 @@ impl Fixture {
             BridgeSettings { default_mode, push },
             Arc::new(move |event, detail| logs.lock().unwrap().push((event.to_string(), detail))),
         )
-        .with_focus(self.sessions.clone(), &self.dir.path().display().to_string(), self.outbound.clone())
+        .with_focus(
+            self.sessions.clone(),
+            &self.dir.path().display().to_string(),
+            self.outbound.clone(),
+        )
     }
 
     fn bridge(&self) -> JiajiaBridge {
@@ -257,7 +315,9 @@ fn message(peer: &str, text: &str, token: &str) -> WeixinMessage {
 }
 
 async fn say(bridge: &JiajiaBridge, peer: &str, text: &str) -> Inbound {
-    bridge.handle_inbound(&message(peer, text, &format!("ctx-{peer}")), text).await
+    bridge
+        .handle_inbound(&message(peer, text, &format!("ctx-{peer}")), text)
+        .await
 }
 
 fn command_request(id: Value, decisions: Value) -> Value {
@@ -292,8 +352,21 @@ fn approval_replies_accept_digits_keywords_and_card_numbers() {
     assert_eq!(parse_approval("1#12"), reply(Choice::Index(1), Some(12)));
     assert_eq!(parse_approval("同意"), reply(Choice::Accept, None));
     assert_eq!(parse_approval("拒绝 ＃2"), reply(Choice::Decline, Some(2)));
-    assert_eq!(parse_approval("本会话都同意"), reply(Choice::AcceptForSession, None));
-    for text in ["0", "123", "1 2", "# 1", "1 #2 #3", "我同意", "1 个文件", "", "#2"] {
+    assert_eq!(
+        parse_approval("本会话都同意"),
+        reply(Choice::AcceptForSession, None)
+    );
+    for text in [
+        "0",
+        "123",
+        "1 2",
+        "# 1",
+        "1 #2 #3",
+        "我同意",
+        "1 个文件",
+        "",
+        "#2",
+    ] {
         assert_eq!(parse_approval(text), None, "{text}");
     }
 }
@@ -314,18 +387,44 @@ fn owner_is_linked_user_or_the_single_allowlisted_peer() {
 fn card_text_lists_the_options_the_request_supports() {
     let request = command_request(json!(7), json!(["accept", "acceptForSession", "decline"]));
     let options = card_options(&request);
-    let card = CardRef { no: 2, message_id: 9, thread_id: "t".into(), title: "修 bug".into(), request_id: json!(7), options, focus: false };
+    let card = CardRef {
+        no: 2,
+        message_id: 9,
+        thread_id: "t".into(),
+        title: "修 bug".into(),
+        request_id: json!(7),
+        options,
+        focus: false,
+    };
     let text = card_text(&card, &request, 0);
-    assert!(text.starts_with("⚠️ #2 会话「修 bug」等你审批：要运行命令 `cargo test`"), "{text}");
-    assert!(text.ends_with("回复 1 同意 · 2 本会话都同意 · 3 拒绝"), "{text}");
+    assert!(
+        text.starts_with("⚠️ #2 会话「修 bug」等你审批：要运行命令 `cargo test`"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("回复 1 同意 · 2 本会话都同意 · 3 拒绝"),
+        "{text}"
+    );
     assert!(card_text(&card, &request, 1).contains("如「1 #2」"));
     // 没给选项：默认同意 / 拒绝；只有 cancel 时不再补拒绝；对象形式的选项（网页也不显示）跳过。
-    assert_eq!(card_options(&command_request(json!(1), Value::Null)).len(), 2);
-    let labels: Vec<String> = card_options(&command_request(json!(1), json!(["accept", { "x": 1 }, "cancel"]))).into_iter().map(|option| option.label).collect();
+    assert_eq!(
+        card_options(&command_request(json!(1), Value::Null)).len(),
+        2
+    );
+    let labels: Vec<String> = card_options(&command_request(
+        json!(1),
+        json!(["accept", { "x": 1 }, "cancel"]),
+    ))
+    .into_iter()
+    .map(|option| option.label)
+    .collect();
     assert_eq!(labels, ["同意", "拒绝并停止"]);
     let question = json!({ "id": 3, "method": "item/tool/requestUserInput", "params": { "questions": [{ "id": "q", "question": "用哪个方案？", "options": [{ "label": "A" }, { "label": "B" }] }] } });
     let options = card_options(&question);
-    assert_eq!(options[1].body, json!({ "answers": { "q": { "answers": ["B"] } } }));
+    assert_eq!(
+        options[1].body,
+        json!({ "answers": { "q": { "answers": ["B"] } } })
+    );
     assert!(card_options(&json!({ "method": "item/permissions/requestApproval" })).is_empty());
 }
 
@@ -336,16 +435,29 @@ async fn default_mode_uses_jiajia_when_available_and_falls_back_once_when_not() 
     let fixture = Fixture::new().await;
     let bridge = fixture.bridge();
     assert_eq!(say(&bridge, "me", "你好").await, Inbound::Handled);
-    assert_eq!(fixture.jiajia.sent(), [("你好".to_string(), Some("微信".to_string()), Role::Full)]);
-    assert_eq!(fixture.gateway.typing.lock().unwrap().as_slice(), [1], "交给加加后显示正在输入");
+    assert_eq!(
+        fixture.jiajia.sent(),
+        [("你好".to_string(), Some("微信".to_string()), Role::Full)]
+    );
+    assert_eq!(
+        fixture.gateway.typing.lock().unwrap().as_slice(),
+        [1],
+        "交给加加后显示正在输入"
+    );
 
     fixture.jiajia.set_unavailable(Some("远程控制没开"));
     assert_eq!(say(&bridge, "me", "第二条").await, Inbound::Direct);
     assert_eq!(say(&bridge, "me", "第三条").await, Inbound::Direct);
     let texts = fixture.gateway.texts();
     assert_eq!(texts.len(), 1, "只说明一次：{texts:?}");
-    assert!(texts[0].contains("远程控制没开") && texts[0].contains("先直接交给 Codex"), "{texts:?}");
-    assert!(fixture.bridge().state().fallback_noticed.contains("me"), "说明过的记录落盘，重启后不再重复");
+    assert!(
+        texts[0].contains("远程控制没开") && texts[0].contains("先直接交给 Codex"),
+        "{texts:?}"
+    );
+    assert!(
+        fixture.bridge().state().fallback_noticed.contains("me"),
+        "说明过的记录落盘，重启后不再重复"
+    );
 
     // 恢复可用后照常走加加；下次再不可用会重新说明一次。
     fixture.jiajia.set_unavailable(None);
@@ -361,7 +473,10 @@ async fn explicit_choice_is_remembered_and_overrides_the_default() {
     assert_eq!(say(&bridge, "me", "/直连").await, Inbound::Handled);
     assert!(fixture.gateway.texts()[0].contains("已切到直连"));
     assert_eq!(say(&bridge, "me", "跑一下测试").await, Inbound::Direct);
-    assert!(fixture.jiajia.sent().is_empty(), "命令和直连消息都不发给加加");
+    assert!(
+        fixture.jiajia.sent().is_empty(),
+        "命令和直连消息都不发给加加"
+    );
 
     // 选择持久化：重启后还是直连。
     let restarted = fixture.bridge();
@@ -374,15 +489,17 @@ async fn explicit_choice_is_remembered_and_overrides_the_default() {
     let other = Fixture::new().await;
     let direct = other.bridge_with(Some("me"), PeerMode::Direct, false);
     assert_eq!(say(&direct, "me", "hi").await, Inbound::Direct);
-    other.settings.set_defaults(crate::connect::SessionDefaults {
-        model: String::new(),
-        reasoning_effort: String::new(),
-        project_id: String::new(),
-        work_dir: String::new(),
-        sandbox: "read-only".into(),
-        default_mode: "jiajia".into(),
-        push_to_weixin: false,
-    });
+    other
+        .settings
+        .set_defaults(crate::connect::SessionDefaults {
+            model: String::new(),
+            reasoning_effort: String::new(),
+            project_id: String::new(),
+            work_dir: String::new(),
+            sandbox: "read-only".into(),
+            default_mode: "jiajia".into(),
+            push_to_weixin: false,
+        });
     assert_eq!(say(&direct, "me", "hi").await, Inbound::Handled);
 }
 
@@ -425,9 +542,19 @@ async fn status_reports_mode_availability_and_push() {
     fixture.jiajia.set_unavailable(Some("远程控制没开"));
     say(&bridge, "me", "/status").await;
     let text = fixture.gateway.texts().pop().unwrap();
-    assert!(text.contains("先按直连处理") && text.contains("不可用（远程控制没开）"), "{text}");
+    assert!(
+        text.contains("先按直连处理") && text.contains("不可用（远程控制没开）"),
+        "{text}"
+    );
     say(&bridge, "friend", "/状态").await;
-    assert!(fixture.gateway.texts().pop().unwrap().contains("加加只对扫码绑定的本人开放"));
+    assert!(
+        fixture
+            .gateway
+            .texts()
+            .pop()
+            .unwrap()
+            .contains("加加只对扫码绑定的本人开放")
+    );
 }
 
 #[tokio::test]
@@ -452,25 +579,60 @@ async fn forwarder_sends_jiajia_replies_and_cards_but_not_user_messages() {
     fixture.jiajia.push("bot", "很早以前的回复", None, None);
     let bridge = fixture.bridge();
     bridge.forward_once().await;
-    assert!(fixture.gateway.texts().is_empty(), "第一次只记位置，不重放旧记录");
+    assert!(
+        fixture.gateway.texts().is_empty(),
+        "第一次只记位置，不重放旧记录"
+    );
 
     say(&bridge, "me", "帮我看看会话").await;
     fixture.jiajia.push("bot", "都在跑，没什么事", None, None);
-    fixture.jiajia.push("user", "网页上说的话", Some("本机浏览器"), None);
+    fixture
+        .jiajia
+        .push("user", "网页上说的话", Some("本机浏览器"), None);
     fixture.jiajia.push("bot", "回网页的话", None, None);
     fixture.jiajia.push("event", "「部署」跑完了", None, None);
-    fixture.jiajia.push_card("thread-1", "部署", command_request(json!(7), json!(["accept", "decline"])));
+    fixture.jiajia.push_card(
+        "thread-1",
+        "部署",
+        command_request(json!(7), json!(["accept", "decline"])),
+    );
     bridge.forward_once().await;
     let texts = fixture.gateway.texts();
     assert_eq!(texts.len(), 3, "{texts:?}");
     assert_eq!(texts[0], "都在跑，没什么事");
-    assert_eq!(texts[1], "回网页的话", "正在对话时网页上的对话也同步（共用聊天记录）");
-    assert!(texts[2].starts_with("⚠️ #1 会话「部署」等你审批") && texts[2].contains("回复 1 同意 · 2 拒绝"), "{texts:?}");
-    assert!(!texts.iter().any(|text| text.contains("网页上说的话") || text.contains("帮我看看会话") || text.contains("「部署」跑完了")));
-    assert!(fixture.gateway.tokens.lock().unwrap().iter().all(|token| token == "ctx-me"), "用本人最近一次的 token");
-    assert_eq!(fixture.gateway.typing.lock().unwrap().as_slice(), [1, 2], "回复送到后收起正在输入");
+    assert_eq!(
+        texts[1], "回网页的话",
+        "正在对话时网页上的对话也同步（共用聊天记录）"
+    );
+    assert!(
+        texts[2].starts_with("⚠️ #1 会话「部署」等你审批")
+            && texts[2].contains("回复 1 同意 · 2 拒绝"),
+        "{texts:?}"
+    );
+    assert!(!texts.iter().any(|text| text.contains("网页上说的话")
+        || text.contains("帮我看看会话")
+        || text.contains("「部署」跑完了")));
+    assert!(
+        fixture
+            .gateway
+            .tokens
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|token| token == "ctx-me"),
+        "用本人最近一次的 token"
+    );
+    assert_eq!(
+        fixture.gateway.typing.lock().unwrap().as_slice(),
+        [1, 2],
+        "回复送到后收起正在输入"
+    );
     let logs = fixture.logs();
-    assert!(logs.iter().all(|(event, detail)| event == "weixin.jiajia_push" && detail["ok"] == true), "{logs:?}");
+    assert!(
+        logs.iter()
+            .all(|(event, detail)| event == "weixin.jiajia_push" && detail["ok"] == true),
+        "{logs:?}"
+    );
     assert_eq!(bridge.state().cards.len(), 1);
 }
 
@@ -480,21 +642,53 @@ async fn card_digits_map_to_respond_and_handled_requests_are_rejected() {
     let bridge = fixture.bridge();
     bridge.forward_once().await;
     say(&bridge, "me", "开始").await;
-    let first = fixture.jiajia.push_card("thread-1", "修 bug", command_request(json!(7), json!(["accept", "acceptForSession", "decline"])));
+    let first = fixture.jiajia.push_card(
+        "thread-1",
+        "修 bug",
+        command_request(json!(7), json!(["accept", "acceptForSession", "decline"])),
+    );
     bridge.forward_once().await;
     assert_eq!(say(&bridge, "me", "2").await, Inbound::Handled);
-    assert_eq!(fixture.jiajia.lock().responded, [("thread-1".to_string(), json!(7), json!({ "decision": "acceptForSession" }))]);
+    assert_eq!(
+        fixture.jiajia.lock().responded,
+        [(
+            "thread-1".to_string(),
+            json!(7),
+            json!({ "decision": "acceptForSession" })
+        )]
+    );
     assert_eq!(fixture.jiajia.lock().resolved, [first]);
-    assert!(fixture.gateway.texts().last().unwrap().contains("已回复「本会话都同意」：#1 会话「修 bug」"));
+    assert!(
+        fixture
+            .gateway
+            .texts()
+            .last()
+            .unwrap()
+            .contains("已回复「本会话都同意」：#1 会话「修 bug」")
+    );
     assert!(bridge.state().cards.is_empty());
 
     // 新卡片复用空出来的编号；请求已经不挂着了（在桌面处理过）：不发，回「已经处理过了」。
-    let second = fixture.jiajia.push_card("thread-2", "部署", command_request(json!("req-9"), json!(["accept", "decline"])));
+    let second = fixture.jiajia.push_card(
+        "thread-2",
+        "部署",
+        command_request(json!("req-9"), json!(["accept", "decline"])),
+    );
     fixture.jiajia.lock().live.clear();
     bridge.forward_once().await;
-    assert!(fixture.gateway.texts().last().unwrap().starts_with("⚠️ #1 会话「部署」"));
+    assert!(
+        fixture
+            .gateway
+            .texts()
+            .last()
+            .unwrap()
+            .starts_with("⚠️ #1 会话「部署」")
+    );
     assert_eq!(say(&bridge, "me", "同意").await, Inbound::Handled);
-    assert_eq!(fixture.gateway.texts().last().unwrap(), "这个请求已经处理过了。");
+    assert_eq!(
+        fixture.gateway.texts().last().unwrap(),
+        "这个请求已经处理过了。"
+    );
     assert_eq!(fixture.jiajia.lock().responded.len(), 1);
     assert_eq!(fixture.jiajia.lock().resolved, [first, second]);
 
@@ -509,24 +703,76 @@ async fn several_pending_cards_are_told_apart_by_number() {
     let bridge = fixture.bridge();
     bridge.forward_once().await;
     say(&bridge, "me", "开始").await;
-    fixture.jiajia.push_card("thread-1", "一号", command_request(json!(1), json!(["accept", "decline"])));
-    fixture.jiajia.push_card("thread-2", "二号", command_request(json!(2), json!(["accept", "cancel"])));
+    fixture.jiajia.push_card(
+        "thread-1",
+        "一号",
+        command_request(json!(1), json!(["accept", "decline"])),
+    );
+    fixture.jiajia.push_card(
+        "thread-2",
+        "二号",
+        command_request(json!(2), json!(["accept", "cancel"])),
+    );
     bridge.forward_once().await;
-    assert!(fixture.gateway.texts().last().unwrap().contains("同时还有 1 张待处理，回复时带上编号，如「1 #2」"));
+    assert!(
+        fixture
+            .gateway
+            .texts()
+            .last()
+            .unwrap()
+            .contains("同时还有 1 张待处理，回复时带上编号，如「1 #2」")
+    );
 
     say(&bridge, "me", "1").await;
-    assert!(fixture.gateway.texts().last().unwrap().contains("现在有 2 张待处理的卡片（#1 #2）"));
+    assert!(
+        fixture
+            .gateway
+            .texts()
+            .last()
+            .unwrap()
+            .contains("现在有 2 张待处理的卡片（#1 #2）")
+    );
     assert!(fixture.jiajia.lock().responded.is_empty());
     say(&bridge, "me", "1 #5").await;
-    assert!(fixture.gateway.texts().last().unwrap().contains("没有编号 #5"));
+    assert!(
+        fixture
+            .gateway
+            .texts()
+            .last()
+            .unwrap()
+            .contains("没有编号 #5")
+    );
     say(&bridge, "me", "3 #2").await;
-    assert!(fixture.gateway.texts().last().unwrap().contains("卡片 #2 可以回复：1 同意 · 2 拒绝并停止"));
+    assert!(
+        fixture
+            .gateway
+            .texts()
+            .last()
+            .unwrap()
+            .contains("卡片 #2 可以回复：1 同意 · 2 拒绝并停止")
+    );
 
     say(&bridge, "me", "拒绝 #2").await;
     say(&bridge, "me", "1").await;
     let responded = fixture.jiajia.lock().responded.clone();
-    assert_eq!(responded[0], ("thread-2".to_string(), json!(2), json!({ "decision": "cancel" })), "只有 cancel 时「拒绝」就是它");
-    assert_eq!(responded[1], ("thread-1".to_string(), json!(1), json!({ "decision": "accept" })), "只剩一张时不用带编号");
+    assert_eq!(
+        responded[0],
+        (
+            "thread-2".to_string(),
+            json!(2),
+            json!({ "decision": "cancel" })
+        ),
+        "只有 cancel 时「拒绝」就是它"
+    );
+    assert_eq!(
+        responded[1],
+        (
+            "thread-1".to_string(),
+            json!(1),
+            json!({ "decision": "accept" })
+        ),
+        "只剩一张时不用带编号"
+    );
 }
 
 /// 卡片之后加加又说了话（比如问「选 1 还是 2」）：光秃秃的数字是在回答加加，要带编号才算审批。
@@ -536,17 +782,34 @@ async fn bare_digits_only_approve_right_after_a_card() {
     let bridge = fixture.bridge();
     bridge.forward_once().await;
     say(&bridge, "me", "开始").await;
-    fixture.jiajia.push_card("thread-1", "一号", command_request(json!(1), json!(["accept", "decline"])));
-    fixture.jiajia.push("bot", "另外，你想先修 1 还是 2？", None, None);
+    fixture.jiajia.push_card(
+        "thread-1",
+        "一号",
+        command_request(json!(1), json!(["accept", "decline"])),
+    );
+    fixture
+        .jiajia
+        .push("bot", "另外，你想先修 1 还是 2？", None, None);
     bridge.forward_once().await;
     assert_eq!(say(&bridge, "me", "2").await, Inbound::Handled);
     assert_eq!(fixture.jiajia.sent().last().unwrap().0, "2", "数字交给加加");
     assert!(fixture.jiajia.lock().responded.is_empty());
     assert_eq!(say(&bridge, "me", "1 #1").await, Inbound::Handled);
-    assert_eq!(fixture.jiajia.lock().responded, [("thread-1".to_string(), json!(1), json!({ "decision": "accept" }))]);
+    assert_eq!(
+        fixture.jiajia.lock().responded,
+        [(
+            "thread-1".to_string(),
+            json!(1),
+            json!({ "decision": "accept" })
+        )]
+    );
 
     // 本人说了别的之后也一样。
-    fixture.jiajia.push_card("thread-2", "二号", command_request(json!(2), json!(["accept", "decline"])));
+    fixture.jiajia.push_card(
+        "thread-2",
+        "二号",
+        command_request(json!(2), json!(["accept", "decline"])),
+    );
     bridge.forward_once().await;
     say(&bridge, "me", "先别管它").await;
     say(&bridge, "me", "1").await;
@@ -560,7 +823,11 @@ async fn cards_handled_on_the_web_are_dropped_from_weixin() {
     let bridge = fixture.bridge();
     bridge.forward_once().await;
     say(&bridge, "me", "开始").await;
-    let card = fixture.jiajia.push_card("thread-1", "一号", command_request(json!(1), json!(["accept", "decline"])));
+    let card = fixture.jiajia.push_card(
+        "thread-1",
+        "一号",
+        command_request(json!(1), json!(["accept", "decline"])),
+    );
     bridge.forward_once().await;
     assert_eq!(bridge.state().cards.len(), 1);
     fixture.jiajia.resolve_elsewhere(card);
@@ -568,8 +835,16 @@ async fn cards_handled_on_the_web_are_dropped_from_weixin() {
     assert!(bridge.state().cards.is_empty());
     let sent_before = fixture.gateway.texts().len();
     assert_eq!(say(&bridge, "me", "1").await, Inbound::Handled);
-    assert_eq!(fixture.jiajia.sent().last().unwrap().0, "1", "卡片没了，数字照常发给加加");
-    assert_eq!(fixture.gateway.texts().len(), sent_before, "网页处理卡片不在微信刷屏");
+    assert_eq!(
+        fixture.jiajia.sent().last().unwrap().0,
+        "1",
+        "卡片没了，数字照常发给加加"
+    );
+    assert_eq!(
+        fixture.gateway.texts().len(),
+        sent_before,
+        "网页处理卡片不在微信刷屏"
+    );
 }
 
 #[tokio::test]
@@ -579,9 +854,17 @@ async fn nothing_is_pushed_outside_a_conversation_when_push_is_off() {
     bridge.seed_tokens(&BTreeMap::from([("me".to_string(), "saved".to_string())]));
     bridge.forward_once().await;
     fixture.jiajia.push("event", "「部署」出错了", None, None);
-    fixture.jiajia.push("bot", "部署出错了，原因是…", None, None);
-    fixture.jiajia.push("notice", "「部署」出错了：网络断了", None, None);
-    fixture.jiajia.push_card("thread-1", "部署", command_request(json!(1), json!(["accept", "decline"])));
+    fixture
+        .jiajia
+        .push("bot", "部署出错了，原因是…", None, None);
+    fixture
+        .jiajia
+        .push("notice", "「部署」出错了：网络断了", None, None);
+    fixture.jiajia.push_card(
+        "thread-1",
+        "部署",
+        command_request(json!(1), json!(["accept", "decline"])),
+    );
     bridge.forward_once().await;
     assert!(fixture.gateway.texts().is_empty());
     assert!(bridge.state().cards.is_empty());
@@ -591,45 +874,99 @@ async fn nothing_is_pushed_outside_a_conversation_when_push_is_off() {
 async fn push_in_direct_mode_queues_failures_and_backfills_on_the_next_message() {
     let fixture = Fixture::new().await;
     let bridge = fixture.bridge_with(Some("me"), PeerMode::Direct, true);
-    bridge.seed_tokens(&BTreeMap::from([("me".to_string(), "saved-token".to_string())]));
+    bridge.seed_tokens(&BTreeMap::from([(
+        "me".to_string(),
+        "saved-token".to_string(),
+    )]));
     bridge.forward_once().await;
 
     // 推送开着：直连模式也收卡片和提醒；网页上的对话不推，事件引出的加加回复推。
-    fixture.jiajia.push("user", "网页问的", Some("本机浏览器"), None);
+    fixture
+        .jiajia
+        .push("user", "网页问的", Some("本机浏览器"), None);
     fixture.jiajia.push("bot", "网页的回答", None, None);
     fixture.jiajia.push("event", "「部署」跑完了", None, None);
-    fixture.jiajia.push("bot", "部署跑完了，一切正常", None, None);
+    fixture
+        .jiajia
+        .push("bot", "部署跑完了，一切正常", None, None);
     bridge.forward_once().await;
     assert_eq!(fixture.gateway.texts(), ["部署跑完了，一切正常"]);
-    assert_eq!(fixture.gateway.tokens.lock().unwrap().as_slice(), ["saved-token"]);
+    assert_eq!(
+        fixture.gateway.tokens.lock().unwrap().as_slice(),
+        ["saved-token"]
+    );
 
     // token 失效：发送失败存起来，之后的推送不再硬试。
     fixture.gateway.fail.store(true, Ordering::SeqCst);
-    let card = fixture.jiajia.push_card("thread-1", "部署", command_request(json!(5), json!(["accept", "decline"])));
-    fixture.jiajia.push("notice", "「测试」出错了：断言失败", None, None);
+    let card = fixture.jiajia.push_card(
+        "thread-1",
+        "部署",
+        command_request(json!(5), json!(["accept", "decline"])),
+    );
+    fixture
+        .jiajia
+        .push("notice", "「测试」出错了：断言失败", None, None);
     bridge.forward_once().await;
     let state = fixture.bridge().state();
     assert_eq!(state.pending.len(), 2, "待补发的推送落盘");
     assert_eq!(state.pending[0].card, Some(card));
-    let attempts = fixture.gateway.server.received_requests().await.unwrap().iter().filter(|request| request.url.path() == "/ilink/bot/sendmessage").count();
+    let attempts = fixture
+        .gateway
+        .server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|request| request.url.path() == "/ilink/bot/sendmessage")
+        .count();
     assert_eq!(attempts, 2, "失败一次后不再用同一个 token 硬试");
     let logs = fixture.logs();
-    let failures: Vec<&Value> = logs.iter().filter(|(_, detail)| detail["ok"] == false).map(|(_, detail)| detail).collect();
+    let failures: Vec<&Value> = logs
+        .iter()
+        .filter(|(_, detail)| detail["ok"] == false)
+        .map(|(_, detail)| detail)
+        .collect();
     assert_eq!(failures[0]["reason"], "sendFailed");
     assert_eq!(failures[1]["reason"], "tokenFailed");
     let logged = serde_json::to_string(&logs).unwrap();
-    assert!(!logged.contains("saved-token") && !logged.contains("断言失败") && !logged.contains("cargo test"), "日志不记 token 和正文：{logged}");
+    assert!(
+        !logged.contains("saved-token")
+            && !logged.contains("断言失败")
+            && !logged.contains("cargo test"),
+        "日志不记 token 和正文：{logged}"
+    );
 
     // 本人下次发消息：先补发「你不在时」，再照常直连处理这条消息；补发里的卡片照样能审批。
     fixture.gateway.fail.store(false, Ordering::SeqCst);
     assert_eq!(say(&bridge, "me", "我回来了").await, Inbound::Direct);
     let backfill = fixture.gateway.texts().pop().unwrap();
-    assert!(backfill.starts_with("你不在时：") && backfill.contains("⚠️ #1 会话「部署」") && backfill.contains("🔔 「测试」出错了"), "{backfill}");
-    assert_eq!(fixture.gateway.tokens.lock().unwrap().last().unwrap(), "ctx-me", "补发用新 token");
+    assert!(
+        backfill.starts_with("你不在时：")
+            && backfill.contains("⚠️ #1 会话「部署」")
+            && backfill.contains("🔔 「测试」出错了"),
+        "{backfill}"
+    );
+    assert_eq!(
+        fixture.gateway.tokens.lock().unwrap().last().unwrap(),
+        "ctx-me",
+        "补发用新 token"
+    );
     assert!(bridge.state().pending.is_empty());
     assert_eq!(say(&bridge, "me", "1").await, Inbound::Handled);
-    assert_eq!(fixture.jiajia.lock().responded, [("thread-1".to_string(), json!(5), json!({ "decision": "accept" }))]);
-    assert!(fixture.logs().iter().any(|(event, detail)| event == "weixin.jiajia_backlog" && detail["ok"] == true));
+    assert_eq!(
+        fixture.jiajia.lock().responded,
+        [(
+            "thread-1".to_string(),
+            json!(5),
+            json!({ "decision": "accept" })
+        )]
+    );
+    assert!(
+        fixture
+            .logs()
+            .iter()
+            .any(|(event, detail)| event == "weixin.jiajia_backlog" && detail["ok"] == true)
+    );
 }
 
 #[tokio::test]
@@ -638,13 +975,20 @@ async fn backfill_skips_cards_that_were_handled_meanwhile() {
     let bridge = fixture.bridge_with(Some("me"), PeerMode::Direct, true);
     bridge.forward_once().await;
     // 还没收到过本人的消息（没有 token）：直接存起来。
-    let card = fixture.jiajia.push_card("thread-1", "部署", command_request(json!(5), json!(["accept", "decline"])));
+    let card = fixture.jiajia.push_card(
+        "thread-1",
+        "部署",
+        command_request(json!(5), json!(["accept", "decline"])),
+    );
     bridge.forward_once().await;
     assert_eq!(fixture.logs()[0].1["reason"], "noToken");
     fixture.jiajia.resolve_elsewhere(card);
     bridge.forward_once().await;
     assert_eq!(say(&bridge, "me", "在吗").await, Inbound::Direct);
-    assert!(fixture.gateway.texts().is_empty(), "卡片已在别处处理，不再补发");
+    assert!(
+        fixture.gateway.texts().is_empty(),
+        "卡片已在别处处理，不再补发"
+    );
     assert!(bridge.state().pending.is_empty());
 }
 
@@ -668,7 +1012,11 @@ async fn connect_loop_routes_owner_messages_to_jiajia_and_forwards_replies() {
     });
     Mock::given(method("POST"))
         .and(path("/ilink/bot/getupdates"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(updates).set_delay(Duration::from_millis(200)))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(updates)
+                .set_delay(Duration::from_millis(200)),
+        )
         .mount(&fixture.gateway.server)
         .await;
     let config = crate::connect::WeixinConnectConfig {
@@ -679,7 +1027,8 @@ async fn connect_loop_routes_owner_messages_to_jiajia_and_forwards_replies() {
         work_dir: fixture.dir.path().display().to_string(),
         ..Default::default()
     };
-    let status: crate::connect::SharedWeixinConnectStatus = Arc::new(Mutex::new(Default::default()));
+    let status: crate::connect::SharedWeixinConnectStatus =
+        Arc::new(Mutex::new(Default::default()));
     let stop = Arc::new(AtomicBool::new(false));
     let logs = fixture.logs.clone();
     let task = tokio::spawn(crate::connect::run_weixin_connect_with_jiajia(
@@ -688,7 +1037,9 @@ async fn connect_loop_routes_owner_messages_to_jiajia_and_forwards_replies() {
         status.clone(),
         WeixinCodexPath::new(""),
         crate::connect::outbound::OutboundPolicy::new(false, "", ""),
-        crate::connect::session_store::ConnectSessionStore::new(fixture.dir.path().join("connect-state.json")),
+        crate::connect::session_store::ConnectSessionStore::new(
+            fixture.dir.path().join("connect-state.json"),
+        ),
         fixture.jiajia.clone(),
         Arc::new(move |event, detail| logs.lock().unwrap().push((event.to_string(), detail))),
     ));
@@ -696,15 +1047,36 @@ async fn connect_loop_routes_owner_messages_to_jiajia_and_forwards_replies() {
     while fixture.jiajia.sent().is_empty() && std::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(fixture.jiajia.sent(), [("帮我看看会话".to_string(), Some("微信".to_string()), Role::Full)], "同一条消息只处理一次");
+    assert_eq!(
+        fixture.jiajia.sent(),
+        [(
+            "帮我看看会话".to_string(),
+            Some("微信".to_string()),
+            Role::Full
+        )],
+        "同一条消息只处理一次"
+    );
     fixture.jiajia.push("bot", "两个会话都在跑", None, None);
-    while !fixture.gateway.texts().iter().any(|text| text == "两个会话都在跑") && std::time::Instant::now() < deadline {
+    while !fixture
+        .gateway
+        .texts()
+        .iter()
+        .any(|text| text == "两个会话都在跑")
+        && std::time::Instant::now() < deadline
+    {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     stop.store(true, Ordering::SeqCst);
-    tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
     assert_eq!(fixture.gateway.texts(), ["两个会话都在跑"]);
-    assert_eq!(fixture.gateway.tokens.lock().unwrap().as_slice(), ["loop-ctx"]);
+    assert_eq!(
+        fixture.gateway.tokens.lock().unwrap().as_slice(),
+        ["loop-ctx"]
+    );
     assert_eq!(status.lock().unwrap().processed_messages, 1);
 }
 

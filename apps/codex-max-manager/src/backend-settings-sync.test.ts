@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 
-// Codex 页面里设置开关与后端的同步：原先借会话分享开关测，分享下线后改用 Markdown 导出开关。
+// Codex 页面里设置开关与后端的同步：用宿主仍保留的「删除时不再确认」开关测。
 const fragment = (name: string) => readFileSync(new URL(`../../../assets/inject/renderer-inject/${name}`, import.meta.url), "utf8");
 
 test("the in-app toggle persists a backend update rather than a temporary local preference", async () => {
@@ -19,16 +19,16 @@ test("the in-app toggle persists a backend update rather than a temporary local 
   const setterStart = style.indexOf("  function setCodexPlusSetting(");
   const setterEnd = style.indexOf("  function syncStepwisePanel(", setterStart);
   vm.runInContext(`${style.slice(start, end)}\n${style.slice(setterStart, setterEnd)}`, context);
-  context.setCodexPlusSetting("markdownExport", false); await Promise.resolve();
-  assert.deepEqual(writes, [["codexAppMarkdownExport", false]]);
+  context.setCodexPlusSetting("sessionDeleteSkipConfirm", true); await Promise.resolve();
+  assert.deepEqual(writes, [["codexAppSessionDeleteSkipConfirm", true]]);
   // 设置页的开关按清单生成：清单字段映射到本页的 key，由 setCodexPlusSetting 写后端。
   const catalog = JSON.parse(readFileSync(new URL("../../../crates/codex-max-core/assets/enhancement-settings.json", import.meta.url), "utf8"));
-  const item = catalog.items.find((entry: { key: string }) => entry.key === "codexAppMarkdownExport");
+  const item = catalog.items.find((entry: { key: string }) => entry.key === "codexAppSessionDeleteSkipConfirm");
   assert.ok(item?.surfaces.includes("codex"));
-  assert.match(style, /markdownExport: "codexAppMarkdownExport"/);
+  assert.match(style, /sessionDeleteSkipConfirm: "codexAppSessionDeleteSkipConfirm"/);
 });
 
-test("backend refresh notifies builtins and skips failed heartbeat reads", async () => {
+test("backend refresh notifies extensions and skips failed heartbeat reads", async () => {
   const source = fragment("40-backend-settings.js");
   let loaded = true, toggleSyncs = 0;
   let settingsEvents = 0;
@@ -45,14 +45,12 @@ test("backend refresh notifies builtins and skips failed heartbeat reads", async
   await context.syncBackendSettingsFromHeartbeat(); assert.equal(toggleSyncs, 1);
   assert.equal(settingsEvents, 1);
   loaded = false; await context.syncBackendSettingsFromHeartbeat(); assert.equal(toggleSyncs, 1);
-  assert.equal(settingsEvents, 1, "failed reads do not notify builtins (Weixin sync, typing effects…)");
+  assert.equal(settingsEvents, 1, "failed reads do not notify extensions");
 });
 
 test("heartbeat retries settings revisions after failed or overlapping reads", async () => {
   const source = fragment("40-backend-settings.js");
   let revision = "one";
-  let weixinRevision: string | null = null;
-  let weixinHeartbeats = 0;
   let reads = 0;
   const pending: Array<(value: boolean) => void> = [];
   const context = vm.createContext({
@@ -60,11 +58,9 @@ test("heartbeat retries settings revisions after failed or overlapping reads", a
     codexPlusBackendGeneration: 1, codexPlusBackendCheckInFlight: false,
     codexPlusBackendCheckSeq: 0, codexPlusBackendFailureCount: 0,
     codexPlusBackendSettingsRevision: "", codexPlusBackendSettingsLoaded: true,
-    codexPlusWeixinSyncRevision: null,
-    codexPlusWeixinSyncHeartbeat: () => { weixinHeartbeats++; },
     codexPlusBackendSettings: {}, CODEX_PLUS_BACKEND_FAILURE_THRESHOLD: 3,
     postJson: async () => ({
-      status: "ok", settingsRevision: revision, weixinDesktopSyncRevision: weixinRevision,
+      status: "ok", settingsRevision: revision,
     }),
     loadBackendSettingsState: () => { reads++; return new Promise<boolean>(resolve => pending.push(resolve)); },
     syncOfficialUsagePolicy: () => {}, emitCodexPlusSettingsLoaded: () => {},
@@ -95,23 +91,13 @@ test("heartbeat retries settings revisions after failed or overlapping reads", a
   await settle();
   await context.checkBackendStatus();
   assert.equal(reads, 3, "a successfully read revision should not trigger another read");
-  assert.equal(weixinHeartbeats, 1, "unchanged settings still let Weixin retry");
-
-  weixinRevision = "weixin-turn";
-  await context.checkBackendStatus();
-  assert.equal(reads, 4, "a Weixin turn refreshes the snapshot without a settings change");
-  pending.shift()!(true);
-  await settle();
-  await context.checkBackendStatus();
-  assert.equal(reads, 4);
-  assert.equal(weixinHeartbeats, 2);
 
   revision = "";
   await context.checkBackendStatus();
   pending.shift()!(true);
   await settle();
   await context.checkBackendStatus();
-  assert.equal(reads, 6, "old backends without a revision retain per-heartbeat reads");
+  assert.equal(reads, 5, "old backends without a revision retain per-heartbeat reads");
   pending.shift()!(true);
   await settle();
 });
@@ -122,15 +108,15 @@ test("optimistic backend writes apply to the page before their response arrives"
   let finish: (value: unknown) => void = () => {};
   const context = vm.createContext({ codexPlusBackendSettingsSeq: 0, codexPlusBackendSettings: {},
     postJson: () => new Promise((resolve) => { finish = resolve; }),
-    refreshCodexPlusBackendToggles: () => { applied.push(context.codexPlusBackendSettings.codexAppMarkdownExport); },
+    refreshCodexPlusBackendToggles: () => { applied.push(context.codexPlusBackendSettings.codexAppSessionDelete); },
   });
   const start = source.indexOf("  async function setBackendSetting(");
   const end = source.indexOf("  function refreshCodexPlusBackendToggles(", start);
   vm.runInContext(source.slice(start, end), context);
-  const saved = context.setBackendSetting("codexAppMarkdownExport", false);
+  const saved = context.setBackendSetting("codexAppSessionDelete", false);
   assert.deepEqual(applied, [false], "开关在响应回来之前已生效");
-  finish({ codexAppMarkdownExport: false }); await saved;
-  assert.equal(context.codexPlusBackendSettings.codexAppMarkdownExport, false);
+  finish({ codexAppSessionDelete: false }); await saved;
+  assert.equal(context.codexPlusBackendSettings.codexAppSessionDelete, false);
 });
 
 test("heartbeat reports changed keys for settings changed outside the page", async () => {

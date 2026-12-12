@@ -89,6 +89,79 @@ fn skills_agents_mcp_servers_and_instructions_sync_into_codex_home() {
 }
 
 #[test]
+fn edited_managed_entries_are_preserved_on_update_uninstall_and_repeated_sync() {
+    let temp = tempfile::tempdir().unwrap();
+    let manager = manager(&temp);
+    let home = temp.path().join("codex-home");
+    fs::create_dir_all(&home).unwrap();
+    write_package(&temp, "update-kit", json!({
+        "agents": [{"name": "reviewer", "description": "代码审查"}],
+        "mcpServers": {"docs": {"command": "node"}}
+    }), &[]);
+    write_package(&temp, "remove-kit", json!({
+        "agents": [{"name": "planner", "description": "任务规划"}],
+        "mcpServers": {"search": {"command": "node"}}
+    }), &[]);
+    sync(&home, &manager, &manager.enabled_codex_assets().unwrap()).unwrap();
+
+    let config_path = home.join("config.toml");
+    let edited = fs::read_to_string(&config_path)
+        .unwrap()
+        .replace("description = \"代码审查\"", "description = \"用户改过：审查\"")
+        .replace("description = \"任务规划\"", "description = \"用户改过：规划\"")
+        .replace("command = \"node\"", "command = \"user-edited\"");
+    fs::write(&config_path, &edited).unwrap();
+
+    // 卸载第二个拓展；第一个仍在同步。两者都已被用户修改，因此都必须保留。
+    fs::remove_dir_all(temp.path().join("user/remove-kit")).unwrap();
+    let report = sync(&home, &manager, &manager.enabled_codex_assets().unwrap()).unwrap();
+    let conflicts = report["conflicts"].as_array().unwrap();
+    for expected in [
+        "agents.remove-kit-planner",
+        "agents.update-kit-reviewer",
+        "mcp_servers.remove-kit-search",
+        "mcp_servers.update-kit-docs",
+    ] {
+        assert!(conflicts.iter().any(|item| item == expected), "缺少冲突 {expected}: {report}");
+    }
+    assert_eq!(fs::read_to_string(&config_path).unwrap(), edited);
+
+    // 冲突发生后归属已经放弃，重复同步不能把用户修改过的条目重新接管。
+    let report = sync(&home, &manager, &manager.enabled_codex_assets().unwrap()).unwrap();
+    assert_eq!(report["conflicts"], json!(["agents.update-kit-reviewer", "mcp_servers.update-kit-docs"]));
+    assert_eq!(fs::read_to_string(&config_path).unwrap(), edited);
+    let state: Value =
+        serde_json::from_str(&fs::read_to_string(temp.path().join("extension-data/.codex-sync/state.json")).unwrap()).unwrap();
+    assert!(state["agents"].as_array().unwrap().iter().all(|item| !item.as_str().unwrap().starts_with("update-kit-")));
+    assert!(state["mcp_servers"].as_array().unwrap().iter().all(|item| item.as_str() != Some("update-kit-docs")));
+}
+
+#[test]
+fn legacy_sync_state_names_are_accepted_without_overwriting_edited_entries() {
+    let temp = tempfile::tempdir().unwrap();
+    let manager = manager(&temp);
+    let home = temp.path().join("codex-home");
+    let state_dir = temp.path().join("extension-data/.codex-sync");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&state_dir).unwrap();
+    fs::write(
+        home.join("config.toml"),
+        "[mcp_servers.legacy]\ncommand = \"user-edited\"\n\n[agents.legacy]\ndescription = \"user-edited\"\n",
+    )
+    .unwrap();
+    fs::write(
+        state_dir.join("state.json"),
+        json!({"mcp_servers": ["legacy"], "agents": ["legacy"]}).to_string(),
+    )
+    .unwrap();
+
+    let report = sync(&home, &manager, &manager.enabled_codex_assets().unwrap()).unwrap();
+    assert_eq!(report["conflicts"], json!(["agents.legacy", "mcp_servers.legacy"]));
+    let config = fs::read_to_string(home.join("config.toml")).unwrap();
+    assert!(config.contains("[mcp_servers.legacy]") && config.contains("[agents.legacy]"), "{config}");
+}
+
+#[test]
 fn invalid_declarations_are_reported_on_the_package() {
     let temp = tempfile::tempdir().unwrap();
     let manager = manager(&temp);

@@ -1,6 +1,6 @@
 # 轮次回退（实验性）
 
-通过 codex-max 管理器启动 Codex。在 Codex 聊天窗口左侧点击「codex-max」，进入「会话」分组，开启「轮次回退（实验性）」。默认关闭，受增强总开关控制。
+独立拓展 `turn-rewind`（[拓展仓](https://github.com/wangbingnan136/codex-max-extensions)），在管理器「功能增强 → 官方目录与导入」安装后启用，受增强总开关控制。它声明了 `native` 权限，调用 Codex 内部模块。
 
 在一条已完成回答下打开 `···`，点击「分支到新聊天」下面的「回退到本轮之前 · codex-max」。这个操作包含选中的轮次本身，以及之后的所有轮次。
 
@@ -35,8 +35,8 @@
 
 codex-max 的本地轮次回退由 [Teto](https://github.com/TetoTheNeko) 开发，最初通过 [#2686](https://github.com/BigPizzaV3/CodexPlusPlus/pull/2686) 合入。
 
-回滚控制器基于 Codex Rewind 0.1.1，包含“原生另存为、取消/错误提示、可重试导出”的最新修复。codex-max 另外增加默认关闭的设置、重注入生命周期与运行前状态检查。
+回滚控制器基于 Codex Rewind 0.1.1，包含“原生另存为、取消/错误提示、可重试导出”的最新修复。codex-max 另外增加按需安装、重注入生命周期与运行前状态检查。
 
 ## 验证
 
-`node --test apps/codex-max-manager/src/turn-rewind.test.ts` 执行控制器、导出和菜单接入行为测试。设置持久化回归包含在 `cargo test -p codex-max-core turn_rewind` 中。
+在拓展仓运行 `node --test tests/turn-rewind.test.ts`，执行控制器、导出和菜单接入行为测试。

@@ -434,6 +434,42 @@
   // 只为资源撤销保留挂载记录；渲染位置仍现查 DOM，不复用这些节点。
   const codexPlusUiSlotCleanups = new Map();
 
+  function sessionCreatedAtMs(sessionId) {
+    const timestampMs = uuidV7TimestampMs(sessionId);
+    const minReasonableMs = Date.UTC(2020, 0, 1);
+    const maxReasonableMs = Date.now() + 366 * 24 * 60 * 60 * 1000;
+    if (!timestampMs || timestampMs < minReasonableMs || timestampMs > maxReasonableMs) return null;
+    return timestampMs;
+  }
+
+  function sessionProjectLabel(row, sessionId, projectLabels) {
+    const listId = row.closest?.("[data-app-action-sidebar-project-list-id]")?.getAttribute("data-app-action-sidebar-project-list-id");
+    if (projectLabels.has(listId)) return projectLabels.get(listId);
+    // 固定或最近列表没有项目分组。只用属于本行会话的原生项目元数据。
+    const key = Object.getOwnPropertyNames(row).find((name) => name.startsWith("__reactFiber$"));
+    let fiber = key ? row[key] : null;
+    for (let depth = 0; fiber && depth < 16; depth++, fiber = fiber.return) {
+      const props = fiber.memoizedProps;
+      if (props?.conversationId !== sessionId) continue;
+      const source = props.hoverCardSource;
+      const label = props.hoverCardProjectLabel || source?.projectLabel ||
+        projectLabels.get(props.hoverCardProjectId || source?.projectId || props.threadSummary?.projectId);
+      if (typeof label === "string" && label.trim()) return label.trim();
+    }
+    return "";
+  }
+
+  // 仅在有会话行插槽时解析项目目录，一次扫描只遍历一次项目标题。
+  function sidebarProjectLabels() {
+    const projectLabels = new Map();
+    for (const header of document.querySelectorAll("[data-app-action-sidebar-project-id][data-app-action-sidebar-project-label]")) {
+      const id = header.getAttribute("data-app-action-sidebar-project-id");
+      const label = header.getAttribute("data-app-action-sidebar-project-label");
+      if (id && label) projectLabels.set(id, label);
+    }
+    return projectLabels;
+  }
+
   function codexPlusUiSlotAnchors(slot) {
     const visible = (selector) => [...document.querySelectorAll(selector)].filter((node) => visibleElement(node) && !isExtensionUiNode(node));
     switch (slot) {
@@ -459,17 +495,22 @@
         return visible(".thread-scroll-container [data-turn-key]")
           .map((turn) => ({ parent: turn, place: "end", info: { turnKey: turn.getAttribute("data-turn-key") || "" } }));
       case "sessionRow.prefix":
-      case "sessionRow.suffix":
-        return visible("[data-app-action-sidebar-thread-row]").flatMap((row) => {
-          const title = row.querySelector("[data-thread-title-trigger]");
+      case "sessionRow.suffix": {
+        const projectLabels = sidebarProjectLabels();
+        return visible("[data-app-action-sidebar-thread-row], [data-app-action-sidebar-thread-id]").flatMap((row) => {
+          const title = row.querySelector("[data-thread-title-trigger], [data-thread-title], .truncate.select-none, .truncate.text-base");
           if (!title?.parentElement) return [];
+          const ref = sessionRefFromRow(row);
+          const sessionId = ref.session_id;
+          if (!sessionId) return [];
           const info = {
-            sessionId: String(row.getAttribute("data-app-action-sidebar-thread-id") || "").replace(/^local:/, ""),
-            title: row.getAttribute("data-app-action-sidebar-thread-title") || "",
+            sessionId, title: ref.title, createdAtMs: sessionCreatedAtMs(sessionId),
+            projectLabel: sessionProjectLabel(row, sessionId, projectLabels),
           };
           const next = title.nextElementSibling;
           return [{ parent: title.parentElement, place: slot === "sessionRow.prefix" ? title : (next && !isExtensionUiNode(next) ? next : "end"), info }];
         });
+      }
       case "composer.below":
         return visible("[data-codex-composer-root]").map((node) => ({ parent: node, place: "end" }));
       case "composer.left":

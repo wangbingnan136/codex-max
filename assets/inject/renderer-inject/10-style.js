@@ -64,226 +64,6 @@
         height: 100%;
         pointer-events: none;
       }
-      [data-codex-plus-ext="side-chat-save"] > .codex-plus-side-chat-save-spinner {
-        display: inline-block;
-        width: 12px;
-        height: 12px;
-        box-sizing: border-box;
-        border: 1.5px solid currentColor;
-        border-right-color: transparent;
-        border-radius: 50%;
-        margin-inline-start: 4px;
-        vertical-align: -1px;
-        animation: codex-plus-side-chat-save-spin .8s linear infinite;
-      }
-      @keyframes codex-plus-side-chat-save-spin { to { transform: rotate(360deg); } }
-      /* 侧边对话父子口袋卡片：不搬动 Codex React 节点，在父行宿主容器内叠加折叠箭头与子对话列表，配色随当前主题变量自适应。 */
-      :root {
-        --codex-side-pocket-radius: var(--codex-plus-control-radius, 10px);
-        --codex-side-pocket-border: color-mix(in srgb, var(--codex-plus-border) 84%, var(--codex-plus-text) 16%);
-        --codex-side-pocket-active-border: color-mix(in srgb, var(--codex-plus-switch-on) 52%, var(--codex-plus-border));
-        --codex-side-pocket-divider: color-mix(in srgb, var(--codex-plus-border) 78%, transparent);
-        --codex-side-pocket-head-bg: color-mix(in srgb, var(--codex-plus-text) 5%, var(--codex-plus-bg-elevated));
-        --codex-side-pocket-head-active-bg: color-mix(in srgb, var(--codex-plus-switch-on) 12%, var(--codex-plus-bg-elevated));
-        --codex-side-pocket-body-bg: color-mix(in srgb, var(--codex-plus-bg-elevated) 72%, var(--codex-plus-bg-secondary));
-        --codex-side-pocket-child-hover: var(--codex-plus-bg-hover);
-        --codex-side-pocket-child-selected: color-mix(in srgb, var(--codex-plus-switch-on) 13%, transparent);
-      }
-      [data-codex-side-chat-parent="true"] {
-        position: relative !important;
-        padding-left: 18px !important;
-        box-sizing: border-box;
-      }
-      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="false"] {
-        margin-top: 3px;
-        margin-bottom: 3px;
-      }
-      .codex-side-chat-fold-btn {
-        position: absolute;
-        left: 0;
-        top: 6px;
-        z-index: 6;
-        width: 18px;
-        height: 18px;
-        padding: 0;
-        border: 0;
-        border-radius: 5px;
-        background: transparent;
-        color: var(--codex-plus-text-tertiary);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        pointer-events: auto;
-        opacity: .68;
-        transition: opacity .14s ease, background-color .14s ease, color .14s ease;
-        -webkit-app-region: no-drag;
-      }
-      [data-codex-side-chat-parent="true"]:hover .codex-side-chat-fold-btn,
-      .codex-side-chat-fold-btn[data-folded="true"] {
-        opacity: .92;
-      }
-      .codex-side-chat-fold-btn:hover,
-      .codex-side-chat-fold-btn:focus-visible {
-        opacity: 1 !important;
-        color: var(--codex-plus-text);
-        background: var(--codex-plus-bg-hover);
-        outline: none;
-      }
-      .codex-side-chat-fold-chev {
-        width: 12px;
-        height: 12px;
-        flex-shrink: 0;
-        transition: transform .15s cubic-bezier(.22, 1, .36, 1);
-      }
-      .codex-side-chat-fold-btn[data-folded="true"] .codex-side-chat-fold-chev {
-        transform: rotate(-90deg);
-      }
-      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="false"] > [data-app-action-sidebar-thread-id] {
-        border: 1px solid var(--codex-side-pocket-border) !important;
-        border-bottom: 1px solid var(--codex-side-pocket-divider) !important;
-        border-radius: var(--codex-side-pocket-radius) var(--codex-side-pocket-radius) 0 0 !important;
-        background-color: var(--codex-side-pocket-head-bg) !important;
-        box-sizing: border-box !important;
-      }
-      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="false"][data-codex-side-chat-active="true"] > [data-app-action-sidebar-thread-id] {
-        border-color: var(--codex-side-pocket-active-border) !important;
-        border-bottom-color: var(--codex-side-pocket-divider) !important;
-      }
-      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="false"] > [data-app-action-sidebar-thread-id]:is([data-app-action-sidebar-thread-selected="true"], [aria-current="page"]) {
-        background-color: var(--codex-side-pocket-head-active-bg) !important;
-        border-color: var(--codex-side-pocket-active-border) !important;
-        border-bottom-color: var(--codex-side-pocket-divider) !important;
-      }
-      .codex-side-chat-pocket {
-        display: flex;
-        flex-direction: column;
-        border: 1px solid var(--codex-side-pocket-border);
-        border-top: 0;
-        border-radius: 0 0 var(--codex-side-pocket-radius) var(--codex-side-pocket-radius);
-        background-color: var(--codex-side-pocket-body-bg);
-        overflow: hidden;
-        box-sizing: border-box;
-        pointer-events: auto;
-      }
-      [data-codex-side-chat-parent="true"][data-codex-side-chat-active="true"] > .codex-side-chat-pocket {
-        border-color: var(--codex-side-pocket-active-border);
-      }
-      [data-codex-side-chat-parent="true"][data-codex-side-chat-folded="true"] > .codex-side-chat-pocket {
-        display: none !important;
-      }
-      .codex-side-chat-child-row {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        min-height: 28px;
-        padding: 3px 8px 3px 16px;
-        border: 0;
-        background: transparent;
-        color: var(--codex-plus-text-secondary);
-        font: inherit;
-        font-size: 12.5px;
-        line-height: 18px;
-        cursor: pointer;
-        user-select: none;
-        box-sizing: border-box;
-        transition: background-color .12s ease, color .12s ease;
-        -webkit-app-region: no-drag;
-      }
-      .codex-side-chat-child-row + .codex-side-chat-child-row {
-        border-top: 1px solid color-mix(in srgb, var(--codex-side-pocket-divider) 55%, transparent);
-      }
-      .codex-side-chat-child-row:hover,
-      .codex-side-chat-child-row:focus-visible {
-        background-color: var(--codex-side-pocket-child-hover);
-        color: var(--codex-plus-text);
-        outline: none;
-      }
-      .codex-side-chat-child-row[data-selected="true"] {
-        background-color: var(--codex-side-pocket-child-selected);
-        color: var(--codex-plus-text);
-        font-weight: 500;
-      }
-      .codex-side-chat-child-arrow {
-        flex: 0 0 auto;
-        color: var(--codex-plus-text-tertiary);
-        font-size: 12px;
-        line-height: 1;
-        margin-top: -1px;
-      }
-      .codex-side-chat-child-title {
-        flex: 1 1 auto;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        text-align: left;
-      }
-      .codex-side-chat-child-meta {
-        flex: 0 0 auto;
-        font-size: 11.5px;
-        color: var(--codex-plus-text-tertiary);
-        font-variant-numeric: tabular-nums;
-        margin-inline-start: 4px;
-        white-space: nowrap;
-      }
-      .codex-side-chat-child-running {
-        display: inline-block;
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: var(--codex-plus-switch-on);
-        animation: codex-side-chat-pulse 1.2s ease-in-out infinite;
-      }
-      @keyframes codex-side-chat-pulse {
-        0%, 100% { opacity: .4; transform: scale(.88); }
-        50% { opacity: 1; transform: scale(1.06); }
-      }
-      .codex-side-chat-child-actions {
-        display: none;
-        align-items: center;
-        gap: 2px;
-        flex: 0 0 auto;
-        margin-inline-start: 4px;
-      }
-      .codex-side-chat-child-row:hover .codex-side-chat-child-meta,
-      .codex-side-chat-child-row:focus-within .codex-side-chat-child-meta {
-        display: none;
-      }
-      .codex-side-chat-child-row:hover .codex-side-chat-child-actions,
-      .codex-side-chat-child-row:focus-within .codex-side-chat-child-actions {
-        display: inline-flex;
-      }
-      .codex-side-chat-child-action {
-        width: 20px;
-        height: 20px;
-        padding: 0;
-        border: 0;
-        border-radius: 5px;
-        background: transparent;
-        color: var(--codex-plus-text-tertiary);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        transition: background-color .12s ease, color .12s ease;
-      }
-      .codex-side-chat-child-action:hover,
-      .codex-side-chat-child-action:focus-visible {
-        background: color-mix(in srgb, var(--codex-plus-text) 9%, transparent);
-        color: var(--codex-plus-text);
-        outline: none;
-      }
-      .codex-side-chat-child-action[data-action="delete"]:hover,
-      .codex-side-chat-child-action[data-action="delete"]:focus-visible {
-        color: var(--codex-plus-danger);
-        background: var(--codex-plus-danger-bg);
-      }
-      .codex-side-chat-child-action svg {
-        width: 13px;
-        height: 13px;
-        display: block;
-      }
       .${actionButtonClass}:not([data-codex-native-style]):hover,
       .${actionButtonClass}:not([data-codex-native-style]):focus-visible,
       .${actionButtonClass}:not([data-codex-native-style])[aria-expanded="true"] {
@@ -331,31 +111,6 @@
         width: 16px;
         text-align: center;
       }
-      .${threadIdBadgeClass} {
-        flex: 0 1 auto;
-        display: block;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        max-width: min(52%, 22ch);
-        margin-right: 8px;
-        color: var(--text-secondary, var(--color-token-text-secondary, var(--codex-plus-text-secondary, rgba(142,142,160,.95))));
-        font: 11px/1.1 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-        letter-spacing: .01em;
-        opacity: .9;
-        white-space: pre;
-        user-select: text;
-      }
-      ${selectors.sidebarThread} [data-codex-thread-id-badge-wrap="true"] {
-        display: inline-flex;
-        align-items: center;
-        min-width: 0;
-        max-width: 100%;
-      }
-      ${selectors.sidebarThread} [data-codex-thread-id-badge-wrap="true"] ${selectors.threadTitle},
-      ${selectors.sidebarThread} [data-codex-thread-id-badge-wrap="true"] .truncate.select-none,
-      ${selectors.sidebarThread} [data-codex-thread-id-badge-wrap="true"] .truncate.text-base {
-        min-width: 0;
-      }
       .codex-archive-row-button {
         border: 1px solid var(--color-token-border-light, var(--color-token-border-default, rgba(0,0,0,.12)));
         border-radius: var(--border-radius-sm, 6px);
@@ -371,11 +126,6 @@
         border-color: var(--color-border-danger, #dc2626);
         background: var(--color-background-danger-soft, rgba(220,38,38,.1));
         color: var(--color-text-danger, #dc2626);
-      }
-      .codex-archive-row-button.${exportButtonClass} {
-        border-color: var(--color-token-border-light, var(--color-token-border-default, rgba(0,0,0,.12)));
-        background: var(--color-token-bg-secondary, transparent);
-        color: var(--color-token-text-primary, inherit);
       }
       [data-codex-delete-row="true"]:hover .${actionGroupClass} {
         opacity: 1;
@@ -619,7 +369,7 @@
       .codex-plus-service-status[data-tone="error"] { color: var(--codex-plus-danger, #dc2626); }
 
       /*
-       * 新版导航图标栏里的 codex-max / 任务面板入口：原生按钮只放图标，
+       * 新版导航图标栏里的 codex-max 入口：原生按钮只放图标，
        * 这里对齐它的尺寸。
        *
        * 用 [data-codex-plus-rail] 而不是逐个列 id——早先按 id 写，加第三个入口时
@@ -955,7 +705,6 @@
       .codex-plus-toggle[data-enabled="true"] span { transform: translateX(18px); }
       .codex-plus-toggle[data-pending="true"],
       .codex-plus-toggle:disabled { cursor: not-allowed; opacity: .55; }
-      .codex-plus-width-control { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 176px; align-self: center; }
       .codex-plus-width-input {
         width: 78px;
         height: 26px;
@@ -1012,7 +761,7 @@
         --codex-plus-success: var(--color-text-success, #15803d);
         --codex-plus-warning: var(--color-text-warning, #a16207);
         /*
-         * 设置类页面（设置主页、任务面板）直接取 Codex 原生设置页用的那几个变量：
+         * 设置主页直接取 Codex 原生设置页用的那几个变量：
          * 开关是原生 Switch 的 --switch-*，卡片是 --color-background-panel，内容区是 --color-surface，
          * 左栏照原生侧栏「surface 65% 叠在工作区底色上」混出来。主题、强调色切换都跟着走。
          * 这几个名字以前只有引用、从没定义过，一直落在写死的兜底色上。
@@ -1116,7 +865,7 @@
         --codex-plus-settings-page-bg: var(--codex-plus-shell-surface) !important;
         --codex-plus-nav-bg: var(--codex-plus-shell-surface) !important;
       }
-      .${codexPlusPageClass}[data-codex-plus-surface="native"] :is(.codex-plus-page-nav, .codex-plus-task-sidebar) {
+      .${codexPlusPageClass}[data-codex-plus-surface="native"] .codex-plus-page-nav {
         border-right-color: transparent !important;
       }
       /*
@@ -1126,16 +875,16 @@
        * 被透出来的原生会话列表和原生页面内容在页面开着时藏起来（只是 visibility，不动布局）。
        * 没有左栏的页面仍是不透明的整块面板，不受影响。
        */
-      .${codexPlusPageClass}[data-codex-plus-surface="native"][data-codex-plus-sidebar="open"]:has(:is(.codex-plus-page-nav, .codex-plus-task-sidebar)) {
+      .${codexPlusPageClass}[data-codex-plus-surface="native"][data-codex-plus-sidebar="open"]:has(.codex-plus-page-nav) {
         border-radius: 0 !important;
         background: transparent !important;
       }
-      .${codexPlusPageClass}[data-codex-plus-surface="native"][data-codex-plus-sidebar="open"]:has(:is(.codex-plus-page-nav, .codex-plus-task-sidebar)) :is(.codex-plus-modal-content, .codex-plus-task-list-pane, .codex-plus-task-detail, .codex-plus-provider-tabs, .codex-plus-provider-footer, .codex-plus-task-status) {
+      .${codexPlusPageClass}[data-codex-plus-surface="native"][data-codex-plus-sidebar="open"]:has(.codex-plus-page-nav) :is(.codex-plus-modal-content, .codex-plus-provider-tabs, .codex-plus-provider-footer) {
         background: transparent !important;
         border-top-color: transparent !important;
         border-bottom-color: transparent !important;
       }
-      .${codexPlusPageClass}[data-codex-plus-surface="native"][data-codex-plus-sidebar="open"] :is(.codex-plus-page-nav, .codex-plus-task-sidebar) {
+      .${codexPlusPageClass}[data-codex-plus-surface="native"][data-codex-plus-sidebar="open"] .codex-plus-page-nav {
         box-sizing: border-box;
         width: var(--codex-plus-native-sidebar-width) !important;
         flex-basis: var(--codex-plus-native-sidebar-width) !important;
@@ -1425,12 +1174,6 @@
         line-height: 18px;
       }
       .codex-plus-settings .codex-plus-row[hidden] { display: none; }
-      /* 内置拓展的子选项缩进挂在所属拓展下面；被顶替时的小字用警示色。 */
-      .codex-plus-settings .codex-plus-row[data-codex-plus-builtin-param] { padding-left: 20px; }
-      .codex-plus-settings .codex-plus-row-description[data-codex-builtin-replaced]::after {
-        content: " · " attr(data-codex-builtin-replaced);
-        color: var(--color-token-text-warning, #d97706);
-      }
       .codex-plus-settings .codex-plus-row > :first-child {
         flex: 1 1 auto;
         min-width: 0;
@@ -1487,13 +1230,6 @@
       .codex-plus-settings .codex-plus-toggle[data-enabled="true"] span { transform: translateX(12px); }
       .codex-plus-settings .codex-plus-toggle[data-pending="true"],
       .codex-plus-settings .codex-plus-toggle:disabled { cursor: not-allowed; opacity: .55; }
-      .codex-plus-settings .codex-plus-retry-field { display: grid; gap: 3px; font-size: 12px; }
-      .codex-plus-settings .codex-plus-width-control {
-        flex: 0 1 auto;
-        min-width: 0;
-        flex-wrap: wrap;
-        gap: 8px;
-      }
       .codex-plus-settings .codex-plus-backend-status { overflow-wrap: anywhere; text-align: right; }
       .codex-plus-settings .codex-plus-action-button,
       .codex-plus-settings .codex-plus-issue-button,
@@ -1554,164 +1290,6 @@
       @container codex-plus-settings (max-width: 560px) {
         .codex-plus-settings .codex-plus-row { gap: 16px; }
       }
-      /* 「任务面板」页（47-task-board-page.js）：侧栏｜列表｜详情三栏铺满，各栏自己滚动。 */
-      .${codexPlusPageClass} .codex-plus-modal-content[data-codex-plus-active-tab="task-board"] {
-        background: var(--codex-plus-settings-page-bg, var(--codex-plus-bg-primary)) !important;
-      }
-      .codex-plus-task-page [hidden] { display: none !important; }
-      .codex-plus-task-page {
-        --codex-plus-task-line: color-mix(in oklab, var(--codex-plus-text) 9%, transparent);
-        --codex-plus-task-line-strong: color-mix(in oklab, var(--codex-plus-text) 18%, transparent);
-        --codex-plus-task-tint: color-mix(in oklab, var(--codex-plus-text) 3.5%, transparent);
-        --codex-plus-task-page-bg: var(--codex-plus-settings-page-bg, var(--codex-plus-bg-primary));
-        --codex-plus-task-sidebar-bg: color-mix(in oklab, var(--codex-plus-text) 3%, var(--codex-plus-task-page-bg));
-        --codex-plus-task-accent: var(--codex-plus-focus, #3b82f6);
-        --codex-plus-task-selected: color-mix(in oklab, var(--codex-plus-task-accent) 20%, transparent);
-      }
-      .codex-plus-task-shell:focus, .codex-plus-task-detail:focus { outline: none; }
-      .codex-plus-task-shell { display: flex; flex: 1; flex-direction: column; height: 100%; min-height: 0; font-size: 13px; line-height: 18px; color: var(--codex-plus-text); -webkit-user-select: none; user-select: none; container: codex-task-page / inline-size; }
-      .codex-plus-task-shell :is(h2, h3, p) { margin: 0; }
-      .codex-plus-task-shell svg { flex: none; }
-      .codex-plus-task-shell :is(input, textarea) { -webkit-user-select: text; user-select: text; }
-      .codex-plus-task-shell :is(input, textarea)::placeholder { color: var(--codex-plus-text-tertiary); opacity: 1; }
-      .codex-plus-task-spacer { flex: 1; }
-      .codex-plus-task-panes { display: flex; flex: 1; min-height: 0; }
-      .codex-plus-task-count { color: var(--codex-plus-text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
-      .codex-plus-task-page code { font-family: var(--codex-plus-font-mono, ui-monospace, Menlo, monospace); font-size: 11px; color: var(--codex-plus-text-tertiary); }
-      /* 状态图标：空心虚线（收集）→ 空心（待办）→ 半满（进行中）→ 四分之三（待验收）；卡住、完成实心；已取消划斜线。 */
-      .codex-plus-task-dot { --codex-plus-task-dot: var(--codex-plus-text-tertiary); display: inline-block; flex: none; box-sizing: border-box; width: 12px; height: 12px; padding: 1.5px; border: 1.5px solid var(--codex-plus-task-dot); border-radius: 50%; background: transparent; background-clip: content-box; }
-      .codex-plus-task-dot[data-status="backlog"] { border-style: dashed; }
-      .codex-plus-task-dot[data-status="todo"] { --codex-plus-task-dot: var(--codex-plus-text-secondary); }
-      .codex-plus-task-dot[data-status="in_progress"] { --codex-plus-task-dot: var(--codex-plus-task-accent); background-image: conic-gradient(var(--codex-plus-task-dot) 0 50%, transparent 50%); }
-      .codex-plus-task-dot[data-status="in_review"] { --codex-plus-task-dot: var(--codex-plus-warning); background-image: conic-gradient(var(--codex-plus-task-dot) 0 75%, transparent 75%); }
-      .codex-plus-task-dot[data-status="blocked"] { --codex-plus-task-dot: var(--codex-plus-danger); background-color: var(--codex-plus-task-dot); }
-      .codex-plus-task-dot[data-status="done"] { --codex-plus-task-dot: var(--codex-plus-success); padding: 0; background-color: var(--codex-plus-task-dot); }
-      .codex-plus-task-dot[data-status="cancelled"] { padding: 0; background: linear-gradient(135deg, transparent 42%, var(--codex-plus-task-dot) 42% 58%, transparent 58%); }
-      /* 左栏：分类侧栏，和 Codex 设置页的导航同一套底色和选中态。 */
-      .codex-plus-task-sidebar { display: flex; flex: none; flex-direction: column; gap: 1px; width: 196px; box-sizing: border-box; padding: 14px 10px; overflow-y: auto; border-right: 1px solid var(--codex-plus-task-line); background: var(--codex-plus-nav-bg, var(--codex-plus-task-sidebar-bg)); }
-      .codex-plus-task-sidebar-title { padding: 2px 8px 12px; font-size: 14px; font-weight: 600; }
-      .codex-plus-task-sidebar-section { padding: 14px 8px 4px; color: var(--codex-plus-text-tertiary); font-size: 11px; font-weight: 600; }
-      .codex-plus-task-sidebar-tip { margin-top: auto !important; padding: 12px 8px 0; color: var(--codex-plus-text-tertiary); font-size: 11px; line-height: 15px; opacity: 0; transition: opacity .15s; }
-      .codex-plus-task-page[data-dragging="true"] .codex-plus-task-sidebar-tip { opacity: 1; }
-      .codex-plus-task-nav { display: flex; flex: none; align-items: center; gap: 9px; height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--codex-plus-text); font: inherit; text-align: left; cursor: pointer; }
-      .codex-plus-task-nav:hover { background: var(--codex-plus-nav-hover-bg, var(--codex-plus-bg-hover)); }
-      .codex-plus-task-nav[aria-current="true"] { background: var(--codex-plus-nav-selected-bg, var(--codex-plus-bg-selected)); font-weight: 550; }
-      .codex-plus-task-nav:focus-visible { outline: 2px solid var(--codex-plus-task-accent); outline-offset: -2px; }
-      .codex-plus-task-nav[data-over="true"] { background: var(--codex-plus-task-selected); box-shadow: inset 0 0 0 1px var(--codex-plus-task-accent); }
-      .codex-plus-task-nav svg { width: 15px; height: 15px; color: var(--codex-plus-text-secondary); }
-      .codex-plus-task-nav .codex-plus-task-dot { margin: 0 1.5px; }
-      .codex-plus-task-nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .codex-plus-task-nav-count { color: var(--codex-plus-text-tertiary); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
-      /* 中栏、右栏顶上同高的工具条，横线对齐。 */
-      .codex-plus-task-pane-bar { display: flex; flex: none; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 10px 0 16px; border-bottom: 1px solid var(--codex-plus-task-line); }
-      .codex-plus-task-heading { font-size: 14px; font-weight: 600; white-space: nowrap; }
-      .codex-plus-task-search { display: flex; align-items: center; gap: 6px; width: 180px; min-width: 100px; flex: 0 1 auto; height: 28px; box-sizing: border-box; padding: 0 8px; border: 1px solid transparent; border-radius: 7px; background: var(--codex-plus-task-tint); color: var(--codex-plus-text-tertiary); cursor: text; transition: border-color .12s, background-color .12s; }
-      .codex-plus-task-search:focus-within { border-color: var(--codex-plus-task-accent); background: transparent; }
-      .codex-plus-task-search svg { width: 14px; height: 14px; }
-      .codex-plus-task-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--codex-plus-text); font: inherit; font-size: 12.5px; }
-      .codex-plus-task-icon-button { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--codex-plus-text-secondary); cursor: pointer; }
-      .codex-plus-task-icon-button:hover { background: var(--codex-plus-bg-hover); color: var(--codex-plus-text); }
-      .codex-plus-task-icon-button:focus-visible { outline: 2px solid var(--codex-plus-task-accent); outline-offset: -2px; }
-      .codex-plus-task-icon-button[data-codex-task-action="delete"]:hover { color: var(--codex-plus-danger); }
-      .codex-plus-task-icon-button svg { width: 16px; height: 16px; }
-      .codex-plus-task-plain-button { height: 28px; padding: 0 10px; border: 1px solid var(--codex-plus-task-line); border-radius: 7px; background: transparent; color: var(--codex-plus-text-secondary); font: inherit; font-size: 12.5px; cursor: pointer; }
-      .codex-plus-task-plain-button:hover { background: var(--codex-plus-bg-hover); color: var(--codex-plus-text); }
-      .codex-plus-task-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 160px; padding: 32px 20px; color: var(--codex-plus-text-tertiary); font-size: 12.5px; text-align: center; }
-      .codex-plus-task-empty svg { width: 30px; height: 30px; margin-bottom: 4px; opacity: .6; }
-      .codex-plus-task-empty strong { color: var(--codex-plus-text-secondary); font-size: 13px; font-weight: 550; }
-      /* 中栏：任务列表。 */
-      .codex-plus-task-list-pane { display: flex; flex: 1; min-width: 280px; min-height: 0; flex-direction: column; background: var(--codex-plus-task-page-bg); }
-      .codex-plus-task-list-pane .codex-plus-remote-banner { margin: 8px 12px 0; }
-      .codex-plus-task-main { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto; padding: 8px 8px 16px; scrollbar-width: thin; }
-      .codex-plus-task-quick-add { display: flex; flex: none; align-items: center; gap: 10px; height: 34px; box-sizing: border-box; margin-bottom: 4px; padding: 0 10px; border: 1px solid transparent; border-radius: 8px; color: var(--codex-plus-text-tertiary); cursor: text; transition: background-color .12s, border-color .12s; }
-      .codex-plus-task-quick-add:hover { background: var(--codex-plus-bg-hover); }
-      .codex-plus-task-quick-add:focus-within { border-color: var(--codex-plus-task-accent); background: transparent; }
-      .codex-plus-task-quick-add svg { width: 14px; height: 14px; }
-      .codex-plus-task-quick-add input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--codex-plus-text); font: inherit; }
-      .codex-plus-task-group { display: flex; flex: none; flex-direction: column; gap: 1px; }
-      .codex-plus-task-group + .codex-plus-task-group { margin-top: 10px; }
-      .codex-plus-task-group-head { position: sticky; top: -8px; z-index: 1; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; background: var(--codex-plus-task-page-bg); color: var(--codex-plus-text-secondary); font-size: 12px; font-weight: 600; }
-      .codex-plus-task-row { display: grid; flex: none; width: 100%; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 3px 10px; padding: 8px 10px 9px; border: 0; border-radius: 8px; background: transparent; color: var(--codex-plus-text); font: inherit; text-align: left; cursor: default; }
-      .codex-plus-task-row:hover { background: var(--codex-plus-bg-hover); }
-      .codex-plus-task-row:focus-visible { outline: none; }
-      .codex-plus-task-row[data-selected="true"] { background: var(--codex-plus-task-selected); }
-      .codex-plus-task-row[data-dragging="true"] { opacity: .4; }
-      .codex-plus-task-row-title { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-      .codex-plus-task-row-time { color: var(--codex-plus-text-tertiary); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-      .codex-plus-task-row-meta { display: flex; grid-column: 2 / 4; align-items: center; gap: 10px; min-width: 0; overflow: hidden; color: var(--codex-plus-text-tertiary); font-size: 11.5px; white-space: nowrap; }
-      .codex-plus-task-row-excerpt { grid-column: 2 / 4; overflow: hidden; color: var(--codex-plus-text-tertiary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-      .codex-plus-task-row[data-status="done"] .codex-plus-task-row-title { color: var(--codex-plus-text-secondary); }
-      .codex-plus-task-row[data-status="cancelled"] .codex-plus-task-row-title { color: var(--codex-plus-text-tertiary); text-decoration: line-through; }
-      .codex-plus-task-meta-item { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
-      .codex-plus-task-meta-item > span { overflow: hidden; text-overflow: ellipsis; }
-      .codex-plus-task-meta-item svg { width: 12px; height: 12px; }
-      .codex-plus-task-meta-item[data-complete="true"] { color: var(--codex-plus-success); }
-      .codex-plus-task-meta-item[data-tone="running"] { color: var(--codex-plus-task-accent); }
-      .codex-plus-task-meta-item i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: codex-plus-task-pulse 1.4s ease-in-out infinite; }
-      @keyframes codex-plus-task-pulse { 50% { opacity: .3; } }
-      .codex-plus-task-more { align-self: center; margin-top: 8px; }
-      /* 右栏：详情。 */
-      .codex-plus-task-detail { display: flex; flex: none; flex-direction: column; width: clamp(300px, 36%, 440px); min-height: 0; border-left: 1px solid var(--codex-plus-task-line); background: var(--codex-plus-task-page-bg); }
-      .codex-plus-task-detail .codex-plus-task-pane-bar { gap: 2px; padding: 0 8px 0 18px; }
-      .codex-plus-task-detail .codex-plus-task-pane-bar code { font-size: 12px; color: var(--codex-plus-text-secondary); }
-      .codex-plus-task-detail-body { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 16px; overflow-y: auto; padding: 16px 18px 20px; scrollbar-width: thin; }
-      .codex-plus-task-title-input { display: block; box-sizing: border-box; width: calc(100% + 12px); min-height: 34px; margin: 0 -6px -6px; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--codex-plus-text); font: inherit; font-size: 18px; font-weight: 600; line-height: 1.4; overflow: hidden; resize: none; field-sizing: content; }
-      .codex-plus-task-title-input:hover { border-color: var(--codex-plus-task-line); }
-      .codex-plus-task-title-input:focus { border-color: var(--codex-plus-task-accent); outline: none; }
-      .codex-plus-task-props { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 4px 12px; }
-      .codex-plus-task-prop-label { color: var(--codex-plus-text-tertiary); font-size: 12px; }
-      .codex-plus-task-prop-value { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 28px; }
-      .codex-plus-task-prop-note { gap: 6px; color: var(--codex-plus-text-tertiary); font-size: 12px; white-space: nowrap; }
-      .codex-plus-task-select { display: inline-flex; max-width: calc(100% + 8px); min-width: 0; align-items: center; gap: 7px; height: 28px; margin-left: -8px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--codex-plus-text); font: inherit; font-size: 12.5px; cursor: pointer; }
-      .codex-plus-task-select:is(:hover, [aria-expanded="true"]) { background: var(--codex-plus-bg-hover); }
-      .codex-plus-task-select:focus-visible { outline: 2px solid var(--codex-plus-task-accent); outline-offset: 0; }
-      .codex-plus-task-select svg { width: 13px; height: 13px; color: var(--codex-plus-text-tertiary); }
-      .codex-plus-task-menu { position: absolute; top: calc(100% + 4px); left: -8px; z-index: 5; display: flex; flex-direction: column; width: 280px; padding: 4px; border: 1px solid var(--codex-plus-task-line-strong); border-radius: 9px; background: var(--codex-plus-bg-elevated); box-shadow: 0 12px 32px rgba(0,0,0,.28), 0 2px 6px rgba(0,0,0,.14); }
-      .codex-plus-task-menu button { display: grid; grid-template-columns: 12px auto minmax(0, 1fr); align-items: center; gap: 8px; height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--codex-plus-text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
-      .codex-plus-task-menu button:is(:hover, :focus-visible) { background: var(--codex-plus-bg-hover); outline: none; }
-      .codex-plus-task-menu button[aria-checked="true"] { background: var(--codex-plus-task-selected); font-weight: 550; }
-      .codex-plus-task-menu-hint { overflow: hidden; color: var(--codex-plus-text-tertiary); font-size: 11.5px; font-weight: 400; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
-      .codex-plus-task-menu svg { width: 13px; height: 13px; color: var(--codex-plus-text-secondary); }
-      .codex-plus-task-project-menu { width: min(360px, calc(100vw - 80px)); max-height: 320px; overflow-y: auto; }
-      .codex-plus-task-menu-separator { flex: none; height: 1px; margin: 4px 6px; background: var(--codex-plus-task-line); }
-      .codex-plus-task-menu-empty { padding: 8px; color: var(--codex-plus-text-tertiary); font-size: 12px; }
-      .codex-plus-task-select > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .codex-plus-task-select > svg:first-child { color: var(--codex-plus-text-secondary); }
-      .codex-plus-task-placeholder { color: var(--codex-plus-text-tertiary); }
-      .codex-plus-task-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 7px; background: var(--codex-plus-task-accent); color: #fff; font: inherit; font-size: 12.5px; font-weight: 550; white-space: nowrap; cursor: pointer; transition: filter .12s; }
-      .codex-plus-task-primary:hover { filter: brightness(1.1); }
-      .codex-plus-task-primary:focus-visible { outline: 2px solid var(--codex-plus-task-accent); outline-offset: 2px; }
-      .codex-plus-task-primary:disabled { opacity: .5; cursor: default; }
-      .codex-plus-task-primary svg { width: 11px; height: 11px; fill: currentColor; }
-      .codex-plus-task-start { display: flex; flex-direction: column; gap: 6px; }
-      .codex-plus-task-start-hint { color: var(--codex-plus-text-tertiary); font-size: 11.5px; line-height: 16px; }
-      .codex-plus-task-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: -10px; padding-top: 14px; border-top: 1px solid var(--codex-plus-task-line); color: var(--codex-plus-text-secondary); font-size: 12px; font-weight: 550; }
-      .codex-plus-task-section-head > :nth-child(2) { color: var(--codex-plus-text-tertiary); font-weight: 400; font-variant-numeric: tabular-nums; }
-      .codex-plus-task-body-input { display: block; flex: none; box-sizing: border-box; width: calc(100% + 16px); min-height: 160px; margin: 0 -8px; padding: 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--codex-plus-text); font: inherit; font-size: 13px; line-height: 1.65; resize: none; field-sizing: content; }
-      .codex-plus-task-body-input:hover { border-color: var(--codex-plus-task-line); }
-      .codex-plus-task-body-input:focus { border-color: var(--codex-plus-task-accent); outline: none; }
-      .codex-plus-task-runs { display: flex; flex: none; flex-direction: column; overflow: hidden; border: 1px solid var(--codex-plus-task-line); border-radius: 8px; }
-      .codex-plus-task-run { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--codex-plus-task-line); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-      .codex-plus-task-run:last-child { border-bottom: 0; }
-      .codex-plus-task-run:hover { background: var(--codex-plus-bg-hover); }
-      .codex-plus-task-run-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .codex-plus-task-run-time { color: var(--codex-plus-text-tertiary); font-size: 11.5px; white-space: nowrap; }
-      .codex-plus-task-run-last { display: -webkit-box; grid-column: 1 / -1; overflow: hidden; color: var(--codex-plus-text-secondary); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-      .codex-plus-task-run-badge { display: inline-flex; flex: none; align-items: center; height: 20px; box-sizing: border-box; padding: 0 7px; border-radius: 5px; background: var(--codex-plus-bg-hover); color: var(--codex-plus-text-secondary); font-size: 11px; white-space: nowrap; }
-      .codex-plus-task-run-badge[data-tone="running"] { background: color-mix(in srgb, var(--codex-plus-task-accent) 15%, transparent); color: var(--codex-plus-task-accent); }
-      .codex-plus-task-run-badge[data-tone="done"] { background: color-mix(in srgb, var(--codex-plus-success) 13%, transparent); color: var(--codex-plus-success); }
-      .codex-plus-task-run-badge[data-tone="warn"] { background: color-mix(in srgb, var(--codex-plus-warning) 13%, transparent); color: var(--codex-plus-warning); }
-      /* 底部状态栏横跨三栏。 */
-      .codex-plus-task-status { display: flex; flex: none; align-items: center; gap: 16px; height: 26px; padding: 0 14px; border-top: 1px solid var(--codex-plus-task-line); background: var(--codex-plus-nav-bg, var(--codex-plus-task-sidebar-bg)); color: var(--codex-plus-text-tertiary); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-      .codex-plus-task-status [data-tone="warn"] { color: var(--codex-plus-warning); }
-      .codex-plus-task-status [data-tone="danger"] { color: var(--codex-plus-danger); }
-      .codex-plus-task-dir { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      @container codex-task-page (max-width: 820px) {
-        .codex-plus-task-sidebar { width: 52px; padding: 14px 6px; }
-        .codex-plus-task-sidebar :is(.codex-plus-task-sidebar-title, .codex-plus-task-sidebar-section, .codex-plus-task-sidebar-tip, .codex-plus-task-nav-label, .codex-plus-task-nav-count) { display: none; }
-        .codex-plus-task-nav { justify-content: center; }
-      }
-
       /* ── 远程连接双栏控制台（46-remote-connections-page.js）── */
       .codex-plus-ssh-threshold-controls { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
       .codex-plus-ssh-limit-input { width: 58px; height: 28px; padding: 0 8px; text-align: center; font-size: 12px; }
@@ -2008,6 +1586,14 @@
         border: 1px solid var(--codex-plus-border-subtle);
         border-radius: 10px;
         background: var(--codex-plus-bg-secondary);
+        transition: background-color .18s ease, border-color .18s ease;
+      }
+      .codex-plus-ssh-diag-step[data-tone="ok"] {
+        border-color: color-mix(in srgb, var(--codex-plus-success) 30%, var(--codex-plus-border-subtle));
+      }
+      .codex-plus-ssh-diag-step.is-just-fixed {
+        border-color: color-mix(in srgb, var(--codex-plus-success) 52%, transparent);
+        background: color-mix(in srgb, var(--codex-plus-success) 8%, var(--codex-plus-bg-secondary));
       }
       .codex-plus-ssh-diag-icon {
         width: 22px;
@@ -2025,6 +1611,7 @@
       .codex-plus-ssh-diag-icon[data-tone="ok"] { background: color-mix(in srgb, var(--codex-plus-success) 16%, transparent); color: var(--codex-plus-success); }
       .codex-plus-ssh-diag-icon[data-tone="warn"] { background: color-mix(in srgb, var(--codex-plus-warning) 16%, transparent); color: var(--codex-plus-warning); }
       .codex-plus-ssh-diag-icon[data-tone="error"] { background: color-mix(in srgb, var(--codex-plus-danger) 16%, transparent); color: var(--codex-plus-danger); }
+      .codex-plus-ssh-diag-icon[data-tone="running"] { background: color-mix(in srgb, var(--codex-plus-switch-on) 16%, transparent); color: var(--codex-plus-switch-on); }
       .codex-plus-ssh-diag-content { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
       .codex-plus-ssh-diag-title { font-size: 13px; font-weight: 550; }
       .codex-plus-ssh-diag-summary { font-weight: 400; color: var(--codex-plus-text-secondary); margin-left: 6px; }
@@ -2039,6 +1626,9 @@
         font-size: 12px;
         overflow-wrap: anywhere;
       }
+      .codex-plus-ssh-diag-status { font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+      .codex-plus-ssh-diag-status.is-running { color: var(--codex-plus-switch-on); }
+      .codex-plus-ssh-diag-status.is-error { color: var(--codex-plus-danger); }
       .codex-plus-ssh-danger-card {
         display: flex;
         flex-wrap: wrap;
@@ -2106,215 +1696,6 @@
         .codex-plus-ssh-form-grid { grid-template-columns: 1fr; }
       }
 
-      /* ── Codex 左侧栏环境切换器（84-sidebar-env-filter.js）── */
-      [data-codex-plus-env-hidden="true"] { display: none !important; }
-      [data-codex-plus-env-badge]::after {
-        content: attr(data-codex-plus-env-badge);
-        display: inline-flex;
-        align-items: center;
-        max-width: 112px;
-        margin-left: 6px;
-        padding: 0 6px;
-        height: 17px;
-        border-radius: 999px;
-        border: 1px solid var(--codex-plus-border-subtle);
-        background: var(--codex-plus-bg-secondary);
-        color: var(--codex-plus-text-secondary);
-        font-size: 11px;
-        font-weight: 400;
-        line-height: 1;
-        vertical-align: middle;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .codex-plus-env-root {
-        position: relative;
-        margin-top: 4px;
-        font-family: inherit;
-        color: var(--codex-plus-text);
-      }
-      .codex-plus-env-trigger-row {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-      }
-      .codex-plus-env-trigger {
-        flex: 1 1 auto;
-        min-width: 0;
-        height: 30px;
-        padding: 0 9px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-        border: 1px solid var(--codex-plus-settings-card-border, var(--codex-plus-border));
-        border-radius: var(--codex-plus-control-radius, 8px);
-        background: var(--codex-plus-settings-card-bg, var(--codex-plus-bg-secondary));
-        color: var(--codex-plus-text);
-        font: inherit;
-        font-size: 12.5px;
-        cursor: pointer;
-        transition: background-color .12s, border-color .12s;
-      }
-      .codex-plus-env-trigger:hover { background: var(--codex-plus-bg-hover); }
-      .codex-plus-env-trigger[data-filtered="true"] {
-        border-color: color-mix(in srgb, var(--codex-plus-switch-on) 55%, transparent);
-        background: color-mix(in srgb, var(--codex-plus-switch-on) 10%, var(--codex-plus-bg-secondary));
-      }
-      .codex-plus-env-trigger-left {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        min-width: 0;
-      }
-      .codex-plus-env-trigger-left svg { flex-shrink: 0; color: var(--codex-plus-text-secondary); }
-      .codex-plus-env-trigger[data-filtered="true"] .codex-plus-env-trigger-left svg { color: var(--codex-plus-switch-on); }
-      .codex-plus-env-trigger-label {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        font-weight: 500;
-      }
-      .codex-plus-env-caret { flex-shrink: 0; color: var(--codex-plus-text-secondary); }
-      .codex-plus-env-reset {
-        flex: 0 0 28px;
-        height: 30px;
-        border: 1px solid var(--codex-plus-border);
-        border-radius: var(--codex-plus-control-radius, 8px);
-        background: var(--codex-plus-bg-secondary);
-        color: var(--codex-plus-text-secondary);
-        font-size: 15px;
-        line-height: 1;
-        cursor: pointer;
-      }
-      .codex-plus-env-reset:hover { background: var(--codex-plus-bg-hover); color: var(--codex-plus-text); }
-      .codex-plus-env-empty-bar {
-        margin-top: 6px;
-        padding: 5px 8px;
-        border-radius: 8px;
-        border: 1px solid var(--codex-plus-border-subtle);
-        background: var(--codex-plus-bg-secondary);
-        color: var(--codex-plus-text-secondary);
-        font-size: 12px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-      }
-      .codex-plus-env-inline-link {
-        border: 0;
-        background: transparent;
-        color: var(--codex-plus-switch-on);
-        font: inherit;
-        font-size: 12px;
-        font-weight: 500;
-        cursor: pointer;
-        padding: 0;
-        flex-shrink: 0;
-      }
-      .codex-plus-env-inline-link:hover { text-decoration: underline; }
-      .codex-plus-env-menu {
-        position: absolute;
-        left: 0;
-        right: 0;
-        top: calc(100% + 4px);
-        z-index: 40;
-        padding: 5px;
-        border: 1px solid var(--codex-plus-border);
-        border-radius: 12px;
-        background: var(--codex-plus-bg-elevated);
-        color: var(--codex-plus-text);
-        box-shadow: 0 12px 32px rgba(0, 0, 0, .22);
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-      }
-      .codex-plus-env-option,
-      .codex-plus-env-more-btn,
-      .codex-plus-env-footer-btn {
-        width: 100%;
-        border: 0;
-        border-radius: 8px;
-        background: transparent;
-        color: var(--codex-plus-text);
-        font: inherit;
-        font-size: 12.5px;
-        cursor: pointer;
-      }
-      .codex-plus-env-option {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        padding: 6px 8px;
-        text-align: left;
-      }
-      .codex-plus-env-option:hover { background: var(--codex-plus-bg-hover); }
-      .codex-plus-env-option[data-active="true"] {
-        background: var(--codex-plus-bg-selected);
-        font-weight: 550;
-      }
-      .codex-plus-env-opt-left {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        min-width: 0;
-      }
-      .codex-plus-env-opt-left svg { flex-shrink: 0; color: var(--codex-plus-text-secondary); }
-      .codex-plus-env-opt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .codex-plus-env-opt-count {
-        flex-shrink: 0;
-        font-size: 11.5px;
-        color: var(--codex-plus-text-secondary);
-        font-variant-numeric: tabular-nums;
-      }
-      .codex-plus-env-dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 999px;
-        flex-shrink: 0;
-        background: var(--codex-plus-text-tertiary);
-      }
-      .codex-plus-env-dot[data-online="true"] { background: var(--codex-plus-success); }
-      .codex-plus-env-sep { height: 1px; margin: 4px 4px; background: var(--codex-plus-border-subtle); }
-      .codex-plus-env-menu-heading {
-        padding: 2px 8px 3px;
-        font-size: 11.5px;
-        color: var(--codex-plus-text-secondary);
-      }
-      .codex-plus-env-search {
-        width: 100%;
-        box-sizing: border-box;
-        height: 28px;
-        margin: 2px 0 4px;
-        padding: 0 8px;
-        border: 1px solid var(--codex-plus-border);
-        border-radius: 7px;
-        background: var(--codex-plus-bg-primary);
-        color: var(--codex-plus-text);
-        font: inherit;
-        font-size: 12px;
-      }
-      .codex-plus-env-search:focus { border-color: var(--codex-plus-switch-on); outline: none; }
-      .codex-plus-env-host-scroll {
-        max-height: 230px;
-        overflow-y: auto;
-        display: flex;
-        flex-direction: column;
-        gap: 1px;
-      }
-      .codex-plus-env-menu-empty { padding: 8px; text-align: center; font-size: 12px; color: var(--codex-plus-text-secondary); }
-      .codex-plus-env-more-btn,
-      .codex-plus-env-footer-btn {
-        padding: 6px 8px;
-        text-align: center;
-        font-size: 12px;
-        color: var(--codex-plus-text-secondary);
-      }
-      .codex-plus-env-more-btn:hover,
-      .codex-plus-env-footer-btn:hover { background: var(--codex-plus-bg-hover); color: var(--codex-plus-text); }
-
       /* 原生下拉的弹出层不跟主题：深色下选项是浅色字配白底，没选中的项几乎看不见。
          选项显式用 Codex 下拉菜单的底色与正文色。 */
       :is(.${codexPlusPageClass}, .codex-plus-modal-overlay) select option {
@@ -2365,25 +1746,12 @@
   }
 
   function defaultCodexPlusSettings() {
-    // capacityAutoRetry* 必须写成字面量：多个测试把 defaultCodexPlusSettings
-    // 切片到不带 prelude 的沙箱里执行，
-    // 引用 prelude 常量会直接 ReferenceError。与 00-prelude.js 里
-    // capacityAutoRetryDefaultMaxAttempts / capacityAutoRetryDefaultIntervalSeconds 的一致性
-    // 由 capacity-auto-retry.test.ts 的防漂移用例守住。
-    return { sideChatSave: true, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, nativeMenuPlacement: true, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
+    return { sessionDeleteSkipConfirm: false, nativeMenuPlacement: true };
   }
 
   const codexPlusBackendSettingMap = {
-    sessionDelete: "codexAppSessionDelete",
     sessionDeleteSkipConfirm: "codexAppSessionDeleteSkipConfirm",
-    sideChatSave: "codexAppSideChatSave",
-    markdownExport: "codexAppMarkdownExport",
-    threadIdBadge: "codexAppThreadIdBadge",
-    conversationView: "codexAppConversationView",
-    threadScrollRestore: "codexAppThreadScrollRestore",
     nativeMenuPlacement: "codexAppNativeMenuPlacement",
-    capacityAutoRetry: "codexAppCapacityAutoRetry",
-    turnRewind: "codexAppTurnRewind",
   };
   const codexPlusBackendMappedSettings = new Set(Object.keys(codexPlusBackendSettingMap));
 
@@ -2398,59 +1766,24 @@
     return settings;
   }
 
-  /**
-   * 功能侧读到的设置：设置项开着、且对应的内置拓展在用（没停用、没被顶替）才算开。
-   * 设置页的开关要显示 / 切换用户自己存的值，传 { ignoreBuiltins: true }。
-   * 映射写在函数里：多个测试把本函数单独切片到沙箱里执行。
-   */
-  function codexPlusSettings(options) {
-    const withBuiltins = (settings) => {
-      const inactive = globalThis.__codexPlusBuiltinInactive;
-      if (options?.ignoreBuiltins || !inactive?.size) return settings;
-      const builtinSettings = {
-        sessionDelete: "session-delete",
-        markdownExport: "markdown-export",
-        threadIdBadge: "thread-id-badge",
-        threadScrollRestore: "thread-scroll-restore",
-        conversationView: "conversation-view",
-      };
-      Object.entries(builtinSettings).forEach(([key, id]) => {
-        if (inactive.has(id)) settings[key] = false;
-      });
-      return settings;
-    };
+  /** 宿主仍保留的两项页面偏好。映射写在函数里：多个测试把本函数单独切片到沙箱里执行。 */
+  function codexPlusSettings() {
     if (codexPlusBackendSettings.enhancementsEnabled === false) {
-      return {
-        sessionDelete: false,
-        sessionDeleteSkipConfirm: false,
-        markdownExport: false,
-        sideChatSave: false,
-        threadIdBadge: false,
-        conversationView: false,
-        conversationViewMaxWidth: conversationViewDefaultWidth,
-        threadScrollRestore: false,
-        nativeMenuPlacement: false,
-        capacityAutoRetry: false,
-        turnRewind: false,
-        capacityAutoRetryMaxAttempts: 15,
-        capacityAutoRetryIntervalSeconds: 0,
-      };
+      return { sessionDeleteSkipConfirm: false, nativeMenuPlacement: false };
     }
     try {
       const settings = { ...defaultCodexPlusSettings(), ...JSON.parse(localStorage.getItem(codexPlusSettingsKey) || "{}"), ...backendCodexPlusSettings() };
       delete settings.customLayout;
       delete settings.serviceTierControls;
-      return withBuiltins(settings);
+      return settings;
     } catch {
-      const settings = { ...defaultCodexPlusSettings(), ...backendCodexPlusSettings() };
-      return withBuiltins(settings);
+      return { ...defaultCodexPlusSettings(), ...backendCodexPlusSettings() };
     }
   }
 
   function setCodexPlusSetting(key, value) {
     const backendKey = codexPlusBackendSettingMap[key];
     if (backendKey) {
-      // 跟着开关走的功能由各自的内置拓展订阅 setBackendSetting 发的 settings/changed，这里不点名。
       void setBackendSetting(backendKey, value).catch(() => {
         void loadBackendSettings();
       });
@@ -2467,47 +1800,4 @@
     if (typeof emitCodexPlusSettingsChanged === "function") emitCodexPlusSettingsChanged(key, value, true);
     renderCodexPlusMenu();
     scan();
-  }
-
-  /** 滚动位置恢复关掉时（设置关、或内置拓展停用）撤掉排着的保存 / 恢复定时器，作废进行中的轮次。 */
-  function stopThreadScrollRestore() {
-    if (window.__codexThreadScrollRuntime?.activeScroller) bindThreadScrollListener(null);
-    clearTimeout(window.__codexThreadScrollSaveTimer);
-    window.__codexThreadScrollSaveTimer = null;
-    window.__codexThreadScrollRestoreRevision = (window.__codexThreadScrollRestoreRevision || 0) + 1;
-    window.__codexThreadScrollSyncRevision = (window.__codexThreadScrollSyncRevision || 0) + 1;
-    (window.__codexThreadScrollRestoreTimers || []).forEach((timer) => clearTimeout(timer));
-    window.__codexThreadScrollRestoreTimers = [];
-    (window.__codexThreadScrollSyncTimers || []).forEach((timer) => clearTimeout(timer));
-    window.__codexThreadScrollSyncTimers = [];
-    window.__codexThreadScrollRuntime = null;
-  }
-
-  function normalizeConversationViewWidth(value) {
-    if (value === null || value === undefined || String(value).trim() === "") return null;
-    const number = Number(value);
-    if (!Number.isFinite(number)) return null;
-    return Math.max(conversationViewMinWidth, Math.min(conversationViewMaxAllowedWidth, Math.round(number)));
-  }
-
-  function conversationViewWidth() {
-    const settingsWidth = normalizeConversationViewWidth(codexPlusSettings().conversationViewMaxWidth);
-    if (settingsWidth) return settingsWidth;
-    const legacyWidth = normalizeConversationViewWidth(localStorage.getItem(conversationViewLegacyWidthKey));
-    return legacyWidth || conversationViewDefaultWidth;
-  }
-
-  function refreshConversationViewControls() {
-    const enabled = !!codexPlusSettings().conversationView;
-    const width = conversationViewWidth();
-    document.querySelectorAll("[data-codex-plus-conversation-view-width]").forEach((input) => {
-      input.value = String(width);
-      input.disabled = !enabled;
-    });
-  }
-
-  function setConversationViewWidth(value) {
-    const width = normalizeConversationViewWidth(value);
-    if (!width) return;
-    setCodexPlusSetting("conversationViewMaxWidth", width);
   }

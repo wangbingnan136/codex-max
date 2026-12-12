@@ -284,33 +284,12 @@ async fn independent_distribution_and_real_upgrade() {
     let m = manager(root.path());
     let list = catalog(&m).await.unwrap();
     let entries = list["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 15, "{list}");
+    assert_eq!(entries.len(), 18, "{list}");
     for entry in entries {
         let id = entry["id"].as_str().unwrap();
         add(&m, id).await;
         assert_eq!(script(&m, &format!("installed:{id}"))["manifestError"], "");
     }
-    let home = root.path().join("home");
-    fs::create_dir_all(&home).unwrap();
-    fs::write(
-        home.join("config.toml"),
-        "[mcp_servers.keep]\ncommand = 'echo'\n",
-    )
-    .unwrap();
-    let sync = || {
-        codex_max_core::extension_codex::sync(&home, &m, &m.enabled_codex_assets().unwrap())
-            .unwrap()
-    };
-    assert!(
-        sync()["mcpServers"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("dot-chat-dot"))
-    );
-    m.set_script_enabled("installed:dot-chat", false).unwrap();
-    sync();
-    let config = fs::read_to_string(home.join("config.toml")).unwrap();
-    assert!(!config.contains("dot-chat-dot") && config.contains("keep"));
     for e in entries {
         uninstall(&m, e["id"].as_str().unwrap(), false, None)
             .await
@@ -344,7 +323,8 @@ async fn independent_distribution_and_real_upgrade() {
         })
         .cloned()
         .collect();
-    assert_eq!(legacy_entries.len(), 6);
+    // 拆分前的 6 个随附包里，Dot 已从目录移除。
+    assert_eq!(legacy_entries.len(), 5);
     let entries = &legacy_entries;
     for e in entries {
         let id = e["id"].as_str().unwrap();
@@ -354,8 +334,8 @@ async fn independent_distribution_and_real_upgrade() {
 
     let mut c = m.load_config();
     c.configs.insert(
-        "bundled:dot-chat".into(),
-        json!({"waitSeconds":222}).as_object().unwrap().clone(),
+        "bundled:memory-guard".into(),
+        json!({"cpuYellowPercent":222}).as_object().unwrap().clone(),
     );
     m.save_config(&c).unwrap();
     m.migrate_legacy_extensions().unwrap();
@@ -368,7 +348,7 @@ async fn independent_distribution_and_real_upgrade() {
         );
     }
     assert_eq!(
-        m.effective_extension_config("installed:dot-chat").unwrap()["waitSeconds"],
+        m.effective_extension_config("installed:memory-guard").unwrap()["cpuYellowPercent"],
         222
     );
     let updates = catalog(&m).await.unwrap();
@@ -386,7 +366,7 @@ async fn independent_distribution_and_real_upgrade() {
     }
     assert!(count >= 3);
     assert_eq!(
-        m.effective_extension_config("installed:dot-chat").unwrap()["waitSeconds"],
+        m.effective_extension_config("installed:memory-guard").unwrap()["cpuYellowPercent"],
         222
     );
     let toggles = m.load_config().scripts;

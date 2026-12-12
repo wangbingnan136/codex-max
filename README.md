@@ -10,7 +10,7 @@
   <p><strong>简体中文</strong> / <a href="README_EN.md">English</a> / <a href="https://wangbingnan136.github.io/codex-max/">项目主页</a> / <a href="https://github.com/wangbingnan136/codex-max/releases">下载安装包</a> / <a href="CHANGELOG.md">更新日志</a></p>
 </div>
 
-`codex-max` 通过管理器启动并连接官方 Codex 桌面应用。全新安装不携带独立拓展，也不会自动下载。打开 **功能增强 → 官方目录与导入**，可以选择单项、推荐组合或导入本地 ZIP。用量状态栏、内存守护、配色主题、后续建议、闪电加速、Dot 协作者、对话居中宽度、容量错误自动重试、用量统计、Markdown 导出、会话创建时间与项目、插件侧栏、任务面板、SSH 连接守护、侧栏环境切换器、会话删除、侧边对话保存、轮次回退和切换对话保留位置均可按需安装，主程序不再内置这些功能。参见[独立拓展仓库](https://github.com/wangbingnan136/codex-max-extensions)和[拓展下载](https://github.com/wangbingnan136/codex-max-extensions/releases/latest)。
+`codex-max` 通过管理器启动并连接官方 Codex 桌面应用。全新安装不携带独立拓展，也不会自动下载。打开 **功能增强 → 官方目录与导入**，可以选择单项、推荐组合或导入本地 ZIP。用量状态栏、内存守护、配色主题、后续建议、闪电加速、对话居中宽度、容量错误自动重试、用量统计、Markdown 导出、会话创建时间与项目、插件侧栏、任务面板、SSH 连接守护、侧栏环境切换器、会话删除、侧边对话保存、轮次回退和切换对话保留位置均可按需安装，主程序不再内置这些功能。参见[独立拓展仓库](https://github.com/wangbingnan136/codex-max-extensions)和[拓展下载](https://github.com/wangbingnan136/codex-max-extensions/releases/latest)。
 
 拓展可能注册 MCP、钩子等本机能力。安装前请核对来源和权限。卸载时默认保留普通偏好，另可选择清除专属数据。详见[安装与迁移说明](docs/independent-extensions.md)。
 

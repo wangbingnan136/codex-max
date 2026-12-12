@@ -12,6 +12,7 @@ it("旧路由 id 换成现在的页面，其余原样返回", () => {
   assert.equal(resolveRouteAlias("relayEnvironment"), "home");
   assert.equal(resolveRouteAlias("recommendations"), "home");
   assert.equal(resolveRouteAlias("sessions"), "sessions");
+  assert.equal(resolveRouteAlias("weixin"), "home");
   assert.equal(isRouteAlias("toString"), false, "原型上的键不算旧 id");
 });
 
@@ -27,10 +28,8 @@ it("所有入口都经别名表：navigate、拓展 navigate、?previewRoute", (
   assert.match(app, /const navigate = async \(target: RouteTarget, \{ fromSwitch = false \}: \{ fromSwitch\?: boolean \} = \{\}\) => \{/);
   assert.match(app, /const next = isRouteAlias\(target\) \? target : isKnownRoute\(target\) \? target : null;/);
   assert.match(app, /const previewTarget = previewRoute \? resolveRouteAlias<string>\(previewRoute\) : null;/);
-  // 进页面的数据并行读；「连接与供应商」不再读微信状态。
+  // 进页面的数据并行读。
   assert.match(app, /await Promise\.all\(loads\);/);
-  const relayLoads = app.slice(app.indexOf('      case "relay":'), app.indexOf('      case "multiLaunch":'));
-  assert.doesNotMatch(relayLoads, /refreshWeixinStatus/);
   // 进拓展页时读一次本地清单。
   assert.match(app, /const inventory = await refreshUserScriptInventory\(\);/);
 });

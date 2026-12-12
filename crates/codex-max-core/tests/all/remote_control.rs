@@ -287,34 +287,6 @@ impl Drop for TempState {
 }
 
 #[test]
-fn independent_weixin_focus_authorization_does_not_keep_the_web_service_alive() {
-    use codex_max_core::remote_control as remote;
-    let _guard = crate::common::global_state_lock();
-    let temp = TempState::new();
-    std::fs::write(temp.dir.path().join("remote-control.json"), r#"{"enabled":false,"port":0}"#).unwrap();
-    assert_eq!(remote::status()["weixinFocusEnabled"], false, "旧配置默认不授权");
-    assert!(remote::dispatch("setWeixinFocus", &json!({"enabled":"true"})).is_err());
-
-    let state = remote::dispatch("setWeixinFocus", &json!({"enabled":true})).unwrap();
-    assert_eq!(state["enabled"], false);
-    assert_eq!(state["running"], false);
-    assert_eq!(state["weixinFocusEnabled"], true);
-
-    remote::set_enabled(true).unwrap();
-    let port = remote::running_port().unwrap();
-    let web = std::sync::Arc::downgrade(&remote::hosted_service().unwrap().0);
-    let closed = remote::set_enabled(false).unwrap();
-    assert_eq!(closed["running"], false);
-    assert_eq!(closed["weixinFocusEnabled"], true);
-    assert!(remote::hosted_service().is_none() && web.upgrade().is_none());
-    assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
-
-    let state = remote::dispatch("setWeixinFocus", &json!({"enabled":false})).unwrap();
-    assert_eq!(state["weixinFocusEnabled"], false);
-    assert!(temp.state_text().contains("\"weixinFocusEnabled\": false"));
-}
-
-#[test]
 fn pairing_issues_device_tokens_that_can_be_revoked() {
     use codex_max_core::remote_control::devices::{self, Principal, Role};
     let _guard = crate::common::global_state_lock();
@@ -552,16 +524,7 @@ fn server_starts_serves_page_and_stops() {
     assert!(get("/api/status", "evil.example", Some(&token)).starts_with("HTTP/1.1 421"));
     assert!(get("/api/nothing", &host, Some(&token)).starts_with("HTTP/1.1 400"));
 
-    // 同进程的微信连接经登记的弱引用直接用服务：拿得到服务和它的运行时，活能派到那个运行时上跑。
-    let (service, runtime) = codex_max_core::remote_control::hosted_service().expect("运行中要登记服务");
-    let (done_tx, done_rx) = std::sync::mpsc::channel();
-    runtime.spawn(async move {
-        let _ = done_tx.send(service.jiajia().cursor());
-    });
-    assert!(done_rx.recv_timeout(std::time::Duration::from_secs(5)).is_ok());
-
     codex_max_core::remote_control::stop();
-    assert!(codex_max_core::remote_control::hosted_service().is_none(), "停掉后清掉登记");
     assert_eq!(codex_max_core::remote_control::running_port(), None);
     assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err(), "停掉后端口要释放");
 }

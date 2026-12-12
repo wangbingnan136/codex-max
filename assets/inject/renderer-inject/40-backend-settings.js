@@ -4,7 +4,7 @@
     if (loaded) syncOfficialUsagePolicy();
     // 后端可用后预取设置项清单，首次打开设置页时不必再等一次请求。
     if (loaded && typeof loadCodexPlusSettingsCatalog === "function") void loadCodexPlusSettingsCatalog();
-    // 跟着设置走的功能（轮次回退、微信同步等）由各自的内置拓展订阅。
+    // 跟着设置走的功能（如轮次回退）由各自的内置拓展订阅。
     if (loaded) emitCodexPlusSettingsLoaded("startup");
     return loaded;
   }
@@ -362,7 +362,7 @@
       if (on) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     }
-    // codex-max 入口在设置页和收进它里面的页面（供应商、远程控制、微信连接）打开时都亮。
+    // codex-max 入口在设置页和收进它里面的页面（供应商、远程控制）打开时都亮。
     [
       [codexPlusRailNavId, ["home"]],
     ].forEach(([id, entries]) => {

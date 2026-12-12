@@ -879,7 +879,7 @@ pub fn find_bundled_codex_cli(app_dir: &Path) -> Option<PathBuf> {
 /// 是否指向 Store 版安装目录（WindowsApps）里的可执行文件。
 ///
 /// MSIX 包目录受系统保护，第三方进程不能直接执行其中的 exe，
-/// 改文件夹权限也不会生效（#2028：微信连接填「桌面版内置 CLI」必然 os error 5）。
+/// 改文件夹权限也不会生效（#2028：填入包内 CLI 必然 os error 5）。
 /// macOS 的 .app/Contents/Resources/codex 是普通可执行文件，不受此限制。
 pub fn is_windows_store_cli_path(executable: &str) -> bool {
     executable

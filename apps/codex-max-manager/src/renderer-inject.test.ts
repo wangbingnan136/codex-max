@@ -813,7 +813,7 @@ describe("renderer injection header compatibility", () => {
     assert.match(railButton, /button\.removeAttribute\("data-slate-sidebar-peek-product-mode"\);/);
     assert.match(renderer, /installCodexPlusNavPeek\(\);\s*(?:\/\/[^\n]*\n\s*)*refreshCodexPlusPagePosition\(\);\s*return true;\s*\}/);
     const peekSpec = renderer.slice(renderer.indexOf("function codexPlusRailPeekSpec("), renderer.indexOf("function codexPlusSettingsPeekNavItems("));
-    assert.doesNotMatch(peekSpec, /codexPlusRailProviderId|codexPlusRailRemoteId|codexPlusRailWeixinId|codexPlusRailSponsorId|codexPlusRailExtensionsId/);
+    assert.doesNotMatch(peekSpec, /codexPlusRailProviderId|codexPlusRailRemoteId|codexPlusRailSponsorId|codexPlusRailExtensionsId/);
     assert.match(peekSpec, /if \(railId === codexPlusRailNavId\) \{[\s\S]{0,900}openCodexPlusPage\(\);\s*selectCodexPlusSettingsGroup\(id\);/);
     assert.match(renderer, /installCodexPlusPageLayout\(overlay, initialTab\);[\s\S]{0,900}selectCodexPlusTab\(initialTab\);/);
   });

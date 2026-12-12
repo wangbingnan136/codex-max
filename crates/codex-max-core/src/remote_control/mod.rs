@@ -28,7 +28,7 @@ pub mod uploads;
 pub mod versions;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use anyhow::Context;
@@ -41,16 +41,12 @@ const STATE_FILE: &str = "remote-control.json";
 const THREAD_NAME: &str = "codex-plus-remote-control";
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
 const RUNTIME_SHUTDOWN_GRACE: Duration = Duration::from_secs(1);
-pub(crate) const WEIXIN_FOCUS_BUSY: &str = "Codex 会话服务正在切换，请稍后重试";
-pub(crate) const WEIXIN_FOCUS_DISABLED: &str = "请先在 codex-max 打开远程控制，或在「微信连接 → 权限」开启「允许微信专注操作桌面会话」。";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteControlState {
     #[serde(default)]
     pub enabled: bool,
-    #[serde(default)]
-    pub weixin_focus_enabled: bool,
     #[serde(default = "default_port")]
     pub port: u16,
     #[serde(default)]
@@ -76,7 +72,6 @@ impl Default for RemoteControlState {
     fn default() -> Self {
         Self {
             enabled: false,
-            weixin_focus_enabled: false,
             port: DEFAULT_PORT,
             token: String::new(),
             lan_enabled: false,
@@ -229,36 +224,16 @@ struct Running {
     thread: std::thread::JoinHandle<()>,
 }
 
-struct FocusHost {
-    runtime: tokio::runtime::Runtime,
-    service: Arc<service::RemoteService>,
-}
-
 #[derive(Default)]
 struct Hosts {
     web: Option<Running>,
-    focus: Option<FocusHost>,
     closed: bool,
-    focus_calls: Arc<tokio::sync::RwLock<()>>,
 }
 
 impl Hosts {
     fn ensure_open(&self) -> anyhow::Result<()> {
         anyhow::ensure!(!self.closed, "Codex 会话服务已停止");
         Ok(())
-    }
-
-    fn stop_focus(&mut self) {
-        if let Some(host) = self.focus.take() {
-            let result = host.runtime.block_on(finish_shutdown(async {
-                let _drained = self.focus_calls.write().await;
-                host.service.shutdown().await;
-            }));
-            host.runtime.shutdown_timeout(RUNTIME_SHUTDOWN_GRACE);
-            if let Err(error) = result {
-                eprintln!("微信专注会话服务已强制关闭：{error}");
-            }
-        }
     }
 
     fn stop_web(&mut self) {
@@ -270,21 +245,6 @@ impl Hosts {
     fn shutdown(&mut self) {
         self.closed = true;
         self.stop_web();
-        self.stop_focus();
-    }
-
-    fn focus_host(&mut self) -> anyhow::Result<&FocusHost> {
-        self.ensure_open()?;
-        if self.focus.is_none() {
-            let runtime = tokio::runtime::Builder::new_multi_thread()
-                .thread_name("codex-plus-weixin-focus")
-                .worker_threads(2)
-                .enable_all()
-                .build()
-                .context("无法启动微信专注会话服务")?;
-            self.focus = Some(FocusHost { runtime, service: service::RemoteService::new(service::ServiceConfig::detect()) });
-        }
-        Ok(self.focus.as_ref().expect("focus host initialized"))
     }
 }
 
@@ -293,100 +253,8 @@ fn hosts() -> &'static Mutex<Hosts> {
     HOSTS.get_or_init(|| Mutex::new(Hosts::default()))
 }
 
-fn try_hosts() -> anyhow::Result<MutexGuard<'static, Hosts>> {
-    match hosts().try_lock() {
-        Ok(guard) => Ok(guard),
-        Err(TryLockError::Poisoned(error)) => Ok(error.into_inner()),
-        Err(TryLockError::WouldBlock) => anyhow::bail!("{WEIXIN_FOCUS_BUSY}"),
-    }
-}
-
 async fn finish_shutdown(cleanup: impl std::future::Future<Output = ()>) -> anyhow::Result<()> {
     tokio::time::timeout(SHUTDOWN_GRACE, cleanup).await.context("等待会话服务停机超时")
-}
-
-fn check_weixin_focus_permission(web_running: bool) -> anyhow::Result<()> {
-    let state = load_state_from(&state_path());
-    if web_running {
-        anyhow::ensure!(state.enabled, "远程控制正在关闭，请稍后重试");
-    } else {
-        anyhow::ensure!(state.weixin_focus_enabled, "{WEIXIN_FOCUS_DISABLED}");
-    }
-    Ok(())
-}
-
-pub(crate) fn check_weixin_focus_access() -> anyhow::Result<()> {
-    let hosts = try_hosts()?;
-    hosts.ensure_open()?;
-    check_weixin_focus_permission(hosted_service().is_some())
-}
-
-pub(crate) async fn with_weixin_focus<T, F, Fut>(work: F) -> anyhow::Result<T>
-where
-    F: FnOnce(Arc<service::RemoteService>) -> Fut,
-    Fut: std::future::Future<Output = anyhow::Result<T>> + Send + 'static,
-    T: Send + 'static,
-{
-    let task = {
-        let mut hosts = try_hosts()?;
-        hosts.ensure_open()?;
-        // 持有 Hosts 锁时登记在途调用，停机等它完成后再关闭侧车。
-        let call = hosts.focus_calls.clone().try_read_owned().context("Codex 会话服务正在关闭，请稍后重试")?;
-        let web = hosted_service();
-        check_weixin_focus_permission(web.is_some())?;
-        let (service, runtime) = if let Some((service, runtime)) = web {
-            (service, runtime)
-        } else {
-            let host = hosts.focus_host()?;
-            (host.service.clone(), host.runtime.handle().clone())
-        };
-        let work = work(service);
-        runtime.spawn(async move {
-            let _call = call;
-            work.await
-        })
-    };
-    task.await.context("Codex 会话服务已停止")?
-}
-
-/// 同一进程里的其它模块（微信连接里的加加）直接用远程控制服务，不绕 HTTP。
-///
-/// 服务对象只活在监听线程自己的 tokio 运行时里：这里登记它的弱引用和那个运行时的句柄，
-/// 调用方把要做的事 `spawn` 到这个运行时上跑（加加内部会 `tokio::spawn` 后台任务，
-/// 必须落在服务自己的运行时里，否则调用方的运行时一停这些任务就跟着没了）。
-/// 服务启动时登记、停止时清掉；只存弱引用，不会拖住服务的释放。
-#[derive(Clone)]
-struct HostedService {
-    service: std::sync::Weak<service::RemoteService>,
-    runtime: tokio::runtime::Handle,
-}
-
-fn hosted_slot() -> &'static Mutex<Option<HostedService>> {
-    static SLOT: OnceLock<Mutex<Option<HostedService>>> = OnceLock::new();
-    SLOT.get_or_init(|| Mutex::new(None))
-}
-
-/// 在当前运行时（监听线程里）登记服务。
-fn register_hosted(service: &Arc<service::RemoteService>) {
-    *hosted_slot().lock().unwrap_or_else(|e| e.into_inner()) = Some(HostedService {
-        service: Arc::downgrade(service),
-        runtime: tokio::runtime::Handle::current(),
-    });
-}
-
-/// 只清掉自己登记的那一份：重启时新服务可能已经登记上了。
-fn unregister_hosted(service: &Arc<service::RemoteService>) {
-    let mut slot = hosted_slot().lock().unwrap_or_else(|e| e.into_inner());
-    if slot.as_ref().is_some_and(|hosted| std::ptr::eq(hosted.service.as_ptr(), Arc::as_ptr(service))) {
-        *slot = None;
-    }
-}
-
-/// 正在运行的远程控制服务和它所在的运行时；没开（或正在停）时返回 None。
-pub fn hosted_service() -> Option<(Arc<service::RemoteService>, tokio::runtime::Handle)> {
-    let slot = hosted_slot().lock().unwrap_or_else(|e| e.into_inner());
-    let hosted = slot.as_ref()?;
-    Some((hosted.service.upgrade()?, hosted.runtime.clone()))
 }
 
 fn last_error_slot() -> &'static Mutex<Option<String>> {
@@ -424,11 +292,9 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
         return Ok(());
     }
     hosts.stop_web();
-    hosts.stop_focus();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<anyhow::Result<(u16, bool)>>();
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let thread_options = options.clone();
-    let focus_calls = hosts.focus_calls.clone();
     let thread = std::thread::Builder::new()
         .name(THREAD_NAME.into())
         .spawn(move || {
@@ -477,7 +343,6 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
                 let jiajia = service.jiajia();
                 jiajia.set_port(port);
                 jiajia.start_with_lan_port(lan_listener.as_ref().map(|(_, _, port)| *port));
-                register_hosted(&service);
                 let local = Arc::new(server::ServerContext {
                     service: service.clone(),
                     token: options.token.clone(),
@@ -506,12 +371,10 @@ pub fn start_with(options: ListenOptions) -> anyhow::Result<()> {
                     _ = lan_task => {}
                     _ = stop_rx => {}
                 }
-                unregister_hosted(&service);
                 finish_shutdown(async {
                     local_connections.abort_all();
                     lan_connections.shutdown().await;
                     local_connections.shutdown().await;
-                    let _drained = focus_calls.write().await;
                     service.shutdown().await;
                 }).await
             });
@@ -557,7 +420,7 @@ pub fn stop() {
     hosts().lock().unwrap_or_else(|e| e.into_inner()).stop_web();
 }
 
-/// 只在管理器退出时调用；退出期间微信轮询不能重建会话服务。
+/// 只在管理器退出时调用。
 pub fn shutdown() {
     hosts().lock().unwrap_or_else(|e| e.into_inner()).shutdown();
 }
@@ -636,18 +499,6 @@ pub fn set_enabled(enabled: bool) -> anyhow::Result<Value> {
     Ok(status())
 }
 
-pub fn set_weixin_focus_enabled(enabled: bool) -> anyhow::Result<Value> {
-    {
-        let mut hosts = hosts().lock().unwrap_or_else(|e| e.into_inner());
-        hosts.ensure_open()?;
-        update_state(|state| state.weixin_focus_enabled = enabled)?;
-        if !enabled {
-            hosts.stop_focus();
-        }
-    }
-    Ok(status())
-}
-
 /// 打开 / 关闭局域网访问（只影响配对设备，本机入口不变）。
 pub fn set_lan_enabled(enabled: bool) -> anyhow::Result<Value> {
     let (state, ()) = update_state(|state| state.lan_enabled = enabled)?;
@@ -705,7 +556,7 @@ pub fn revoke_device(id: &str) -> anyhow::Result<Value> {
     Ok(status())
 }
 
-/// 管理器与 Codex 页面共用的动作分发：`status`、`enable`、`disable`、`setWeixinFocus {enabled}`、`resetToken`、`enableLan`、`disableLan`、
+/// 管理器与 Codex 页面共用的动作分发：`status`、`enable`、`disable`、`resetToken`、`enableLan`、`disableLan`、
 /// `startPairing {role}`、`cancelPairing`、`setDeviceRole {id, role}`、`revokeDevice {id}`。
 pub fn dispatch(action: &str, args: &Value) -> anyhow::Result<Value> {
     let arg = |key: &str| -> anyhow::Result<&str> {
@@ -715,9 +566,6 @@ pub fn dispatch(action: &str, args: &Value) -> anyhow::Result<Value> {
         "status" => Ok(status()),
         "enable" => set_enabled(true),
         "disable" => set_enabled(false),
-        "setWeixinFocus" => set_weixin_focus_enabled(
-            args.get("enabled").and_then(Value::as_bool).context("缺少布尔参数 enabled")?,
-        ),
         "resetToken" => reset_token(),
         "enableLan" => set_lan_enabled(true),
         "disableLan" => set_lan_enabled(false),
@@ -761,7 +609,6 @@ pub fn status() -> Value {
     });
     json!({
         "enabled": state.enabled,
-        "weixinFocusEnabled": state.weixin_focus_enabled,
         "running": running.is_some(),
         "port": state.port,
         "url": (state.enabled && running.is_some() && !state.token.is_empty()).then(|| page_url(&state)),
@@ -777,97 +624,4 @@ pub fn status() -> Value {
         "pairing": pairing,
         "devices": devices::list().iter().map(devices::Device::public).collect::<Vec<_>>(),
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    static HOSTS_TEST_LOCK: Mutex<()> = Mutex::new(());
-
-    #[test]
-    fn focus_poll_does_not_wait_for_the_hosts_lock() {
-        let _serial = HOSTS_TEST_LOCK.lock().unwrap();
-        let guard = hosts().lock().unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let thread = std::thread::spawn(move || tx.send(check_weixin_focus_access()).unwrap());
-        let result = rx.recv_timeout(Duration::from_secs(1));
-        drop(guard);
-        thread.join().unwrap();
-        assert_eq!(result.unwrap().unwrap_err().to_string(), WEIXIN_FOCUS_BUSY);
-    }
-
-    #[test]
-    fn weixin_focus_checks_saved_permission_before_creating_or_using_a_host() {
-        let _serial = HOSTS_TEST_LOCK.lock().unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(STATE_FILE);
-        set_state_path_for_tests(Some(path));
-        struct RestoreState;
-        impl Drop for RestoreState {
-            fn drop(&mut self) {
-                hosts().lock().unwrap_or_else(|e| e.into_inner()).stop_focus();
-                set_state_path_for_tests(None);
-            }
-        }
-        let _restore = RestoreState;
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let unexpected = |_| async { panic!("unauthorized work must not run") };
-
-        assert_eq!(check_weixin_focus_access().unwrap_err().to_string(), WEIXIN_FOCUS_DISABLED);
-        assert_eq!(runtime.block_on(with_weixin_focus::<(), _, _>(unexpected)).unwrap_err().to_string(), WEIXIN_FOCUS_DISABLED);
-        assert!(hosts().lock().unwrap().focus.is_none());
-
-        set_weixin_focus_enabled(true).unwrap();
-        check_weixin_focus_access().unwrap();
-        assert!(hosts().lock().unwrap().focus.is_none(), "权限检查本身不创建服务");
-        let focus = runtime.block_on(with_weixin_focus(|service| async move { Ok(Arc::downgrade(&service)) })).unwrap();
-        assert!(focus.upgrade().is_some());
-        assert!(hosted_service().is_none(), "独立授权不注册网页服务");
-
-        set_weixin_focus_enabled(false).unwrap();
-        assert!(focus.upgrade().is_none());
-        assert_eq!(check_weixin_focus_access().unwrap_err().to_string(), WEIXIN_FOCUS_DISABLED);
-        assert_eq!(runtime.block_on(with_weixin_focus::<(), _, _>(unexpected)).unwrap_err().to_string(), WEIXIN_FOCUS_DISABLED);
-        assert!(hosts().lock().unwrap().focus.is_none());
-
-        set_weixin_focus_enabled(true).unwrap();
-        let web = service::RemoteService::new(service::ServiceConfig::detect());
-        runtime.block_on(async { register_hosted(&web) });
-        let closing = check_weixin_focus_access().unwrap_err().to_string();
-        assert!(closing.contains("远程控制正在关闭"));
-        assert_eq!(runtime.block_on(with_weixin_focus::<(), _, _>(unexpected)).unwrap_err().to_string(), closing);
-        assert!(hosts().lock().unwrap().focus.is_none());
-        unregister_hosted(&web);
-    }
-
-    #[test]
-    fn focus_shutdown_cancels_calls_that_do_not_drain() {
-        let mut hosts = Hosts::default();
-        let call = hosts.focus_calls.clone().try_read_owned().unwrap();
-        let host = hosts.focus_host().unwrap();
-        let focus = Arc::downgrade(&host.service);
-        let service = host.service.clone();
-        host.runtime.spawn(async move {
-            let (_call, _service) = (call, service);
-            std::future::pending::<()>().await;
-        });
-        let start = std::time::Instant::now();
-        hosts.stop_focus();
-        assert!(start.elapsed() < SHUTDOWN_GRACE + Duration::from_secs(5));
-        assert!(focus.upgrade().is_none());
-    }
-
-    #[test]
-    fn shutdown_releases_focus_host_and_prevents_recreation() {
-        let mut hosts = Hosts::default();
-        let focus = Arc::downgrade(&hosts.focus_host().unwrap().service);
-        hosts.stop_focus();
-        assert!(focus.upgrade().is_none());
-        let focus = Arc::downgrade(&hosts.focus_host().unwrap().service);
-        hosts.shutdown();
-        assert!(focus.upgrade().is_none());
-        assert!(hosts.focus_host().is_err());
-        assert!(hosts.focus.is_none());
-    }
 }

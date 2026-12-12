@@ -128,7 +128,7 @@ test("enhancement settings save automatically and show a permanent status at the
   const status = elements(enhance).filter((element) => element.tagName.getText(app) === "AutoSaveStatus");
   assert.equal(status.length, 1);
   assert.equal(attribute(status[0], "state"), "autoSave");
-  const autoSave = appSource.slice(appSource.indexOf("const autoSaveSettings = async"), appSource.indexOf("const beginWeixinQrLogin"));
+  const autoSave = appSource.slice(appSource.indexOf("const autoSaveSettings = async"), appSource.indexOf("const resetSettings"));
   assert.doesNotMatch(autoSave, /showNotice\(|dictationSettingsIssue/);
   assert.match(autoSave, /backendSettingsEqual\(current, snapshot\) \? saved : \{ \.\.\.current, revision: saved\.revision \}/);
 });

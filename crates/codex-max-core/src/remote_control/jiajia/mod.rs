@@ -38,10 +38,6 @@ pub const MCP_FLAG: &str = "--codex-plus-jiajia-mcp";
 pub const ENV_URL: &str = "CODEX_PLUS_JIAJIA_URL";
 pub const ENV_TOKEN: &str = "CODEX_PLUS_JIAJIA_TOKEN";
 pub const MCP_SERVER_ID: &str = "jiajia";
-/// 微信里发给加加时记的发送方（网页上显示「微信」）：微信桥和 `focus_thread` 工具都靠它认出「本人在微信里说的话」。
-pub const WEIXIN_SENDER: &str = "微信";
-/// `focus_thread` 发出的请求过了这么久还没被微信桥取走就作废（微信连接没开着）。
-pub const FOCUS_REQUEST_TTL_MS: i64 = 2 * 60 * 1000;
 
 /// 后台循环的节拍；看会话的间隔。
 const TICK: Duration = Duration::from_secs(2);
@@ -54,14 +50,6 @@ const WATCH_BATCH: usize = 12;
 const ROTATE_RATIO: f64 = 0.7;
 /// 推送给网页时带多少条最近的记录。
 const STATE_MESSAGES: usize = 80;
-
-/// 加加让微信进入专注的请求（`focus_thread` 工具发出，微信桥取走后切到这个会话）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FocusRequest {
-    pub thread_id: String,
-    pub title: String,
-    pub at: i64,
-}
 
 /// 交给加加的一条输入。
 #[derive(Debug, Clone)]
@@ -119,10 +107,6 @@ pub struct Jiajia {
     sender_role: Mutex<Role>,
     /// 加加用 read_thread 看过的每个会话的最后一轮：这一轮的跑完 / 出错不用再告诉它（它已经知道了）。
     seen_ends: Mutex<HashMap<String, String>>,
-    /// 最近一条用户消息是从哪儿来的（`by`）：`focus_thread` 只在用户是从微信说话时有效。
-    last_sender: Mutex<Option<String>>,
-    /// 等微信桥取走的「进入专注」请求。
-    focus_request: Mutex<Option<FocusRequest>>,
     changed: watch::Sender<u64>,
     tool_token: String,
     port: AtomicU16,
@@ -140,8 +124,6 @@ impl Jiajia {
             status: Mutex::new((false, None)),
             sender_role: Mutex::new(Role::Message),
             seen_ends: Mutex::new(HashMap::new()),
-            last_sender: Mutex::new(None),
-            focus_request: Mutex::new(None),
             changed: watch::channel(0).0,
             tool_token: super::generate_token(),
             port: AtomicU16::new(0),
@@ -179,22 +161,6 @@ impl Jiajia {
 
     pub fn sender_role(&self) -> Role {
         *self.sender_role.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// 最近一条用户消息是不是本人从微信发的。
-    pub fn last_sender_is_weixin(&self) -> bool {
-        self.last_sender.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(WEIXIN_SENDER)
-    }
-
-    /// 微信桥取走「进入专注」请求（取一次就没了；过期的丢掉）。
-    pub fn take_focus_request(&self) -> Option<FocusRequest> {
-        let request = self.focus_request.lock().unwrap_or_else(|e| e.into_inner()).take()?;
-        (now_ms() - request.at <= FOCUS_REQUEST_TTL_MS).then_some(request)
-    }
-
-    fn request_focus(&self, thread_id: &str, title: &str) {
-        *self.focus_request.lock().unwrap_or_else(|e| e.into_inner()) = Some(FocusRequest { thread_id: thread_id.to_string(), title: title.to_string(), at: now_ms() });
-        self.touch();
     }
 
     /// 加加读过这个会话：记下它看到的最后一轮。
@@ -274,25 +240,6 @@ impl Jiajia {
 
     pub fn page_before(&self, before: Option<u64>, limit: usize) -> Vec<ChatMessage> {
         self.store().page_before(before, limit.clamp(1, 200))
-    }
-
-    /// 聊天记录当前的位置：(变更序号, 最后一条的 id)。微信转发从这里开始，不重放旧记录。
-    pub fn cursor(&self) -> (u64, u64) {
-        let store = self.store();
-        (store.rev(), store.messages.back().map(|message| message.id).unwrap_or(0))
-    }
-
-    /// 第一次选过模型（没选过时 `send` 会拒绝）。
-    pub fn is_configured(&self) -> bool {
-        self.store().settings.configured
-    }
-
-    /// 在别处（微信）处理了审批卡片：标成已处理，网页上跟着灰掉。
-    pub fn resolve_card(&self, id: u64) {
-        let changed = self.store().update(id, |message| message.resolved = true);
-        if changed {
-            self.touch();
-        }
     }
 
     pub fn mark_read(&self, upto: u64) {
@@ -460,7 +407,6 @@ impl Jiajia {
             bail!("先选一个模型");
         }
         *self.sender_role.lock().unwrap_or_else(|e| e.into_inner()) = role;
-        *self.last_sender.lock().unwrap_or_else(|e| e.into_inner()) = by.clone();
         let id = self.store().push(ChatMessage {
             id: 0,
             at: 0,

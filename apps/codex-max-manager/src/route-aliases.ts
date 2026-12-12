@@ -6,7 +6,8 @@
  * - `about`：关于并进了设置页（滚到版本与更新）；
  * - `relayEnvironment`：旧版代理设置（供应商配置已移除，回到首页）；
  * - `recommendations`：推荐内容并进了首页；
- * - `overview`：Agent 概览页去掉了，回到 Codex 的落脚页（主窗口里 `navigate` 会换成当前 Agent 的落脚页）。
+ * - `overview`：Agent 概览页去掉了，回到 Codex 的落脚页（主窗口里 `navigate` 会换成当前 Agent 的落脚页）；
+ * - `weixin`：微信连接已移除，旧深链回到首页。
  */
 export const ROUTE_ALIASES = {
   maintenance: "agentSettings",
@@ -14,6 +15,7 @@ export const ROUTE_ALIASES = {
   relayEnvironment: "home",
   recommendations: "home",
   overview: "userScripts",
+  weixin: "home",
 } as const;
 
 export type RouteAlias = keyof typeof ROUTE_ALIASES;

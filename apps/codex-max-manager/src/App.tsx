@@ -50,8 +50,6 @@ import type {
   UpdateDownloadState,
   UpdateResult,
   WatcherResult,
-  WeixinConnectStatusResult,
-  WeixinQrResult,
 } from "./app-types";
 import {
   defaultSettings,
@@ -87,7 +85,6 @@ import { PageErrorBoundary } from "./page-error-boundary";
 const AgentCollaborationPage = lazyNamed(() => import("./AgentCollaborationPage"), "AgentCollaborationPage");
 const PluginMarketScreen = lazyNamed(() => import("./PluginMarketScreen"), "PluginMarketScreen");
 const RemoteControlPage = lazyNamed(() => import("./RemoteControlPage"), "RemoteControlPage");
-const WeixinConnectScreen = lazyNamed(() => import("./WeixinPage"), "WeixinConnectScreen");
 const UserScriptsScreen = lazyNamed(() => import("./ExtensionsPage"), "UserScriptsScreen");
 const EnhanceScreen = lazyNamed(() => import("./ExtensionsPage"), "EnhanceScreen");
 const ExtensionManagerPanel = lazyNamed(() => import("./ExtensionManagerPanel"), "ExtensionManagerPanel");
@@ -113,10 +110,6 @@ type ToolsResult = {
 /** apply_context_entry：改完后 live config.toml 里的条目（失败时为 null）。 */
 type AppliedContextEntryResult = CommandResult<{
   liveEntries: CodexContextEntries | null;
-}>;
-
-type DesktopCodexCliResult = CommandResult<{
-  path: string | null;
 }>;
 
 type UpdateStage = "downloading" | "writing" | "launching";
@@ -181,9 +174,6 @@ export function App() {
   // 外部改设置时要拿「上次读到的设置」与当前编辑比对，监听回调里读这个 ref 拿最新值。
   const settingsRef = useRef<SettingsResult | null>(null);
   settingsRef.current = settings;
-  const [weixinStatus, setWeixinStatus] = useState<WeixinConnectStatusResult | null>(null);
-  const [weixinQr, setWeixinQr] = useState<WeixinQrResult | null>(null);
-  const [localSessions, setLocalSessions] = useState<LocalSessionsResult | null>(null);
   const [liveContextEntries, setLiveContextEntries] = useState<CodexContextEntries | null>(null);
   const [logs, setLogs] = useState<LogsResult | null>(null);
   const [diagnostics, setDiagnostics] = useState<DiagnosticsResult | null>(null);
@@ -391,15 +381,6 @@ export function App() {
     return null;
   };
 
-  const refreshWeixinStatus = async (silent = false) => {
-    const result = await run(() => call<WeixinConnectStatusResult>("weixin_connect_status"));
-    if (result) {
-      setWeixinStatus(result);
-      if (!silent) showResultNotice(t("微信连接"), result, { silentSuccess: true });
-    }
-    return result;
-  };
-
   const refreshUserScriptInventory = async () => {
     const result = await run(() => call<SettingsResult>("refresh_user_script_inventory"));
     if (result) {
@@ -503,7 +484,6 @@ export function App() {
       if (!result.sessions.length && result.offset > 0) {
         return refreshLocalSessions(silent, Math.max(0, result.offset - result.limit));
       }
-      setLocalSessions(result);
       if (!silent || !isSuccessStatus(result.status)) showResultNotice(t("会话管理"), result, { silentSuccess: true });
     }
     return result;
@@ -627,7 +607,7 @@ export function App() {
   /** 进页面时读它要的数据：互不依赖的一起发出，页面用不到的不读。 */
   const loadRouteData = async (next: Route) => {
     const loads: Promise<unknown>[] = [];
-    const needsSettings: Route[] = ["weixin", "settings", "agentSettings", "enhance", "userScripts", "pluginMarket"];
+    const needsSettings: Route[] = ["settings", "agentSettings", "enhance", "userScripts", "pluginMarket"];
     if (needsSettings.includes(next)) loads.push(refreshSettings(true));
     switch (next) {
       case "settings":
@@ -636,10 +616,6 @@ export function App() {
       case "pluginMarket":
         // 「本机配置」页签列 config.toml 里的插件条目。
         loads.push(refreshLiveContextEntries(true));
-        break;
-      case "weixin":
-        // 微信页从最近的会话里挑，读第一页。
-        loads.push(refreshWeixinStatus(true), refreshLocalSessions(true));
         break;
       case "userScripts":
         loads.push((async () => {
@@ -664,7 +640,7 @@ export function App() {
       const navigation = await invoke<ManagerNavigationIntent | null>("consume_pending_manager_navigation");
       if (!navigation) return false;
       const destination = managerNavigationDestination(navigation);
-      if (destination.route === "enhance" || destination.route === "pluginMarket" || destination.route === "weixin") {
+      if (destination.route === "enhance" || destination.route === "pluginMarket") {
         setActiveTool("codex");
       }
       await navigate(destination.route);
@@ -1020,9 +996,7 @@ export function App() {
         setSettings(result);
         setSettingsForm(normalizeSettings(result.settings));
       }
-      showNotice(t("设置保存"), route === "weixin" && result.status === "ok"
-        ? t("已保存，下一条微信消息生效。")
-        : result.message, result.status);
+      showNotice(t("设置保存"), result.message, result.status);
     }
   };
 
@@ -1057,63 +1031,6 @@ export function App() {
     } catch (error) {
       return { status: "failed", message: stringifyError(error) };
     }
-  };
-
-  const beginWeixinQrLogin = async () => {
-    const result = await run(() => call<WeixinQrResult>("weixin_connect_qr_start", {
-      baseUrl: settingsForm.weixinConnectBaseUrl,
-      routeTag: settingsForm.weixinConnectRouteTag,
-    }));
-    if (!result) return;
-    setWeixinQr(result);
-    showResultNotice(t("微信扫码登录"), result, { silentSuccess: true });
-  };
-
-  const startWeixinConnect = async () => {
-    const saved = await saveSettingsValue(settingsForm, true);
-    if (!saved) return;
-    const result = await run(() => call<WeixinConnectStatusResult>("weixin_connect_start"));
-    if (!result) return;
-    setWeixinStatus(result);
-    showResultNotice(t("微信连接"), result);
-    await refreshSettings(true);
-  };
-
-  const stopWeixinConnect = async () => {
-    const result = await run(() => call<WeixinConnectStatusResult>("weixin_connect_stop"));
-    if (!result) return;
-    setWeixinStatus(result);
-    showResultNotice(t("微信连接"), result);
-    await refreshSettings(true);
-  };
-
-  const chooseWeixinPath = async (kind: "workDir" | "codexPath") => {
-    try {
-      const selected = await open({
-        directory: kind === "workDir",
-        multiple: false,
-        title: kind === "workDir" ? t("选择微信连接工作目录") : t("选择 Codex CLI"),
-      });
-      if (typeof selected !== "string" || !selected.trim()) return;
-      if (kind === "codexPath") {
-        await saveSettingsValue({ ...settingsForm, weixinConnectCodexPath: selected.trim() }, false);
-      } else {
-        setSettingsForm((current) => ({ ...current, weixinConnectWorkDir: selected.trim() }));
-      }
-    } catch (error) {
-      showNotice(t("微信连接"), stringifyError(error), "failed");
-    }
-  };
-
-  const useDesktopCodexCli = async () => {
-    const result = await run(() => call<DesktopCodexCliResult>("find_desktop_codex_cli"));
-    if (!result) return;
-    const path = result.path?.trim();
-    if (isSuccessStatus(result.status) && path) {
-      const saved = await saveSettingsValue({ ...settingsForm, weixinConnectCodexPath: path }, false);
-      if (!saved) return;
-    }
-    showResultNotice(t("Codex CLI 路径"), result);
   };
 
   const resetSettings = async () => {
@@ -1316,43 +1233,6 @@ export function App() {
       });
     }
   }, []);
-
-  useEffect(() => {
-    if (!weixinQr || !["", "wait", "scaned"].includes(weixinQr.qrStatus)) return;
-    let cancelled = false;
-    let timer: number | undefined;
-    const poll = async () => {
-      try {
-        const result = await call<WeixinQrResult>("weixin_connect_qr_status");
-        if (cancelled) return;
-        setWeixinQr(result);
-        if (result.qrStatus === "confirmed") {
-          await refreshSettings(true);
-          await refreshWeixinStatus(true);
-          showNotice(t("微信扫码登录"), result.message, result.status);
-          return;
-        }
-        if (!isSuccessStatus(result.status) || result.qrStatus === "expired") {
-          showResultNotice(t("微信扫码登录"), result);
-          return;
-        }
-        timer = window.setTimeout(poll, 1_000);
-      } catch (error) {
-        if (!cancelled) showNotice(t("微信扫码登录"), stringifyError(error), "failed");
-      }
-    };
-    void poll();
-    return () => {
-      cancelled = true;
-      if (timer) window.clearTimeout(timer);
-    };
-  }, [weixinQr?.qrStatus, weixinQr?.qrContent]);
-
-  // 微信页轮询连接状态：静默读，失败不弹提示（等下一轮），状态没变不重渲染。
-  usePolling(async () => {
-    const result = await invoke<WeixinConnectStatusResult>("weixin_connect_status");
-    setWeixinStatus((previous) => keepIfSame(previous, result));
-  }, 2_000, { enabled: route === "weixin", immediate: false });
 
   useEffect(() => watchSystemTheme(setSystemDark), []);
 
@@ -1794,24 +1674,6 @@ export function App() {
           <PageErrorBoundary resetKey={route}>
           <Suspense fallback={<PageFallback />}>
           {extensionPageView ?? (<>
-          {route === "weixin" ? (
-            <WeixinConnectScreen
-              form={settingsForm}
-              status={weixinStatus}
-              qr={weixinQr}
-              sessions={localSessions?.sessions ?? []}
-              onFormChange={setSettingsForm}
-              autoSave={<SettingsAutoSave dirty={settingsDirty} form={settingsForm} actions={actions} />}
-              onQrLogin={() => void beginWeixinQrLogin()}
-              onStart={() => void startWeixinConnect()}
-              onStop={() => void stopWeixinConnect()}
-              onChooseWorkDir={() => void chooseWeixinPath("workDir")}
-              onChooseCodexPath={() => void chooseWeixinPath("codexPath")}
-              onUseDesktopCodexCli={() => void useDesktopCodexCli()}
-              onOpenQr={(url) => void openExternalUrl(url)}
-              onCopyQr={(url) => void copyText(url, t("微信登录链接已复制。"))}
-            />
-          ) : null}
           {route === "enhance" ? (
             <EnhanceScreen
               dirty={settingsDirty}

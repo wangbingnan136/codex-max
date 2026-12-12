@@ -11,7 +11,6 @@ export const APP_SOURCE_FILES = [
   "app-types.ts",
   "app-shared.tsx",
   "routes.ts",
-  "WeixinPage.tsx",
   "ExtensionsPage.tsx",
   "SettingsScreens.tsx",
   "HomeScreen.tsx",

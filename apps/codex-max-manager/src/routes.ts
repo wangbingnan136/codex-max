@@ -5,7 +5,6 @@ import {
   House,
   Layers3,
   Smartphone,
-  ScanLine,
   Server,
   Settings,
   Store,
@@ -20,7 +19,7 @@ import { t } from "@/i18n";
 /** 左侧 Agent 切换栏的工具标识。后端 `list_tools` 返回同名字符串。 */
 export type ToolId = string;
 
-export type Route = "home" | "weixin" | "enhance" | "userScripts" | "pluginMarket" | "agentCache" | "agentCollaboration" | "servers" | "remoteControl" | "settings" | "agentSettings" | "extension";
+export type Route = "home" | "enhance" | "userScripts" | "pluginMarket" | "agentCache" | "agentCollaboration" | "servers" | "remoteControl" | "settings" | "agentSettings" | "extension";
 /** 进来的路由可以是旧 id（见 route-aliases.ts），由 `navigate` 换成现在的页面。 */
 export type RouteTarget = Route | RouteAlias;
 export const isKnownRoute = (target: string): target is Route => routes.some((item) => item.id === target);
@@ -36,7 +35,6 @@ export const isKnownRoute = (target: string): target is Route => routes.some((it
 export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: string; tools?: readonly string[] }> = [
   // 旧首页仍可从命令面板或深链打开。
   { id: "home", get label() { return t("首页"); }, icon: House },
-  { id: "weixin", get label() { return t("微信连接"); }, icon: ScanLine, tool: "codex" },
   // 启动急救：增强总开关、本地拓展总开关、下次启动跳过拓展都在这一页。
   { id: "enhance", get label() { return t("启动急救"); }, icon: LifeBuoy, tool: "codex" },
   { id: "userScripts", get label() { return t("功能增强"); }, icon: Layers3, tool: "codex" },
@@ -48,8 +46,9 @@ export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: 
   { id: "agentCollaboration", get label() { return t("Agent 协作"); }, icon: GitBranch },
   // 服务器面板：只读查看 Codex 保存的 SSH 主机状态，并把本机 Skill 同步过去。
   { id: "servers", get label() { return t("服务器"); }, icon: Server },
-  // 远程控制：在浏览器或手机上操控 Codex 的会话。和「微信连接」同是「在手机上用 Codex」，挂在侧栏 Codex 下面、紧跟微信连接。
-  { id: "remoteControl", get label() { return t("远程控制"); }, icon: Smartphone, tool: "codex" },
+  // 远程控制：在浏览器或手机上操控 Codex 的会话，挂在侧栏 Codex 下面。
+  // 还在开发中，名字后面挂 Beta。
+  { id: "remoteControl", get label() { return `${t("远程控制")} Beta`; }, icon: Smartphone, tool: "codex" },
   // 和侧栏底部齿轮同名；页面标题按选中的分类显示（通用、配置文件…）。
   { id: "settings", get label() { return t("设置"); }, icon: Settings },
   // Agent 专属设置：目前只有 Codex 有专属选项（启动参数等）。
@@ -59,7 +58,7 @@ export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: 
 ];
 
 export const defaultRoute = "userScripts";
-export const studioNavigationRoutes = [defaultRoute, "weixin", "remoteControl", "enhance"] as const;
+export const studioNavigationRoutes = [defaultRoute, "remoteControl", "enhance"] as const;
 
 /** 命令面板与旧入口可访问的 Codex 页面，包括官方插件目录。 */
 export const navigationSections: Array<{ id: string; routes: Route[] }> = [
@@ -93,7 +92,6 @@ export function routeTitle(route: Route) {
 export function routeSubtitle(route: Route) {
   const subtitles: Record<Route, string> = {
     home: t("Codex 的运行状态与快捷入口"),
-    weixin: t("通过个人微信连接本机 Codex 会话"),
     enhance: t("Codex 打不开或显示异常时用：增强总开关与本地拓展"),
     userScripts: t("codex-max 拓展：内置和自己做的拓展"),
     pluginMarket: t("Codex 官方插件目录：检索插件，按需下载并安装到 Codex"),

@@ -121,9 +121,8 @@ fn normalize_navigation(
     navigation: ManagerNavigationIntent,
 ) -> anyhow::Result<ManagerNavigationIntent> {
     match (navigation.page.as_str(), navigation.section.as_deref()) {
-        // weixin：Codex 里「微信连接」页的「在 codex-max 管理工具里打开更多设置」。
         // servers：内存守护的 SSH 隧道分组直接打开「服务器」页。
-        ("settings" | "pluginMarket" | "weixin" | "enhance" | "servers", None) => Ok(navigation),
+        ("settings" | "pluginMarket" | "enhance" | "servers", None) => Ok(navigation),
         _ => anyhow::bail!(
             "不支持的管理工具导航：{}/{}",
             navigation.page,
@@ -240,11 +239,6 @@ mod tests {
             },
             ManagerNavigationIntent {
                 page: "settings".to_string(),
-                section: None,
-            },
-            // Codex 里「微信连接」页跳到管理器的微信页。
-            ManagerNavigationIntent {
-                page: "weixin".to_string(),
                 section: None,
             },
         ] {

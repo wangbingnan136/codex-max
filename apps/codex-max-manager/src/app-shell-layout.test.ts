@@ -48,7 +48,7 @@ test("侧栏没有本地服务入口，旧入口仍可回到上次打开的 Code
 test("状态卡在四项主导航上方，官方插件和拓展贡献的页面另行保留", () => {
   const sidebar = functionSource("AppSidebar");
   assert.match(sidebar, /className="studio-status-card"[\s\S]*?<nav[\s\S]*?className="cx-side-group studio-primary-nav">\{studioNavigationRoutes\.map\(renderRoute\)\}/);
-  assert.match(text, /const studioNavigationRoutes = \[defaultRoute, "weixin", "remoteControl", "enhance"\] as const;/);
+  assert.match(text, /const studioNavigationRoutes = \[defaultRoute, "remoteControl", "enhance"\] as const;/);
   assert.match(sidebar, /const selected = route === routeId;[\s\S]*?aria-current=\{selected \? "page" : undefined\}[\s\S]*?onClick=\{\(\) => onNavigate\(routeId\)\}/);
   assert.doesNotMatch(sidebar, /\{renderRoute\("pluginMarket"\)\}/);
   assert.match(readSource("./ExtensionsPage.tsx"), /onClick=\{onOpenPluginMarket\}/);
@@ -162,7 +162,7 @@ test("安装维护并进 Codex 设置：在设置模式的「Codex」分类里�
 });
 
 test("页内目录收成单列：分组锚点不再显示；增强页不再分页签；设置模式内容限宽", () => {
-  for (const page of ["settings-page enhance-page sectioned-page cx-enhance-page", "settings-page codex-settings-page", "weixin-connect-page sectioned-page cx-page"]) {
+  for (const page of ["settings-page enhance-page sectioned-page cx-enhance-page", "settings-page codex-settings-page"]) {
     assert.ok(text.includes(`className="${page}"`), page);
   }
   const layer = readSource("./cursor-ui.css");

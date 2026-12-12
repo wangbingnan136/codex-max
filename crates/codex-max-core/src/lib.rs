@@ -16,7 +16,6 @@ pub mod codex_home;
 pub mod codex_sqlite;
 pub mod extension_launch;
 pub mod disclaimed_spawn;
-pub mod connect;
 pub mod diagnostic_log;
 pub mod diagnostic_redaction;
 pub mod session_index_event;

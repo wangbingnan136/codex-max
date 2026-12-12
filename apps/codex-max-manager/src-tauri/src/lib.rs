@@ -173,7 +173,6 @@ pub fn run() {
                 Ok(())
             });
             start_window_activation_listener(app.handle().clone());
-            commands::start_weixin_connect_from_saved_settings();
             // 远程控制（默认关闭）：打开过就随管理器启动。
             remote_control_commands::start_from_saved_state_in_background();
             commands::resume_existing_codex_background(
@@ -202,15 +201,6 @@ pub fn run() {
             lightweight::lightweight_mode_enabled,
             lightweight::set_lightweight_mode_enabled,
             lightweight::main_window_release_when_hidden,
-            commands::weixin_connect_qr_start,
-            commands::weixin_connect_qr_status,
-            commands::weixin_connect_catalog,
-            commands::weixin_connect_projects,
-            commands::weixin_connect_reset_session,
-            commands::weixin_connect_status,
-            commands::weixin_connect_start,
-            commands::weixin_connect_stop,
-            commands::find_desktop_codex_cli,
             commands::list_local_sessions,
             commands::list_native_installed_plugins,
             commands::refresh_plugin_market,

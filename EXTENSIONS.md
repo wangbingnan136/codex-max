@@ -878,7 +878,7 @@ codexPlus.extension((ctx) => {
 - `nav`：侧栏入口所在分组 `gateway` / `management`（`true` 同它）/ `tools`，点开是整页的拓展页面，也进 ⌘K 面板。
   `icon` 可选 `app-window`、`bar-chart`、`list`、`server`、`store`、`palette`、`network`、`book`、`waypoints`、`plug`、`split`、
   `messages`、`paw`、`git-branch`、`wrench`、`settings`、`code`、`layers`，其余用默认图标。
-- `replaces`：顶替的管理器页面（路由 id：`overview`、`weixin`、`pluginMarket`、`agentCache`、`agentCollaboration`）。
+- `replaces`：顶替的管理器页面（路由 id：`overview`、`pluginMarket`、`agentCache`、`agentCollaboration`）。
   打开这些页面时显示拓展页面，上方有「查看内置页面」随时切回。「万物皆拓展」「启动急救」「设置」三页是停用拓展的入口，不能顶替；
   首页、远程控制、Codex 设置也不开放。已删除页面的旧 id 写在清单里不报错，但不再顶替任何页面。
 - `data`：页面经 `codexPlusManager.data(name, params)` 能读的只读数据，要先在这里声明：`localSessions`（本机会话，`{ offset, limit }`），

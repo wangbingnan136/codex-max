@@ -2089,7 +2089,7 @@ const EXTENSION_MANAGER_PAGE_MAX_BYTES: u64 = 1024 * 1024;
 /// 它们是停用、改回拓展的入口，顶替后可能回不去。被顶替的页面上方仍有「查看内置页面」。
 /// [`MANAGER_RETIRED_PAGES`] 里的旧 id 写在清单里也不报错，但不再顶替任何页面。
 pub const MANAGER_REPLACEABLE_PAGES: &[&str] = &[
-    "overview", "weixin", "pluginMarket", "agentCache", "agentCollaboration",
+    "overview", "pluginMarket", "agentCache", "agentCollaboration",
 ];
 /// 已经并进别的页面或已删除的旧 id（代理设置并进「连接与供应商」、推荐内容并进首页、皮肤急救并进「启动急救」、
 /// Claude 增强页、总览、用量 / 请求日志、会话、MCP、Skills、Computer Use、供应商、本地服务、多开已删除）。
@@ -2098,6 +2098,7 @@ pub const MANAGER_RETIRED_PAGES: &[&str] = &[
     "relayEnvironment", "recommendations", "dreamSkin", "claude",
     "hub", "gatewayUsage", "requestLog", "sessions", "context", "skills", "computerUse",
     "relay", "multiLaunch", "gateway", "gatewayProviders", "gatewayRouting", "gatewaySettings",
+    "weixin",
 ];
 /// 拓展的设置页 / 管理器面板经 `codexPlusManager.call(route, payload)` 能调的数据路由（还要清单声明）。
 pub const EXTENSION_PAGE_ROUTES: &[&str] = &[];

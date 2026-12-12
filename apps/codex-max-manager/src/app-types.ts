@@ -80,22 +80,6 @@ export type BackendSettings = {
   codexAppSkipCloudSession: boolean;
   codexAppCapacityAutoRetry: boolean;
   codexAppTurnRewind: boolean;
-  weixinConnectEnabled: boolean;
-  weixinConnectBaseUrl: string;
-  weixinConnectToken: string;
-  weixinConnectAccountId: string;
-  weixinConnectAllowFrom: string;
-  weixinConnectAllowOutboundAttachments: boolean;
-  weixinConnectRouteTag: string;
-  weixinConnectWorkDir: string;
-  weixinConnectModel: string;
-  weixinConnectReasoningEffort: string;
-  weixinConnectProjectId: string;
-  weixinConnectSandbox: "read-only" | "workspace-write" | "danger-full-access";
-  weixinConnectCodexPath: string;
-  weixinConnectLinkedUserId: string;
-  weixinConnectDefaultMode: "jiajia" | "direct";
-  weixinConnectPushToWeixin: boolean;
   /** 侧栏当前聚焦的工具。只影响管理器的展示，不影响 Codex 的启动配置。 */
   activeTool?: string;
   /** 「服务器」页里隐藏的 SSH 主机（Codex hostId）；只是展示偏好。 */
@@ -167,33 +151,6 @@ export type SettingsPayload = {
   settings_path: string;
   user_scripts: UserScriptInventory;
 };
-
-export type WeixinMessageFailure = {
-  peerId: string;
-  failedAtMs: number;
-  reason: string;
-};
-
-export type WeixinConnectStatusResult = CommandResult<{
-  state: string;
-  message: string;
-  accountId: string;
-  hasToken: boolean;
-  lastPeerId: string;
-  lastMessageAtMs: number;
-  processedMessages: number;
-  failedMessages?: number;
-  recentFailures?: WeixinMessageFailure[];
-}>;
-
-export type WeixinQrResult = CommandResult<{
-  qrStatus: string;
-  qrContent: string;
-  qrSvg: string;
-  accountId: string;
-  linkedUserId: string;
-  hasToken: boolean;
-}>;
 
 export type LocalSession = {
   id: string;

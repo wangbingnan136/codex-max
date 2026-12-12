@@ -2399,183 +2399,6 @@ input:disabled ~ .toggle-switch-visual,
   gap: 12px;
 }
 
-.weixin-connect-page {
-  display: grid;
-  gap: 16px;
-  width: min(100%, 1120px);
-  margin: 0 auto;
-}
-
-.panel.weixin-status-panel {
-  position: relative;
-  overflow: hidden;
-}
-
-.weixin-status-panel::before {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: hsl(var(--muted-foreground) / 0.4);
-  content: "";
-}
-
-.weixin-status-panel.is-running::before {
-  background: hsl(var(--status-success));
-}
-
-.weixin-status-panel.is-error::before {
-  background: hsl(var(--status-error));
-}
-
-.weixin-path-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 40px;
-  gap: 8px;
-}
-
-.weixin-path-row > button {
-  width: 40px;
-  height: 40px;
-}
-
-.weixin-cli-path-row {
-  grid-template-columns: minmax(0, 1fr) auto 40px;
-}
-
-.weixin-search-picker {
-  position: relative;
-  min-width: 0;
-}
-
-.weixin-search-input-wrap {
-  position: relative;
-}
-
-.weixin-search-input-wrap input {
-  padding-right: 56px;
-  padding-left: 34px;
-}
-
-.weixin-search-input-icon,
-.weixin-search-input-chevron {
-  position: absolute;
-  top: 50%;
-  z-index: 1;
-  color: hsl(var(--muted-foreground));
-  pointer-events: none;
-  transform: translateY(-50%);
-}
-
-.weixin-search-input-icon {
-  left: 11px;
-}
-
-.weixin-search-input-chevron {
-  right: 11px;
-  transition: transform 120ms ease;
-}
-
-.weixin-search-input-chevron.is-open {
-  transform: translateY(-50%) rotate(180deg);
-}
-
-.weixin-search-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  left: 0;
-  z-index: 30;
-  max-height: 280px;
-  overflow-y: auto;
-  border: 1px solid hsl(var(--border));
-  border-radius: 7px;
-  background: hsl(var(--surface-raised));
-  box-shadow: 0 10px 24px hsl(var(--foreground) / 0.18);
-  padding: 4px;
-}
-
-.weixin-search-option {
-  display: grid;
-  width: 100%;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  padding: 9px 10px;
-  color: hsl(var(--foreground));
-  cursor: pointer;
-  font: inherit;
-  text-align: left;
-}
-
-.weixin-search-option:hover,
-.weixin-search-option[aria-selected="true"] {
-  background: hsl(var(--accent) / 0.12);
-}
-
-.weixin-search-option > span,
-.weixin-search-option > small {
-  overflow: hidden;
-  color: hsl(var(--muted-foreground));
-  font-size: 11px;
-  line-height: 1.45;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.weixin-search-option > span {
-  color: hsl(var(--foreground));
-  font-size: 12px;
-}
-
-.weixin-session-option {
-  gap: 2px;
-}
-
-.weixin-session-option strong {
-  overflow: hidden;
-  font-size: 12px;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.weixin-search-empty {
-  padding: 12px 10px;
-  color: hsl(var(--muted-foreground));
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.weixin-qr-content {
-  max-height: 104px;
-  overflow: auto;
-  border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  background: hsl(var(--muted) / 0.45);
-  padding: 10px 12px;
-  color: hsl(var(--foreground));
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-
-.weixin-qr-image {
-  width: min(320px, 100%);
-  margin-bottom: 14px;
-  overflow: hidden;
-  border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  background: #fff;
-  padding: 10px;
-}
-
-.weixin-qr-image svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
 /* 远程控制：局域网地址、配对二维码 */
 .remote-control-addresses {
   display: flex;
@@ -2647,13 +2470,6 @@ input:disabled ~ .toggle-switch-visual,
   margin: 0;
   font-size: 12px;
   color: hsl(var(--muted-foreground));
-}
-
-@media (max-width: 760px) {
-
-  .weixin-cli-path-row {
-    grid-template-columns: minmax(0, 1fr) 40px;
-  }
 }
 
 /* 只给 accent-color 时，未填充轨道会退回浏览器默认浅灰，深色下发白 */
@@ -3280,8 +3096,7 @@ input[type="range"]:disabled {
 
 /* portal 弹层：坐标与宽度是内联样式，这里只兜层级、视口边界与最小宽度。
    放在 .relay-reasoning-menu 之后，确保 min-width: 0 不被它盖回去。 */
-.app-select-menu-portal,
-.weixin-search-menu-portal {
+.app-select-menu-portal {
   position: fixed;
   z-index: 240;
   min-width: 0;
@@ -5999,12 +5814,6 @@ select {
 }
 .shell .codex-settings-page .panel .switch-row:last-of-type {
   border-bottom: 0;
-}
-
-/* 微信连接：左侧目录；表单分区标题在上、字段两列排布，输入框不再拉满整行 */
-.shell .weixin-connect-page .weixin-status-panel h2 {
-  font-size: 15px;
-  font-weight: 600;
 }
 
 /* 插件页：卡片更紧凑 */

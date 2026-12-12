@@ -45,22 +45,6 @@ export const defaultSettings: BackendSettings = {
   codexAppSkipCloudSession: false,
   codexAppCapacityAutoRetry: false,
   codexAppTurnRewind: false,
-  weixinConnectEnabled: false,
-  weixinConnectBaseUrl: "https://ilinkai.weixin.qq.com",
-  weixinConnectToken: "",
-  weixinConnectAccountId: "",
-  weixinConnectAllowFrom: "",
-  weixinConnectAllowOutboundAttachments: false,
-  weixinConnectRouteTag: "",
-  weixinConnectWorkDir: "",
-  weixinConnectModel: "",
-  weixinConnectReasoningEffort: "",
-  weixinConnectProjectId: "",
-  weixinConnectSandbox: "read-only",
-  weixinConnectCodexPath: "",
-  weixinConnectLinkedUserId: "",
-  weixinConnectDefaultMode: "jiajia",
-  weixinConnectPushToWeixin: false,
   activeTool: "codex",
   hiddenServers: [],
 };
@@ -312,9 +296,6 @@ export function normalizeSettings(settings: BackendSettings): BackendSettings {
     ...defaultSettings,
     ...settings,
     usageHistoryEnabled: settings.usageHistoryEnabled === true,
-    weixinConnectReasoningEffort: (settings.weixinConnectReasoningEffort || "").trim(),
-    weixinConnectProjectId: (settings.weixinConnectProjectId || "").trim(),
-    weixinConnectAllowOutboundAttachments: settings.weixinConnectAllowOutboundAttachments === true,
   };
 }
 

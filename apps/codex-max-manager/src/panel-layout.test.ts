@@ -188,7 +188,7 @@ it("floats each rail entry's own sidebar card like the native sidebar peek while
     return button;
   };
   const currentEntry = railButton("codex-plus-rail-remote", true);
-  const otherEntry = railButton("codex-plus-rail-weixin", false);
+  const otherEntry = railButton("codex-plus-rail-sponsor", false);
   const unsupportedEntry = railButton("codex-plus-rail-provider", false);
   const nativeEntry: Record<string, unknown> = node({ closest: (selector: string) => (selector === "[data-sidebar-destination]" ? nativeEntry : null) });
   const elsewhere = node({ closest: () => null });
@@ -245,7 +245,7 @@ it("floats each rail entry's own sidebar card like the native sidebar peek while
   assert.equal(overlay.dataset.codexPlusNavPeek, "true", "the card stays while the pointer is on it");
   move(otherEntry, 26);
   await wait(20);
-  assert.deepEqual(shown, ["codex-plus-rail-weixin"], "another entry swaps in its own card at once, like the native rail");
+  assert.deepEqual(shown, ["codex-plus-rail-sponsor"], "another entry swaps in its own card at once, like the native rail");
   assert.equal(peek.dataset.open, "true");
   assert.equal(overlay.dataset.codexPlusNavPeek, undefined, "the page's column steps aside");
   assert.deepEqual(snaps, [true], "swapping from one floating card to another is instant, like the native rail");

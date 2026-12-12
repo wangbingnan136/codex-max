@@ -53,7 +53,7 @@
     {
       "name": "60-app-server-runtime.js",
       "description": "app-server 请求补丁（拓展 codex/exchange 中间件）与模型目录运行时",
-      "lines": 718
+      "lines": 719
     },
     {
       "name": "80-session-share.js",
@@ -78,7 +78,7 @@
     {
       "name": "91-extension-api.js",
       "description": "对外接口层 window.codexPlus：路由白名单、UI 注册、toast",
-      "lines": 668
+      "lines": 667
     },
     {
       "name": "91-extension-runtime.js",

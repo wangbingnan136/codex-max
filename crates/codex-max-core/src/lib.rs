@@ -36,17 +36,14 @@ pub mod proxy;
 pub mod codex_config;
 pub mod remote_control;
 pub mod request_log;
-pub(crate) mod rollout_file;
 pub mod routes;
 pub mod server_panel;
 pub mod server_removal;
 pub mod server_workbench;
 pub mod session_names;
-pub mod side_chat;
 pub mod settings;
 pub mod settings_catalog;
 pub mod status;
-pub mod task_board;
 #[doc(hidden)]
 pub mod test_sandbox;
 pub mod user_dirs;

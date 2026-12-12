@@ -599,11 +599,7 @@ where
     Ok(false)
 }
 
-fn spawn_app_server_client_capture(websocket_url: &str, generation: BridgeGeneration) {
-    spawn_app_server_client_capture_with(websocket_url, generation, false, false);
-}
-
-/// 同一桥接代际里已启动捕获（无论是桥接启动还是按需请求）的代际号。
+/// 同一桥接代际里已启动捕获的代际号。
 /// 保证同一代际最多开一套 CDP Debugger，避免两套调试器在同一断点上竞争 pause/resume 把渲染页卡死（#3447）。
 static ACTIVE_CAPTURE_GENERATIONS: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashSet<u64>>,
@@ -623,10 +619,9 @@ fn release_capture_generation(id: u64) {
         .remove(&id);
 }
 
-/// 拓展挂了 `codex/request` 中间件、而客户端类还没捕获时，由渲染层经内部路由请求补开捕获。
+/// 渲染层发现拓展需要客户端类时，经内部路由按需请求捕获。
 ///
-/// 平时捕获只在「模型白名单解锁 / 会话删除」开启时于桥接连接那一刻启动；这里复用该页面
-/// 当前的桥接代际，页面重载后循环随代际退出。每个代际（含启动捕获与按需捕获）最多开一次。返回是否真的新开了。
+/// 每个桥接代际最多启动一次，返回本次请求是否启动了捕获。
 pub fn request_app_server_client_capture(websocket_url: &str) -> bool {
     let Some(id) = CURRENT_BRIDGE_GENERATIONS
         .lock()
@@ -672,13 +667,11 @@ async fn run_app_server_client_capture(
     force: bool,
     already_claimed: bool,
 ) -> anyhow::Result<()> {
-    // 会话删除仍可能需要捕获。
-    let settings = crate::settings::SettingsStore::default().load().unwrap_or_default();
-    if !force && !settings.codex_app_session_delete {
+    // 桥接连接只登记代际，捕获必须由显式请求触发。
+    if !force {
         return Ok(());
     }
-    // 只有确认要启动捕获时才占住该代际（开关全关时不占位，允许后续拓展按需补开）；
-    // 若已被按需请求抢先占住，则直接退出，避免同一代际叠出两套 Debugger。
+    // 按需入口已占位；未占位的调用必须先取得本代际的唯一占位。
     if !already_claimed && !try_claim_capture_generation(generation.id) {
         return Ok(());
     }
@@ -1034,8 +1027,6 @@ pub async fn install_bridge(
         "bridge.generation_published",
         json!({ "generation": generation.id }),
     );
-    spawn_app_server_client_capture(websocket_url, generation.clone());
-
     let mut pending_calls = FuturesUnordered::new();
     session.enqueue_binding_calls(&mut pending_calls);
     tokio::spawn(async move {
@@ -1670,6 +1661,71 @@ fn next_message_id() -> u64 {
 #[cfg(test)]
 mod app_server_capture_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn bridge_connection_waits_for_explicit_capture_request() {
+        let listener = Arc::new(
+            tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap(),
+        );
+        let target = format!("ws://{}/devtools/page/on-demand", listener.local_addr().unwrap());
+        let server = {
+            let listener = Arc::clone(&listener);
+            tokio::spawn(async move {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+                for method in [
+                    "Page.enable",
+                    "Runtime.enable",
+                    "Runtime.removeBinding",
+                    "Runtime.addBinding",
+                    "Page.addScriptToEvaluateOnNewDocument",
+                    "Runtime.evaluate",
+                ] {
+                    let message = socket.next().await.unwrap().unwrap();
+                    let command: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+                    assert_eq!(command["method"], method);
+                    socket
+                        .send(Message::Text(
+                            json!({"id": command["id"], "result": {}}).to_string().into(),
+                        ))
+                        .await
+                        .unwrap();
+                }
+                socket
+            })
+        };
+        install_bridge(
+            &target,
+            BRIDGE_BINDING_NAME,
+            Arc::new(|_, _| Box::pin(async { Ok(json!({})) })),
+            &[],
+        )
+        .await
+        .unwrap();
+        let _bridge_socket = server.await.unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), listener.accept())
+                .await
+                .is_err(),
+            "an idle bridge must not start a capture connection"
+        );
+        assert!(request_app_server_client_capture(&target));
+        assert!(!request_app_server_client_capture(&target));
+        let (stream, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut capture_socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let probe = tokio::time::timeout(Duration::from_secs(5), capture_socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let probe: Value = serde_json::from_str(probe.to_text().unwrap()).unwrap();
+        assert_eq!(probe["method"], "Runtime.evaluate");
+    }
 
     #[derive(Clone, Copy)]
     enum CaptureCase {
@@ -2377,7 +2433,7 @@ mod websocket_size_tests {
         let target = "ws://127.0.0.1:0/devtools/page/capture-dedup-test";
         let generation = next_bridge_generation(target);
         assert!(publish_bridge_generation(&generation));
-        // 模拟桥接启动捕获已占住该代际，后续按需请求必须被拦截，不再叠开第二套 Debugger。
+        // 模拟该代际已有捕获请求，后续请求必须被拦截。
         assert!(try_claim_capture_generation(generation.id));
         assert!(!request_app_server_client_capture(target));
         assert!(!try_claim_capture_generation(generation.id));

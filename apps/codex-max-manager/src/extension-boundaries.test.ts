@@ -19,20 +19,18 @@ function routes() {
   return {call,calls};
 }
 
-test("任务和原生插件操作必须声明，插件读取只转发固定参数",async()=>{
+test("原生插件操作必须声明，插件读取只转发固定参数",async()=>{
   const {call,calls}=routes();
-  for (const route of ["/plugins/installed","/plugins/read","/task-board"]) {
+  for (const route of ["/plugins/installed","/plugins/read"]) {
     await assert.rejects(call(route,{}),/清单/);
   }
   assert.equal(calls.length,0);
   await call("/plugins/installed",{method:"ignored"},{},true);
   await call("/plugins/read",{pluginName:"demo",marketplacePath:"official",method:"ignored",params:{raw:1}},{},true);
-  await call("/task-board",{action:"list"},{},true);
   await call("/usage/rate-limits",{method:"ignored"},{},true);
   assert.deepEqual(calls,[
     ["plugin/installed",{}],
     ["plugin/read",{pluginName:"demo",marketplacePath:"official"}],
-    ["/task-board",{action:"list"}],
     ["account/rateLimits/read",{}],
   ]);
   await assert.rejects(call("/plugins/read",{pluginName:""},{},true),/无效/);

@@ -1664,6 +1664,7 @@ pub(crate) fn default_user_script_manager_for_settings(settings_path: PathBuf) -
                 "extensions.migration_failed", json!({ "error": format!("{error:#}") }),
             );
         }
+        manager.move_host_owned_data(&crate::paths::default_app_state_dir());
     });
     manager
 }

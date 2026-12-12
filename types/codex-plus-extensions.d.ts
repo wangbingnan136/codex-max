@@ -20,7 +20,6 @@ type CodexPlusExtensionRoute =
   | "/usage/rate-limits"
   | "/plugins/installed"
   | "/plugins/read"
-  | "/task-board"
   | "/usage/executions"
   | "/usage/archive"
   | "/archived-thread"

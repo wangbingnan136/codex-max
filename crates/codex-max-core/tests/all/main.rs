@@ -47,8 +47,6 @@ mod extension_semver;
 mod extension_hooks;
 mod remote_control;
 mod retired_layout;
-mod side_chat;
-mod task_board;
 mod test_sandbox;
 mod ui_issue_regressions;
 mod update_reminder_settings;

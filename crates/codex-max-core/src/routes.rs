@@ -266,14 +266,6 @@ pub async fn handle_bridge_request(
         // 只读：设置项清单（标题、说明、分组等），注入页据此生成设置行。
         "/settings/catalog" => crate::settings_catalog::enhancement_settings_catalog(),
         "/settings/usage-history-storage" => ctx.data.usage_history_storage_info().await,
-        // 独立任务面板通过清单声明 /task-board。文件读写和路径检查仍由 task_board 负责。
-        "/task-board" => {
-            let payload = payload.clone();
-            tokio::task::spawn_blocking(move || crate::task_board::bridge_route(&payload))
-                .await
-                .map_err(anyhow::Error::from)
-                .and_then(|result| result)
-        }
         // Codex 设置页「远程连接」双栏控制台（46-remote-connections-page.js）。不在拓展路由白名单里。
         "/servers" => crate::server_workbench::bridge_route(payload.clone()).await,
         // 开放给拓展的设置只读子集：当前供应商的名称、模式、模型与上下文窗口。整份设置（/settings/get）仍不开放。
@@ -431,25 +423,6 @@ pub async fn handle_bridge_request(
                 .unwrap_or_default()
                 .to_string();
             archived_thread_value(ctx.data.find_archived_thread_by_title(title).await)
-        }
-        "/side-chat/source" | "/side-chat/save" => {
-            let request = payload.clone();
-            let operation = if path == "/side-chat/source" {
-                crate::side_chat::source_snapshot
-            } else {
-                crate::side_chat::save
-            };
-            tokio::task::spawn_blocking(move || {
-                operation(&crate::codex_home::default_codex_home_dir(), &request)
-            })
-            .await
-            .unwrap_or_else(|error| Err(anyhow::anyhow!(error.to_string())))
-        }
-        "/side-chat/tree" => {
-            let request = payload.clone();
-            tokio::task::spawn_blocking(move || crate::side_chat::tree_route(&request))
-                .await
-                .unwrap_or_else(|error| Err(anyhow::anyhow!(error.to_string())))
         }
         "/request-log/recent" => {
             // 只读：最近已完成的模型请求（与托盘「实时请求」同一份 request-log.jsonl），

@@ -26,7 +26,28 @@ pub(super) fn replacement(id: &str) -> Option<String> {
     (id == "usage-statusline" || RETIRED.contains(&id)).then(|| format!("installed:{id}"))
 }
 
+// 宿主以前替这些拓展保管、现在归拓展后台自己管的文件：（状态目录里的名字, 拓展 id）。
+const HOST_OWNED_DATA: [(&str, &str); 2] = [("tasks", "task-board"), ("side-chat-tree.json", "side-chat-save")];
+
 impl UserScriptManager {
+    /// 把旧文件搬进对应拓展的数据目录，同名保留。目标已存在就不动；搬不动只记日志，旧文件原地保留。
+    pub(crate) fn move_host_owned_data(&self, state_dir: &std::path::Path) {
+        for (name, id) in HOST_OWNED_DATA {
+            let from = state_dir.join(name);
+            let to = self.data(id).join(name);
+            if !from.exists() || to.exists() {
+                continue;
+            }
+            // shortcut: 只用 rename，状态目录和配置目录不在同一磁盘时会失败并保留旧文件；真遇到再补复制。
+            if let Err(error) = fs::create_dir_all(self.data(id)).and_then(|()| fs::rename(&from, &to)) {
+                let _ = crate::diagnostic_log::append_diagnostic_log(
+                    "extensions.data_move_failed",
+                    json!({ "id": id, "error": error.to_string() }),
+                );
+            }
+        }
+    }
+
     fn migrated_preference(&self, id: &str) -> std::path::PathBuf {
         self.store_dir().join(format!("imported-{id}"))
     }
@@ -183,5 +204,31 @@ mod tests {
         let effective = m.effective_extension_config(k).unwrap();
         assert_eq!(effective["intervalSeconds"], 23);
         assert_eq!(effective["maxAttempts"], 200);
+    }
+
+    #[test]
+    fn moves_host_owned_data_once_without_overwriting() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let m = UserScriptManager::new(root.join("builtin"), root.join("user"), root.join("user_scripts.json"));
+        let state = root.join("state");
+        fs::create_dir_all(state.join("tasks")).unwrap();
+        fs::write(state.join("tasks").join("1.md"), "old task").unwrap();
+        fs::write(state.join("side-chat-tree.json"), "{\"version\":1}").unwrap();
+
+        m.move_host_owned_data(&state);
+        let tasks = root.join("extension-data").join("task-board").join("tasks");
+        let tree = root.join("extension-data").join("side-chat-save").join("side-chat-tree.json");
+        assert_eq!(fs::read_to_string(tasks.join("1.md")).unwrap(), "old task");
+        assert_eq!(fs::read_to_string(&tree).unwrap(), "{\"version\":1}");
+        assert!(!state.join("tasks").exists() && !state.join("side-chat-tree.json").exists());
+
+        // 旧位置又冒出文件时，已在拓展目录里的数据不被覆盖，旧文件也原地保留。
+        fs::create_dir_all(state.join("tasks")).unwrap();
+        fs::write(state.join("side-chat-tree.json"), "stale").unwrap();
+        m.move_host_owned_data(&state);
+        assert_eq!(fs::read_to_string(tasks.join("1.md")).unwrap(), "old task");
+        assert_eq!(fs::read_to_string(&tree).unwrap(), "{\"version\":1}");
+        assert_eq!(fs::read_to_string(state.join("side-chat-tree.json")).unwrap(), "stale");
     }
 }

@@ -132,7 +132,8 @@ lines.on("line", async (line) => {
     const result = await fn(params ?? null);
     write({ id, result: result === undefined ? null : result });
   } catch (error) {
-    write({ id, error: String(error?.stack || error?.message || error) });
+    // 方法错误会原样到达页面（常被拿去提示用户），只回消息；加载失败（fatal）才带堆栈便于排查。
+    write({ id, error: String(error?.message || error) });
   }
 });
 lines.on("close", () => process.exit(0));

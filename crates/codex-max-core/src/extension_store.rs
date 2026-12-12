@@ -399,12 +399,6 @@ fn permissions(raw: &Value) -> BTreeSet<String> {
             }
         }
     }
-    if raw["permissions"]["routes"]
-        .as_array()
-        .is_some_and(|routes| routes.iter().any(|v| v == "/task-board"))
-    {
-        caps.insert("读取、创建、修改和删除本机任务".to_owned());
-    }
     if let Some(routes) = raw["permissions"]["routes"].as_array() {
         for (route, label) in [
             ("/connections/catalog", "读取 SSH 主机目录和连接状态"),

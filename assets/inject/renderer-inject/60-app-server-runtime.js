@@ -685,12 +685,13 @@
   function ensureCodexAppServerRuntimeInstalls() {
     const extensionWantsRequests = typeof codexPlusExtensionWantsRequestMiddleware === "function"
       && codexPlusExtensionWantsRequestMiddleware();
-    if (codexPlusNativeUsers.size > 0 || extensionWantsRequests) {
+    const wantsClientCapture = codexPlusNativeUsers.size > 0 || extensionWantsRequests;
+    if (wantsClientCapture) {
       installAppServerModelRequestPatch();
       void installCodexAppServerClientCapture().catch(() => {});
     }
-    // 拓展需要时，请启动器捕获客户端类（每页一次）。
-    if (extensionWantsRequests
+    // native 拓展和请求中间件共用启动器捕获的按需路径（每页一次）。
+    if (wantsClientCapture
         && !window.__codexPlusAppServerClientClass && !window.__codexPlusExtensionRequestCaptureAsked) {
       window.__codexPlusExtensionRequestCaptureAsked = true;
       void postJson("/extensions/request-capture", {}).catch(() => {});

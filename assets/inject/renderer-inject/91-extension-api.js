@@ -44,7 +44,6 @@
     "/usage/rate-limits",
     "/plugins/installed",
     "/plugins/read",
-    "/task-board",
     "/usage/executions",
     // Daily 固定 schema 的消费者封存；写入只影响其独立数据库。
     "/usage/archive",
@@ -173,8 +172,8 @@
     if (typeof route !== "string" || !codexPlusExtensionRoutes.has(route)) {
       return Promise.reject(new Error(`未开放的路由：${route}`));
     }
-    // 任务可读写，原生插件信息也只对明确声明了对应路由的包开放。
-    if (["/task-board", "/plugins/read", "/plugins/installed"].includes(route) && !declared) {
+    // 原生插件信息只对明确声明了对应路由的包开放。
+    if (["/plugins/read", "/plugins/installed"].includes(route) && !declared) {
       return Promise.reject(new Error("需要在拓展清单中声明此路由"));
     }
     if (route === "/plugins/installed") {

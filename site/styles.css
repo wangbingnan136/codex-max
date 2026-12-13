@@ -745,3 +745,26 @@ h2 {
   }
   .feature-grid article:last-child { border-bottom: 0; }
 }
+
+/* The host and extension catalog */
+.capability-section { margin-block: clamp(1rem, 3vw, 3rem); }
+.capability-section .button-secondary { color: #24183e; background: #f1ebfc; border-color: #806b9f; }
+.capability-section .button-secondary:hover { color: #24183e; background: #e5daf7; }
+.capability-intro { max-width: 48rem; margin-bottom: 1.5rem; }
+.capability-kicker { font-size: .78rem; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
+.capability-intro h2 { font-size: clamp(1.8rem, 4vw, 2.9rem); line-height: 1.13; margin: .4rem 0 .85rem; }
+.capability-intro p, .capability-grid p { line-height: 1.65; }
+.capability-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1rem; padding: 0; margin: 0 0 1.4rem; list-style: none; }
+.capability-grid li { grid-column: span 2; padding: 1.2rem; border: 1px solid currentColor; border-color: color-mix(in srgb, currentColor 17%, transparent); border-radius: .9rem; background: color-mix(in srgb, currentColor 3%, transparent); overflow-wrap: anywhere; }
+.capability-grid li:nth-child(n+4) { grid-column: span 3; }
+.capability-grid h3 { margin: 0 0 .5rem; font-size: 1.16rem; }
+.capability-grid p { margin: .35rem 0 0; }
+@media (max-width: 820px) {
+  .capability-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .capability-grid li, .capability-grid li:nth-child(n+4) { grid-column: auto; }
+  .capability-grid li:last-child { grid-column: span 2; }
+}
+@media (max-width: 530px) {
+  .capability-grid { grid-template-columns: minmax(0, 1fr); }
+  .capability-grid li:last-child { grid-column: auto; }
+}

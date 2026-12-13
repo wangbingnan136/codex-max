@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="codex-max is an open-source companion workbench for the OpenAI Codex desktop app with live token &amp; cache-warmth telemetry, memory guard, local usage dashboard, plugin sidebar, long-thread tools, and SSH server panel.">
+  <meta name="description" content="An open-source workbench for Codex Desktop with an SSH console and a catalog of on-demand extensions for telemetry, productivity, and long threads.">
   <title>codex-max - Open-source workbench for OpenAI Codex Desktop</title>
   <link rel="icon" href="images/codex-max.png" type="image/png">
   <link rel="alternate" hreflang="zh-CN" href="index.html">
@@ -18,6 +18,7 @@
         codex-max
       </a>
       <nav class="main-nav" aria-label="Page navigation">
+        <a href="#extensions">Extensions</a>
         <a href="#features">Features</a>
         <a href="#install">Download &amp; Install</a>
         <a href="#credits">Credits</a>
@@ -25,7 +26,7 @@
       <div class="header-actions">
         <a class="header-link" href="https://github.com/wangbingnan136/codex-max">GitHub</a>
         <a class="language" href="index.html" hreflang="zh-CN" lang="zh-CN">简体中文</a>
-        <a class="header-download" href="https://github.com/wangbingnan136/codex-max/releases/latest">Download v0.2.2</a>
+        <a class="header-download" href="https://github.com/wangbingnan136/codex-max/releases/latest">Download</a>
       </div>
     </div>
   </header>
@@ -36,20 +37,20 @@
         <div class="hero-copy">
           <div class="version-pill">
             <span class="version-dot" aria-hidden="true"></span>
-            <span>v0.2.2 open-source release / macOS, Windows &amp; Linux</span>
+            <span>macOS · Windows · Linux / Open source</span>
           </div>
           <h1 id="hero-title">
-            <span>Turn Codex Desktop into</span>
-            <span>a transparent workbench</span>
+            <span>Codex Desktop.</span>
+            <span>Your workbench.</span>
           </h1>
-          <p class="hero-lead">Watch live decoding speed, prompt-cache warmth, and renderer memory right below the composer. Click a follow-up suggestion to start your next draft, audit local token usage on the left, pull installed skills from the right sidebar, and monitor SSH GPU hosts in the companion manager.</p>
+          <p class="hero-lead">Launch Codex, manage remote hosts, and choose exactly which tools to add. Bring live token telemetry, memory diagnostics, and long-thread controls into the places where you work.</p>
           <div class="hero-actions">
             <button class="button button-primary" type="button" data-copy-prompt data-copied-label="Copied prompt, paste to Codex / Agent">Copy one-line Agent install prompt</button>
             <a class="button button-secondary" href="#install">Manual platform installers</a>
           </div>
           <div class="hero-notes">
-            <span>Never edits ~/.codex/config.toml or auth.json</span>
-            <span>Every module toggles off cleanly</span>
+            <span>Uses your existing Codex sign-in</span>
+            <span>Extensions install on demand</span>
             <span>AGPL-3.0 open source</span>
           </div>
         </div>
@@ -191,9 +192,28 @@
       </div>
     </section>
 
+    <section class="wrap section-block capability-section" id="extensions" aria-labelledby="extensions-title">
+      <div class="capability-intro">
+        <p class="capability-kicker">MODULAR BY DESIGN</p>
+        <h2 id="extensions-title">A capable host. Extensions you choose.</h2>
+        <p>The manager launches and attaches to Codex Desktop, manages updates and extensions, repairs the session index, and monitors SSH hosts. Browser-based remote control is Beta. The 19 optional tools below are installed separately.</p>
+      </div>
+      <ul class="capability-grid">
+        <li><h3>Telemetry</h3><p><strong>Usage Statusline, Memory Guard, Usage Dashboard</strong></p><p>See decoding speed, time to first token, cache warmth, local usage trends, editable cost estimates, and process resource diagnostics.</p></li>
+        <li><h3>Conversation interface</h3><p><strong>Follow-up Suggestions, Centered Conversation Width, Color Themes, Plugin Sidebar, Image Capsule</strong></p><p>Add suggestions or Skills to your draft, adjust the reading width and theme, and paste images as numbered inline attachments with previews and consistent send order.</p></li>
+        <li><h3>Request handling</h3><p><strong>Capacity Error Auto-Retry, Lightning Speed</strong></p><p>Configure retries for capacity errors. Lightning Speed respects the native speed menu and should be installed separately after checking gateway compatibility.</p></li>
+        <li><h3>Session management</h3><p><strong>Markdown Export, Session Creation Time and Project, Session Delete, Side-chat Save, Turn Rewind, Scroll Position Restore</strong></p><p>Export threads, identify their projects, save side chats as regular threads, and return to your reading position. Turn Rewind is experimental and local. Remote deletion cannot be undone.</p></li>
+        <li><h3>Tasks and remote work</h3><p><strong>Task Board, SSH Connection Guard, Sidebar Environment Switcher</strong></p><p>Track tasks and linked threads, filter between local and SSH projects, and pause auto-reconnect after repeated failures.</p></li>
+      </ul>
+      <div class="hero-actions">
+        <a class="button button-primary" href="https://github.com/wangbingnan136/codex-max-extensions">Browse the extension catalog</a>
+        <a class="button button-secondary" href="https://github.com/wangbingnan136/codex-max/blob/main/docs/independent-extensions.md">Read the migration guide</a>
+      </div>
+    </section>
+
     <section class="wrap section-block" id="features" aria-labelledby="features-title">
       <div class="section-head">
-        <h2 id="features-title">Six focused upgrades for long threads and remote hosts</h2>
+        <h2 id="features-title">A closer look at the workspace</h2>
         <p class="section-lead">Keeps the native Codex Desktop layout intact while filling in visibility, recovery, and daily workflow gaps.</p>
       </div>
       <div class="feature-grid">
@@ -215,16 +235,16 @@
         </article>
         <article>
           <h3>Long-thread recovery toolkit</h3>
-          <p>Export chats to Markdown, undo accidental deletions, save side-chats as regular threads, restore scroll position, recover missing turns, auto-retry capacity errors, and use the local task board.</p>
+          <p>Export chats to Markdown, undo accidental local deletions, save side-chats as regular threads, restore scroll position, recover missing turns, auto-retry capacity errors, and use the local task board.</p>
         </article>
         <article>
           <h3>SSH GPU monitor &amp; dual-mode themes</h3>
-          <p>Inspect remote GPU, RAM, and disk usage, sync local Skills one-way, pause runaway SSH reconnect loops after 3 failures, and style Codex with 4 dual-mode themes or custom wallpapers.</p>
+          <p>Inspect remote GPU, RAM, and disk usage, sync local Skills one-way, use the optional connection guard to pause repeated SSH reconnect failures, and install Color Themes for four dual-mode palettes or custom wallpapers.</p>
         </article>
       </div>
       <div class="principles-bar">
-        <span><strong>Zero config hijacking</strong>: Never touches <code>~/.codex/config.toml</code>, <code>auth.json</code>, or <code>app.asar</code></span>
-        <span><strong>Unprivileged extension kernel</strong>: Every built-in feature can be disabled or replaced independently</span>
+        <span><strong>Keep your Codex setup</strong>: Installing the host does not replace the official app or sign-in files. Review extension permissions for any configuration changes.</span>
+        <span><strong>Extensions you choose</strong>: Install, disable, and update packages individually. Extensions can run code; install only from sources you trust.</span>
       </div>
     </section>
 
@@ -256,7 +276,7 @@
         <div class="platform-grid">
           <div class="platform-col">
             <h3>macOS (Intel / Apple Silicon)</h3>
-            <span class="platform-pkg">codex-max-0.2.2-macos-universal.dmg</span>
+            <span class="platform-pkg">codex-max-&lt;version&gt;-macos-universal.dmg</span>
             <ol>
               <li>Open the universal DMG, drag <strong>codex-max.app</strong> to Applications, and launch it there.</li>
               <li>This build is not notarized yet. If Gatekeeper warns about an unverified developer, verify the release source and click <strong>Open Anyway</strong> in <strong>System Settings -&gt; Privacy &amp; Security</strong>.</li>
@@ -265,7 +285,7 @@
 
           <div class="platform-col">
             <h3>Windows (x64 / ARM64)</h3>
-            <span class="platform-pkg">codex-max-0.2.2-windows-x64-setup.exe</span>
+            <span class="platform-pkg">codex-max-&lt;version&gt;-windows-x64-setup.exe</span>
             <ol>
               <li>Check your CPU type under <strong>Settings -&gt; System -&gt; About</strong> and pick the matching x64 or arm64 installer (portable <code>.zip</code> also attached).</li>
               <li>On a SmartScreen unrecognized-app prompt, verify the URL and SHA-256 checksum, then choose <strong>More info -&gt; Run anyway</strong>.</li>
@@ -274,7 +294,7 @@
 
           <div class="platform-col">
             <h3>Linux (Ubuntu / Debian / Arch)</h3>
-            <span class="platform-pkg">codex-max-0.2.2-linux-amd64.deb</span>
+            <span class="platform-pkg">codex-max-&lt;version&gt;-linux-amd64.deb</span>
             <ol>
               <li>Debian / Ubuntu <code>.deb</code> packages (<code>amd64</code>, <code>arm64</code>) and an Arch <code>.pkg.tar.zst</code> package (<code>x86_64</code>) are included in Assets.</li>
               <li>See <a href="https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md">Linux packaging notes</a> for dependencies and install commands.</li>

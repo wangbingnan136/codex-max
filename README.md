@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/images/codex-max.png" width="84" height="84" alt="codex-max">
   <h1>codex-max</h1>
-  <p><strong>OpenAI Codex 桌面端开源增强工作台：实时用量与缓存热度、内存守护、右侧插件栏、长会话工具箱与 SSH 服务器面板</strong></p>
+  <p><strong>为 OpenAI Codex 桌面端打造的开源工程工作台。管理桌面启动和远程算力，看清会话运行状态，再按需组合趁手的拓展。</strong></p>
   <p>
     <a href="https://github.com/wangbingnan136/codex-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/codex-max?label=Release&color=6d28d9" height="20" alt="Release"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-0f766e" height="20" alt="AGPL-3.0"></a>
@@ -10,11 +10,25 @@
   <p><strong>简体中文</strong> / <a href="README_EN.md">English</a> / <a href="https://wangbingnan136.github.io/codex-max/">项目主页</a> / <a href="https://github.com/wangbingnan136/codex-max/releases">下载安装包</a> / <a href="CHANGELOG.md">更新日志</a></p>
 </div>
 
-`codex-max` 通过管理器启动并连接官方 Codex 桌面应用。全新安装不携带独立拓展，也不会自动下载。打开 **功能增强 → 官方目录与导入**，可以选择单项、推荐组合或导入本地 ZIP。用量状态栏、内存守护、配色主题、后续建议、闪电加速、对话居中宽度、容量错误自动重试、用量统计、Markdown 导出、会话创建时间与项目、插件侧栏、任务面板、SSH 连接守护、侧栏环境切换器、会话删除、侧边对话保存、轮次回退和切换对话保留位置均可按需安装，主程序不再内置这些功能。参见[独立拓展仓库](https://github.com/wangbingnan136/codex-max-extensions)和[拓展下载](https://github.com/wangbingnan136/codex-max-extensions/releases/latest)。
+## 一个管理器，按需搭建你的工作台
 
-拓展可能注册 MCP、钩子等本机能力。安装前请核对来源和权限。卸载时默认保留普通偏好，另可选择清除专属数据。详见[安装与迁移说明](docs/independent-extensions.md)。
+**宿主能力**包括启动与挂载官方 Codex 桌面端、软件更新、拓展管理、会话索引修复和 SSH 远程连接控制台。管理器还提供命令面板、插件市场和 Agent 协作入口。可以查看主机 GPU、内存和磁盘占用，诊断连接、打开终端，以及把选定的本机 Skill 单向同步到远端。浏览器远程控制目前为 **Beta**，微信连接已移除。
 
-## 核心能力一览
+**独立拓展**按需安装。全新安装不附带拓展，也不会自动下载。前往 **功能增强 → 官方目录与导入**，可选择单项安装、推荐组合或导入本地 ZIP。拓展会运行代码，安装前请检查来源、SHA-256 和声明权限。详见[安装与迁移说明](docs/independent-extensions.md)和[独立拓展仓库](https://github.com/wangbingnan136/codex-max-extensions)。
+
+## 拓展全景
+
+以下 19 项对照 [独立拓展 v1.3.0 目录](https://github.com/wangbingnan136/codex-max-extensions/releases/tag/v1.3.0)。
+
+| 场景 | 可安装拓展 | 可以做什么 |
+| --- | --- | --- |
+| 实时遥测 | 用量状态栏、内存守护、用量统计 | 从单轮解码速度、首字延迟和缓存热度，到本机用量趋势、自定义估价与进程资源诊断。 |
+| 对话交互 | 后续建议、对话居中宽度、配色主题、插件侧栏、图片附件胶囊 | 把建议或 Skill 加入草稿，调整阅读宽度和主题。粘贴图片可生成行内编号胶囊，支持预览并按正文顺序发送。 |
+| 请求容错 | 容量错误自动重试、闪电加速 | 为容量错误配置重试；闪电加速遵循原生速度选项，适合了解网关兼容性后单独安装。 |
+| 会话管理 | Markdown 导出、会话创建时间与项目、会话删除、侧边对话保存、轮次回退、切换对话保留位置 | 导出记录、识别项目归属、把侧聊转为普通会话，或切换后继续阅读。轮次回退为实验性本地功能；远端会话删除不可撤销。 |
+| 任务与远端 | 任务面板、SSH 连接守护、侧栏环境切换器 | 跟踪任务与关联会话，在本机和 SSH 项目之间筛选，连续失败时暂停自动重连。 |
+
+## 功能详解
 
 | 场景 | 在 `codex-max` 里怎么解决 |
 | --- | --- |
@@ -25,7 +39,7 @@
 | **接住下一轮追问** | 开启**后续建议**后，模型回复完成时会在输入框上方浮出 3 至 5 条贴合上下文的后续草稿气泡；点一下填入输入框，可自由增删后再发送，停用后立即停止注入提示词。 |
 | **长会话整理与急救** | 可按需安装会话 **Markdown 导出**、**会话删除与误删撤销**、**侧聊（旁支）保存为普通会话**、**切换对话保留位置**、**容量不足阶梯自动重试**、左侧**任务面板**，以及实验性**本地轮次回退**，都是独立拓展。[轮次回退](docs/turn-rewind.md) |
 | **照看 SSH 算力服务器** | 管理器**服务器**页直接查看 Codex 已保存 SSH 主机的在线状态、GPU、内存和磁盘占用，勾选本机 Skill 单向同步到远端；装上独立拓展 **SSH 连接守护** 后，同一主机连续重连失败达到阈值（默认 3 次，可调 1–20 次）会自动暂停原生自动连接，避免断网或关机后死循环刷屏。Codex 设置里的「远程连接」控制台可增改服务器、分层诊断、一键打开终端，装上 **侧栏环境切换器** 后，侧栏顶部还能按本机或指定服务器筛选会话。[连接守护](docs/ssh-connection-guard.md) |
-| **换套久看不累的主题** | 内置**极光琉璃、黑金暮影、神奈川浪、苍松雾林**四套深浅双模配色（自动跟随系统/客户端明暗），支持上传本地壁纸自动提取主色，并细调壁纸显影度、柔焦与铺放。 |
+| **换套久看不累的主题** | 配色主题拓展提供**极光琉璃、黑金暮影、神奈川浪、苍松雾林**四套深浅双模配色（自动跟随系统/客户端明暗），支持上传本地壁纸自动提取主色，并细调壁纸显影度、柔焦与铺放。 |
 
 ## 界面实拍（演示数据）
 
@@ -45,7 +59,7 @@
     <th>配套管理器 SSH 服务器面板</th>
   </tr>
   <tr>
-    <td><img src="docs/images/plugin-sidebar.png" alt="右侧原生插件工作台" width="100%" /><p>集中检索官方插件、自定义市场插件与随附拓展，一键把技能或示例提示词追加到当前草稿。</p></td>
+    <td><img src="docs/images/plugin-sidebar.png" alt="右侧原生插件工作台" width="100%" /><p>集中检索官方插件、自定义市场插件与已安装拓展，一键把技能或示例提示词追加到当前草稿。</p></td>
     <td><img src="docs/images/ssh-server-panel.png" alt="SSH 服务器监控面板" width="100%" /><p>查看已保存 SSH 主机的在线状态、GPU、内存与磁盘空间，支持对比与单向同步本机 Skill。</p></td>
   </tr>
   <tr>
@@ -76,19 +90,19 @@
 
 #### macOS
 
-1. Intel 与 Apple Silicon 机型均下载通用镜像 `codex-max-0.2.2-macos-universal.dmg`，双击挂载后将 **codex-max.app** 拖入 **Applications（应用程序）**。
+1. Intel 与 Apple Silicon 机型均下载通用镜像 `codex-max-<version>-macos-universal.dmg`，双击挂载后将 **codex-max.app** 拖入 **Applications（应用程序）**。
 2. 在「应用程序」中双击打开 **codex-max**。当前版本采用本地签名、暂未经过 Apple 公证；若系统提示「无法验证开发者」或「无法检查其是否包含恶意软件」，先点关闭。
 3. 核对安装包来自本项目 Releases 后，打开 **系统设置 -> 隐私与安全性**，滑到底部找到 `codex-max` 提示，点击 **「仍要打开」** 并确认 **「打开」** 即可（后续启动无需重复操作）。参考 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。
 
 #### Windows
 
-1. 在 **设置 -> 系统 -> 系统信息** 查看系统类型：`x64` 处理器下载 `codex-max-0.2.2-windows-x64-setup.exe`，`ARM` 处理器下载 `codex-max-0.2.2-windows-arm64-setup.exe`（发布页同时提供免安装便携 `.zip`）。
+1. 在 **设置 -> 系统 -> 系统信息** 查看系统类型：`x64` 处理器下载 `codex-max-<version>-windows-x64-setup.exe`，`ARM` 处理器下载 `codex-max-<version>-windows-arm64-setup.exe`（发布页同时提供免安装便携 `.zip`）。
 2. 双击运行安装程序。若 Windows SmartScreen 提示「无法识别的应用」，核对下载来源与文件名/校验值后，点击 **「更多信息」->「仍要运行」**（若企业设备策略禁用了该选项，请联系管理员；若系统报出明确病毒威胁或文件损坏，请立即停止安装）。参考 [微软 SmartScreen 说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/smartscreen-reputation)。
-3. 按安装向导完成当前用户安装（通常无需管理员权限），从 **开始菜单 -> codex-max** 启动管理器。*注：`v0.2.2` 的 Windows 安装包与便携包已完成解包与二进制校验，欢迎原生 Windows 用户在 Issues 反馈实机体验。*
+3. 按安装向导完成当前用户安装（通常无需管理员权限），从 **开始菜单 -> codex-max** 启动管理器。
 
 #### Linux
 
-发布页已随附 Ubuntu / Debian 的 `amd64`、`arm64` `.deb` 安装包，以及 Arch Linux 的 `x86_64` `.pkg.tar.zst` 包。依赖说明与安装命令见 [Linux 打包与安装文档](docs/linux-packaging.md)。
+请在发布页查找适用于 Ubuntu / Debian 的 `amd64`、`arm64` `.deb` 安装包，以及 Arch Linux 的 `x86_64` `.pkg.tar.zst` 包。依赖说明与安装命令见 [Linux 打包与安装文档](docs/linux-packaging.md)。
 
 ### 首次启动指引
 

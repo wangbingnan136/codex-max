@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/images/codex-max.png" width="84" height="84" alt="codex-max">
   <h1>codex-max</h1>
-  <p><strong>Open-source workbench for OpenAI Codex Desktop: live token &amp; cache telemetry, memory guard, plugin sidebar, long-thread tools, and SSH server panel</strong></p>
+  <p><strong>An open-source workbench for OpenAI Codex Desktop. Launch and manage your desktop setup, see what your sessions are doing, and add the tools your workflow calls for.</strong></p>
   <p>
     <a href="https://github.com/wangbingnan136/codex-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/codex-max?label=Release&color=6d28d9" height="20" alt="Release"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-0f766e" height="20" alt="AGPL-3.0"></a>
@@ -10,11 +10,25 @@
   <p><a href="README.md">简体中文</a> / <strong>English</strong> / <a href="https://wangbingnan136.github.io/codex-max/en.html">Website</a> / <a href="https://github.com/wangbingnan136/codex-max/releases">Releases</a> / <a href="CHANGELOG.md">Changelog</a></p>
 </div>
 
-`codex-max` launches and connects to the official Codex desktop app. A fresh install includes no independent extensions and downloads none automatically. From the enhancements page, open **Official catalog and import** to choose an individual package, the recommended set, or a local ZIP. The usage status line, memory guard, themes, follow-up suggestions, relay acceleration, conversation width, capacity retries, usage dashboard, Markdown export, session metadata, plugin sidebar, task board, SSH connection guard, sidebar environment switcher, session delete, side-chat save, turn rewind and scroll restore install separately; the host no longer bundles them. See the [extension repository](https://github.com/wangbingnan136/codex-max-extensions) and [downloads](https://github.com/wangbingnan136/codex-max-extensions/releases/latest).
+## One manager, an extensible workspace
 
-Extensions can register MCP servers and hooks. Review the source and permissions before installing. Uninstalling removes extension credentials and retains ordinary preferences unless you choose to clear them. See [installation and migration](docs/independent-extensions.md).
+**The host** launches and connects to the official Codex desktop app, manages updates and extensions, and provides session-index repair and an SSH server console. The manager also provides a command palette, plugin marketplace, and an agent collaboration page. Inspect GPU, memory and disk usage, run connection diagnostics, open a terminal, and sync selected local Skills to a remote host. Browser-based remote control is **Beta**. WeChat connectivity has been removed.
 
-## What You Get
+**The extensions** install on demand. A fresh host includes no bundled extensions and downloads none automatically. Open **Enhancements → Official catalog and import** to choose individual packages, the recommended set or a local ZIP. Check the package source, SHA-256 and declared permissions before installing. Extensions can run code on your machine. See [installation and migration](docs/independent-extensions.md) and the [extension repository](https://github.com/wangbingnan136/codex-max-extensions).
+
+## Extension directory
+
+These 19 entries are based on the [v1.3.0 extension catalog](https://github.com/wangbingnan136/codex-max-extensions/releases/tag/v1.3.0).
+
+| Area | Installable extensions | What they do |
+| --- | --- | --- |
+| Telemetry | Usage Statusline, Memory Guard, Usage Dashboard | See decoding speed, time to first token, cache warmth, local usage trends, editable cost estimates, and process resource diagnostics. |
+| Conversation interface | Follow-up Suggestions, Centered Conversation Width, Color Themes, Plugin Sidebar, Image Capsule | Add suggestions or Skills to your draft, adjust the reading width and theme, and paste images as numbered inline attachments with previews and consistent send order. |
+| Request handling | Capacity Error Auto-Retry, Lightning Speed | Configure retries for capacity errors. Lightning Speed respects the native speed menu and should be installed separately after checking gateway compatibility. |
+| Session management | Markdown Export, Session Creation Time and Project, Session Delete, Side-chat Save, Turn Rewind, Scroll Position Restore | Export threads, identify their projects, save side chats as regular threads, and return to your reading position. Turn Rewind is experimental and local. Remote deletion cannot be undone. |
+| Tasks and remote work | Task Board, SSH Connection Guard, Sidebar Environment Switcher | Track tasks and linked threads, filter between local and SSH projects, and pause auto-reconnect after repeated failures. |
+
+## A closer look
 
 | Workflow | How `codex-max` helps |
 | --- | --- |
@@ -76,16 +90,15 @@ Download the package for your platform from [GitHub Releases](https://github.com
 
 #### macOS
 
-1. Download `codex-max-0.2.2-macos-universal.dmg` (universal binary for both Intel and Apple Silicon), open the disk image, and drag **codex-max.app** into **Applications**.
+1. Download `codex-max-<version>-macos-universal.dmg` (universal binary for both Intel and Apple Silicon), open the disk image, and drag **codex-max.app** into **Applications**.
 2. Launch **codex-max** from **Applications**. Because `v0.2.2` is ad-hoc signed and not yet notarized by Apple, macOS may show an unverified-developer alert on first launch; dismiss that dialog first.
 3. After verifying the download came from this repository's Releases page, open **System Settings -> Privacy &amp; Security**, scroll to the `codex-max` notice, click **Open Anyway**, and confirm **Open**. Subsequent launches open directly. [Apple Support](https://support.apple.com/en-us/102445)
 
 #### Windows
 
-1. Check **Settings -> System -> About -> System type**: download `codex-max-0.2.2-windows-x64-setup.exe` for x64 processors, or `codex-max-0.2.2-windows-arm64-setup.exe` for ARM64 (portable `.zip` archives are also available).
+1. Check **Settings -> System -> About -> System type**: download `codex-max-<version>-windows-x64-setup.exe` for x64 processors, or `codex-max-<version>-windows-arm64-setup.exe` for ARM64 (portable `.zip` archives are also available).
 2. Run the installer. If Windows SmartScreen displays an **unrecognized app** warning, verify the release URL and SHA-256 checksum, then select **More info -> Run anyway** (if organization policy hides that option, contact your administrator; stop immediately if Windows reports an actual malware threat or corrupted binary). [Microsoft Learn](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
-3. Follow the per-user wizard (no administrator prompt typically needed) and open **Start -> codex-max**. *Note: `v0.2.2` Windows packages have been verified via archive unpacking and PE inspection; native machine feedback is welcome in Issues.*
-
+3. Follow the per-user wizard (no administrator prompt typically needed) and open **Start -> codex-max**.
 #### Linux
 
 Debian / Ubuntu `.deb` packages (`amd64` and `arm64`) and an Arch Linux `.pkg.tar.zst` package (`x86_64`) are provided on the release page. See [Linux packaging and dependencies](docs/linux-packaging.md).

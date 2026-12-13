@@ -1,6 +1,12 @@
 # 更新日志
 
-## 0.2.2 - 2026-12-12
+## 0.2.2 - 2026-12-13
+
+### 宿主与独立拓展
+
+- 此版本完成宿主与独立拓展拆分。主程序负责 Codex 启动、连接、扩展运行时、权限管理和恢复，新安装不会捆绑或自动下载拓展。
+- 用量、内存守护、主题和长会话工具等从「功能增强 → 官方目录与导入」按需安装。可选单项、推荐组合或本地 ZIP；旧包与偏好的迁移条件见[迁移指南](https://github.com/wangbingnan136/codex-max/blob/main/docs/independent-extensions.md)。
+- 微信连接已移除。浏览器远程控制保留并标为 Beta；SSH 远程连接控制台仍由宿主管理。
 
 ### 修复
 
@@ -21,6 +27,8 @@
 
 ### English
 
+- **Independent extensions**: The host handles launch, connection, permissions, runtime, and recovery. A fresh install bundles and downloads no extensions. Use **Enhancements → Official catalog and import** to install individual packages, the recommended set, or a local ZIP. See the [migration guide](https://github.com/wangbingnan136/codex-max/blob/main/docs/independent-extensions.md).
+- **Remote access**: WeChat connectivity was removed. Browser-based remote control remains in Beta. The SSH connections console remains part of the host.
 - **Lightning speed**: When Codex shows its own speed menu, your choice there now wins; the automatic Fast retry after an Ultrafast rejection only goes to the chat that failed; an unreadable `config.toml` no longer stops the backend.
 - **Server removal**: Only keys inside `~/.ssh` that no other host uses are moved to the trash, and no keys are moved when the ssh config uses `Include`.
 - **Server probes and diagnostics**: Large outputs are no longer reported as timeouts, a timeout no longer hangs on leftover child processes, and host names starting with `-` are never treated as ssh options.

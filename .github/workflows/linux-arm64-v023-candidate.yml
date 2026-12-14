@@ -1,0 +1,60 @@
+name: Codex Max v0.2.3 Linux arm64 candidate
+on:
+  push:
+    branches: [ci/v0.2.3-linux-arm64]
+    paths: [.github/workflows/linux-arm64-v023-candidate.yml]
+permissions:
+  contents: read
+jobs:
+  build-deb:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      SOURCE_COMMIT: f40385b601bb396a4013887dc254f37e90ab6458
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f40385b601bb396a4013887dc254f37e90ab6458
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Verify source and install build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test "$(dpkg --print-architecture)" = arm64
+          node scripts/release-meta.mjs check 0.2.3
+          rustup toolchain install 1.94.1 --profile minimal
+          cargo +1.94.1 --version
+          sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends build-essential curl git pkg-config libssl-dev libsqlite3-dev libdbus-1-dev libglib2.0-dev libgtk-3-dev libayatana-appindicator3-dev libjavascriptcoregtk-4.1-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libz3-dev
+      - name: Build and verify arm64 DEB
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd apps/codex-max-manager && npm ci --no-audit --no-fund && npm run vite:build)
+          cargo +1.94.1 build --release --locked -p codex-max-manager
+          (cd /tmp && bash "$GITHUB_WORKSPACE/scripts/installer/linux/build-deb.sh" --package-only)
+          deb=dist/linux/codex-max_0.2.3_arm64.deb
+          test "$(dpkg-deb -f "$deb" Package)" = codex-max
+          test "$(dpkg-deb -f "$deb" Version)" = 0.2.3
+          test "$(dpkg-deb -f "$deb" Architecture)" = arm64
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends "./$deb"
+          test -x /usr/bin/codex-max
+          test -s /usr/lib/codex-max/dist/index.html
+          readelf -h /usr/bin/codex-max | grep -F AArch64
+          dpkg -V codex-max
+          cat LICENSE THIRD_PARTY_NOTICES.md | cmp - /usr/share/doc/codex-max/copyright
+          ldd /usr/bin/codex-max > "$RUNNER_TEMP/codex-max-ldd"
+          if grep -F 'not found' "$RUNNER_TEMP/codex-max-ldd"; then exit 1; fi
+          mkdir -p release-arm64
+          cp "$deb" release-arm64/codex-max-0.2.3-linux-arm64.deb
+          printf '%s\n' "$SOURCE_COMMIT" > release-arm64/SOURCE-COMMIT
+          (cd release-arm64 && sha256sum codex-max-0.2.3-linux-arm64.deb > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codex-max-v0.2.3-linux-arm64-verified
+          path: release-arm64
+          if-no-files-found: error

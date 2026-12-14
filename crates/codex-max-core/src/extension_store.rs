@@ -996,6 +996,86 @@ pub async fn uninstall(
     Ok(outcome("已移除拓展包", pending))
 }
 
+#[cfg(windows)]
+fn conventional_node_path(file: &Path) -> Option<PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::{Component, Prefix};
+
+    let Some(Component::Prefix(prefix)) = file.components().next() else {
+        return None;
+    };
+    let (skip, network) = match prefix.kind() {
+        Prefix::VerbatimDisk(_) => (4, false),
+        Prefix::VerbatimUNC(_, _) => (8, true),
+        _ => return None,
+    };
+    let mut path = Vec::new();
+    if network {
+        path.extend([b'\\' as u16, b'\\' as u16]);
+    }
+    path.extend(file.as_os_str().encode_wide().skip(skip));
+    Some(PathBuf::from(OsString::from_wide(&path)))
+}
+
+#[cfg(windows)]
+fn node_check_path(file: &Path) -> Result<std::borrow::Cow<'_, Path>> {
+    use std::borrow::Cow;
+
+    let Some(path) = conventional_node_path(file) else {
+        return Ok(Cow::Borrowed(file));
+    };
+    // Keep the canonical package path for containment checks. Give Node its
+    // Win32 spelling only after confirming it still identifies the same file.
+    let resolved = path.canonicalize().context("无法解析 Node 语法检查路径")?;
+    ensure!(resolved == file, "Node 语法检查路径与包内文件不一致");
+    Ok(Cow::Owned(path))
+}
+
+#[cfg(all(test, windows))]
+mod node_check_path_tests {
+    use super::*;
+
+    #[test]
+    fn converts_only_verbatim_drive_and_unc_prefixes() {
+        for (input, expected) in [
+            (
+                r"\\?\C:\Codex Max\示例扩展\main.mjs",
+                r"C:\Codex Max\示例扩展\main.mjs",
+            ),
+            (
+                r"\\?\UNC\server\share\示例扩展\main.cjs",
+                r"\\server\share\示例扩展\main.cjs",
+            ),
+        ] {
+            assert_eq!(
+                conventional_node_path(Path::new(input)).as_deref(),
+                Some(Path::new(expected))
+            );
+        }
+        for input in [
+            r"C:\plugins\main.js",
+            r"\\server\share\main.js",
+            r"\\?\Volume{00000000-0000-0000-0000-000000000000}\main.js",
+            r"\\.\COM1",
+        ] {
+            assert!(conventional_node_path(Path::new(input)).is_none());
+        }
+    }
+
+    #[test]
+    fn converted_filename_resolves_to_the_same_canonical_file() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let file = temp.path().join("语法检查 sample.mjs");
+        std::fs::write(&file, "export {};")?;
+        let canonical = file.canonicalize()?;
+        let argument = node_check_path(&canonical)?;
+        assert_eq!(argument.canonicalize()?, canonical);
+        assert!(conventional_node_path(&argument).is_none());
+        Ok(())
+    }
+}
+
 async fn syntax_check(stage: &Path) -> Result<()> {
     let Some(node) = crate::extension_node::locate_node() else {
         return Ok(());
@@ -1017,16 +1097,23 @@ async fn syntax_check(stage: &Path) -> Result<()> {
         )
     {
         let mut cmd = tokio::process::Command::new(&node);
+        cmd.arg("--check").arg("--");
         #[cfg(windows)]
-        cmd.creation_flags(crate::windows_create_no_window());
-        cmd.arg("--check").arg(file).kill_on_drop(true);
+        {
+            cmd.creation_flags(crate::windows_create_no_window());
+            cmd.arg(node_check_path(file)?.as_ref());
+        }
+        #[cfg(not(windows))]
+        cmd.arg(file);
+        cmd.kill_on_drop(true);
         let out = tokio::time::timeout(Duration::from_secs(8), cmd.output())
             .await
             .context("脚本检查超时")??;
         ensure!(
             out.status.success(),
-            "脚本未通过语法检查：{}",
-            file.file_name().unwrap_or_default().to_string_lossy()
+            "脚本未通过语法检查：{}（{}）",
+            file.file_name().unwrap_or_default().to_string_lossy(),
+            out.status
         );
     }
     Ok(())

@@ -100,6 +100,34 @@ async fn add(manager: &UserScriptManager, path: &str) -> Value {
 }
 
 #[tokio::test]
+async fn syntax_check_parses_modules_without_running_them_and_rejects_invalid_update() {
+    if cfg!(windows) {
+        assert!(
+            codex_max_core::extension_node::locate_node().is_some(),
+            "Windows regression requires Node"
+        );
+    } else if codex_max_core::extension_node::locate_node().is_none() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let m = manager(root.path());
+    let entry = "示例 script.mjs";
+    let valid = "export const sample = 1; throw new Error('must not execute during installation');";
+    let original = bundle(root.path(), "1.0.0", entry, valid, json!({"renderer":[entry]}));
+    let _ = add(&m, &original).await;
+    let installed = root.path().join("installed_extensions/sample").join(entry);
+    assert_eq!(fs::read_to_string(&installed).unwrap(), valid);
+
+    let invalid = bundle(root.path(), "1.1.0", entry, "export const = 1;", json!({"renderer":[entry]}));
+    let info = preview(&m, &invalid).await.unwrap();
+    let error = install(&m, &invalid, info["sha256"].as_str().unwrap(), true, None)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("脚本未通过语法检查"), "{error}");
+    assert_eq!(fs::read_to_string(&installed).unwrap(), valid);
+}
+
+#[tokio::test]
 async fn offline_install_uninstall_is_distinct_from_disable_and_never_reseeds() {
     let root = tempfile::tempdir().unwrap();
     let m = manager(root.path());

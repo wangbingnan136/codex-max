@@ -1,0 +1,176 @@
+name: Stage verified Codex Max v0.2.3 assets
+on:
+  push:
+    branches: [ci/v0.2.3-linux-arm64]
+    paths: [.github/workflows/stage-v023-release.yml]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: stage-codex-max-v0.2.3
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_COMMIT: f40385b601bb396a4013887dc254f37e90ab6458
+      ARM_WORKFLOW_COMMIT: 7427d42d51212e80707f738d01236964e7f67e90
+      CANDIDATE_RUN: 49296212233
+      ARM_RUN: 49297097622
+      VERSION: 0.2.3
+      TAG: v0.2.3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f40385b601bb396a4013887dc254f37e90ab6458
+          persist-credentials: false
+      - name: Wait for the exact candidate runs to pass
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = wangbingnan136/codex-max
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          node scripts/release-meta.mjs check "$VERSION"
+          check_run() {
+            local run="$1" expected="$2" row state
+            for attempt in {1..40}; do
+              row="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run")"
+              test "$(jq -r .head_sha <<< "$row")" = "$expected"
+              test "$(jq -r .repository.full_name <<< "$row")" = "$GITHUB_REPOSITORY"
+              state="$(jq -r .status <<< "$row")"
+              if [[ "$state" == completed ]]; then
+                test "$(jq -r .conclusion <<< "$row")" = success
+                return
+              fi
+              sleep 25
+            done
+            return 1
+          }
+          check_run "$ARM_RUN" "$ARM_WORKFLOW_COMMIT"
+          check_run "$CANDIDATE_RUN" "$SOURCE_COMMIT"
+      - name: Assemble and verify the release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          inputs="$RUNNER_TEMP/candidate"
+          assets="$RUNNER_TEMP/release"
+          mkdir -p "$inputs" "$assets"
+          gh run download "$CANDIDATE_RUN" -R "$GITHUB_REPOSITORY" -D "$inputs" \
+            -n codex-max-windows-binaries -n codex-max-windows-binaries-arm64 \
+            -n codex-max-windows-installer -n codex-max-windows-installer-arm64 \
+            -n codex-max-linux-amd64-deb -n codex-max-linux-x86_64-pacman \
+            -n codex-max-macos-universal-dmg
+          gh run download "$ARM_RUN" -R "$GITHUB_REPOSITORY" -n codex-max-v0.2.3-linux-arm64-verified -D "$inputs/linux-arm64"
+          test "$(cat "$inputs/linux-arm64/SOURCE-COMMIT")" = "$SOURCE_COMMIT"
+          (cd "$inputs/linux-arm64" && sha256sum -c SHA256SUMS.txt)
+          copy_one() {
+            local dir="$1" pattern="$2" name="$3"
+            local -a files
+            mapfile -d '' -t files < <(find "$dir" -type f -name "$pattern" -print0)
+            test "${#files[@]}" = 1
+            test -s "${files[0]}"
+            cp "${files[0]}" "$assets/$name"
+          }
+          prefix="codex-max-$VERSION"
+          copy_one "$inputs/codex-max-macos-universal-dmg" "$prefix-macos-universal.dmg" "$prefix-macos-universal.dmg"
+          copy_one "$inputs/codex-max-linux-amd64-deb" "codex-max_${VERSION}_amd64.deb" "$prefix-linux-amd64.deb"
+          copy_one "$inputs/codex-max-linux-x86_64-pacman" "$prefix-linux-x86_64.pkg.tar.zst" "$prefix-linux-x86_64.pkg.tar.zst"
+          copy_one "$inputs/linux-arm64" "$prefix-linux-arm64.deb" "$prefix-linux-arm64.deb"
+          for arch in amd64 arm64; do
+            deb="$assets/$prefix-linux-$arch.deb"
+            test "$(dpkg-deb -f "$deb" Package)" = codex-max
+            test "$(dpkg-deb -f "$deb" Version)" = "$VERSION"
+            test "$(dpkg-deb -f "$deb" Architecture)" = "$arch"
+          done
+          for arch in x64 arm64; do
+            suffix=''
+            if [[ "$arch" == arm64 ]]; then suffix=-arm64; fi
+            name="$prefix-windows-$arch"
+            copy_one "$inputs/codex-max-windows-installer$suffix" "$name-setup.exe" "$name-setup.exe"
+            pack="$RUNNER_TEMP/portable-$arch"
+            mkdir -p "$pack"
+            mapfile -d '' -t binaries < <(find "$inputs/codex-max-windows-binaries$suffix" -type f -name codex-max.exe -print0)
+            test "${#binaries[@]}" = 1
+            cp "${binaries[0]}" LICENSE THIRD_PARTY_NOTICES.md "$pack/"
+            (cd "$pack" && zip -q -9 "$assets/$name.zip" codex-max.exe LICENSE THIRD_PARTY_NOTICES.md)
+            unzip -tq "$assets/$name.zip"
+            python3 - "$arch" "$pack/codex-max.exe" "$assets/$name-setup.exe" <<'PY'
+          import struct, sys
+          from pathlib import Path
+          arch, binary, installer = sys.argv[1:]
+          def pe_machine(path):
+              data = Path(path).read_bytes()
+              assert data[:2] == b'MZ', path
+              offset, = struct.unpack_from('<I', data, 0x3c)
+              assert data[offset:offset+4] == b'PE\0\0', path
+              machine, = struct.unpack_from('<H', data, offset+4)
+              return data, machine
+          assert pe_machine(binary)[1] == {'x64':0x8664, 'arm64':0xaa64}[arch]
+          data, _ = pe_machine(installer)
+          fixed_version = struct.pack('<IIII', 0xFEEF04BD, 0x10000, 2, 3<<16)
+          assert fixed_version in data, installer
+          PY
+          done
+          test "$(find "$assets" -maxdepth 1 -type f -name 'codex-max-*' | wc -l)" = 8
+          (cd "$assets" && sha256sum codex-max-* | sort -k2 > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          node scripts/release-meta.mjs notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
+          python3 - "$assets" "$RUNNER_TEMP/release-notes.md" <<'PY'
+          import json, os, sys, urllib.parse
+          from pathlib import Path
+          assets, notes = map(Path, sys.argv[1:])
+          repo, tag = os.environ['GITHUB_REPOSITORY'], os.environ['TAG']
+          base = f'https://github.com/{repo}/releases'
+          files = sorted((p.name for p in assets.iterdir()), key=lambda name: ('-arm64.' in name or '-arm64-' in name, name))
+          payload = {
+              'version': tag,
+              'url': f'{base}/tag/{tag}',
+              'body': notes.read_text(),
+              'assets': [{'name': name, 'url': f'{base}/download/{tag}/{urllib.parse.quote(name)}'} for name in files],
+          }
+          (assets/'latest.json').write_text(json.dumps(payload, ensure_ascii=False, indent=2)+'\n')
+          PY
+      - name: Create only the new tag and stage a private draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          assets="$RUNNER_TEMP/release"
+          main="$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)"
+          test "$main" = 447e37be1f7739b1b4953ef6d894785680b426c1
+          test "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" = v0.2.1
+          if ! gh api "repos/$repo/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            tag_object="$(gh api --method POST "repos/$repo/git/tags" -f tag="$TAG" -f message="codex-max $TAG" -f object="$SOURCE_COMMIT" -f type=commit --jq .sha)"
+            gh api --method POST "repos/$repo/git/refs" -f ref="refs/tags/$TAG" -f sha="$tag_object" --jq .ref
+          fi
+          test "$(gh api "repos/$repo/commits/$TAG" --jq .sha)" = "$SOURCE_COMMIT"
+          if ! gh release view "$TAG" -R "$repo" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$repo" --draft --verify-tag --target "$SOURCE_COMMIT" --title "codex-max $TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+          gh release view "$TAG" -R "$repo" --json isDraft,assets > "$RUNNER_TEMP/release-state.json"
+          test "$(jq -r .isDraft "$RUNNER_TEMP/release-state.json")" = true
+          for asset in "$assets"/*; do
+            name="${asset##*/}"
+            digest="sha256:$(sha256sum "$asset" | cut -d ' ' -f1)"
+            present="$(jq -r --arg name "$name" '.assets[]|select(.name==$name)|.digest // "missing-digest"' "$RUNNER_TEMP/release-state.json")"
+            if [[ -z "$present" ]]; then
+              gh release upload "$TAG" -R "$repo" "$asset"
+            else
+              test "$present" = "$digest"
+            fi
+          done
+          gh release view "$TAG" -R "$repo" --json isDraft,assets > "$RUNNER_TEMP/release-staged.json"
+          test "$(jq -r .isDraft "$RUNNER_TEMP/release-staged.json")" = true
+          test "$(jq '.assets | length' "$RUNNER_TEMP/release-staged.json")" = 10
+          for asset in "$assets"/*; do
+            name="${asset##*/}"
+            digest="sha256:$(sha256sum "$asset" | cut -d ' ' -f1)"
+            size="$(stat -c %s "$asset")"
+            jq -e --arg name "$name" --arg hash "$digest" --argjson size "$size" \
+              'any(.assets[]; .name==$name and .digest==$hash and .size==$size and .state=="uploaded")' "$RUNNER_TEMP/release-staged.json" >/dev/null
+            printf '%s  %s\n' "$digest" "$name"
+          done

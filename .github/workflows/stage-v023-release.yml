@@ -13,7 +13,76 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify_windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    outputs:
+      x64: ${{ steps.version.outputs.x64 }}
+      arm64: ${{ steps.version.outputs.arm64 }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Read both installer versions with the Windows API
+        id: version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REPOSITORY -cne 'wangbingnan136/codex-max') { throw 'Wrong repository' }
+          $dest = Join-Path $env:RUNNER_TEMP 'installers'
+          gh run download 49296212233 -R $env:GITHUB_REPOSITORY -D $dest -n codex-max-windows-installer -n codex-max-windows-installer-arm64
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to download the candidate installers' }
+          foreach ($arch in @('x64', 'arm64')) {
+            $name = "codex-max-0.2.3-windows-$arch-setup.exe"
+            $files = @(Get-ChildItem -Path $dest -Recurse -File -Filter $name)
+            if ($files.Count -ne 1) { throw "Expected one $name" }
+            $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($files[0].FullName)
+            if ($info.FileVersion -cne '0.2.3' -or $info.ProductVersion -cne '0.2.3' -or
+                $info.FileMajorPart -ne 0 -or $info.FileMinorPart -ne 2 -or $info.FileBuildPart -ne 3 -or $info.FilePrivatePart -ne 0) {
+              throw "Wrong $arch file or product version: $($info.FileVersion) / $($info.ProductVersion) [$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)]"
+            }
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $files[0].FullName).Hash.ToLowerInvariant()
+            "$arch=$hash" >> $env:GITHUB_OUTPUT
+            Write-Output "Verified $name version $($info.FileVersion): $hash"
+          }
+  verify_macos:
+    runs-on: macos-15
+    timeout-minutes: 12
+    outputs:
+      dmg: ${{ steps.image.outputs.dmg }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify the actual release DMG and both bundles
+        id: image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = wangbingnan136/codex-max
+          directory="$RUNNER_TEMP/candidate"
+          gh run download 49296212233 -R "$GITHUB_REPOSITORY" -D "$directory" -n codex-max-macos-universal-dmg
+          dmg="$directory/codex-max-0.2.3-macos-universal.dmg"
+          test -s "$dmg"
+          hdiutil verify "$dmg"
+          mountdir="$(mktemp -d "$RUNNER_TEMP/dmg.XXXXXXXX")"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mountdir" "$dmg"
+          trap 'hdiutil detach "$mountdir"' EXIT
+          test "$(readlink "$mountdir/Applications")" = /Applications
+          grep -Fxq 'codex-max 管理工具.app' "$mountdir/.hidden"
+          for name in codex-max.app 'codex-max 管理工具.app'; do
+            app="$mountdir/$name"
+            plist="$app/Contents/Info.plist"
+            test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")" = 0.2.3
+            exe="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$plist")"
+            archs="$(lipo -archs "$app/Contents/MacOS/$exe")"
+            test "$archs" = 'x86_64 arm64' || test "$archs" = 'arm64 x86_64'
+            codesign --verify --deep --strict "$app"
+            codesign -dv "$app" 2>&1 | grep -F 'Signature=adhoc'
+          done
+          digest="$(shasum -a 256 "$dmg" | cut -d ' ' -f1)"
+          printf 'dmg=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+          printf 'Verified CI DMG SHA-256: %s\n' "$digest"
   stage:
+    needs: [verify_windows, verify_macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -24,6 +93,9 @@ jobs:
       ARM_RUN: 49297097622
       VERSION: 0.2.3
       TAG: v0.2.3
+      WINDOWS_X64_SHA: ${{ needs.verify_windows.outputs.x64 }}
+      WINDOWS_ARM64_SHA: ${{ needs.verify_windows.outputs.arm64 }}
+      MACOS_DMG_SHA: ${{ needs.verify_macos.outputs.dmg }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,6 +150,7 @@ jobs:
           }
           prefix="codex-max-$VERSION"
           copy_one "$inputs/codex-max-macos-universal-dmg" "$prefix-macos-universal.dmg" "$prefix-macos-universal.dmg"
+          printf '%s  %s\n' "$MACOS_DMG_SHA" "$assets/$prefix-macos-universal.dmg" | sha256sum -c -
           copy_one "$inputs/codex-max-linux-amd64-deb" "codex-max_${VERSION}_amd64.deb" "$prefix-linux-amd64.deb"
           copy_one "$inputs/codex-max-linux-x86_64-pacman" "$prefix-linux-x86_64.pkg.tar.zst" "$prefix-linux-x86_64.pkg.tar.zst"
           copy_one "$inputs/linux-arm64" "$prefix-linux-arm64.deb" "$prefix-linux-arm64.deb"
@@ -89,9 +162,11 @@ jobs:
           done
           for arch in x64 arm64; do
             suffix=''
-            if [[ "$arch" == arm64 ]]; then suffix=-arm64; fi
+            digest="$WINDOWS_X64_SHA"
+            if [[ "$arch" == arm64 ]]; then suffix=-arm64; digest="$WINDOWS_ARM64_SHA"; fi
             name="$prefix-windows-$arch"
             copy_one "$inputs/codex-max-windows-installer$suffix" "$name-setup.exe" "$name-setup.exe"
+            printf '%s  %s\n' "$digest" "$assets/$name-setup.exe" | sha256sum -c -
             pack="$RUNNER_TEMP/portable-$arch"
             mkdir -p "$pack"
             mapfile -d '' -t binaries < <(find "$inputs/codex-max-windows-binaries$suffix" -type f -name codex-max.exe -print0)
@@ -111,9 +186,7 @@ jobs:
               machine, = struct.unpack_from('<H', data, offset+4)
               return data, machine
           assert pe_machine(binary)[1] == {'x64':0x8664, 'arm64':0xaa64}[arch]
-          data, _ = pe_machine(installer)
-          fixed_version = struct.pack('<IIII', 0xFEEF04BD, 0x10000, 2, 3<<16)
-          assert fixed_version in data, installer
+          pe_machine(installer)
           PY
           done
           test "$(find "$assets" -maxdepth 1 -type f -name 'codex-max-*' | wc -l)" = 8

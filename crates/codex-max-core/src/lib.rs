@@ -37,6 +37,7 @@ pub mod codex_config;
 pub mod remote_control;
 pub mod request_log;
 pub mod routes;
+mod ssh_config;
 pub mod server_panel;
 pub mod server_removal;
 pub mod server_workbench;

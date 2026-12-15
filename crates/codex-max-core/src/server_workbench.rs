@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use crate::server_panel::{self, HostProbe, RemoteConnection, RemoteStats};
 use crate::server_removal::{self, RemovalContext};
 use crate::settings::SettingsStore;
+use crate::ssh_config::{directive, host_tokens, rewrite_host_line};
 
 const DIAGNOSE_TIMEOUT: Duration = Duration::from_secs(18);
 const CODEX_REPAIR_TIMEOUT: Duration = Duration::from_secs(300);
@@ -171,18 +172,6 @@ pub struct HostDiagnostics {
     pub steps: Vec<DiagnosticStep>,
 }
 
-fn directive(line: &str) -> Option<(&str, &str)> {
-    let trimmed = line.trim_end_matches(['\r', '\n']).trim();
-    if trimmed.is_empty() || trimmed.starts_with('#') {
-        return None;
-    }
-    if let Some((key, rest)) = trimmed.split_once(|c: char| c.is_whitespace() || c == '=') {
-        let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '=');
-        return (!key.is_empty() && !rest.is_empty()).then_some((key, rest));
-    }
-    None
-}
-
 fn clean_value(raw: &str) -> String {
     raw.trim().trim_matches(['"', '\'']).trim().to_string()
 }
@@ -200,11 +189,8 @@ pub fn parse_ssh_config_entries(contents: &str) -> Vec<SshConfigEntry> {
         };
         if keyword.eq_ignore_ascii_case("host") {
             active.clear();
-            for token in rest.split_whitespace() {
-                if token.starts_with('#') {
-                    break;
-                }
-                if token.contains(['*', '?', '!']) {
+            for token in host_tokens(line).unwrap_or_default() {
+                if token.is_empty() || token.contains(['*', '?', '!']) {
                     continue;
                 }
                 let alias = token.to_string();
@@ -375,32 +361,22 @@ pub fn list_merged_connections(
     Ok(merged)
 }
 
-fn split_shell_words(input: &str) -> Vec<String> {
+fn split_shell_words(input: &str) -> Result<Vec<String>> {
     let mut words = Vec::new();
     let mut current = String::new();
-    let mut quote: Option<char> = None;
-    let mut escaped = false;
-    for ch in input.chars() {
-        if escaped {
-            current.push(ch);
-            escaped = false;
-            continue;
-        }
-        if let Some(q) = quote {
-            if ch == '\\' && q == '"' {
-                escaped = true;
-            } else if ch == q {
-                quote = None;
-            } else {
-                current.push(ch);
-            }
-            continue;
-        }
-        if ch == '\\' {
-            escaped = true;
-        } else if ch == '\'' || ch == '"' {
+    let mut quote = None;
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        // 保留 Windows 路径（包括 UNC）的反斜杠，仅消费实际用于转义的字符。
+        if ch == '\\' && quote != Some('\'') && chars.peek().is_some_and(|next| {
+            *next == '"' || (quote.is_none() && (next.is_whitespace() || *next == '\''))
+        }) {
+            current.push(chars.next().unwrap());
+        } else if quote == Some(ch) {
+            quote = None;
+        } else if quote.is_none() && matches!(ch, '\'' | '"') {
             quote = Some(ch);
-        } else if ch.is_whitespace() {
+        } else if quote.is_none() && ch.is_whitespace() {
             if !current.is_empty() {
                 words.push(std::mem::take(&mut current));
             }
@@ -408,10 +384,18 @@ fn split_shell_words(input: &str) -> Vec<String> {
             current.push(ch);
         }
     }
+    if quote.is_some() {
+        bail!("SSH 命令中的引号未闭合");
+    }
     if !current.is_empty() {
         words.push(current);
     }
-    words
+    Ok(words)
+}
+
+fn parse_port(input: &str) -> Result<u16> {
+    input.parse::<u16>().ok().filter(|p| *p > 0)
+        .with_context(|| format!("端口无效：{input}"))
 }
 
 fn sanitize_alias_suggestion(host: &str, port: u16) -> String {
@@ -435,7 +419,7 @@ fn sanitize_alias_suggestion(host: &str, port: u16) -> String {
 
 /// 解析用户粘贴的 ssh 命令或 `user@host:port`，提取主机、端口、用户名、密钥与默认别名。
 pub fn parse_ssh_command_input(raw: &str) -> Result<ParsedSshCommand> {
-    let words = split_shell_words(raw.trim());
+    let words = split_shell_words(raw.trim())?;
     if words.is_empty() {
         bail!("请输入或粘贴 SSH 命令");
     }
@@ -455,37 +439,18 @@ pub fn parse_ssh_command_input(raw: &str) -> Result<ParsedSshCommand> {
 
     while index < words.len() {
         let token = &words[index];
+        let argument = || words.get(index + 1).with_context(|| format!("{token} 后面缺少参数"));
         if token == "-p" {
-            let next = words
-                .get(index + 1)
-                .ok_or_else(|| anyhow::anyhow!("-p 后面缺少端口号"))?;
-            let parsed = next
-                .parse::<u16>()
-                .ok()
-                .filter(|p| *p > 0)
-                .ok_or_else(|| anyhow::anyhow!("端口无效：{next}"))?;
-            port = Some(parsed);
+            port = Some(parse_port(argument()?)?);
             index += 2;
-        } else if let Some(rest) = token.strip_prefix("-p")
-            && !rest.is_empty()
-            && rest.bytes().all(|b| b.is_ascii_digit())
-        {
-            let parsed = rest
-                .parse::<u16>()
-                .ok()
-                .filter(|p| *p > 0)
-                .ok_or_else(|| anyhow::anyhow!("端口无效：{rest}"))?;
-            port = Some(parsed);
+        } else if let Some(rest) = token.strip_prefix("-p") {
+            port = Some(parse_port(rest)?);
             index += 1;
         } else if token == "-l" {
-            if let Some(next) = words.get(index + 1) {
-                user = next.clone();
-            }
+            user = argument()?.clone();
             index += 2;
         } else if token == "-i" {
-            if let Some(next) = words.get(index + 1) {
-                identity = next.clone();
-            }
+            identity = argument()?.clone();
             index += 2;
         } else if let Some(rest) = token.strip_prefix("-i").filter(|rest| !rest.is_empty()) {
             identity = rest.to_string();
@@ -493,17 +458,18 @@ pub fn parse_ssh_command_input(raw: &str) -> Result<ParsedSshCommand> {
         } else if let Some(rest) = token.strip_prefix("-l").filter(|rest| !rest.is_empty()) {
             user = rest.to_string();
             index += 1;
-        } else if token.starts_with("-o") {
+        } else if let Some(attached) = token.strip_prefix("-o") {
             // `-o Port=2222` / `-oUser=root`：认出端口、用户与密钥，其余 -o 选项照旧跳过。
-            let (value, step) = if token == "-o" {
-                (words.get(index + 1).cloned().unwrap_or_default(), 2)
+            let (value, step) = if attached.is_empty() {
+                (argument()?.as_str(), 2)
             } else {
-                (token[2..].to_string(), 1)
+                (attached, 1)
             };
             if let Some((key, val)) = value.split_once(['=', ' ']) {
-                let val = val.trim();
+                let val = val.trim().trim_start_matches('=').trim_start();
                 match key.trim().to_ascii_lowercase().as_str() {
-                    "port" => port = val.parse::<u16>().ok().filter(|p| *p > 0).or(port),
+                    "port" => port = Some(parse_port(val)?),
+                    "user" | "identityfile" if val.is_empty() => bail!("SSH 选项 {key} 不能为空"),
                     "user" => user = val.to_string(),
                     "identityfile" => identity = val.to_string(),
                     _ => {}
@@ -537,7 +503,7 @@ pub fn parse_ssh_command_input(raw: &str) -> Result<ParsedSshCommand> {
     }
     let (hostname, inline_port) = match host_part.rsplit_once(':') {
         Some((h, p)) if !h.contains(':') && p.bytes().all(|b| b.is_ascii_digit()) && !p.is_empty() => {
-            (h.to_string(), p.parse::<u16>().ok().filter(|v| *v > 0))
+            (h.to_string(), Some(parse_port(p)?))
         }
         _ => (host_part.trim_matches(['[', ']']).to_string(), None),
     };
@@ -639,9 +605,9 @@ pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Res
 
     // 若改名到已存在的另一个别名，或新增时别名已被占用，拒绝覆盖以免误伤别的服务器。
     let adding = req.original_alias.as_deref().is_none_or(|v| v.trim().is_empty());
-    if lookup_alias != alias || adding {
+    if !lookup_alias.eq_ignore_ascii_case(alias) || adding {
         let existing = server_panel::parse_ssh_config_aliases(contents);
-        if existing.contains(alias) {
+        if existing.iter().any(|name| name.eq_ignore_ascii_case(alias)) {
             bail!("~/.ssh/config 里已经存在别名「{alias}」，请换一个别名");
         }
     }
@@ -656,24 +622,29 @@ pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Res
         })
         .collect();
 
-    for (pos, &start) in starts.iter().enumerate() {
+    let mut matching = starts.iter().enumerate().filter_map(|(pos, &start)| {
+        let tokens = host_tokens(lines[start])?;
+        tokens.iter().any(|t| t.eq_ignore_ascii_case(lookup_alias)).then_some((pos, start, tokens))
+    });
+    if let Some((pos, start, tokens)) = matching.next() {
+        if matching.next().is_some() || tokens.iter().any(|s| s.contains(['*', '?', '!'])) {
+            bail!("别名出现在多个主机块或模式规则中，请在 SSH 配置里手动编辑");
+        }
         let end = starts.get(pos + 1).copied().unwrap_or(lines.len());
-        let Some((kw, rest)) = directive(lines[start]) else {
-            continue;
-        };
-        if !kw.eq_ignore_ascii_case("host") {
-            continue;
-        }
-        let tokens: Vec<&str> = rest
-            .split_whitespace()
-            .take_while(|t| !t.starts_with('#'))
-            .collect();
-        if tokens.len() != 1 || tokens[0] != lookup_alias {
-            continue;
-        }
-        // 找到唯一的单主机块：原地替换 managed 字段并保留其余指令与注释。
+        let remaining: Vec<_> = tokens.into_iter().filter(|t| !t.eq_ignore_ascii_case(lookup_alias)).collect();
         let mut block = Vec::new();
-        block.push(format!("Host {alias}\n"));
+        if remaining.is_empty() {
+            let header = rewrite_host_line(lines[start], &[alias]);
+            block.push(format!("{}\n", header.trim_end_matches(['\r', '\n'])));
+        } else {
+            // 两块仍处在原位置，不能把独立块挪到 Host * 后面而改变优先级。
+            block.push(rewrite_host_line(lines[start], &remaining));
+            block.extend(lines[start + 1..end].iter().map(|line| line.to_string()));
+            if !block.last().is_some_and(|line| line.ends_with('\n')) {
+                block.push("\n".into());
+            }
+            block.push(format!("Host {alias}\n"));
+        }
         let mut wrote_hostname = false;
         let mut wrote_user = false;
         let mut wrote_port = false;
@@ -760,13 +731,7 @@ pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Res
         return Ok(keep_line_endings(contents, updated));
     }
 
-    // 若原别名出现在多主机行（如 `Host a b`），先摘掉该别名，再在末尾追加独立块。
-    let base = if lookup_alias != alias || server_panel::parse_ssh_config_aliases(contents).contains(lookup_alias) {
-        server_removal::remove_ssh_config_alias(contents, lookup_alias).updated
-    } else {
-        contents.to_string()
-    };
-    let mut updated = base;
+    let mut updated = contents.to_string();
     if !updated.is_empty() && !updated.ends_with('\n') {
         updated.push('\n');
     }
@@ -1191,15 +1156,18 @@ struct LocalModelSummary {
 }
 
 fn read_local_model_summary(codex_home: &Path) -> LocalModelSummary {
-    let mut summary = LocalModelSummary::default();
+    checked_local_model_summary(codex_home).unwrap_or_default()
+}
+
+fn checked_local_model_summary(codex_home: &Path) -> Result<LocalModelSummary> {
     let config_path = codex_home.join("config.toml");
-    let Ok(contents) = fs::read_to_string(&config_path) else {
-        return summary;
+    let contents = fs::read_to_string(&config_path).context("无法读取本机 config.toml，未同步远端")?;
+    let parsed = contents.parse::<toml::Value>().map_err(|_| anyhow::anyhow!("本机配置不是有效 TOML，未同步远端"))?;
+    let mut summary = LocalModelSummary {
+        model: crate::model_catalog::effective_config_model(&contents),
+        ..Default::default()
     };
-    summary.model = crate::model_catalog::effective_config_model(&contents);
-    if let Ok(parsed) = contents.parse::<toml::Value>()
-        && let Some(root) = parsed.as_table()
-    {
+    if let Some(root) = parsed.as_table() {
         let active_profile = root
             .get("profile")
             .and_then(toml::Value::as_str)
@@ -1210,6 +1178,16 @@ fn read_local_model_summary(codex_home: &Path) -> LocalModelSummary {
                     .and_then(toml::Value::as_table)
             });
 
+        if root.contains_key("profile") && active_profile.is_none() {
+            bail!("无法解析本机活动 profile，未同步远端");
+        }
+        for key in ["model", "model_provider", "model_catalog_json"] {
+            if active_profile.and_then(|p| p.get(key)).or_else(|| root.get(key))
+                .is_some_and(|v| v.as_str().is_none())
+            {
+                bail!("本机 {key} 不是字符串，未同步远端");
+            }
+        }
         if let Some(provider) = active_profile
             .and_then(|p| p.get("model_provider"))
             .or_else(|| root.get("model_provider"))
@@ -1245,32 +1223,25 @@ fn read_local_model_summary(codex_home: &Path) -> LocalModelSummary {
             } else {
                 PathBuf::from(cat_path)
             };
-            if let Ok(raw) = fs::read_to_string(&expanded)
-                && let Ok(val) = serde_json::from_str::<Value>(&raw)
-            {
-                summary.catalog_path = Some(expanded);
-                let items = val
-                    .get("models")
-                    .and_then(Value::as_array)
-                    .or_else(|| val.as_array());
-                if let Some(items) = items {
-                    for item in items {
-                        if let Some(slug) = item.as_str() {
-                            summary.catalog_models.insert(slug.to_string());
-                        } else if let Some(slug) = item
-                            .get("slug")
-                            .or_else(|| item.get("id"))
-                            .or_else(|| item.get("name"))
-                            .and_then(Value::as_str)
-                        {
-                            summary.catalog_models.insert(slug.to_string());
-                        }
-                    }
+            let raw = fs::read_to_string(&expanded).context("无法读取本机模型目录，未同步远端")?;
+            let val = serde_json::from_str::<Value>(&raw).context("无法解析本机模型目录，未同步远端")?;
+            summary.catalog_path = Some(expanded);
+            let items = val.get("models").and_then(Value::as_array)
+                .or_else(|| val.as_array()).context("本机模型目录缺少模型列表，未同步远端")?;
+            for item in items {
+                if let Some(slug) = item.as_str().or_else(|| {
+                    item.get("slug").or_else(|| item.get("id")).or_else(|| item.get("name"))
+                        .or_else(|| item.get("model")).and_then(Value::as_str)
+                }) {
+                    summary.catalog_models.insert(slug.to_string());
                 }
+            }
+            if summary.catalog_models.is_empty() {
+                bail!("本机模型目录没有可用模型，未同步远端");
             }
         }
     }
-    summary
+    Ok(summary)
 }
 
 #[derive(Debug, Clone)]
@@ -2092,17 +2063,10 @@ fn build_models_step(
     };
 
     if let Some(err) = &diag.remote_models_error {
-        let (fix_label, fix_command, fix_action) = if !effective_local.is_empty() {
-            (Some(sync_hint.0), Some(sync_hint.1), Some("models_sync".to_string()))
+        let (fix_label, fix_command) = if !effective_local.is_empty() {
+            (Some(sync_hint.0), Some(sync_hint.1))
         } else {
-            let cmd = format!(
-                "{ssh_cmd} 'sed -i.bak \"/^[[:space:]]*model_catalog_json[[:space:]]*=/d\" \"${{CODEX_HOME:-$HOME/.codex}}/config.toml\"'"
-            );
-            (
-                Some("复制清理目录配置命令".to_string()),
-                Some(cmd),
-                Some("models_sync".to_string()),
-            )
+            (None, None)
         };
         return DiagnosticStep {
             id: "models".into(),
@@ -2112,7 +2076,7 @@ fn build_models_step(
             detail: format!("{}：{err}", diag.config_catalog_json),
             fix_label,
             fix_command,
-            fix_action,
+            fix_action: Some("models_sync".into()),
         };
     }
     if !effective_local.is_empty() || !diag.remote_models.is_empty() {
@@ -2134,14 +2098,9 @@ fn build_models_step(
             };
         }
         let (fix_label, fix_command) = if !effective_local.is_empty() {
-            sync_hint
+            (Some(sync_hint.0), Some(sync_hint.1))
         } else {
-            (
-                "复制清理目录配置命令".to_string(),
-                format!(
-                    "{ssh_cmd} 'sed -i.bak \"/^[[:space:]]*model_catalog_json[[:space:]]*=/d\" \"${{CODEX_HOME:-$HOME/.codex}}/config.toml\"'"
-                ),
-            )
+            (None, None)
         };
         return DiagnosticStep {
             id: "models".into(),
@@ -2153,8 +2112,8 @@ fn build_models_step(
                 diag.remote_models.len()
             ),
             detail: notes.join("；"),
-            fix_label: Some(fix_label),
-            fix_command: Some(fix_command),
+            fix_label,
+            fix_command,
             fix_action: Some("models_sync".into()),
         };
     }
@@ -2183,23 +2142,6 @@ fn build_models_step(
     let can_align_provider = local.provider.is_empty()
         || local.provider == diag.config_provider
         || diag.defined_providers.contains(&local.provider);
-    let mut cfg_parts = Vec::new();
-    if !model_match && !local.model.is_empty() {
-        cfg_parts.push(format!("model = {:?}", local.model));
-    }
-    if !provider_match && !local.provider.is_empty() {
-        cfg_parts.push(format!("model_provider = {:?}", local.provider));
-    }
-    let hint_cmd = if cfg_parts.is_empty() {
-        format!(
-            "{ssh_cmd} 'sed -i.bak -E \"/^[[:space:]]*(model|model_provider)[[:space:]]*=/d\" \"${{CODEX_HOME:-$HOME/.codex}}/config.toml\"'"
-        )
-    } else {
-        format!(
-            "{ssh_cmd} 'cat \"${{CODEX_HOME:-$HOME/.codex}}/config.toml\"' # 对齐顶层 {}",
-            cfg_parts.join("，")
-        )
-    };
     DiagnosticStep {
         id: "models".into(),
         title: "模型目录一致性".into(),
@@ -2223,75 +2165,46 @@ fn build_models_step(
                 local.provider
             )
         },
-        fix_label: Some("复制对齐配置命令".into()),
-        fix_command: Some(hint_cmd),
+        fix_label: None,
+        fix_command: None,
         fix_action: can_align_provider.then(|| "models_sync".to_string()),
     }
 }
 
-/// 在 TOML 文本的顶层区域（首个 `[section]` 之前）新增、更新或删除单个标量字符串键，保留其它段与换行风格。
-fn upsert_top_level_toml_key(contents: &str, key: &str, value: Option<&str>) -> String {
-    let eol = if contents.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut lines: Vec<String> = contents
-        .split('\n')
-        .map(|line| line.strip_suffix('\r').unwrap_or(line).to_string())
-        .collect();
-    if contents.ends_with('\n') {
-        lines.pop();
+/// 只编辑指定的顶层字符串，保留其他字段、段落和注释。
+fn upsert_top_level_toml_key(contents: &str, key: &str, value: Option<&str>) -> Result<String> {
+    let mut document = contents.parse::<toml_edit::DocumentMut>()
+        .map_err(|_| anyhow::anyhow!("远端配置不是有效 TOML，未写入"))?;
+    let existing = document.get(key);
+    if existing.is_some_and(|item| item.as_str().is_none()) {
+        bail!("远端 {key} 不是字符串，未修改");
     }
-
-    let first_section = lines
-        .iter()
-        .position(|line| {
-            let trimmed = line.split('#').next().unwrap_or(line).trim();
-            trimmed.starts_with('[') && trimmed.ends_with(']')
-        })
-        .unwrap_or(lines.len());
-
-    let formatted = value.map(|v| {
-        let quoted = serde_json::to_string(v).unwrap_or_else(|_| format!("\"{v}\""));
-        format!("{key} = {quoted}")
-    });
-
-    let mut replaced = false;
-    let mut out: Vec<String> = Vec::with_capacity(lines.len() + 1);
-    for (idx, line) in lines.iter().enumerate() {
-        if idx < first_section {
-            let trimmed = line.trim();
-            let is_match = !trimmed.starts_with('#')
-                && trimmed
-                    .split_once('=')
-                    .is_some_and(|(lhs, _)| lhs.trim() == key);
-            if is_match {
-                if let Some(new_line) = &formatted
-                    && !replaced
-                {
-                    out.push(new_line.clone());
-                    replaced = true;
-                }
-                continue;
-            }
+    if existing.and_then(toml_edit::Item::as_str) == value {
+        return Ok(contents.to_owned());
+    }
+    if let Some(text) = value {
+        let mut replacement = toml_edit::Value::from(text);
+        if let Some(old) = existing.and_then(toml_edit::Item::as_value) {
+            *replacement.decor_mut() = old.decor().clone();
         }
-        if idx == first_section
-            && !replaced
-            && let Some(new_line) = &formatted
-        {
-            out.push(new_line.clone());
-            replaced = true;
-        }
-        out.push(line.clone());
-    }
-    if !replaced
-        && let Some(new_line) = &formatted
-    {
-        out.push(new_line.clone());
-    }
-
-    if out.is_empty() {
-        String::new()
+        document[key] = toml_edit::Item::Value(replacement);
     } else {
-        format!("{}{eol}", out.join(eol))
+        document.remove(key);
     }
+    let mut result = document.to_string();
+    if contents.contains("\r\n") {
+        result = result.replace("\r\n", "\n").replace('\n', "\r\n");
+    }
+    // 再按值校验，任何其他字段发生变化都不写回。
+    let mut expected: toml::Table = toml::from_str(contents).map_err(|_| anyhow::anyhow!("无法解析远端配置"))?;
+    match value {
+        Some(text) => { expected.insert(key.to_string(), toml::Value::String(text.to_owned())); }
+        None => { expected.remove(key); }
+    }
+    if toml::from_str::<toml::Table>(&result).ok().as_ref() != Some(&expected) {
+        bail!("远端配置回读校验失败，未写入");
+    }
+    Ok(result)
 }
 
 fn first_non_empty_line<'a>(text: &'a str, fallback: &'a str) -> &'a str {
@@ -2857,41 +2770,84 @@ fn repair_tunnel(
     bail!("未找到可重启的本机隧道守护或远端代理端口配置")
 }
 
-fn read_remote_config_toml(conn: &RemoteConnection, aliases: &HashSet<String>) -> Result<String> {
-    let script = r#"CH="${CODEX_HOME:-$HOME/.codex}"; [ -f "$CH/config.toml" ] && cat "$CH/config.toml" || true"#;
-    let cmd = server_panel::ssh_command(conn, aliases, script);
+const READ_REMOTE_CONFIG: &str = r#"set -eu
+CFG="${CODEX_HOME:-$HOME/.codex}/config.toml"
+if [ -L "$CFG" ]; then
+  echo 'config.toml is a symlink' >&2; exit 1
+elif [ -f "$CFG" ]; then
+  printf 'present\n'
+  cat "$CFG"
+elif [ -e "$CFG" ]; then
+  exit 1
+else
+  printf 'missing\n'
+fi
+"#;
+
+fn read_remote_config_toml(conn: &RemoteConnection, aliases: &HashSet<String>) -> Result<Option<String>> {
+    let cmd = server_panel::ssh_command(conn, aliases, READ_REMOTE_CONFIG);
     let run = server_panel::run_with_timeout(cmd, REPAIR_IO_TIMEOUT).context("读取远端 config.toml 失败")?;
     if run.timed_out || !run.success {
-        let stderr = String::from_utf8_lossy(&run.stderr);
-        bail!(
-            "读取远端 config.toml 失败：{}",
-            first_non_empty_line(&stderr, "ssh 执行失败")
-        );
+        bail!("读取远端 config.toml 失败，已停止同步");
     }
-    Ok(String::from_utf8_lossy(&run.stdout).into_owned())
+    let reply = String::from_utf8(run.stdout).context("远端配置不是 UTF-8，未写入")?;
+    if reply == "missing\n" {
+        return Ok(None);
+    }
+    let text = reply.strip_prefix("present\n").context("远端配置读取不完整，未写入")?;
+    Ok(Some(text.to_owned()))
+}
+
+// 仅将内容摘要放入命令行。写回前校验完整性、备份和原始版本。
+fn remote_config_write_script(before: Option<&str>, updated: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let hash = |s: &str| format!("{:x}", Sha256::digest(s.as_bytes()));
+    let original = before.map(hash).unwrap_or_else(|| "missing".into());
+    let expected = hash(updated);
+    format!("ORIGINAL={original}\nEXPECTED={expected}\n{}", r#"set -eu
+umask 077
+CH="${CODEX_HOME:-$HOME/.codex}"
+mkdir -p "$CH"
+CFG="$CH/config.toml"
+digest() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sum=$(sha256sum < "$1") || return 1
+  else
+    sum=$(shasum -a 256 < "$1") || return 1
+  fi
+  printf '%s' "${sum%% *}"
+}
+TMP=$(mktemp "$CH/.config.toml.XXXXXX")
+trap 'rm -f "$TMP"' EXIT
+cat > "$TMP"
+[ "$(digest "$TMP")" = "$EXPECTED" ] || exit 1
+if [ "$ORIGINAL" = missing ]; then
+  [ ! -e "$CFG" ] && [ ! -L "$CFG" ] || exit 1
+  ln "$TMP" "$CFG"
+else
+  [ -f "$CFG" ] && [ ! -L "$CFG" ] && [ "$(digest "$CFG")" = "$ORIGINAL" ] || exit 1
+  BACKUP=$(mktemp "$CH/config.toml.bak.XXXXXX")
+  cp "$CFG" "$BACKUP"
+  [ "$(digest "$BACKUP")" = "$ORIGINAL" ] || exit 1
+  [ ! -L "$CFG" ] && cmp -s "$CFG" "$BACKUP" || exit 1
+  mv -f "$TMP" "$CFG"
+fi
+"#)
 }
 
 fn write_remote_config_toml(
     conn: &RemoteConnection,
     aliases: &HashSet<String>,
+    before: Option<&str>,
     contents: &str,
 ) -> Result<()> {
-    let script = r#"set -eu
-CH="${CODEX_HOME:-$HOME/.codex}"
-mkdir -p "$CH"
-CFG="$CH/config.toml"
-[ -f "$CFG" ] && cp -f "$CFG" "$CFG.bak" 2>/dev/null || true
-TMP="$CFG.tmp.$$"
-cat > "$TMP"
-mv -f "$TMP" "$CFG"
-"#;
-    let run = run_ssh_with_stdin(conn, aliases, script, contents.as_bytes(), REPAIR_IO_TIMEOUT)?;
+    if before.unwrap_or_default() == contents {
+        return Ok(());
+    }
+    let script = remote_config_write_script(before, contents);
+    let run = run_ssh_with_stdin(conn, aliases, &script, contents.as_bytes(), REPAIR_IO_TIMEOUT)?;
     if run.timed_out || !run.success {
-        let stderr = String::from_utf8_lossy(&run.stderr);
-        bail!(
-            "写入远端 config.toml 失败：{}",
-            first_non_empty_line(&stderr, "ssh 写入失败")
-        );
+        bail!("写入远端 config.toml 失败，请检查文件是否已变化、备份及写入权限");
     }
     Ok(())
 }
@@ -3076,6 +3032,9 @@ fn build_synced_catalog_bytes(
         return Ok(Some(payload));
     }
 
+    if local.catalog_path.is_some() && local_raw_bytes.is_none() {
+        bail!("读取本机模型目录失败，未修改远端配置");
+    }
     if let Some(raw) = local_raw_bytes
         && !local.catalog_models.is_empty()
     {
@@ -3171,24 +3130,67 @@ fn repair_models(
     local: &LocalModelSummary,
     live: &LiveModelContext,
 ) -> Result<bool> {
-    if let Some(raw_bytes) = build_synced_catalog_bytes(local, live.local_models.as_deref())? {
+    // 诊断结果只供显示，写入前从完整 TOML 读取有效路径和值。
+    let before = read_remote_config_toml(&merged.connection, aliases)?;
+    let original = before.as_deref().unwrap_or_default();
+    let config: toml::Table = toml::from_str(original).map_err(|_| anyhow::anyhow!("远端配置无效"))?;
+    let profile = config.get("profile").and_then(toml::Value::as_str)
+        .and_then(|name| config.get("profiles")?.get(name))
+        .and_then(toml::Value::as_table);
+    if config.contains_key("profile") && profile.is_none() {
+        bail!("无法解析远端活动 profile，未同步远端");
+    }
+    let read_key = |key: &str| -> Result<&str> {
+        let Some(value) = profile.and_then(|p| p.get(key)).or_else(|| config.get(key)) else {
+            return Ok("");
+        };
+        value.as_str().with_context(|| format!("远端 {key} 不是字符串，已停止同步"))
+    };
+    let current_catalog = read_key("model_catalog_json")?;
+    let current_model = read_key("model")?;
+    let current_provider = read_key("model_provider")?;
+    let catalog = build_synced_catalog_bytes(local, live.local_models.as_deref())?;
+    if let Some(profile) = profile {
+        let overrides_model = profile.contains_key("model") && current_model != local.model
+            && (!local.model.is_empty() || catalog.is_none());
+        let overrides_provider = profile.contains_key("model_provider") && current_provider != local.provider;
+        if overrides_model || (catalog.is_none() && (overrides_provider || profile.contains_key("model_catalog_json"))) {
+            bail!("远端活动 profile 覆盖了待同步的顶层字段，请手动处理，未写入");
+        }
+    }
+    if let Some(raw_bytes) = catalog {
         let fallback_name = local
             .catalog_path
             .as_deref()
             .unwrap_or_else(|| Path::new("codex-synced-models.json"));
-        let remote_target = remote_catalog_target_path(diag, fallback_name);
+        let remote_target = if current_catalog.is_empty() {
+            remote_catalog_target_path(&ParsedRemoteDiagnosis {
+                codex_home: diag.codex_home.clone(), ..Default::default()
+            }, fallback_name)
+        } else {
+            current_catalog.to_string()
+        };
         if remote_target.contains(['\n', '\r', '\0']) {
             bail!("远端模型目录路径非法");
         }
         let quoted_target = server_panel::shell_quote(&remote_target);
+        let byte_count = raw_bytes.len();
         let upload_script = format!(
             r#"set -eu
 TARGET={quoted_target}
 case "$TARGET" in "~/"*) TARGET="$HOME/${{TARGET#\~/}}" ;; esac
 mkdir -p "$(dirname "$TARGET")"
-[ -f "$TARGET" ] && cp -f "$TARGET" "$TARGET.bak" 2>/dev/null || true
-TMP="$TARGET.tmp.$$"
+CFG="${{CODEX_HOME:-$HOME/.codex}}/config.toml"
+[ "$TARGET" != "$CFG" ] && [ ! "$TARGET" -ef "$CFG" ] && [ ! -L "$TARGET" ] || exit 1
+if [ -e "$TARGET" ]; then
+  [ -f "$TARGET" ] || exit 1
+  BACKUP=$(mktemp "$TARGET.bak.XXXXXX")
+  cp "$TARGET" "$BACKUP"
+fi
+TMP=$(mktemp "$TARGET.tmp.XXXXXX")
+trap 'rm -f "$TMP"' EXIT
 cat > "$TMP"
+[ "$(wc -c < "$TMP")" -eq {byte_count} ] || exit 1
 mv -f "$TMP" "$TARGET"
 printf 'RESOLVED=%s\n' "$TARGET"
 "#
@@ -3214,55 +3216,31 @@ printf 'RESOLVED=%s\n' "$TARGET"
             .find_map(|l| l.trim().strip_prefix("RESOLVED="))
             .map(str::to_string)
             .unwrap_or(remote_target);
-        let need_catalog_key = diag.config_catalog_json.trim().is_empty();
-        let need_model_key = !local.model.is_empty() && local.model != diag.config_model;
-        if need_catalog_key || need_model_key {
-            let mut updated = read_remote_config_toml(&merged.connection, aliases)?;
-            if need_catalog_key {
-                updated = upsert_top_level_toml_key(&updated, "model_catalog_json", Some(&resolved));
-            }
-            if need_model_key {
-                updated = upsert_top_level_toml_key(&updated, "model", Some(&local.model));
-            }
-            write_remote_config_toml(&merged.connection, aliases, &updated)?;
+        let mut updated = original.to_string();
+        if current_catalog.is_empty() {
+            updated = upsert_top_level_toml_key(&updated, "model_catalog_json", Some(&resolved))?;
         }
-
-        let reload = reload_remote_app_server(&merged.connection, aliases, live.remote_idle)?;
-        return Ok(matches!(
-            reload,
-            RemoteReloadResult::DaemonRestarted | RemoteReloadResult::NeedsDesktopReconnect
-        ));
-    }
-
-    // 本机没有模型列表也没有自定义模型目录文件：清理远端残留的 model_catalog_json 并按安全条件对齐默认配置。
-    let mut cfg = read_remote_config_toml(&merged.connection, aliases)?;
-    let mut changed = false;
-
-    if !diag.config_catalog_json.trim().is_empty() || !diag.remote_models.is_empty() {
-        cfg = upsert_top_level_toml_key(&cfg, "model_catalog_json", None);
-        changed = true;
-    }
-
-    if local.provider != diag.config_provider {
-        if !local.provider.is_empty() && !diag.defined_providers.contains(&local.provider) {
-            bail!(
-                "远端 config.toml 未定义 [model_providers.{}]，无法自动切换供应商",
-                local.provider
-            );
+        if !local.model.is_empty() && local.model != current_model {
+            updated = upsert_top_level_toml_key(&updated, "model", Some(&local.model))?;
         }
-        let next_provider = (!local.provider.is_empty()).then_some(local.provider.as_str());
-        cfg = upsert_top_level_toml_key(&cfg, "model_provider", next_provider);
-        changed = true;
-    }
-
-    if local.model != diag.config_model {
-        let next_model = (!local.model.is_empty()).then_some(local.model.as_str());
-        cfg = upsert_top_level_toml_key(&cfg, "model", next_model);
-        changed = true;
-    }
-
-    if changed {
-        write_remote_config_toml(&merged.connection, aliases, &cfg)?;
+        write_remote_config_toml(&merged.connection, aliases, before.as_deref(), &updated)?;
+    } else {
+        let mut cfg = original.to_string();
+        if !current_catalog.is_empty() {
+            cfg = upsert_top_level_toml_key(&cfg, "model_catalog_json", None)?;
+        }
+        if local.provider != current_provider {
+            if !local.provider.is_empty() && config.get("model_providers").and_then(|t| t.get(&local.provider)).is_none() {
+                bail!("远端 config.toml 未定义 [model_providers.{}]，无法自动切换供应商", local.provider);
+            }
+            let next = (!local.provider.is_empty()).then_some(local.provider.as_str());
+            cfg = upsert_top_level_toml_key(&cfg, "model_provider", next)?;
+        }
+        if local.model != current_model {
+            let next = (!local.model.is_empty()).then_some(local.model.as_str());
+            cfg = upsert_top_level_toml_key(&cfg, "model", next)?;
+        }
+        write_remote_config_toml(&merged.connection, aliases, before.as_deref(), &cfg)?;
     }
     let reload = reload_remote_app_server(&merged.connection, aliases, live.remote_idle)?;
     Ok(matches!(
@@ -3323,7 +3301,7 @@ pub fn repair_host_step(
             )
         }
         "models_sync" => {
-            let local_models = read_local_model_summary(codex_home);
+            let local_models = checked_local_model_summary(codex_home)?;
             let probe_cmd =
                 server_panel::ssh_command(&merged.connection, &aliases, diagnose_remote_script());
             let run = server_panel::run_with_timeout(probe_cmd, DIAGNOSE_TIMEOUT)
@@ -4311,17 +4289,131 @@ o3
         assert_eq!(parse_plist_label("<key>Label</key><string>bad label;rm</string>"), None);
 
         let cfg = "model = \"old\"\r\nmodel_provider = \"magpie\"\r\n\r\n[model_providers.magpie]\r\nbase_url = \"http://127.0.0.1:3425/v1\"\r\n";
-        let added = upsert_top_level_toml_key(cfg, "model_catalog_json", Some("/home/u/.codex/m.json"));
-        assert!(added.contains("model_catalog_json = \"/home/u/.codex/m.json\"\r\n[model_providers.magpie]"));
-        let replaced = upsert_top_level_toml_key(&added, "model", Some("gpt-5"));
+        let added = upsert_top_level_toml_key(cfg, "model_catalog_json", Some("/home/u/.codex/m.json")).unwrap();
+        // toml_edit 保留段前空行，按 TOML 层级校验新增键的位置。
+        let parsed: toml::Value = toml::from_str(&added).unwrap();
+        assert_eq!(parsed["model_catalog_json"].as_str(), Some("/home/u/.codex/m.json"));
+        assert_eq!(parsed["model_providers"]["magpie"]["base_url"].as_str(), Some("http://127.0.0.1:3425/v1"));
+        assert_eq!(added.matches('\n').count(), added.matches("\r\n").count());
+        let replaced = upsert_top_level_toml_key(&added, "model", Some("gpt-5")).unwrap();
         assert!(replaced.contains("model = \"gpt-5\"\r\n"));
         assert!(!replaced.contains("model = \"old\""));
-        let removed = upsert_top_level_toml_key(&replaced, "model_catalog_json", None);
+        let removed = upsert_top_level_toml_key(&replaced, "model_catalog_json", None).unwrap();
         assert!(!removed.contains("model_catalog_json"));
         assert!(removed.contains("base_url = \"http://127.0.0.1:3425/v1\""));
         assert_eq!(removed.matches('\n').count(), removed.matches("\r\n").count());
 
         assert!(build_codex_repair_script(Some("0.176.0-alpha.10")).is_ok());
         assert!(build_codex_repair_script(Some("0.176.0; rm -rf /")).is_err());
+    }
+
+    #[test]
+    fn adding_alias_rejects_equals_case_and_comments_without_modifying_another_block() {
+        let req = SshHostUpsertRequest { alias: "stay".into(), hostname: "new.example".into(), ..Default::default() };
+        for line in ["Host=stay", "hOsT = Stay", "HOST STAY # sample notes", "Host \"stay\""] {
+            let cfg = format!("{line}\n  HostName old.example\n");
+            assert!(upsert_ssh_config_text(&cfg, &req).is_err(), "{cfg}");
+        }
+        let aliases = server_panel::parse_ssh_config_aliases("Host=stay # comment words\n");
+        assert_eq!(aliases, HashSet::from(["stay".into()]));
+    }
+
+    #[test]
+    fn editing_one_shared_alias_preserves_both_hosts_and_order() {
+        let original = "Host=stay other # group\n  HostName old.example\n  ProxyJump bastion\n  RemoteForward 9000 localhost:9000\n  IdentityFile ~/.ssh/a\n  IdentityFile ~/.ssh/b\nHost *\n  User default\n";
+        let req = SshHostUpsertRequest {
+            original_alias: Some("stay".into()), alias:"stay".into(), hostname:"new.example".into(),
+            user:"alice".into(), identity:"~/.ssh/new".into(), ..Default::default()
+        };
+        let updated = upsert_ssh_config_text(original, &req).unwrap();
+        assert_eq!(updated.matches("ProxyJump bastion").count(), 2, "{updated}");
+        assert_eq!(updated.matches("RemoteForward 9000").count(), 2);
+        assert_eq!(updated.matches("IdentityFile ~/.ssh/b").count(), 2);
+        assert_eq!(updated.matches("IdentityFile ~/.ssh/a").count(), 1);
+        assert!(updated.contains("Host other # group\n  HostName old.example"));
+        assert!(updated.contains("Host stay\n  HostName new.example"));
+        assert!(updated.find("Host stay").unwrap() < updated.find("Host *").unwrap());
+        assert!(upsert_ssh_config_text("Host stay *.demo\n User me\n", &req).is_err());
+    }
+
+    #[test]
+    fn pasted_ssh_options_preserve_windows_paths_and_reject_bad_values() {
+        let parsed = parse_ssh_command_input(r#"ssh -i "C:\Users\demo\my key" -lubuntu -o Port=2222 host"#).unwrap();
+        assert_eq!(parsed.identity, r"C:\Users\demo\my key");
+        assert_eq!(parsed.user, "ubuntu");
+        assert_eq!(parsed.port, 2222);
+        let parsed = parse_ssh_command_input(r"ssh -oIdentityFile=C:\Users\demo\key host").unwrap();
+        assert_eq!(parsed.identity, r"C:\Users\demo\key");
+        for raw in ["ssh -o Port=70000 host", "ssh -oPort=0 host", "ssh host -i", "ssh -l", "ssh host:99999", "ssh host -i \"abc"] {
+            assert!(parse_ssh_command_input(raw).is_err(), "{raw}");
+        }
+    }
+
+
+    #[test]
+    fn model_sync_never_edits_instructions_or_nested_keys() {
+        let input = r#"developer_instructions = """
+keep this snippet:
+model = "inside instructions"
+"""
+model = "old" # user note
+[profiles.worker]
+model = "nested"
+"#;
+        let updated = upsert_top_level_toml_key(input, "model", Some("new")).unwrap();
+        let before: toml::Value = toml::from_str(input).unwrap();
+        let after: toml::Value = toml::from_str(&updated).unwrap();
+        assert_eq!(before["developer_instructions"], after["developer_instructions"]);
+        assert_eq!(after["profiles"], before["profiles"]);
+        assert_eq!(after["model"].as_str(), Some("new"));
+        assert!(updated.contains("# user note"));
+    }
+
+    #[test]
+    fn model_sync_rejects_broken_config_and_preserves_comments() {
+        assert!(upsert_top_level_toml_key("model = [", "model", Some("new")).is_err());
+        assert!(upsert_top_level_toml_key("[model]\nkey = 1", "model", Some("new")).is_err());
+        let contents = "# comment\n[profiles.p]\nmodel = 'keep'\n";
+        assert_eq!(upsert_top_level_toml_key(contents, "model", None).unwrap(), contents);
+        let home = tempfile::tempdir().unwrap();
+        fs::write(home.path().join("config.toml"), "model = [").unwrap();
+        assert!(checked_local_model_summary(home.path()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_config_scripts_refuse_failed_reads_backups_and_stale_writes() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("config.toml");
+        let old = "model = 'before'\n[projects.test]\nlabel = 'keep'\n";
+        let new = upsert_top_level_toml_key(old, "model", Some("after")).unwrap();
+        let run = |script: &str, stdin: &str| {
+            let mut child = Command::new("/bin/sh")
+                .env("CODEX_HOME", home.path()).arg("-c").arg(script)
+                .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+            child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+            child.wait_with_output().unwrap()
+        };
+        assert_eq!(run(READ_REMOTE_CONFIG, "").stdout, b"missing\n");
+        let create = remote_config_write_script(None, old);
+        assert!(run(&create, old).status.success());
+        assert!(!run(&create, old).status.success());
+        assert_eq!(run(READ_REMOTE_CONFIG, "").stdout, format!("present\n{old}").as_bytes());
+        assert!(!run(&format!("cat() {{ return 1; }}\n{READ_REMOTE_CONFIG}"), "").status.success());
+        let script = remote_config_write_script(Some(old), &new);
+        assert!(!run(&format!("cp() {{ return 1; }}\n{script}"), &new).status.success());
+        assert!(!run(&script, "truncated").status.success());
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        fs::write(&path, "# changed by user").unwrap();
+        assert!(!run(&script, &new).status.success());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# changed by user");
+        fs::write(&path, old).unwrap();
+        let written = run(&script, &new);
+        assert!(written.status.success(), "{}", String::from_utf8_lossy(&written.stderr));
+        assert_eq!(fs::read_to_string(&path).unwrap(), new);
+        assert!(fs::read_dir(home.path()).unwrap().flatten().any(|e| {
+            e.file_name().to_string_lossy().starts_with("config.toml.bak.")
+                && fs::read_to_string(e.path()).unwrap() == old
+        }));
     }
 }

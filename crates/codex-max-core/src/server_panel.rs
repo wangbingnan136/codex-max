@@ -121,24 +121,12 @@ pub fn read_remote_connections(codex_home: &Path) -> Result<Vec<RemoteConnection
 
 /// 解析 `~/.ssh/config` 里的 Host 别名；带通配符的规则不参与精确匹配。
 pub fn parse_ssh_config_aliases(contents: &str) -> HashSet<String> {
-    let mut aliases = HashSet::new();
-    for line in contents.lines() {
-        let line = line.trim();
-        let Some(rest) = line
-            .strip_prefix("Host ")
-            .or_else(|| line.strip_prefix("Host\t"))
-            .or_else(|| line.strip_prefix("host "))
-            .or_else(|| line.strip_prefix("host\t"))
-        else {
-            continue;
-        };
-        for token in rest.split_whitespace() {
-            if !token.contains(['*', '?', '!']) {
-                aliases.insert(token.to_string());
-            }
-        }
-    }
-    aliases
+    contents.lines()
+        .filter_map(crate::ssh_config::host_tokens)
+        .flatten()
+        .filter(|alias| !alias.is_empty() && !alias.contains(['*', '?', '!']))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// 本机 `~/.ssh/config` 的别名集合；读不到时返回空集合（条目里的 hostname 仍可直连）。

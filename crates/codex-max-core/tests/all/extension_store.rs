@@ -312,7 +312,11 @@ async fn independent_distribution_and_real_upgrade() {
     let m = manager(root.path());
     let list = catalog(&m).await.unwrap();
     let entries = list["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 18, "{list}");
+    // 拓展目录独立发布，校验所有目录项，不将新增拓展当成失败。
+    let catalog_dir = std::env::var("CODEX_MAX_EXTENSION_CATALOG").unwrap();
+    let pinned: Value = serde_json::from_slice(&fs::read(Path::new(&catalog_dir).join("catalog.json")).unwrap()).unwrap();
+    assert_eq!(entries.len(), pinned["entries"].as_array().unwrap().len());
+    assert!(!entries.is_empty(), "{list}");
     for entry in entries {
         let id = entry["id"].as_str().unwrap();
         add(&m, id).await;
@@ -435,7 +439,11 @@ async fn candidate_failed_on_next_launch_restores_and_reloads_prior_files() {
         json!({}),
     );
     add(&m, &first).await;
+    m.set_script_enabled("installed:sample", false).unwrap();
+    let intermediate = bundle(root.path(), "1.0.1", "main.js", "void 'not-verified'", json!({}));
+    add(&m, &intermediate).await;
     add(&m, &next).await;
+    m.set_script_enabled("installed:sample", true).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let cdp = tokio::spawn(async move {
@@ -534,4 +542,72 @@ async fn public_release_round_trip() {
         manager(tmp.path()).inventory().unwrap()["scripts"],
         json!([])
     );
+}
+
+#[tokio::test]
+async fn purge_preserves_task_files_and_side_chat_relationships() {
+    let root = tempfile::tempdir().unwrap();
+    let m = manager(root.path());
+    for (id, path) in [("task-board", "tasks/12.md"), ("side-chat-save", "side-chat-tree.json")] {
+        let zip = bundle(root.path(), "1.0.0", "main.js", "", json!({"id":id}));
+        add(&m, &zip).await;
+        let data = root.path().join("extension-data").join(id);
+        let original = data.join(path);
+        fs::create_dir_all(original.parent().unwrap()).unwrap();
+        fs::write(&original, "user content").unwrap();
+        fs::write(data.join("prefs.json"), "{}").unwrap();
+        fs::create_dir_all(data.join("cache")).unwrap();
+        fs::write(data.join("cache/temp"), "cache").unwrap();
+        uninstall(&m, id, true, None).await.unwrap();
+        assert_eq!(fs::read_to_string(&original).unwrap(), "user content");
+        assert!(!data.join("prefs.json").exists() && !data.join("cache").exists());
+        add(&m, &zip).await;
+        assert_eq!(fs::read_to_string(&original).unwrap(), "user content");
+    }
+}
+
+#[tokio::test]
+async fn discovered_skills_require_confirmation_even_without_a_skills_field() {
+    let root = tempfile::tempdir().unwrap();
+    let m = manager(root.path());
+    let original = bundle(root.path(), "1.0.0", "main.js", "", json!({}));
+    add(&m, &original).await;
+    for (v, name) in [("1.1.0", "notes"), ("1.2.0", "next")] {
+        let file = format!("skills/{name}/SKILL.md");
+        let pkg = bundle(root.path(), v, &file, "# Notes", json!({"renderer":[]}));
+        let p = preview(&m, &pkg).await.unwrap();
+        let caps = p["newPermissions"].as_array().unwrap();
+        assert!(caps.iter().any(|x| x.as_str().unwrap().contains(name)), "{p}");
+        assert!(!p["permissions"].as_array().unwrap().iter().any(|x| x == "在 Codex 页面运行脚本"));
+        let sha = p["sha256"].as_str().unwrap();
+        assert!(install(&m, &pkg, sha, false, None).await.unwrap_err().to_string().contains("新增权限"));
+        assert!(!root.path().join("installed_extensions/sample").join(&file).exists());
+        if name == "notes" {
+            install(&m, &pkg, sha, true, None).await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn disabled_updates_keep_the_last_verified_backup_and_allow_another_update() {
+    for global in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let m = manager(root.path());
+        add(&m, &bundle(root.path(), "1.0.0", "main.js", "void 1", json!({}))).await;
+        let key = "installed:sample";
+        if global {
+            m.set_global_enabled(false).unwrap();
+        } else {
+            m.set_script_enabled(key, false).unwrap();
+        }
+        for version in ["1.1.0", "1.2.0"] {
+            let next = bundle(root.path(), version, "main.js", "void 2", json!({}));
+            add(&manager(root.path()), &next).await;
+            let row = script(&m, key);
+            assert_eq!(row["package"]["version"], version);
+            assert_eq!(row["status"], "disabled");
+            assert_eq!(m.load_config().scripts[key], global);
+            assert_eq!(fs::read_to_string(root.path().join("extension-store/previous-sample/main.js")).unwrap(), "void 1");
+        }
+    }
 }

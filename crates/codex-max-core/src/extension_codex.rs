@@ -447,7 +447,7 @@ fn sync_config_text(
     agents: &BTreeMap<String, Table>,
     servers: &BTreeMap<String, Table>,
     conflicts: &mut Vec<String>,
-) -> anyhow::Result<(String, SyncState)> {
+) -> anyhow::Result<(DocumentMut, SyncState)> {
     let mut document = contents.parse::<DocumentMut>().map_err(|_| anyhow::anyhow!("Codex 配置不是有效 TOML，未修改"))?;
     let mut next = SyncState::default();
     (next.agents, next.agent_summaries) = sync_config_section(
@@ -466,7 +466,7 @@ fn sync_config_text(
         servers,
         conflicts,
     )?;
-    Ok((document.to_string(), next))
+    Ok((document, next))
 }
 
 /// AGENTS.md 里替换（或去掉）codex-max 托管的一段。
@@ -593,12 +593,44 @@ fn sync_skills(home: &Path, wanted: &[(String, PathBuf)], report: &mut Map<Strin
     Ok(())
 }
 
+/// 只把文件不存在视为可新建。读取、解码失败时不允许覆盖原文件。
+fn read_optional_text(path: &Path) -> anyhow::Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("无法读取 {}，未覆盖原文件", path.display())),
+    }
+}
+
+fn write_if_unchanged(path: &Path, before: Option<&str>, updated: &str) -> anyhow::Result<()> {
+    if before == Some(updated) {
+        return Ok(());
+    }
+    if read_optional_text(path)?.as_deref() != before {
+        anyhow::bail!("{} 在同步期间被修改，未覆盖", path.display());
+    }
+    crate::settings::atomic_write(path, updated.as_bytes())
+}
+
 /// 把启用中拓展的技能、子 agent、MCP 服务器、全局指令同步进 Codex home。
 pub fn sync(home: &Path, manager: &UserScriptManager, enabled: &[EnabledCodexAssets]) -> anyhow::Result<Value> {
     let mut report = Map::new();
     let state_dir = sync_dir(manager);
     let state_path = state_dir.join("state.json");
     let state: SyncState = std::fs::read_to_string(&state_path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+
+    let agents_md = home.join("AGENTS.md");
+    let instructions_before = match read_optional_text(&agents_md) {
+        Ok(text) => text,
+        // 没有托管指令要写时，其他拓展应仍可独立同步。不可读的文件保持原样。
+        Err(error) if enabled.iter().all(|e| e.assets.instructions.is_none()) => {
+            report.insert("instructionsError".into(), json!(error.to_string()));
+            None
+        }
+        Err(error) => return Err(error),
+    };
+    let path = home.join("config.toml");
+    let before = read_optional_text(&path)?;
 
     // 技能。
     let skills = enabled
@@ -610,6 +642,7 @@ pub fn sync(home: &Path, manager: &UserScriptManager, enabled: &[EnabledCodexAss
     // 子 agent：角色配置文件写在 codex-max 数据目录，config.toml 里只放描述和路径。
     let agents_dir = state_dir.join("agents");
     let mut agents = BTreeMap::new();
+    let mut roles = BTreeMap::new();
     for item in enabled {
         for agent in &item.assets.agents {
             let name = format!("{}-{}", item.id, agent.name);
@@ -623,12 +656,8 @@ pub fn sync(home: &Path, manager: &UserScriptManager, enabled: &[EnabledCodexAss
             if let Some(instructions) = &agent.instructions {
                 role["developer_instructions"] = value(expand(instructions, &item.root, &item.config));
             }
-            std::fs::create_dir_all(&agents_dir)?;
             let file = agents_dir.join(format!("{name}.toml"));
-            let text = role.to_string();
-            if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
-                crate::settings::atomic_write(&file, text.as_bytes())?;
-            }
+            roles.insert(name.clone(), role.to_string());
             let mut entry = Table::new();
             entry["description"] = value(agent.description.as_str());
             entry["config_file"] = value(file.to_string_lossy().as_ref());
@@ -642,14 +671,6 @@ pub fn sync(home: &Path, manager: &UserScriptManager, enabled: &[EnabledCodexAss
             agents.insert(name, entry);
         }
     }
-    // 不再需要的角色文件顺手删掉（只删自己目录里的单个文件）。
-    for entry in std::fs::read_dir(&agents_dir).into_iter().flatten().flatten() {
-        let stem = entry.path().file_stem().map(|stem| stem.to_string_lossy().to_string()).unwrap_or_default();
-        if !agents.contains_key(&stem) {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-
     // MCP 服务器。
     let mut servers = BTreeMap::new();
     for item in enabled {
@@ -664,19 +685,40 @@ pub fn sync(home: &Path, manager: &UserScriptManager, enabled: &[EnabledCodexAss
             servers.insert(format!("{}-{}", item.id, server.name), entry);
         }
     }
-    let path = home.join("config.toml");
-    let before = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error).context("无法读取 Codex 配置"),
-    };
     let mut conflicts = Vec::new();
-    let (updated, next_state) = sync_config_text(&before, &state, &agents, &servers, &mut conflicts)?;
-    if updated != before {
-        if std::fs::read_to_string(&path).unwrap_or_default() != before {
-            anyhow::bail!("Codex 配置在同步期间被修改，未覆盖");
+    let (document, next_state) = sync_config_text(
+        before.as_deref().unwrap_or_default(), &state, &agents, &servers, &mut conflicts,
+    )?;
+    // 先确认归属。用户改过的条目即使同名，也不再写它引用的角色文件。
+    for name in &next_state.agents {
+        std::fs::create_dir_all(&agents_dir)?;
+        let file = agents_dir.join(format!("{name}.toml"));
+        let old = read_optional_text(&file)?;
+        write_if_unchanged(&file, old.as_deref(), &roles[name])?;
+    }
+    let updated = document.to_string();
+    if before.is_some() || !updated.is_empty() {
+        write_if_unchanged(&path, before.as_deref(), &updated)?;
+    }
+
+    // 只清理上一次托管、本次已撤下，且没有其他角色仍引用的文件。
+    let remaining = document.get("agents").and_then(Item::as_table);
+    for name in &state.agents {
+        if !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+            || remaining.is_some_and(|table| table.contains_key(name))
+        {
+            continue;
         }
-        crate::settings::atomic_write(&path, updated.as_bytes()).context("无法写入 Codex 配置")?;
+        let file = agents_dir.join(format!("{name}.toml"));
+        let referenced = remaining.into_iter().flat_map(|t| t.iter()).any(|(_, entry)| {
+            entry.get("config_file").and_then(Item::as_str).is_some_and(|raw| {
+                let target = home.join(raw);
+                target == file || matches!((target.canonicalize(), file.canonicalize()), (Ok(a), Ok(b)) if a == b)
+            })
+        });
+        if !referenced && file.is_file() {
+            std::fs::remove_file(&file).context("无法清理已停用的角色文件")?;
+        }
     }
     std::fs::create_dir_all(&state_dir)?;
     crate::settings::atomic_write(&state_path, serde_json::to_string_pretty(&next_state)?.as_bytes())?;
@@ -691,18 +733,11 @@ pub fn sync(home: &Path, manager: &UserScriptManager, enabled: &[EnabledCodexAss
         .iter()
         .filter_map(|item| item.assets.instructions.as_ref().map(|text| format!("## {}\n\n{}", item.name, expand(text, &item.root, &item.config).trim())))
         .collect::<Vec<_>>();
-    let agents_md = home.join("AGENTS.md");
-    let before = std::fs::read_to_string(&agents_md).unwrap_or_default();
+    let original = instructions_before.as_deref().unwrap_or_default();
     let block = (!blocks.is_empty()).then(|| blocks.join("\n\n"));
-    if block.is_some() || before.contains(INSTRUCTIONS_START) {
-        let after = sync_instructions_text(&before, block.as_deref());
-        if after != before {
-            if after.trim().is_empty() && !agents_md.exists() {
-                // 没有原文件、也没有要写的：什么都不做。
-            } else {
-                crate::settings::atomic_write(&agents_md, after.as_bytes()).context("无法写入 AGENTS.md")?;
-            }
-        }
+    if block.is_some() || original.contains(INSTRUCTIONS_START) {
+        let after = sync_instructions_text(original, block.as_deref());
+        write_if_unchanged(&agents_md, instructions_before.as_deref(), &after)?;
     }
     report.insert("instructions".into(), json!(blocks.len()));
     Ok(Value::Object(report))

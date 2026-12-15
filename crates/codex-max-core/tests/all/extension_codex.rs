@@ -82,6 +82,7 @@ fn skills_agents_mcp_servers_and_instructions_sync_into_codex_home() {
     // 停用：撤掉自己写的，用户的原样保留。
     manager.set_script_enabled("user:kit", false).unwrap();
     sync(&home, &manager, &manager.enabled_codex_assets().unwrap()).unwrap();
+    assert!(!std::path::Path::new(role_file).exists());
     assert!(!home.join("skills/kit-review").exists() && home.join("skills/user-own/SKILL.md").is_file());
     let config = fs::read_to_string(home.join("config.toml")).unwrap();
     assert!(!config.contains("kit-reviewer") && !config.contains("kit-docs") && config.contains("command = \"user-owned\""), "{config}");
@@ -112,6 +113,9 @@ fn edited_managed_entries_are_preserved_on_update_uninstall_and_repeated_sync() 
         .replace("command = \"node\"", "command = \"user-edited\"");
     fs::write(&config_path, &edited).unwrap();
 
+    let role = temp.path().join("extension-data/.codex-sync/agents/remove-kit-planner.toml");
+    assert!(role.is_file());
+    fs::write(&role, "# custom role").unwrap();
     // 卸载第二个拓展；第一个仍在同步。两者都已被用户修改，因此都必须保留。
     fs::remove_dir_all(temp.path().join("user/remove-kit")).unwrap();
     let report = sync(&home, &manager, &manager.enabled_codex_assets().unwrap()).unwrap();
@@ -125,11 +129,13 @@ fn edited_managed_entries_are_preserved_on_update_uninstall_and_repeated_sync() 
         assert!(conflicts.iter().any(|item| item == expected), "缺少冲突 {expected}: {report}");
     }
     assert_eq!(fs::read_to_string(&config_path).unwrap(), edited);
+    assert_eq!(fs::read_to_string(&role).unwrap(), "# custom role");
 
     // 冲突发生后归属已经放弃，重复同步不能把用户修改过的条目重新接管。
     let report = sync(&home, &manager, &manager.enabled_codex_assets().unwrap()).unwrap();
     assert_eq!(report["conflicts"], json!(["agents.update-kit-reviewer", "mcp_servers.update-kit-docs"]));
     assert_eq!(fs::read_to_string(&config_path).unwrap(), edited);
+    assert_eq!(fs::read_to_string(&role).unwrap(), "# custom role");
     let state: Value =
         serde_json::from_str(&fs::read_to_string(temp.path().join("extension-data/.codex-sync/state.json")).unwrap()).unwrap();
     assert!(state["agents"].as_array().unwrap().iter().all(|item| !item.as_str().unwrap().starts_with("update-kit-")));
@@ -210,4 +216,38 @@ fn live_sync_into_codex_home() {
     }).to_string()).unwrap();
     let report = sync(&home, &manager, &manager.enabled_codex_assets().unwrap()).unwrap();
     println!("{report}");
+}
+
+#[test]
+fn unreadable_instructions_remain_untouched_when_syncing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let m = manager(&tmp);
+    let home = tmp.path().join("home");
+    fs::create_dir_all(&home).unwrap();
+    let path = home.join("AGENTS.md");
+    let raw = [0xff, 0xfe, b'A', 0, b'B', 0];
+    fs::write(&path, raw).unwrap();
+    write_package(&tmp, "guide", json!({"instructions":"rules"}), &[]);
+    let result = sync(&home, &m, &m.enabled_codex_assets().unwrap());
+    assert_eq!(fs::read(&path).unwrap(), raw);
+    assert!(result.unwrap_err().to_string().contains("AGENTS.md"));
+}
+
+#[test]
+fn role_file_kept_while_another_role_references_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let m = manager(&tmp);
+    let home = tmp.path().join("codex-home");
+    fs::create_dir_all(&home).unwrap();
+    write_package(&tmp, "kit", json!({"agents":[{"name":"reviewer","description":"review"}]}), &[]);
+    sync(&home, &m, &m.enabled_codex_assets().unwrap()).unwrap();
+    let cfg = home.join("config.toml");
+    let mut doc = fs::read_to_string(&cfg).unwrap().parse::<toml_edit::DocumentMut>().unwrap();
+    let file = doc["agents"]["kit-reviewer"]["config_file"].as_str().unwrap().to_owned();
+    assert!(std::path::Path::new(&file).is_file());
+    doc["agents"]["mine"]["config_file"] = toml_edit::value(&file);
+    fs::write(&cfg, doc.to_string()).unwrap();
+    m.set_script_enabled("user:kit", false).unwrap();
+    sync(&home, &m, &m.enabled_codex_assets().unwrap()).unwrap();
+    assert!(std::path::Path::new(&file).is_file());
 }

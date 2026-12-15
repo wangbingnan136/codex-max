@@ -5,7 +5,7 @@
 1. 在管理器的 **功能增强 → 官方目录与导入** 选择一个拓展、推荐组合或本地 ZIP。首次打开目录才读取索引。官方目录未发布或无法访问时，仍可选择本地 ZIP。
 2. 核对来源、版本、SHA-256 和声明的能力。拓展可以在页面或本机运行代码，权限列表只说明清单声明的能力。只安装信任的来源。
 3. 点击确认。推荐组合逐个安装，逐项显示结果。更新由用户发起，新增权限要另行勾选。已停用的拓展在升级后保持停用。
-4. 在已安装拓展的详情菜单选择 **卸载拓展**。停用保留程序包和登录。卸载移除包、缓存、专属登录凭据和声明为密钥的设置，默认保留普通偏好。勾选清除偏好时还会移除拓展数据目录，并在页面能运行时清除该拓展的网页存储。
+4. 在已安装拓展的详情菜单选择 **卸载拓展**。停用保留程序包和登录。卸载移除包、缓存、专属登录凭据和声明为密钥的设置，默认保留普通偏好。勾选清除偏好时还会清理拓展数据目录和网页偏好，任务文件与侧聊关系账本始终保留。
 5. 页面功能优先热重载。Codex 没有连接、外部 MCP 已经在运行或涉及启动脚本时，等待用户重启 Codex。宿主不会强制重启。
 
 ## 主仓与拓展仓的边界
@@ -35,4 +35,4 @@ cargo check --workspace --locked
 cargo test --locked -p codex-max-core --test all -- extension_store:: extension_backend:: extension_codex:: extension_launch:: user_scripts_reload:: extension_manager_page:: extension_manager_sources:: extension_hooks:: builtin_extensions::
 ```
 
-跨仓测试使用 19 个包的目录和第一批 6 个包的历史样本。将 `CODEX_MAX_EXTENSION_CATALOG` 指向上面的目录，将 `CODEX_MAX_LEGACY_FIXTURES` 指向拆分前包含 6 个原始包的 `assets/extensions` 备份。运行 `cargo test --locked -p codex-max-core --test all -- extension_store::independent_distribution_and_real_upgrade --ignored`。测试在临时目录校验真实 ZIP 的逐项安装、MCP 写入和撤回、重复迁移、手动更新及卸载后重启。单独的加载失败用例使用模拟 CDP 页面。
+跨仓测试逐项验证当前目录及旧版随附包的迁移。将 `CODEX_MAX_EXTENSION_CATALOG` 指向上面的目录，将 `CODEX_MAX_LEGACY_FIXTURES` 分别指向 v0.2.1 源码和 Windows 发行版中还原的 5 个随附包目录（后者保留 .mjs 的 CRLF 换行）。运行 `cargo test --locked -p codex-max-core --test all -- extension_store::independent_distribution_and_real_upgrade --ignored`。测试在临时目录校验真实 ZIP 的逐项安装、MCP 写入和撤回、重复迁移、手动更新及卸载后重启。单独的加载失败用例使用模拟 CDP 页面。

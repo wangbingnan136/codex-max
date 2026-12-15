@@ -29,6 +29,13 @@ pub(super) fn replacement(id: &str) -> Option<String> {
 // 宿主以前替这些拓展保管、现在归拓展后台自己管的文件：（状态目录里的名字, 拓展 id）。
 const HOST_OWNED_DATA: [(&str, &str); 2] = [("tasks", "task-board"), ("side-chat-tree.json", "side-chat-save")];
 
+/// 迁入的用户内容不属于可清除的偏好。也保护迁移后在同一位置新建的内容。
+pub(super) fn is_user_content(id: &str, name: &std::ffi::OsStr) -> bool {
+    HOST_OWNED_DATA.iter().any(|(file, owner)| {
+        id.eq_ignore_ascii_case(owner) && name.eq_ignore_ascii_case(file)
+    })
+}
+
 impl UserScriptManager {
     /// 把旧文件搬进对应拓展的数据目录，同名保留。目标已存在就不动；搬不动只记日志，旧文件原地保留。
     pub(crate) fn move_host_owned_data(&self, state_dir: &std::path::Path) {

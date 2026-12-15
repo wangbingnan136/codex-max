@@ -370,7 +370,7 @@ async fn download(source: &str) -> Result<(Vec<u8>, Option<Entry>)> {
     Ok((data, Some(entry)))
 }
 
-fn permissions(raw: &Value) -> BTreeSet<String> {
+fn permissions(raw: &Value, package: &super::ExtensionPackage) -> BTreeSet<String> {
     let mut caps = BTreeSet::new();
     for (key, label) in [
         ("renderer", "在 Codex 页面运行脚本"),
@@ -381,18 +381,26 @@ fn permissions(raw: &Value) -> BTreeSet<String> {
         ("mcpServers", "注册 MCP 服务"),
         ("agents", "注册角色"),
         ("instructions", "修改全局指令"),
-        ("skills", "安装技能"),
         ("hooks", "执行本机钩子"),
         ("tools", "本机工具"),
         ("toolPipeline", "工具中间件"),
         ("manager", "管理器页面"),
         ("settings", "自定义设置页"),
     ] {
-        if raw.get(key).is_some() {
+        if raw.get(key).is_some() && (key != "renderer" || !package.renderer.is_empty()) {
             caps.insert(label.to_owned());
         }
     }
-    for (name, label) in [("mcpServers", "MCP"), ("hooks", "Hook"), ("agents", "角色")] {
+    // 与实际同步共用解析结果，覆盖省略 skills 时自动发现的包内目录。
+    for skill in &package.codex.skills {
+        if let Some(name) = skill.file_name() {
+            caps.insert(format!("安装技能 · {}", name.to_string_lossy()));
+        }
+    }
+    for agent in &package.codex.agents {
+        caps.insert(format!("角色 · {}", agent.name));
+    }
+    for (name, label) in [("mcpServers", "MCP"), ("hooks", "Hook")] {
         if let Some(entries) = raw[name].as_object() {
             for id in entries.keys() {
                 caps.insert(format!("{label} · {id}"));
@@ -576,11 +584,11 @@ fn inspect(
     } else {
         None
     };
-    let caps = permissions(&raw);
+    let caps = permissions(&raw, &pkg);
     let extra = old
         .as_ref()
         .map(|o| {
-            caps.difference(&permissions(o))
+            caps.difference(&permissions(o, &load_extension_package(&dir)))
                 .cloned()
                 .collect::<Vec<_>>()
         })
@@ -648,7 +656,17 @@ impl UserScriptManager {
             regular_dir(data.parent().unwrap())?;
             regular_dir(&data)?;
             if purge {
-                fs::remove_dir_all(&data)?;
+                for entry in fs::read_dir(&data)? {
+                    let entry = entry?;
+                    if migration::is_user_content(id, &entry.file_name()) {
+                        continue;
+                    }
+                    if entry.file_type()?.is_dir() {
+                        fs::remove_dir_all(entry.path())?;
+                    } else {
+                        fs::remove_file(entry.path())?;
+                    }
+                }
             } else {
                 for name in credential_names(raw).chain(["auth.json"]) {
                     ensure!(
@@ -657,6 +675,9 @@ impl UserScriptManager {
                             && !name.contains(['/', '\\', ':']),
                         "凭据路径不合法"
                     );
+                    if migration::is_user_content(id, name.as_ref()) {
+                        continue;
+                    }
                     let file = data.join(name);
                     if file.try_exists()? {
                         fs::remove_file(file)?;
@@ -679,9 +700,9 @@ impl UserScriptManager {
                     regular_dir(&cache)?;
                     fs::remove_dir_all(cache)?;
                 }
-                if fs::read_dir(&data)?.next().is_none() {
-                    fs::remove_dir(&data)?;
-                }
+            }
+            if fs::read_dir(&data)?.next().is_none() {
+                fs::remove_dir(&data)?;
             }
         }
         if purge {
@@ -1123,16 +1144,15 @@ fn previous(manager: &UserScriptManager, id: &str) -> PathBuf {
     manager.store_dir().join(format!("previous-{id}"))
 }
 
-fn restore(manager: &UserScriptManager, id: &str) -> Result<()> {
-    let backup = previous(manager, id);
+fn restore(manager: &UserScriptManager, id: &str, backup: &Path) -> Result<()> {
     let current = manager.installed_dir().join(id);
-    regular_dir(&backup)?;
-    ensure!(manifest(&backup)?["id"] == id, "备份与拓展不匹配");
+    regular_dir(backup)?;
+    ensure!(manifest(backup)?["id"] == id, "备份与拓展不匹配");
     let failed = manager.store_dir().join(uuid::Uuid::new_v4().to_string());
     if current.exists() {
         fs::rename(&current, &failed)?;
     }
-    if let Err(e) = fs::rename(&backup, &current) {
+    if let Err(e) = fs::rename(backup, &current) {
         if failed.exists() {
             let _ = fs::rename(&failed, &current);
         }
@@ -1168,7 +1188,7 @@ pub(super) fn settle_updates(manager: &UserScriptManager, inventory: &Value) -> 
                 fs::remove_dir_all(backup)?;
             }
             Some("failed") => {
-                restore(manager, id)?;
+                restore(manager, id, &backup)?;
                 restored = true;
             }
             _ => (),
@@ -1206,16 +1226,25 @@ pub async fn install(
     let before = manager.load_config();
     let switched_on = before.scripts.get(&key).copied();
     mkdir(&manager.installed_dir())?;
-    ensure!(!backup.exists(), "上一次更新仍待启动验证，请先启动 Codex");
+    let active = before.enabled && switched_on == Some(true);
+    // 停用时不会收到 loaded。连续更新只替换尚未验证的候选版，保留最早的备份。
+    // 本次操作若失败，恢复刚换下的候选版，不能消耗下次启用时的回滚依据。
+    let replacing_pending = backup.try_exists()?;
+    let rollback = if replacing_pending {
+        ensure!(item.old.is_some() && !active, "上一次更新仍待启动验证，请先启动 Codex");
+        regular_dir(&backup)?;
+        ensure!(manifest(&backup)?["id"] == *id, "备份与拓展不匹配");
+        manager.store_dir().join(uuid::Uuid::new_v4().to_string())
+    } else {
+        backup
+    };
     if let Some(old) = &item.old {
-        if switched_on == Some(true) {
-            if let Err(e) = stop(manager, port, id, old).await {
-                manager.set_script_enabled(&key, true)?;
-                let _ = live(manager, port, &key).await;
-                return Err(e);
-            }
+        if active && let Err(e) = stop(manager, port, id, old).await {
+            manager.set_script_enabled(&key, true)?;
+            let _ = live(manager, port, &key).await;
+            return Err(e);
         }
-        if let Err(e) = fs::rename(&target, &backup) {
+        if let Err(e) = fs::rename(&target, &rollback) {
             manager.set_script_enabled(&key, switched_on.unwrap_or(false))?;
             let _ = live(manager, port, &key).await;
             return Err(e.into());
@@ -1236,8 +1265,8 @@ pub async fn install(
     .await;
     match activation {
         Ok(attached) => {
-            if attached && backup.exists() && switched_on == Some(true) {
-                fs::remove_dir_all(&backup)?;
+            if replacing_pending || (attached && active && item.old.is_some()) {
+                fs::remove_dir_all(&rollback)?;
             }
             Ok(outcome(
                 if item.old.is_some() {
@@ -1254,8 +1283,8 @@ pub async fn install(
                 let _ = live(manager, port, &key).await;
                 let _ = cleanup(manager, id, &item.raw).await;
             }
-            if backup.exists() {
-                restore(manager, id)?;
+            if item.old.is_some() {
+                restore(manager, id, &rollback)?;
             } else if placed {
                 fs::rename(&target, &item.stage.0)?;
             }

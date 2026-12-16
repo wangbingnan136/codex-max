@@ -183,10 +183,7 @@ impl UserScriptManager {
                     tree_hash(&current)? == record.hash,
                     "{id} 的安装目录已更改，未自动继续卸载"
                 );
-                if pending.try_exists()? {
-                    regular_dir(&pending)?;
-                    fs::remove_dir_all(&pending)?;
-                }
+                ensure!(!pending.try_exists()? && !pending.is_symlink(), "{id} 的隔离卸载目录已存在，未覆盖");
                 fs::rename(&current, &pending)?;
             }
             if pending.try_exists()? {
@@ -231,6 +228,12 @@ impl UserScriptManager {
             } else {
                 None
             };
+            // 连续升级时，上一候选版与最后验证过的版本必须分别保留。
+            let backup = if recovery.as_ref().is_some_and(|r| r.replacing_pending) {
+                pending_rollback(self, id)
+            } else {
+                backup
+            };
             if !current.try_exists()? && backup.try_exists()? {
                 regular_dir(&backup)?;
                 let package = load_extension_package(&backup);
@@ -247,6 +250,11 @@ impl UserScriptManager {
                     let hash = tree_hash(&current)?;
                     ensure!(hash == record.hash || hash == record.candidate, "{id} 的安装文件已更改，未自动启用");
                     self.set_script_enabled(key, true)?;
+                }
+                if record.replacing_pending && backup.try_exists()? {
+                    ensure!(tree_hash(&current)? == record.candidate && tree_hash(&backup)? == record.hash,
+                        "{id} 的候选包已更改，未清理上次备份");
+                    fs::remove_dir_all(&backup)?;
                 }
                 fs::remove_file(marker)?;
             }
@@ -1143,6 +1151,8 @@ pub async fn uninstall(
         raw["id"] == id && manager.load_config().scripts.contains_key(&key),
         "该拓展不受管理"
     );
+    let pending_dir = uninstall_quarantine(manager, id);
+    ensure!(!pending_dir.try_exists()? && !pending_dir.is_symlink(), "{id} 的隔离卸载目录已存在，未覆盖");
     let attached = stop(manager, port, id, &raw).await?;
     // 先记录并隔离包目录，再删除配置登记；中途退出后可按操作记录续做，不会留下无法管理的目录。
     let record = UninstallRecord {
@@ -1152,11 +1162,6 @@ pub async fn uninstall(
         raw: raw.clone(),
     };
     crate::settings::atomic_write(&marker, &serde_json::to_vec(&record)?)?;
-    let pending_dir = uninstall_quarantine(manager, id);
-    if pending_dir.try_exists()? {
-        regular_dir(&pending_dir)?;
-        fs::remove_dir_all(&pending_dir)?;
-    }
     if let Err(err) = fs::rename(&path, &pending_dir) {
         let _ = fs::remove_file(&marker);
         bail!("包文件未能移除，请稍后重试：{err}");
@@ -1335,6 +1340,8 @@ async fn syntax_check(stage: &Path) -> Result<()> {
 struct SwitchRecord {
     hash: String,
     candidate: String,
+    #[serde(default)]
+    replacing_pending: bool,
     enabled: bool,
 }
 
@@ -1352,6 +1359,10 @@ fn uninstall_marker(manager: &UserScriptManager, id: &str) -> PathBuf {
 
 fn uninstall_quarantine(manager: &UserScriptManager, id: &str) -> PathBuf {
     manager.store_dir().join(format!("uninstall-{id}"))
+}
+
+fn pending_rollback(manager: &UserScriptManager, id: &str) -> PathBuf {
+    manager.store_dir().join(format!("replacing-{id}"))
 }
 
 fn previous(manager: &UserScriptManager, id: &str) -> PathBuf {
@@ -1449,15 +1460,17 @@ pub async fn install(
         ensure!(item.old.is_some() && !active, "上一次更新仍待启动验证，请先启动 Codex");
         regular_dir(&backup)?;
         ensure!(manifest(&backup)?["id"] == *id, "备份与拓展不匹配");
-        manager.store_dir().join(uuid::Uuid::new_v4().to_string())
+        let path = pending_rollback(manager, id);
+        ensure!(!path.try_exists()? && !path.is_symlink(), "上一次更新尚未恢复，未覆盖候选包");
+        path
     } else {
         backup
     };
     let marker = manager.store_dir().join(format!("switch-{id}.json"));
     if let Some(old) = &item.old {
-        let hash = if replacing_pending { tree_hash(&previous(manager, id))? } else { tree_hash(&target)? };
         let record = SwitchRecord {
-            hash,
+            hash: tree_hash(&target)?,
+            replacing_pending,
             candidate: tree_hash(&item.stage.0)?,
             enabled: switched_on.unwrap_or(false),
         };
@@ -1504,10 +1517,10 @@ pub async fn install(
     .await;
     match activation {
         Ok(attached) => {
-            if item.old.is_some() { fs::remove_file(&marker)?; }
             if replacing_pending || (attached && active && item.old.is_some()) {
                 fs::remove_dir_all(&rollback)?;
             }
+            if item.old.is_some() { fs::remove_file(&marker)?; }
             Ok(outcome(
                 if item.old.is_some() {
                     "已切换拓展版本"
@@ -1596,7 +1609,7 @@ mod switch_recovery_tests {
         fs::write(backup.join("main.js"), "void 1")?;
         manager.set_script_enabled("installed:sample", false)?;
         let marker = manager.store_dir().join("switch-sample.json");
-        let record = SwitchRecord { hash: tree_hash(&backup)?, candidate: "other".into(), enabled: true };
+        let record = SwitchRecord { hash: tree_hash(&backup)?, candidate: "other".into(), replacing_pending: false, enabled: true };
         fs::write(&marker, serde_json::to_vec(&record)?)?;
         fs::write(backup.join("main.js"), "void 2")?;
         assert!(manager.recover_interrupted_updates().is_err());
@@ -1607,6 +1620,32 @@ mod switch_recovery_tests {
         assert!(manager.load_config().scripts["installed:sample"]);
         assert!(manager.installed_dir().join("sample/main.js").is_file());
         assert!(!marker.exists() && !backup.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_second_upgrade_keeps_the_last_verified_version() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let manager = UserScriptManager::new(root.join("builtin"), root.join("user"), root.join("user_scripts.json"));
+        let verified = previous(&manager, "sample");
+        let candidate = pending_rollback(&manager, "sample");
+        for (path, script) in [(&verified, "void 1"), (&candidate, "void 2")] {
+            mkdir(path)?;
+            fs::write(path.join(EXTENSION_MANIFEST_FILE), r#"{"id":"sample","version":"1.0.0","renderer":"main.js"}"#)?;
+            fs::write(path.join("main.js"), script)?;
+        }
+        manager.set_script_enabled("installed:sample", false)?;
+        let marker = manager.store_dir().join("switch-sample.json");
+        let record = SwitchRecord {
+            hash: tree_hash(&candidate)?, candidate: "v3".into(), enabled: false, replacing_pending: true,
+        };
+        fs::write(&marker, serde_json::to_vec(&record)?)?;
+        manager.recover_interrupted_updates()?;
+        assert_eq!(fs::read_to_string(verified.join("main.js"))?, "void 1");
+        assert_eq!(fs::read_to_string(manager.installed_dir().join("sample/main.js"))?, "void 2");
+        assert!(!manager.load_config().scripts["installed:sample"]);
+        assert!(!marker.exists() && !candidate.exists());
         Ok(())
     }
 
@@ -1637,6 +1676,13 @@ mod switch_recovery_tests {
         let marker = uninstall_marker(&manager, "sample");
         mkdir(&manager.store_dir())?;
         fs::write(&marker, serde_json::to_vec(&record)?)?;
+        let conflict = uninstall_quarantine(&manager, "sample");
+        mkdir(&conflict)?;
+        fs::write(conflict.join("notes"), "keep")?;
+        assert!(manager.recover_interrupted_updates().is_err());
+        assert_eq!(fs::read_to_string(conflict.join("notes"))?, "keep");
+        assert!(installed.exists() && marker.exists());
+        fs::remove_dir_all(conflict)?;
         // 目录被外部篡改时，必须拒绝自动删除。
         fs::write(installed.join("main.js"), "void 2")?;
         assert!(manager.recover_interrupted_updates().is_err());

@@ -3413,6 +3413,11 @@ fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+// 索引和侧栏可能混用两种本地 ID。比较时统一，写回时保留快照原文及数据库键。
+fn local_index_id(id: &str) -> &str {
+    id.strip_prefix("local:").unwrap_or(id)
+}
+
 fn filtered_session_index_text(
     plan: &SessionIndexPlan,
     selected_ids: &HashSet<String>,
@@ -3422,7 +3427,7 @@ fn filtered_session_index_text(
     for segment in plan.original_text.split_inclusive('\n') {
         let (line, line_ending) = split_line_ending(segment);
         let remove = known_session_index_candidate(line)
-            .is_some_and(|candidate| selected_ids.contains(&candidate.id));
+            .is_some_and(|candidate| selected_ids.contains(local_index_id(&candidate.id)));
         if remove {
             removed_entries += 1;
         } else {
@@ -3569,7 +3574,7 @@ pub fn session_index_lines_for_thread(
     let mut lines = Vec::new();
     for segment in text.split_inclusive('\n') {
         let (line, _) = split_line_ending(segment);
-        if known_session_index_candidate(line).is_some_and(|candidate| candidate.id == thread_id) {
+        if known_session_index_candidate(line).is_some_and(|candidate| local_index_id(&candidate.id) == local_index_id(thread_id)) {
             lines.push(line.to_string());
         }
     }
@@ -3593,7 +3598,7 @@ pub fn remove_session_index_entry(codex_home: &Path, thread_id: &str) -> anyhow:
         original_bytes,
         original_text,
     };
-    let selected_ids = HashSet::from([thread_id.to_string()]);
+    let selected_ids = HashSet::from([local_index_id(thread_id).to_owned()]);
     let (next_text, removed_entries) = filtered_session_index_text(&plan, &selected_ids);
     if removed_entries == 0 {
         return Ok(0);
@@ -3831,8 +3836,13 @@ fn restore_thread_to_global_state(
             .entry("projectless-thread-ids")
             .or_insert_with(|| Value::Array(Vec::new()));
         if let Some(ids) = ids.as_array_mut() {
+            // 只比较撤销前已经存在的 ID，快照内的两种原始写法都应还原。
+            let original_len = ids.len();
             for value in values {
-                if !ids.iter().any(|existing| existing == value) {
+                let Some(id) = value.as_str() else { continue };
+                if !ids[..original_len].iter().any(|v| thread_value_matches(v, local_index_id(id)))
+                    && !ids[original_len..].contains(value)
+                {
                     ids.push(value.clone());
                     restored += 1;
                 }
@@ -3875,8 +3885,9 @@ fn restore_missing_map_entries(root: &mut Map<String, Value>, maps: &Map<String,
             .entry(key.clone())
             .or_insert_with(|| Value::Object(Map::new()));
         if let (Some(target), Some(entries)) = (value.as_object_mut(), entries.as_object()) {
+            let present: HashSet<_> = target.keys().map(|k| local_index_id(k).to_owned()).collect();
             for (entry_key, entry_value) in entries {
-                if !target.contains_key(entry_key) {
+                if !present.contains(local_index_id(entry_key)) {
                     target.insert(entry_key.clone(), entry_value.clone());
                     restored += 1;
                 }
@@ -4260,7 +4271,7 @@ fn plan_session_index_restore(
     for segment in original_text.split_inclusive('\n') {
         let (line, _) = split_line_ending(segment);
         if let Some(candidate) = known_session_index_candidate(line) {
-            existing_ids.insert(candidate.id);
+            existing_ids.insert(local_index_id(&candidate.id).to_owned());
         }
     }
     let mut next_text = original_text;
@@ -4273,10 +4284,11 @@ fn plan_session_index_restore(
     let mut restored_ids = HashSet::new();
     for line in lines {
         if let Some(candidate) = known_session_index_candidate(line) {
-            if existing_ids.contains(&candidate.id) {
+            let id = local_index_id(&candidate.id);
+            if existing_ids.contains(id) {
                 continue;
             }
-            restored_ids.insert(candidate.id);
+            restored_ids.insert(id.to_owned());
         }
         next_text.push_str(line);
         next_text.push('\n');
@@ -4336,6 +4348,31 @@ fn publish_session_index_restore(
 #[cfg(test)]
 mod session_index_restore_safety_tests {
     use super::*;
+
+    #[test]
+    fn restore_preserves_newer_sidebar_and_index_across_local_prefixes() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let home = tmp.path();
+        let path = home.join("session_index.jsonl");
+        let old = r#"{"id":"local:t","thread_name":"old","updated_at":"1"}"#;
+        let new = r#"{"id":"t","thread_name":"new","updated_at":"2"}"#;
+        fs::write(&path, old)?;
+        let saved = session_index_lines_for_thread(home, "t")?;
+        assert_eq!(saved, [old]);
+        assert_eq!(remove_session_index_entry(home, "t")?, 1);
+        fs::write(&path, new)?;
+        assert_eq!(restore_session_index_entries(home, &saved)?, 0);
+        assert_eq!(fs::read_to_string(path)?, new);
+        let global = home.join(".codex-global-state.json");
+        let current = json!({"projectless-thread-ids":["t"],"thread-writable-roots":{"t":["new"]}});
+        fs::write(&global, current.to_string())?;
+        let snapshot = json!({"global_state":{
+            "projectless-thread-ids":["local:t"],"thread_maps":{"thread-writable-roots":{"local:t":["old"]}}
+        }});
+        assert_eq!(restore_thread_to_global_state(home, "t", &snapshot)?, 0);
+        assert_eq!(serde_json::from_slice::<Value>(&fs::read(global)?)?, current);
+        Ok(())
+    }
 
     #[test]
     fn concurrent_index_creation_is_preserved_and_reported_as_a_conflict() {

@@ -1951,8 +1951,9 @@ pub async fn download_update(
         );
     };
     let emitter = app.clone();
+    let version = release.version.clone();
     match codex_max_core::update::download_update_with_progress(&release, &update_download_dir(), move |progress| {
-        let _ = emitter.emit("update-download-progress", progress);
+        let _ = emitter.emit("update-download-progress", json!({ "version": version, "progress": progress }));
     })
     .await
     {

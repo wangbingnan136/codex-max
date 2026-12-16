@@ -491,6 +491,25 @@ fn bug02_grouped_undo_survives_second_db_commit_lock_and_resumes_on_retry() {
 }
 
 #[test]
+fn unreadable_second_database_reports_preserved_rollout_and_keeps_undo() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    sidebar(&home);
+    let rollout = home.join("saved.jsonl");
+    fs::write(&rollout, "body").unwrap();
+    let db = home.join("ok.db");
+    database(&db, &rollout);
+    let bad = home.join("bad.db");
+    fs::write(&bad, "invalid sqlite").unwrap();
+    let store = BackupStore::new(temp.path().join("backups"));
+    let result = delete_local_from_paths([db, bad], store, &session(), Some(&home));
+    assert_eq!(result.status, DeleteStatus::Failed);
+    assert!(result.message.contains("已保留可能共用的会话原文"), "{}", result.message);
+    assert!(result.undo_token.is_some());
+    assert_eq!(fs::read_to_string(rollout).unwrap(), "body");
+}
+
+#[test]
 fn bug03_shared_rollout_survives_partial_delete_and_restores_cleanly() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().join("home");

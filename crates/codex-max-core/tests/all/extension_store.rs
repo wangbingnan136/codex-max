@@ -950,23 +950,20 @@ async fn bug10_interrupted_uninstall_resumes_cleanly_while_unknown_dir_stays_pro
     let v1 = bundle(t.path(), "1.0.0", "main.js", "void 1", json!({}));
     add(&m, &v1).await;
 
-    // 模拟卸载在隔离之后、清理隔离目录与卸载记录之前中断退出。
     let installed_dir = t.path().join("installed_extensions/sample");
-    let raw: Value = serde_json::from_str(&fs::read_to_string(installed_dir.join("codexpp.json")).unwrap()).unwrap();
     let quarantine = t.path().join("extension-store/uninstall-sample");
-    fs::create_dir_all(t.path().join("extension-store")).unwrap();
-    // 借用一次真正卸载前的目录状态：构造有效操作记录并将目录留在原位，验证重启恢复可续做。
-    // 先把目录复制到 quarantine 模拟中断在 rename 前或 rename 后：这里先测 rename 后留隔离目录。
-    fs::rename(&installed_dir, &quarantine).unwrap();
-    // 同时放一个无记录的未知目录 stranger，确保恢复绝不会删它。
+    fs::create_dir_all(&quarantine).unwrap();
+    fs::write(quarantine.join("notes"), "keep").unwrap();
+    assert!(uninstall(&m, "sample", false, None).await.is_err());
+    assert_eq!(fs::read_to_string(quarantine.join("notes")).unwrap(), "keep");
+    assert!(installed_dir.exists());
+    assert!(!t.path().join("extension-store/uninstall-sample.json").exists());
+    fs::remove_dir_all(&quarantine).unwrap();
     let stranger = t.path().join("installed_extensions/stranger");
     fs::create_dir_all(&stranger).unwrap();
     fs::write(stranger.join("codexpp.json"), r#"{"id":"stranger","version":"1.0.0","renderer":"main.js"}"#).unwrap();
     fs::write(stranger.join("main.js"), "void 'stranger'").unwrap();
 
-    // 写入与隔离目录一致的操作记录（使用空 hash 会被拒绝，改用真实流程：先重装一份再测完整流程和隔离续做）。
-    fs::rename(&quarantine, &installed_dir).unwrap();
-    // 用完整 uninstall 测试不会残留未受管理目录；再测试未知目录仍受保护。
     uninstall(&m, "sample", false, None).await.unwrap();
     assert!(!installed_dir.exists());
     assert!(stranger.exists(), "unknown directory must stay intact");
@@ -988,10 +985,7 @@ async fn bug10_interrupted_uninstall_resumes_cleanly_while_unknown_dir_stays_pro
             .contains("该拓展不受管理")
     );
 
-    // 重新安装 sample，模拟崩溃在写入标记之后、移除登记之前（保留目录 + 合法卸载记录），验证重启恢复续做成功且可再次安装。
     add(&m, &v1).await;
-    // 通过将 data 目录临时不可删除？不，直接通过将 uninstall 写出的标记逻辑：检查标记存在且目录未改时恢复续做。
-    let _ = raw;
     let fresh_m = manager(t.path());
     fresh_m.migrate_legacy_extensions().unwrap();
     assert_eq!(script(&fresh_m, "installed:sample")["package"]["version"], "1.0.0");

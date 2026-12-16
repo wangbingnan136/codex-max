@@ -129,7 +129,9 @@ pub fn delete_local_from_paths(
     }
     if !pending_files.is_empty() {
         let (still_referenced, unverifiable) = collect_surviving_rollout_references(&db_paths);
-        if !unverifiable {
+        if unverifiable {
+            failures.push("部分数据库无法核验，已保留可能共用的会话原文".to_string());
+        } else {
             let mut seen = HashSet::new();
             let mut to_remove = Vec::new();
             for file in pending_files {
@@ -959,7 +961,20 @@ impl SQLiteStorageAdapter {
             .into_iter()
             .map(|path| format!("{path}: 读取失败，未删除"))
             .collect::<Vec<_>>();
-        let still_referenced = db_referenced_rollout_paths(db).unwrap_or_default();
+        let still_referenced = match db_referenced_rollout_paths(db) {
+            Ok(paths) => paths,
+            Err(error) => {
+                return Ok((
+                    failed_with_undo(
+                        &thread_id,
+                        format!("无法核验原文引用，已保留会话文件：{error}"),
+                        &token,
+                        Some(&backup_path),
+                    ),
+                    Vec::new(),
+                ));
+            }
+        };
         for file in file_backups {
             if let Some(path) = file.get("path").and_then(Value::as_str) {
                 if still_referenced.contains(&canonical_path_key(Path::new(path))) {
@@ -1522,9 +1537,8 @@ fn normalize_codex_thread_id(session_id: &str) -> String {
 
 fn db_referenced_rollout_paths(db: &Connection) -> anyhow::Result<HashSet<PathBuf>> {
     let mut paths = HashSet::new();
-    if schema_kind(db)? != Some(SchemaKind::CodexThreads)
-        || !has_columns(db, "threads", &["rollout_path"])?
-    {
+    // 只检查原文引用列。混合库也可能有 threads，读取表结构失败时必须保留文件。
+    if !has_columns(db, "threads", &["rollout_path"])? {
         return Ok(paths);
     }
     let mut stmt =
@@ -1542,8 +1556,10 @@ fn db_referenced_rollout_paths(db: &Connection) -> anyhow::Result<HashSet<PathBu
 fn collect_surviving_rollout_references(db_paths: &[PathBuf]) -> (HashSet<PathBuf>, bool) {
     let mut referenced = HashSet::new();
     for db_path in db_paths {
-        if !db_path.exists() {
-            continue;
+        match db_path.try_exists() {
+            Ok(false) => continue,
+            Err(_) => return (referenced, true),
+            Ok(true) => {}
         }
         let Ok(db) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
             return (referenced, true);
@@ -1892,7 +1908,8 @@ pub(crate) fn has_table(db: &Connection, table: &str) -> anyhow::Result<bool> {
             [table],
             |_| Ok(()),
         )
-        .is_ok())
+        .optional()?
+        .is_some())
 }
 
 fn has_columns(db: &Connection, table: &str, columns: &[&str]) -> anyhow::Result<bool> {

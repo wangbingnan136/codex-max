@@ -264,6 +264,11 @@ test("bug20: an older background download finishing early cannot clobber a newer
   const pending = { current: null as string | null };
   const promise = { current: null as Promise<void> | null };
   const resolvers = new Map<string, (value: unknown) => void>();
+  type ProgressListener = (event: { payload: { version: string; progress: { stage: string; percent: number } } }) => void;
+  const listeners = new Set<ProgressListener>();
+  const emitProgress = (version: string, percent: number) => {
+    for (const listener of listeners) listener({ payload: { version, progress: { stage: "downloading", percent } } });
+  };
   const download = handler("downloadUpdateInBackground", {
     releaseOf: handler("releaseOf", {}),
     updateNotifications: { current: notifications },
@@ -273,7 +278,10 @@ test("bug20: an older background download finishing early cannot clobber a newer
     updateDownloadPromise: promise,
     setUpdateDownload: (value: { version: string; state: string }) => states.push(value),
     setUpdate: () => {},
-    listen: async () => () => {},
+    listen: async (_name: string, listener: ProgressListener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     call: (_command: string, args: { release: { version: string } }) =>
       new Promise((resolve) => { resolvers.set(args.release.version, resolve); }),
     isSuccessStatus: (status: string) => status === "ok",
@@ -289,16 +297,22 @@ test("bug20: an older background download finishing early cannot clobber a newer
   assert.equal(pending.current, "v2.0.0");
   assert.ok(promise.current);
 
+  emitProgress("v2.0.0", 24);
+  const count = states.length;
+  emitProgress("v1.0.0", 95);
+  assert.equal(states.length, count, "a late event from v1 must not advance v2's progress");
+
   // 先让旧版本 v1 下载完成：v2 仍在下载中，不能被 v1 清空等待状态或覆写 UI。
   resolvers.get("v1.0.0")!({ status: "ok", message: "", downloaded: true });
   await task1;
   assert.equal(pending.current, "v2.0.0");
   assert.ok(promise.current, "v2 promise must remain waitable");
-  assert.deepEqual(states.at(-1), { version: "v2.0.0", state: "downloading", percent: null });
+  assert.deepEqual(states.at(-1), { version: "v2.0.0", state: "downloading", percent: 24 });
 
   // 再让 v2 下载完成：正常切到 v2 ready 并清理等待状态。
   resolvers.get("v2.0.0")!({ status: "ok", message: "", downloaded: true });
   await task2;
+  assert.equal(listeners.size, 0);
   assert.equal(pending.current, null);
   assert.equal(promise.current, null);
   assert.deepEqual(states.at(-1), { version: "v2.0.0", state: "ready", percent: 100 });

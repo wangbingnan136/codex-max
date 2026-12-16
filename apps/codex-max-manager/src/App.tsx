@@ -892,9 +892,9 @@ export function App() {
     setUpdateDownload({ version: release.version, state: "downloading", percent: null });
     let unlisten: (() => void) | null = null;
     try {
-      unlisten = await listen<UpdateProgressEvent>("update-download-progress", (event) => {
-        if (!isCurrent()) return;
-        const progress = event.payload;
+      unlisten = await listen<{ version: string; progress: UpdateProgressEvent }>("update-download-progress", (event) => {
+        if (!isCurrent() || event.payload.version !== release.version) return;
+        const { progress } = event.payload;
         setUpdateDownload({ version: release.version, state: "downloading", percent: progress.stage === "downloading" ? progress.percent ?? null : 100 });
       });
       if (!isCurrent()) return;

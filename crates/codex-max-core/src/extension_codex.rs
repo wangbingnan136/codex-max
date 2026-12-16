@@ -569,7 +569,8 @@ pub fn sync_instructions_text(contents: &str, block: Option<&str>) -> String {
 /// 复制目录（跳过符号链接）。
 fn copy_dir(from: &Path, to: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)?.flatten() {
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
         let path = entry.path();
         let meta = std::fs::symlink_metadata(&path)?;
         let target = to.join(entry.file_name());
@@ -617,6 +618,34 @@ fn skill_digest(root: &Path) -> anyhow::Result<String> {
 fn unchanged_skill(path: &Path) -> bool {
     let Ok(marker) = std::fs::read_to_string(path.join(SKILL_MARKER)) else { return false };
     skill_digest(path).is_ok_and(|digest| marker.lines().nth(1) == Some(digest.as_str()))
+}
+
+fn install_skill(source: &Path, target: &Path, fingerprint: &str) -> anyhow::Result<()> {
+    use std::fs;
+    let parent = target.parent().context("技能目录缺少上级目录")?;
+    fs::create_dir_all(parent)?;
+    let staging = tempfile::Builder::new().prefix(".codex-max-").tempdir_in(parent)?;
+    let next = staging.path().join("next");
+    let previous = staging.path().join("previous");
+    copy_dir(source, &next)?;
+    anyhow::ensure!(skill_digest(&next)? == fingerprint, "复制过程中技能内容已变化");
+    crate::settings::atomic_write(
+        &next.join(SKILL_MARKER),
+        format!("{}\n{fingerprint}\n", source.display()).as_bytes(),
+    )?;
+    let replacing = target.try_exists()?;
+    if replacing {
+        anyhow::ensure!(unchanged_skill(target), "技能已被修改，未覆盖");
+        fs::rename(target, &previous)?;
+    }
+    if let Err(error) = fs::rename(&next, target) {
+        if replacing && let Err(restore) = fs::rename(&previous, target) {
+            let saved = staging.keep().join("previous");
+            anyhow::bail!("安装失败：{error}，恢复失败：{restore}，旧技能保留在 {}", saved.display());
+        }
+        return Err(error.into());
+    }
+    Ok(())
 }
 
 fn sync_skills(
@@ -676,10 +705,8 @@ fn sync_skills(
                 errors.push(format!("{name}：技能被修改或缺少摘要，已保留"));
                 continue;
             }
-            std::fs::remove_dir_all(&target).with_context(|| format!("无法更新技能 {name}"))?;
         }
-        copy_dir(source, &target).with_context(|| format!("无法安装技能 {name}"))?;
-        crate::settings::atomic_write(&marker, format!("{}\n{fingerprint}\n", source.display()).as_bytes())?;
+        install_skill(source, &target, &fingerprint).with_context(|| format!("无法安装技能 {name}"))?;
         installed.push(name.clone());
     }
     report.insert("skills".into(), json!(installed));
@@ -954,4 +981,31 @@ pub fn render_prompt(template: &str, arguments: &Value) -> String {
     }
     out.push_str(rest);
     out
+}
+
+#[cfg(test)]
+mod skill_update_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn staging_failure_preserves_managed_skill() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let source = tmp.path().join("source");
+        let target = tmp.path().join("skills/sample");
+        fs::create_dir(&source)?;
+        fs::write(source.join("SKILL.md"), "old")?;
+        install_skill(&source, &target, &skill_digest(&source)?)?;
+        fs::write(source.join("SKILL.md"), "new")?;
+        let expected = skill_digest(&source)?;
+        fs::write(source.join("SKILL.md"), "changed during copy")?;
+        assert!(install_skill(&source, &target, &expected).is_err());
+        assert_eq!(fs::read_to_string(target.join("SKILL.md"))?, "old");
+        assert!(unchanged_skill(&target));
+        fs::write(source.join("SKILL.md"), "new")?;
+        install_skill(&source, &target, &expected)?;
+        assert_eq!(fs::read_to_string(target.join("SKILL.md"))?, "new");
+        assert!(unchanged_skill(&target));
+        Ok(())
+    }
 }

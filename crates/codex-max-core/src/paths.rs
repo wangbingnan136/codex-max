@@ -129,10 +129,9 @@ const RETIRED_REMOTE_CONTROL_FILES: &[&str] = &[
     "remote-control-tls.json",
     "chat-notifications.json",
 ];
-const RETIRED_REMOTE_CONTROL_DIRS: &[&str] = &["jiajia", "remote-uploads"];
 
-/// 清理已移除的远程控制、加加助手及钉钉/飞书通知留下的旧状态文件和目录。
-/// 只删除状态目录里同名且非符号链接的普通文件或普通目录，避免误碰用户其它数据。
+/// 仅清理已下线服务的配置和配对信息。保留 jiajia/workspace 和 remote-uploads，
+/// 其中可能有用户的工作文件和会话仍在使用的附件。
 pub fn cleanup_retired_remote_control_state(state_dir: &Path) -> Vec<PathBuf> {
     let mut removed = Vec::new();
     let Ok(dir_meta) = fs::symlink_metadata(state_dir) else {
@@ -147,16 +146,6 @@ pub fn cleanup_retired_remote_control_state(state_dir: &Path) -> Vec<PathBuf> {
             && meta.is_file()
             && !meta.file_type().is_symlink()
             && fs::remove_file(&path).is_ok()
-        {
-            removed.push(path);
-        }
-    }
-    for name in RETIRED_REMOTE_CONTROL_DIRS {
-        let path = state_dir.join(name);
-        if let Ok(meta) = fs::symlink_metadata(&path)
-            && meta.is_dir()
-            && !meta.file_type().is_symlink()
-            && fs::remove_dir_all(&path).is_ok()
         {
             removed.push(path);
         }
@@ -284,7 +273,7 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_retired_remote_control_state_removes_only_retired_regular_entries() {
+    fn retired_remote_cleanup_preserves_workspaces_uploads_and_symlinks() {
         let dir = tempfile::tempdir().unwrap();
         let state = dir.path().join("state");
         fs::create_dir_all(state.join("jiajia/workspace")).unwrap();
@@ -292,21 +281,21 @@ mod tests {
         fs::write(state.join("remote-control.json"), "{}").unwrap();
         fs::write(state.join("remote-control-tls.json"), "{}").unwrap();
         fs::write(state.join("chat-notifications.json"), "{}").unwrap();
-        fs::write(state.join("jiajia/settings.json"), "{}").unwrap();
+        fs::write(state.join("jiajia/workspace/notes.txt"), "notes").unwrap();
         fs::write(state.join("remote-uploads/2026-12-16/a.png"), b"png").unwrap();
         fs::write(state.join("settings.json"), r#"{"keep":true}"#).unwrap();
 
         let removed = cleanup_retired_remote_control_state(&state);
-        assert_eq!(removed.len(), 5);
+        assert_eq!(removed.len(), 3);
         for name in [
             "remote-control.json",
             "remote-control-tls.json",
             "chat-notifications.json",
-            "jiajia",
-            "remote-uploads",
         ] {
             assert!(!state.join(name).exists(), "{name} should be removed");
         }
+        assert_eq!(fs::read_to_string(state.join("jiajia/workspace/notes.txt")).unwrap(), "notes");
+        assert_eq!(fs::read(state.join("remote-uploads/2026-12-16/a.png")).unwrap(), b"png");
         assert_eq!(fs::read_to_string(state.join("settings.json")).unwrap(), r#"{"keep":true}"#);
         assert!(cleanup_retired_remote_control_state(&state).is_empty());
 
@@ -315,8 +304,9 @@ mod tests {
             let outside = dir.path().join("outside-user-dir");
             fs::create_dir_all(&outside).unwrap();
             fs::write(outside.join("keep.txt"), "safe").unwrap();
-            std::os::unix::fs::symlink(&outside, state.join("jiajia")).unwrap();
+            std::os::unix::fs::symlink(outside.join("keep.txt"), state.join("remote-control.json")).unwrap();
             assert!(cleanup_retired_remote_control_state(&state).is_empty());
+            assert!(state.join("remote-control.json").is_symlink());
             assert_eq!(fs::read_to_string(outside.join("keep.txt")).unwrap(), "safe");
         }
     }

@@ -18,7 +18,7 @@
 
 ## Extension directory
 
-These 19 entries are based on the [v1.3.0 extension catalog](https://github.com/wangbingnan136/codex-max-extensions/releases/tag/v1.3.0).
+These 20 entries are based on the [v1.3.3 extension catalog](https://github.com/wangbingnan136/codex-max-extensions/releases/tag/v1.3.3).
 
 | Area | Installable extensions | What they do |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ These 19 entries are based on the [v1.3.0 extension catalog](https://github.com/
 | Conversation interface | Follow-up Suggestions, Centered Conversation Width, Color Themes, Plugin Sidebar, Image Capsule | Add suggestions or Skills to your draft, adjust the reading width and theme, and paste images as numbered inline attachments with previews and consistent send order. |
 | Request handling | Capacity Error Auto-Retry, Lightning Speed | Configure retries for capacity errors. Lightning Speed respects the native speed menu and should be installed separately after checking gateway compatibility. |
 | Session management | Markdown Export, Session Creation Time and Project, Session Delete, Side-chat Save, Turn Rewind, Scroll Position Restore | Export threads, identify their projects, save side chats as regular threads, and return to your reading position. Turn Rewind is experimental and local. Remote deletion cannot be undone. |
-| Tasks and remote work | Task Board, SSH Connection Guard, Sidebar Environment Switcher | Track tasks and linked threads, filter between local and SSH projects, and pause auto-reconnect after repeated failures. |
+| Tasks and remote work | Task Board, Plan Corner Note, SSH Connection Guard, Sidebar Environment Switcher | See plan progress and step times in a corner of the window, track tasks and threads, filter by host, and pause reconnects after repeated failures. |
 
 ## A closer look
 
@@ -91,7 +91,7 @@ Download the package for your platform from [GitHub Releases](https://github.com
 #### macOS
 
 1. Download `codex-max-<version>-macos-universal.dmg` (universal binary for both Intel and Apple Silicon), open the disk image, and drag **codex-max.app** into **Applications**.
-2. Launch **codex-max** from **Applications**. Because `v0.2.2` is ad-hoc signed and not yet notarized by Apple, macOS may show an unverified-developer alert on first launch; dismiss that dialog first.
+2. Launch **codex-max** from **Applications**. Because `v0.2.4` is ad-hoc signed and not yet notarized by Apple, macOS may show an unverified-developer alert on first launch; dismiss that dialog first.
 3. After verifying the download came from this repository's Releases page, open **System Settings -> Privacy &amp; Security**, scroll to the `codex-max` notice, click **Open Anyway**, and confirm **Open**. Subsequent launches open directly. [Apple Support](https://support.apple.com/en-us/102445)
 
 #### Windows
@@ -109,7 +109,7 @@ Click **Start Codex** in the `codex-max` manager (if Codex is already running st
 
 - **Enable Usage Dashboard**: Open `codex-max` settings in the left sidebar, grant **Local usage history** under extension permissions, then open **Usage**.
 - **Open Plugin Sidebar**: Open a new right-hand tab in Codex and click the **Plugins** card alongside Files, Terminal, and Changes.
-- **Upgrading from dev `2.9.7`**: If you previously used a local development build versioned `2.9.7`, install `0.2.2` manually once; future higher versions will appear in the in-app updater.
+- **Upgrading from dev `2.9.7`**: If you previously used a local development build versioned `2.9.7`, install `0.2.4` manually once; future higher versions will appear in the in-app updater.
 
 ## Build and Test from Source
 
@@ -121,7 +121,7 @@ npm run check --prefix apps/codex-max-manager
 npm test --prefix apps/codex-max-manager
 npm run vite:build --prefix apps/codex-max-manager
 node scripts/assemble-renderer-inject.mjs --check
-node scripts/release-meta.mjs check v0.2.2
+node scripts/release-meta.mjs check v0.2.4
 cargo test --locked --workspace --exclude codex-max-data
 cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager

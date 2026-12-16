@@ -18,7 +18,7 @@
 
 ## 拓展全景
 
-以下 19 项对照 [独立拓展 v1.3.0 目录](https://github.com/wangbingnan136/codex-max-extensions/releases/tag/v1.3.0)。
+以下 20 项对照 [独立拓展 v1.3.3 目录](https://github.com/wangbingnan136/codex-max-extensions/releases/tag/v1.3.3)。
 
 | 场景 | 可安装拓展 | 可以做什么 |
 | --- | --- | --- |
@@ -26,7 +26,7 @@
 | 对话交互 | 后续建议、对话居中宽度、配色主题、插件侧栏、图片附件胶囊 | 把建议或 Skill 加入草稿，调整阅读宽度和主题。粘贴图片可生成行内编号胶囊，支持预览并按正文顺序发送。 |
 | 请求容错 | 容量错误自动重试、闪电加速 | 为容量错误配置重试；闪电加速遵循原生速度选项，适合了解网关兼容性后单独安装。 |
 | 会话管理 | Markdown 导出、会话创建时间与项目、会话删除、侧边对话保存、轮次回退、切换对话保留位置 | 导出记录、识别项目归属、把侧聊转为普通会话，或切换后继续阅读。轮次回退为实验性本地功能；远端会话删除不可撤销。 |
-| 任务与远端 | 任务面板、SSH 连接守护、侧栏环境切换器 | 跟踪任务与关联会话，在本机和 SSH 项目之间筛选，连续失败时暂停自动重连。 |
+| 任务与远端 | 任务面板、角落计划便签、SSH 连接守护、侧栏环境切换器 | 在角落查看计划进度和单步耗时，跟踪任务与关联会话，按主机筛选会话。连续连接失败时可自动暂停重连。 |
 
 ## 功能详解
 
@@ -110,7 +110,7 @@
 
 - **开启用量看板**：先安装「用量统计」，再在 Codex 左侧点击 `codex-max` 设置 -> 拓展权限，允许读取「本机用量历史」，再点左侧「用量统计」。
 - **使用右侧插件栏**：在对话右侧打开新标签页，点击与「文件」「终端」并排的「插件」卡片即可检索技能并插入草稿。
-- **旧开发版升级说明**：若本机此前装过版本号标为 `2.9.7` 的早期开发构建，首次切到 `0.2.2` 请手动下载覆盖安装，后续新版本即可通过应用内检查更新正常提示。
+- **旧开发版升级说明**：若本机此前装过版本号标为 `2.9.7` 的早期开发构建，首次切到 `0.2.4` 请手动下载覆盖安装，后续新版本即可通过应用内检查更新正常提示。
 
 ## 从源码构建与测试
 
@@ -122,7 +122,7 @@ npm run check --prefix apps/codex-max-manager
 npm test --prefix apps/codex-max-manager
 npm run vite:build --prefix apps/codex-max-manager
 node scripts/assemble-renderer-inject.mjs --check
-node scripts/release-meta.mjs check v0.2.2
+node scripts/release-meta.mjs check v0.2.4
 cargo test --locked --workspace --exclude codex-max-data
 cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager

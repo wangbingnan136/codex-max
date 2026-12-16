@@ -486,18 +486,18 @@ jobs:
   linux-deb:
     needs: prepare
     if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux'
-    name: Linux DEB (Ubuntu 24.04, ${{ matrix.arch }})
+    name: Linux DEB (Ubuntu 24.04, ${{ matrix.deb_arch }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: ubuntu-24.04
-            arch: amd64
+            deb_arch: amd64
           - runner: ubuntu-24.04-arm
-            arch: arm64
+            deb_arch: arm64
     runs-on: ${{ matrix.runner }}
     env:
-      DEB_ARCH: ${{ matrix.arch }}
+      DEB_ARCH: ${{ matrix.deb_arch }}
     steps:
       - name: Checkout release tag
         uses: actions/checkout@v4

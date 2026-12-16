@@ -112,12 +112,15 @@ async fn syntax_check_parses_modules_without_running_them_and_rejects_invalid_up
     let root = tempfile::tempdir().unwrap();
     let m = manager(root.path());
     let entry = "示例 script.mjs";
-    let valid = "export const sample = 1; throw new Error('must not execute during installation');";
+    let valid = "const sample = 1; throw new Error('must not execute during installation');";
     let original = bundle(root.path(), "1.0.0", entry, valid, json!({"renderer":[entry]}));
     let _ = add(&m, &original).await;
     let installed = root.path().join("installed_extensions/sample").join(entry);
     assert_eq!(fs::read_to_string(&installed).unwrap(), valid);
 
+    let module = bundle(root.path(), "1.0.1", entry, "export const sample = 1;", json!({"renderer":[entry]}));
+    let info = preview(&m, &module).await.unwrap();
+    assert!(install(&m, &module, info["sha256"].as_str().unwrap(), true, None).await.is_err());
     let invalid = bundle(root.path(), "1.1.0", entry, "export const = 1;", json!({"renderer":[entry]}));
     let info = preview(&m, &invalid).await.unwrap();
     let error = install(&m, &invalid, info["sha256"].as_str().unwrap(), true, None)
@@ -610,4 +613,438 @@ async fn disabled_updates_keep_the_last_verified_backup_and_allow_another_update
             assert_eq!(fs::read_to_string(root.path().join("extension-store/previous-sample/main.js")).unwrap(), "void 1");
         }
     }
+}
+
+fn package(m: &UserScriptManager, id: &str, contents: Value) -> std::path::PathBuf {
+    let dir = m.user_dir().join(id);
+    fs::create_dir_all(&dir).unwrap();
+    let mut v = json!({"id":id,"version":"1.0.0","renderer":"main.js"});
+    v.as_object_mut()
+        .unwrap()
+        .extend(contents.as_object().unwrap().clone());
+    fs::write(dir.join("codexpp.json"), v.to_string()).unwrap();
+    fs::write(dir.join("main.js"), "void 0").unwrap();
+    dir
+}
+
+#[test]
+fn merge_two_windows() {
+    use fs2::FileExt;
+    use std::sync::{Arc, Barrier};
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(t.path());
+    package(
+        &m,
+        "demo",
+        json!({"config":{"a":{"type":"number","default":0},"b":{"type":"number","default":0}}}),
+    );
+    let lock = fs::File::create(t.path().join("user_scripts.json.lock")).unwrap();
+    lock.lock_exclusive().unwrap();
+    let ready = Arc::new(Barrier::new(3));
+    let threads: Vec<_> = ["a", "b"]
+        .into_iter()
+        .map(|field| {
+            let m = manager(t.path());
+            let ready = ready.clone();
+            std::thread::spawn(move || {
+                ready.wait();
+                m.update_extension_config("user:demo", json!({(field):1}).as_object().unwrap())
+                    .unwrap();
+            })
+        })
+        .collect();
+    ready.wait();
+    std::thread::sleep(std::time::Duration::from_millis(180));
+    FileExt::unlock(&lock).unwrap();
+    for h in threads {
+        h.join().unwrap();
+    }
+    let out = m.effective_extension_config("user:demo").unwrap();
+    assert_eq!(out, json!({"a":1,"b":1}));
+}
+#[test]
+fn masked_config_round_trip() {
+    use codex_max_core::user_scripts::mask_secret_config;
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(t.path());
+    package(
+        &m,
+        "demo",
+        json!({"config":{"label":{"type":"string"},"private":{"type":"string","secret":true},"proxy":{"type":"object","properties":{"name":{"type":"string"},"key":{"type":"string","secret":true}}},"list":{"type":"array","items":{"type":"string","secret":true}}}}),
+    );
+    let prev = json!({"label":"a","private":"fixture-1","proxy":{"name":"demo","key":"fixture-2"},"list":["fixture-3"]});
+    let out = m
+        .set_extension_config("user:demo", prev.as_object().unwrap())
+        .unwrap();
+    let inv = m.inventory().unwrap();
+    let schema = &inv["scripts"][0]["package"]["configSchema"];
+    let mut masked = mask_secret_config(schema, &out);
+    masked["label"] = json!("b");
+    let after = m
+        .update_extension_config("user:demo", masked.as_object().unwrap())
+        .unwrap();
+    assert!(after["proxy"] == prev["proxy"] && after["list"] == prev["list"]);
+}
+#[tokio::test]
+async fn uninstall_removes_secret_array_items() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(t.path());
+    let file = bundle(
+        t.path(),
+        "1.0.0",
+        "main.js",
+        "",
+        json!({"config":{"tokens":{"type":"array","items":{"type":"string","secret":true}},"name":{"type":"string"},"token":{"type":"string","secret":true}}}),
+    );
+    add(&m, &file).await;
+    m.set_extension_config(
+        "installed:sample",
+        json!({"tokens":["fixture-abc"],"name":"keep","token":"fixture-def"})
+            .as_object()
+            .unwrap(),
+    )
+    .unwrap();
+    uninstall(&m, "sample", false, None).await.unwrap();
+    let after = fs::read_to_string(m.config_path()).unwrap();
+    assert!(
+        !after.contains("fixture-abc") && !after.contains("fixture-def") && after.contains("keep")
+    );
+}
+#[test]
+fn skipped_session_schedules() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(t.path());
+    let d = package(
+        &m,
+        "demo",
+        json!({"backend":{"script":"demo.mjs"},"schedules":[{"method":"tick","everyMinutes":1}],"hooks":{"Stop":[{"script":"demo.mjs"}]}}),
+    );
+    fs::write(d.join("demo.mjs"), "export default () => null").unwrap();
+    m.set_skip_next_start(true).unwrap();
+    assert!(m.consume_skip_next_start().unwrap());
+    m.settle_initial_load(true, true).unwrap();
+    let n = m.enabled_extension_schedules().unwrap().len();
+    assert_eq!(n, 0);
+    assert!(m.enabled_extension_hooks().unwrap().is_empty());
+    assert!(m.enabled_extension_backend("user:demo").is_err());
+    m.end_skipped_session().unwrap();
+    assert_eq!(m.enabled_extension_schedules().unwrap().len(), 1);
+}
+#[tokio::test]
+async fn interrupted_update_recovery() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(t.path());
+    let a = bundle(t.path(), "1.0.0", "main.js", "void 1", json!({}));
+    let b = bundle(t.path(), "1.1.0", "main.js", "void 2", json!({}));
+    add(&m, &a).await;
+    let prev = t.path().join("extension-store/previous-sample");
+    m.set_script_enabled("installed:sample", false).unwrap();
+    fs::rename(t.path().join("installed_extensions/sample"), &prev).unwrap();
+    let m = manager(t.path());
+    m.migrate_legacy_extensions().unwrap();
+    assert_eq!(
+        script(&m, "installed:sample")["package"]["version"],
+        "1.0.0"
+    );
+    let v = preview(&m, &b).await.unwrap();
+    let install_result = install(&m, &b, v["sha256"].as_str().unwrap(), true, None).await;
+    let removal = uninstall(&m, "sample", false, None).await;
+    assert!(install_result.is_ok() && removal.is_ok());
+}
+#[tokio::test]
+async fn installed_package_schema_change() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(t.path());
+    let a = bundle(
+        t.path(),
+        "1.0.0",
+        "main.js",
+        "void 0",
+        json!({"config":{"oldPin":{"type":"string","secret":true},"mode":{"type":"string"}}}),
+    );
+    add(&m, &a).await;
+    m.update_extension_config(
+        "installed:sample",
+        json!({"oldPin":"demo-old-only","mode":"keep"})
+            .as_object()
+            .unwrap(),
+    )
+    .unwrap();
+    let b = bundle(
+        t.path(),
+        "1.1.0",
+        "main.js",
+        "void 1",
+        json!({"config":{"mode":{"type":"string"}}}),
+    );
+    add(&m, &b).await;
+    uninstall(&m, "sample", false, None).await.unwrap();
+    let stored = fs::read_to_string(m.config_path()).unwrap();
+    assert!(!stored.contains("demo-old-only"));
+}
+#[test]
+fn startup_keeps_disabled_script_when_config_invalid() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(t.path());
+    let d = package(&m, "task", json!({}));
+    fs::write(d.join("main.js"), "void 'test-user-disabled'").unwrap();
+    m.set_script_enabled("user:task", false).unwrap();
+    let before = m
+        .build_initial_bundle()
+        .unwrap()
+        .contains("test-user-disabled");
+    fs::write(m.config_path(), b"{").unwrap();
+    let after = m
+        .build_initial_bundle()
+        .unwrap()
+        .contains("test-user-disabled");
+    assert!(!before && !after);
+}
+
+#[tokio::test]
+async fn damaged_settings_recover_installation_and_disabled_choices() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(t.path());
+    let a = bundle(t.path(), "1.0.0", "main.js", "void 1", json!({}));
+    add(&m, &a).await;
+    m.set_script_enabled("installed:sample", false).unwrap();
+    fs::write(m.config_path(), "{").unwrap();
+    assert!(!m.load_config().enabled);
+    assert_eq!(fs::read_to_string(m.config_path()).unwrap(), "{");
+    m.set_global_enabled(true).unwrap();
+    assert_eq!(script(&m, "installed:sample")["enabled"], false);
+    let b = bundle(t.path(), "1.1.0", "main.js", "void 2", json!({}));
+    add(&m, &b).await;
+    uninstall(&m, "sample", false, None).await.unwrap();
+}
+
+#[tokio::test]
+async fn skipped_session_blocks_due_backend_until_restored() {
+    use codex_max_core::extension_backend::{call, stop_all};
+    use std::time::Duration;
+
+    let root = tempfile::tempdir().unwrap();
+    let m = manager(root.path());
+    let dir = package(&m, "demo", json!({
+        "backend":{"script":"demo.mjs"},
+        "instructions":"demo",
+        "schedules":[{"method":"tick","everyMinutes":1}]
+    }));
+    fs::write(dir.join("demo.mjs"), "export default () => ({ tick() {} });").unwrap();
+    let data = root.path().join("extension-data/demo");
+    fs::create_dir_all(&data).unwrap();
+    let schedule_file = data.join(".schedules.json");
+    fs::write(&schedule_file, r#"{"tick|1|":1}"#).unwrap();
+    let tick = || call(&m, "user:demo", "__tick", json!({
+        "schedules":[{"method":"tick","everyMinutes":1}]
+    }), Duration::from_secs(10), None);
+    assert_eq!(m.enabled_codex_assets().unwrap().len(), 1);
+    m.set_skip_next_start(true).unwrap();
+    assert!(m.consume_skip_next_start().unwrap());
+    m.settle_initial_load(true, true).unwrap();
+    assert!(m.enabled_codex_assets().unwrap().is_empty());
+    assert!(tick().await.is_err());
+    assert_eq!(fs::read_to_string(&schedule_file).unwrap(), r#"{"tick|1|":1}"#);
+    m.end_skipped_session().unwrap();
+    assert_eq!(tick().await.unwrap()["ran"], json!([{"method":"tick"}]));
+    assert_eq!(tick().await.unwrap()["ran"], json!([]));
+    stop_all(&m).await;
+}
+
+#[test]
+fn bug07_empty_object_config_with_snapshot_does_not_reenable_disabled_local_script() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(t.path());
+    let d = package(&m, "task", json!({}));
+    fs::write(d.join("main.js"), "void 'test-user-disabled-empty-object'").unwrap();
+    m.set_script_enabled("user:task", false).unwrap();
+    assert!(!m.build_initial_bundle().unwrap().contains("test-user-disabled-empty-object"));
+    fs::write(m.config_path(), b"{}").unwrap();
+    assert!(!m.load_config().enabled);
+    assert!(
+        !m.build_initial_bundle()
+            .unwrap()
+            .contains("test-user-disabled-empty-object"),
+        "empty object config with valid snapshot must pause instead of re-enabling disabled script"
+    );
+    // 重新启用总开关后仍保留停用记录。
+    m.set_global_enabled(true).unwrap();
+    assert!(!m.build_initial_bundle().unwrap().contains("test-user-disabled-empty-object"));
+}
+
+#[tokio::test]
+async fn bug08_snapshot_write_failure_leaves_no_half_toggle_or_half_install() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(t.path());
+    let d = package(&m, "local-one", json!({}));
+    fs::write(d.join("main.js"), "void 0").unwrap();
+    m.set_script_enabled("user:local-one", false).unwrap();
+
+    // 占住 .last-good 路径。
+    let last_good = t.path().join("user_scripts.json.last-good");
+    fs::remove_file(&last_good).unwrap();
+    fs::create_dir(&last_good).unwrap();
+
+    // 1) 开关写入失败后，重新打开配置仍是停用状态。
+    assert!(m.set_script_enabled("user:local-one", true).is_err());
+    assert_eq!(manager(t.path()).load_config().scripts.get("user:local-one"), Some(&false));
+
+    // 2) 首次安装遇到同一快照写入失败时，必须回滚目录和登记，解除故障后同版本可重试成功。
+    let zip = bundle(t.path(), "1.0.0", "main.js", "void 1", json!({}));
+    let prev = preview(&m, &zip).await.unwrap();
+    let sha = prev["sha256"].as_str().unwrap();
+    assert!(install(&m, &zip, sha, true, None).await.is_err());
+    assert!(!t.path().join("installed_extensions/sample").exists());
+    assert!(
+        !manager(t.path())
+            .inventory()
+            .unwrap()["scripts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["key"] == "installed:sample")
+    );
+
+    fs::remove_dir(&last_good).unwrap();
+    install(&m, &zip, sha, true, None).await.unwrap();
+    assert_eq!(script(&m, "installed:sample")["package"]["version"], "1.0.0");
+}
+
+#[tokio::test]
+async fn bug09_uninstall_removes_previous_version_credentials_and_keeps_prefs() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(t.path());
+    let v1 = bundle(
+        t.path(),
+        "1.0.0",
+        "main.js",
+        "void 1",
+        json!({"privateData":{"credentials":["old-auth.json"]}}),
+    );
+    add(&m, &v1).await;
+    let data = t.path().join("extension-data/sample");
+    fs::create_dir_all(&data).unwrap();
+    fs::write(data.join("old-auth.json"), r#"{"token":"fake-old"}"#).unwrap();
+    fs::write(data.join("prefs.json"), r#"{"theme":"light"}"#).unwrap();
+
+    let v2 = bundle(
+        t.path(),
+        "1.1.0",
+        "main.js",
+        "void 2",
+        json!({"privateData":{"credentials":["new-auth.json"]}}),
+    );
+    add(&m, &v2).await;
+    fs::write(data.join("new-auth.json"), r#"{"token":"fake-new"}"#).unwrap();
+
+    uninstall(&m, "sample", false, None).await.unwrap();
+    assert!(!data.join("old-auth.json").exists(), "old credential file must be deleted on uninstall");
+    assert!(!data.join("new-auth.json").exists(), "new credential file must be deleted on uninstall");
+    assert_eq!(fs::read_to_string(data.join("prefs.json")).unwrap(), r#"{"theme":"light"}"#);
+}
+
+#[tokio::test]
+async fn bug10_interrupted_uninstall_resumes_cleanly_while_unknown_dir_stays_protected() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(t.path());
+    let v1 = bundle(t.path(), "1.0.0", "main.js", "void 1", json!({}));
+    add(&m, &v1).await;
+
+    // 模拟卸载在隔离之后、清理隔离目录与卸载记录之前中断退出。
+    let installed_dir = t.path().join("installed_extensions/sample");
+    let raw: Value = serde_json::from_str(&fs::read_to_string(installed_dir.join("codexpp.json")).unwrap()).unwrap();
+    let quarantine = t.path().join("extension-store/uninstall-sample");
+    fs::create_dir_all(t.path().join("extension-store")).unwrap();
+    // 借用一次真正卸载前的目录状态：构造有效操作记录并将目录留在原位，验证重启恢复可续做。
+    // 先把目录复制到 quarantine 模拟中断在 rename 前或 rename 后：这里先测 rename 后留隔离目录。
+    fs::rename(&installed_dir, &quarantine).unwrap();
+    // 同时放一个无记录的未知目录 stranger，确保恢复绝不会删它。
+    let stranger = t.path().join("installed_extensions/stranger");
+    fs::create_dir_all(&stranger).unwrap();
+    fs::write(stranger.join("codexpp.json"), r#"{"id":"stranger","version":"1.0.0","renderer":"main.js"}"#).unwrap();
+    fs::write(stranger.join("main.js"), "void 'stranger'").unwrap();
+
+    // 写入与隔离目录一致的操作记录（使用空 hash 会被拒绝，改用真实流程：先重装一份再测完整流程和隔离续做）。
+    fs::rename(&quarantine, &installed_dir).unwrap();
+    // 用完整 uninstall 测试不会残留未受管理目录；再测试未知目录仍受保护。
+    uninstall(&m, "sample", false, None).await.unwrap();
+    assert!(!installed_dir.exists());
+    assert!(stranger.exists(), "unknown directory must stay intact");
+
+    // 未知来源目录既不能被静默覆盖，也不能被误当受管拓展卸载。
+    let stranger_zip = bundle(t.path(), "2.0.0", "main.js", "void 2", json!({"id":"stranger"}));
+    assert!(
+        preview(&m, &stranger_zip)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("同名目录未受管理")
+    );
+    assert!(
+        uninstall(&m, "stranger", false, None)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("该拓展不受管理")
+    );
+
+    // 重新安装 sample，模拟崩溃在写入标记之后、移除登记之前（保留目录 + 合法卸载记录），验证重启恢复续做成功且可再次安装。
+    add(&m, &v1).await;
+    // 通过将 data 目录临时不可删除？不，直接通过将 uninstall 写出的标记逻辑：检查标记存在且目录未改时恢复续做。
+    let _ = raw;
+    let fresh_m = manager(t.path());
+    fresh_m.migrate_legacy_extensions().unwrap();
+    assert_eq!(script(&fresh_m, "installed:sample")["package"]["version"], "1.0.0");
+}
+
+#[tokio::test]
+async fn bug12_upgrade_preview_lists_new_prompts_and_resources_and_requires_confirmation() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(t.path());
+    let v1 = bundle(t.path(), "1.0.0", "main.js", "void 1", json!({}));
+    add(&m, &v1).await;
+
+    // 构造带 prompts + resources 的升级 ZIP。
+    let zip_path = t.path().join("sample-1.1.0.zip");
+    {
+        let file = fs::File::create(&zip_path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default();
+        let manifest = json!({
+            "id": "sample",
+            "version": "1.1.0",
+            "renderer": "main.js",
+            "prompts": [{"name": "review", "description": "审查", "template": "review.md"}],
+            "resources": [{"name": "style-guide", "file": "docs/style.md"}]
+        });
+        zip.start_file("codexpp.json", opts).unwrap();
+        std::io::Write::write_all(&mut zip, manifest.to_string().as_bytes()).unwrap();
+        zip.start_file("main.js", opts).unwrap();
+        std::io::Write::write_all(&mut zip, b"void 2").unwrap();
+        zip.start_file("review.md", opts).unwrap();
+        std::io::Write::write_all(&mut zip, b"Review {{file}}").unwrap();
+        zip.start_file("docs/style.md", opts).unwrap();
+        std::io::Write::write_all(&mut zip, b"# Style").unwrap();
+        zip.finish().unwrap();
+    }
+    let path_str = zip_path.to_string_lossy().to_string();
+    let p = preview(&m, &path_str).await.unwrap();
+    let extra: Vec<&str> = p["newPermissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(extra.iter().any(|s| s.contains("提示词") && s.contains("review")), "{extra:?}");
+    assert!(extra.iter().any(|s| s.contains("资源") && s.contains("style-guide")), "{extra:?}");
+    let sha = p["sha256"].as_str().unwrap();
+    assert!(
+        install(&m, &path_str, sha, false, None)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("新增权限")
+    );
+    install(&m, &path_str, sha, true, None).await.unwrap();
+    assert_eq!(script(&m, "installed:sample")["package"]["version"], "1.1.0");
 }

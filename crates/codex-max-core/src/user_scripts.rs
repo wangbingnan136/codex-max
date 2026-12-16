@@ -103,7 +103,7 @@ pub async fn load_scripts_at(
     if !skip { manager.import_page_preferences(websocket).await; }
     let bundle = manager.initial_bundle(skip, &BrokenScripts::new())?;
     let inventory = apply_scripts_at(websocket, manager, bundle, None, |broken| manager.initial_bundle(skip, broken)).await?;
-    if let Some(ran) = inventory.get("initial_ran").and_then(Value::as_bool) {
+    if !manager.config_unavailable() && let Some(ran) = inventory.get("initial_ran").and_then(Value::as_bool) {
         manager.settle_initial_load(inventory["reload_mode"] == "skipped", ran)?;
     }
     if !skip && store::settle_updates(manager, &inventory)? {
@@ -237,6 +237,12 @@ pub struct UserScriptConfig {
     /// 拓展包的配置值，键是脚本 key（`user:<id>`）。只存清单 schema 里声明过的键。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub configs: BTreeMap<String, Map<String, Value>>,
+    /// 仅记录旧清单曾声明的保密字段路径，避免升级后无法清理旧值。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    retired_secrets: BTreeMap<String, BTreeSet<Vec<String>>>,
+    /// 记录旧清单曾声明的凭据文件名，避免升级后卸载残留旧版凭据文件。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    retired_credentials: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl UserScriptConfig {
@@ -254,6 +260,8 @@ impl Default for UserScriptConfig {
             skip_next_start: false,
             skipped_session: false,
             configs: BTreeMap::new(),
+            retired_secrets: BTreeMap::new(),
+            retired_credentials: BTreeMap::new(),
         }
     }
 }
@@ -308,14 +316,61 @@ impl UserScriptManager {
         self.load_config_unlocked()
     }
 
+    fn recovery_path(&self) -> PathBuf {
+        let mut name = self.config_path.as_os_str().to_owned();
+        name.push(".last-good");
+        name.into()
+    }
+
+    fn read_config_file(path: &std::path::Path) -> Option<UserScriptConfig> {
+        Self::read_config_file_checked(path, false)
+    }
+
+    fn read_config_file_checked(path: &std::path::Path, require_both_core: bool) -> Option<UserScriptConfig> {
+        let raw: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+        let map = raw.as_object()?;
+        let has_enabled = map.contains_key("enabled");
+        let has_scripts = map.contains_key("scripts");
+        // 空对象 `{}` 或缺少核心字段不能当作首次使用；已有有效快照时两个核心字段都必须存在。
+        if (!has_enabled && !has_scripts) || (require_both_core && (!has_enabled || !has_scripts)) {
+            return None;
+        }
+        if ["enabled", "skip_next_start", "skipped_session"].iter()
+            .any(|key| map.get(*key).is_some_and(|v| !v.is_boolean()))
+            || map.get("scripts").is_some_and(|v| v.as_object().is_none_or(|m| m.values().any(|x| !x.is_boolean())))
+            || map.get("configs").is_some_and(|v| v.as_object().is_none_or(|m| m.values().any(|x| !x.is_object()))) {
+            return None;
+        }
+        Some(config_from_object(map))
+    }
+
+    fn read_primary_config(&self) -> Option<UserScriptConfig> {
+        Self::read_config_file_checked(&self.config_path, self.recovery_path().exists())
+    }
+
+    fn paused_config(&self) -> UserScriptConfig {
+        // 老版本没有快照。JSON 还可解析时尽量保留有效的单项开关和配置。
+        let mut config = Self::read_config_file(&self.recovery_path()).or_else(|| {
+            let raw: Value = serde_json::from_slice(&fs::read(&self.config_path).ok()?).ok()?;
+            raw.as_object().map(config_from_object)
+        }).unwrap_or_default();
+        config.enabled = false;
+        config
+    }
+
     fn load_config_unlocked(&self) -> UserScriptConfig {
-        let Ok(text) = fs::read_to_string(&self.config_path) else {
+        if let Some(config) = self.read_primary_config() {
+            return config;
+        }
+        if matches!(self.config_path.try_exists(), Ok(false)) && !self.recovery_path().exists() {
             return UserScriptConfig::default();
-        };
-        let Ok(Value::Object(raw)) = serde_json::from_str::<Value>(&text) else {
-            return UserScriptConfig::default();
-        };
-        config_from_object(&raw)
+        }
+        self.paused_config()
+    }
+
+    pub(crate) fn config_unavailable(&self) -> bool {
+        self.read_primary_config().is_none()
+            && (self.config_path.try_exists().unwrap_or(true) || self.recovery_path().exists())
     }
 
     /// 所有写入都持有同一把文件锁，避免独立管理器改写同一个临时文件。
@@ -341,43 +396,30 @@ impl UserScriptManager {
         Ok(ConfigUpdateGuard { _process: process, _file: file })
     }
 
-    /// 读改写用的加载。只读的地方读不出来可以先按默认值看（[`Self::load_config_unlocked`]），
-    /// 但读改写不行：按默认值改完写回去，停用标记、拓展配置（含密钥）、市场安装记录就全没了。
+    /// 读改写不能把读取失败视为首次使用。
     ///
     /// - 文件不存在（第一次用）：从默认值开始；
     /// - 读不出来（文件正被占用、权限问题）：报错，这次改动不保存，文件原样留着；
-    /// - 内容不是合法的配置（写坏了、被手改坏了）：先把原文件另存为 `<文件名>.corrupt-<时间戳>` 再从默认值开始，
+    /// - 损坏时保留原始字节，并从最近有效快照恢复开关与配置。没有快照时保持暂停。
     ///   这样既不卡死后续的启停操作，原来的内容也还找得回来。
     fn load_config_for_update(&self) -> anyhow::Result<UserScriptConfig> {
-        let text = match fs::read_to_string(&self.config_path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(UserScriptConfig::default()),
-            Err(error) => {
-                return Err(error).with_context(|| {
-                    format!("读取拓展配置 {} 失败，这次改动没有保存，请稍后重试", self.config_path.display())
-                });
+        if let Some(config) = self.read_primary_config() {
+            return Ok(config);
+        }
+        match fs::read(&self.config_path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !self.recovery_path().exists() => {
+                return Ok(UserScriptConfig::default());
             }
-        };
-        if let Ok(Value::Object(raw)) = serde_json::from_str::<Value>(&text) {
-            return Ok(config_from_object(&raw));
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e).context("读取拓展配置失败，这次改动没有保存"),
+            Ok(raw) => {
+                let mut backup = self.config_path.as_os_str().to_owned();
+                backup.push(format!(".corrupt-{}", uuid::Uuid::new_v4()));
+                crate::settings::atomic_write(&PathBuf::from(backup), &raw)
+                    .context("无法备份损坏的拓展配置，这次改动没有保存")?;
+            }
         }
-        if !text.trim().is_empty() {
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|elapsed| elapsed.as_secs())
-                .unwrap_or_default();
-            let mut backup = self.config_path.clone().into_os_string();
-            backup.push(format!(".corrupt-{stamp}"));
-            let backup = PathBuf::from(backup);
-            fs::copy(&self.config_path, &backup).with_context(|| {
-                format!("拓展配置 {} 已损坏，另存备份失败，这次改动没有保存", self.config_path.display())
-            })?;
-            let _ = crate::diagnostic_log::append_diagnostic_log(
-                "user_scripts.config_corrupt",
-                json!({ "path": self.config_path.display().to_string(), "backup": backup.display().to_string() }),
-            );
-        }
-        Ok(UserScriptConfig::default())
+        Ok(self.paused_config())
     }
 
     pub fn save_config(&self, config: &UserScriptConfig) -> anyhow::Result<()> {
@@ -387,10 +429,25 @@ impl UserScriptManager {
 
     fn save_config_unlocked(&self, config: &UserScriptConfig) -> anyhow::Result<()> {
         crate::extension_backend::invalidate_scan_cache();
-        crate::settings::atomic_write(
-            &self.config_path,
-            serde_json::to_string_pretty(config)?.as_bytes(),
-        )
+        let bytes = serde_json::to_vec_pretty(config)?;
+        // 先更新恢复快照，失败时主配置保持原样，不留下半提交的开关或安装登记；
+        // 主配置写入失败时把快照回退到旧内容。
+        let recovery = self.recovery_path();
+        let previous_recovery = fs::read(&recovery).ok();
+        crate::settings::atomic_write(&recovery, &bytes)
+            .context("恢复快照写入失败，拓展配置未修改")?;
+        if let Err(error) = crate::settings::atomic_write(&self.config_path, &bytes) {
+            match previous_recovery {
+                Some(old) => {
+                    let _ = crate::settings::atomic_write(&recovery, &old);
+                }
+                None => {
+                    let _ = fs::remove_file(&recovery);
+                }
+            }
+            return Err(error).context("拓展配置写入失败");
+        }
+        Ok(())
     }
 
     pub fn set_global_enabled(&self, enabled: bool) -> anyhow::Result<UserScriptConfig> {
@@ -413,11 +470,15 @@ impl UserScriptManager {
     /// The marker is cleared only after the updated configuration is persisted.
     pub fn consume_skip_next_start(&self) -> anyhow::Result<bool> {
         let _guard = self.lock_for_update()?;
+        if self.config_unavailable() {
+            return Ok(true);
+        }
         let mut config = self.load_config_for_update()?;
         if !config.skip_next_start {
             return Ok(false);
         }
         config.skip_next_start = false;
+        config.skipped_session = true;
         self.save_config_unlocked(&config)?;
         Ok(true)
     }
@@ -430,13 +491,19 @@ impl UserScriptManager {
     pub fn settle_initial_load(&self, skipped: bool, ran: bool) -> anyhow::Result<()> {
         self.update_skip_state(|config| match (ran, skipped) {
             (true, skipped) => config.skipped_session = skipped,
-            (false, true) => config.skip_next_start = true,
+            (false, true) => {
+                config.skip_next_start = true;
+                config.skipped_session = false;
+            }
             (false, false) => {}
         })
     }
 
     /// 拓展重新加载进页面了（热重载成功），或新的一次启动开始：这一场会话不再算「跳过拓展」。
     pub fn end_skipped_session(&self) -> anyhow::Result<()> {
+        if self.config_unavailable() {
+            return Ok(());
+        }
         self.update_skip_state(|config| config.skipped_session = false)
     }
 
@@ -543,7 +610,7 @@ impl UserScriptManager {
     /// 启用中、清单无误的拓展包声明的 Codex 钩子，附带拓展 id。全局关闭时为空。
     pub fn enabled_extension_hooks(&self) -> anyhow::Result<Vec<(String, ExtensionHook)>> {
         let config = self.load_config();
-        if !config.enabled {
+        if !config.enabled || config.skipped_session {
             return Ok(Vec::new());
         }
         Ok(self
@@ -612,7 +679,7 @@ impl UserScriptManager {
             anyhow::bail!("未开放的管理器数据：{name}");
         }
         let config = self.load_config();
-        if !config.enabled {
+        if !config.enabled || config.skipped_session {
             anyhow::bail!("拓展已停用");
         }
         let script = self.scan_script_files(&config)?.into_iter()
@@ -665,7 +732,13 @@ impl UserScriptManager {
     }
 
     pub fn set_extension_config(&self, key: &str, values: &Map<String, Value>) -> anyhow::Result<Value> {
-        let config = self.load_config();
+        self.write_extension_config(key, values, false)
+    }
+
+    fn write_extension_config(&self, key: &str, values: &Map<String, Value>, merge: bool) -> anyhow::Result<Value> {
+        // 读取与合并必须和写回处于同一把跨进程锁内。
+        let _guard = self.lock_for_update()?;
+        let mut config = self.load_config_for_update()?;
         let package = self
             .scan_script_files(&config)?
             .into_iter()
@@ -675,22 +748,26 @@ impl UserScriptManager {
         if let Some(error) = &package.error {
             anyhow::bail!("拓展包清单有误，不能保存配置：{error}");
         }
-        let mut stored = Map::new();
+        let mut stored = if merge { config.configs.get(key).cloned().unwrap_or_default() } else { Map::new() };
+        stored.retain(|name, _| package.config_schema.iter().any(|f| &f.key == name));
         for (name, value) in values {
             let field = package
                 .config_schema
                 .iter()
                 .find(|field| &field.key == name)
                 .with_context(|| format!("拓展没有声明配置项 {name}"))?;
-            if !field.accepts(value) {
+            let value = if merge {
+                crate::extension_config::merge_field(field, &package.config[name], value)?
+            } else {
+                value.clone()
+            };
+            if !field.accepts(&value) {
                 anyhow::bail!("配置项 {name} 的值与类型 {} 不符", field.kind);
             }
-            stored.insert(name.clone(), value.clone());
+            stored.insert(name.clone(), value);
         }
-        let _guard = self.lock_for_update()?;
-        let mut latest = self.load_config_for_update()?;
-        latest.configs.insert(key.to_string(), stored.clone());
-        self.save_config_unlocked(&latest)?;
+        config.configs.insert(key.to_string(), stored.clone());
+        self.save_config_unlocked(&config)?;
         Ok(resolve_extension_config(&package.config_schema, Some(&stored)))
     }
 
@@ -708,31 +785,13 @@ impl UserScriptManager {
 
     /// 对话里改配置：只覆盖给出的键，其余沿用已存值；secret 项传回打码值时保留原值。
     pub fn update_extension_config(&self, key: &str, values: &Map<String, Value>) -> anyhow::Result<Value> {
-        let config = self.load_config();
-        let schema = self
-            .scan_script_files(&config)?
-            .into_iter()
-            .find(|script| script.key == key)
-            .and_then(|script| script.package)
-            .map(|package| package.config_schema)
-            .unwrap_or_default();
-        let mut merged = config.configs.get(key).cloned().unwrap_or_default();
-        // 已存值里已不在声明中的键丢掉，免得校验报「未声明」；新给的未声明键照常报错。
-        merged.retain(|name, _| schema.iter().any(|field| &field.key == name));
-        for (name, value) in values {
-            let secret = schema.iter().any(|field| &field.key == name && field.secret);
-            if secret && value.as_str() == Some(SECRET_MASK) {
-                continue;
-            }
-            merged.insert(name.clone(), value.clone());
-        }
-        self.set_extension_config(key, &merged)
+        self.write_extension_config(key, values, true)
     }
 
     /// 启用中、清单无误的拓展包的常驻后台：(拓展 id, 后台脚本, 生效配置)。
     pub fn enabled_extension_backend(&self, key: &str) -> anyhow::Result<(String, PathBuf, Value)> {
         let config = self.load_config();
-        if !config.enabled {
+        if !config.enabled || config.skipped_session {
             anyhow::bail!("本地拓展整体已关闭");
         }
         let script = self
@@ -754,7 +813,7 @@ impl UserScriptManager {
     /// 启用中、清单无误的拓展包声明的模型工具，附带拓展 id。
     pub fn enabled_extension_tools(&self) -> anyhow::Result<Vec<(String, ExtensionTool)>> {
         let config = self.load_config();
-        if !config.enabled {
+        if !config.enabled || config.skipped_session {
             return Ok(Vec::new());
         }
         Ok(self
@@ -777,7 +836,7 @@ impl UserScriptManager {
     /// 启用中、清单无误、声明了技能 / 子 agent / MCP 服务器 / 全局指令的拓展包。
     pub fn enabled_codex_assets(&self) -> anyhow::Result<Vec<crate::extension_codex::EnabledCodexAssets>> {
         let config = self.load_config();
-        if !config.enabled {
+        if !config.enabled || config.skipped_session {
             return Ok(Vec::new());
         }
         Ok(self
@@ -801,7 +860,7 @@ impl UserScriptManager {
     /// 这个拓展（启用中、清单无误、声明了 backend.http）是否对外处理 HTTP。
     pub fn extension_backend_http(&self, key: &str) -> bool {
         let config = self.load_config();
-        config.enabled
+        config.enabled && !config.skipped_session
             && self.scan_script_files(&config).ok().into_iter().flatten().any(|script| {
                 script.key == key
                     && script.enabled
@@ -812,7 +871,7 @@ impl UserScriptManager {
     /// 启用中、清单无误的拓展的定时任务：(拓展 key, 任务)。
     pub fn enabled_extension_schedules(&self) -> anyhow::Result<Vec<(String, ExtensionSchedule)>> {
         let config = self.load_config();
-        if !config.enabled {
+        if !config.enabled || config.skipped_session {
             return Ok(Vec::new());
         }
         Ok(self
@@ -830,11 +889,19 @@ impl UserScriptManager {
     /// 启用中的后台服务：服务名 → 提供它的拓展 key。同名时先扫描到的（按 key 顺序）生效。
     pub fn enabled_backend_services(&self) -> anyhow::Result<Vec<(String, String)>> {
         let config = self.load_config();
+        if config.skipped_session {
+            return Ok(Vec::new());
+        }
+        self.backend_services_for_bundle(&config)
+    }
+
+    // 重载成功后才清除跳过状态，拼接新包时仍须把后台服务声明交给页面。
+    fn backend_services_for_bundle(&self, config: &UserScriptConfig) -> anyhow::Result<Vec<(String, String)>> {
         if !config.enabled {
             return Ok(Vec::new());
         }
         let mut services: Vec<(String, String)> = Vec::new();
-        for script in self.scan_script_files(&config)? {
+        for script in self.scan_script_files(config)? {
             if !script.enabled {
                 continue;
             }
@@ -1098,8 +1165,12 @@ impl UserScriptManager {
     ) -> anyhow::Result<Value> {
         let config = self.load_config();
         let scripts = self.scan_scripts(&config, runtime_status)?;
+        let mut notices = self.notices(&config);
+        if self.config_unavailable() {
+            notices.push("拓展配置损坏，已暂停加载。请检查 user_scripts.json，确认后重新启用以恢复最近有效的配置。".into());
+        }
         Ok(json!({
-            "migration_notices": self.notices(&config),
+            "migration_notices": notices,
             "builtins": self.builtin_extensions()?,
             "enabled": config.enabled,
             "skip_next_start": config.skip_next_start,
@@ -1149,7 +1220,7 @@ impl UserScriptManager {
     /// 有没有启用中、清单无误的拓展包在 `permissions.routes` 里声明了这条路由（用户脚本总开关关着时没有）。
     pub fn route_declared(&self, route: &str) -> bool {
         let config = self.load_config();
-        if !config.enabled {
+        if !config.enabled || config.skipped_session {
             return false;
         }
         self.scan_script_files(&config).is_ok_and(|scripts| {
@@ -1273,7 +1344,7 @@ impl UserScriptManager {
         let mut blocks = vec![builtin_state, RUNTIME_SCRIPT.to_string()];
         // 后台服务清单先交给页面：页面把它们登记成可 inject 的服务（调用经桥接转到提供方后台）。
         let services = self
-            .enabled_backend_services()
+            .backend_services_for_bundle(&config)
             .unwrap_or_default()
             .into_iter()
             .map(|(name, key)| json!({ "name": name, "key": key }))
@@ -2803,6 +2874,11 @@ fn config_from_object(raw: &Map<String, Value>) -> UserScriptConfig {
         skip_next_start,
         skipped_session: raw.get("skipped_session").and_then(Value::as_bool).unwrap_or(false),
         configs,
+        retired_secrets: raw.get("retired_secrets").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
+        retired_credentials: raw
+            .get("retired_credentials")
+            .and_then(|v| serde_json::from_value::<BTreeMap<String, BTreeSet<String>>>(v.clone()).ok())
+            .unwrap_or_default(),
     }
 }
 

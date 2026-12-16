@@ -4276,8 +4276,7 @@ fn plan_session_index_restore(
             if existing_ids.contains(&candidate.id) {
                 continue;
             }
-            restored_ids.insert(candidate.id.clone());
-            existing_ids.insert(candidate.id);
+            restored_ids.insert(candidate.id);
         }
         next_text.push_str(line);
         next_text.push('\n');

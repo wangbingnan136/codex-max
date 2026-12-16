@@ -236,6 +236,11 @@ fn downloaded_installer_requires_complete_marker_with_matching_size() {
         codex_max_core::update::downloaded_installer(&release, dir.path()),
         Some((path.clone(), 6))
     );
+    let mut different = release.clone();
+    different.asset_url = Some("https://example.test/other.dmg".to_owned());
+    assert!(codex_max_core::update::downloaded_installer(&different, dir.path()).is_none());
+    std::fs::write(&path, b"abcdex").unwrap();
+    assert!(codex_max_core::update::downloaded_installer(&release, dir.path()).is_none());
     // 没留下半截的临时文件。
     assert!(!dir.path().join("pkg.dmg.part").exists());
 

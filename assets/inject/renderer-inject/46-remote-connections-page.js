@@ -1614,6 +1614,9 @@
       void setBackendSetting("sshConnectionGuardMaxFailures", next).then(() => {
         codexPlusSshToast(`已将连接守护阈值设为连续失败 ${next} 次`);
         refreshCodexPlusRemoteConnectionsView();
+      }).catch(() => {
+        codexPlusSshToast("保存连接守护阈值失败");
+        refreshCodexPlusRemoteConnectionsView();
       });
       return true;
     }
@@ -1651,6 +1654,9 @@
       if (Number.isInteger(next) && next >= 1 && next <= 20) {
         void setBackendSetting("sshConnectionGuardMaxFailures", next).then(() => {
           codexPlusSshToast(`已将连接守护阈值设为连续失败 ${next} 次`);
+          refreshCodexPlusRemoteConnectionsView();
+        }).catch(() => {
+          codexPlusSshToast("保存连接守护阈值失败");
           refreshCodexPlusRemoteConnectionsView();
         });
       }

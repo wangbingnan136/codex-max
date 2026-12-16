@@ -4,7 +4,6 @@ import {
   LifeBuoy,
   House,
   Layers3,
-  Smartphone,
   Server,
   Settings,
   Store,
@@ -19,7 +18,7 @@ import { t } from "@/i18n";
 /** 左侧 Agent 切换栏的工具标识。后端 `list_tools` 返回同名字符串。 */
 export type ToolId = string;
 
-export type Route = "home" | "enhance" | "userScripts" | "pluginMarket" | "agentCache" | "agentCollaboration" | "servers" | "remoteControl" | "settings" | "agentSettings" | "extension";
+export type Route = "home" | "enhance" | "userScripts" | "pluginMarket" | "agentCache" | "agentCollaboration" | "servers" | "settings" | "agentSettings" | "extension";
 /** 进来的路由可以是旧 id（见 route-aliases.ts），由 `navigate` 换成现在的页面。 */
 export type RouteTarget = Route | RouteAlias;
 export const isKnownRoute = (target: string): target is Route => routes.some((item) => item.id === target);
@@ -46,9 +45,6 @@ export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: 
   { id: "agentCollaboration", get label() { return t("Agent 协作"); }, icon: GitBranch },
   // 服务器面板：只读查看 Codex 保存的 SSH 主机状态，并把本机 Skill 同步过去。
   { id: "servers", get label() { return t("服务器"); }, icon: Server },
-  // 远程控制：在浏览器或手机上操控 Codex 的会话，挂在侧栏 Codex 下面。
-  // 还在开发中，名字后面挂 Beta。
-  { id: "remoteControl", get label() { return `${t("远程控制")} Beta`; }, icon: Smartphone, tool: "codex" },
   // 和侧栏底部齿轮同名；页面标题按选中的分类显示（通用、配置文件…）。
   { id: "settings", get label() { return t("设置"); }, icon: Settings },
   // Agent 专属设置：目前只有 Codex 有专属选项（启动参数等）。
@@ -58,7 +54,7 @@ export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: 
 ];
 
 export const defaultRoute = "userScripts";
-export const studioNavigationRoutes = [defaultRoute, "remoteControl", "enhance"] as const;
+export const studioNavigationRoutes = [defaultRoute, "enhance"] as const;
 
 /** 命令面板与旧入口可访问的 Codex 页面，包括官方插件目录。 */
 export const navigationSections: Array<{ id: string; routes: Route[] }> = [
@@ -98,7 +94,6 @@ export function routeSubtitle(route: Route) {
     agentCache: t("扫描 Codex、Claude 与 codex-max 的已知缓存目录，由你选择清理项目。"),
     agentCollaboration: t("连接 Codex、DeepSeek Harness、Claude Code 与 Google Antigravity，派发任务并查看结果。"),
     servers: t("查看 Codex 里的 SSH 服务器状态，并把本机 Skill 同步过去。"),
-    remoteControl: t("在浏览器里查看和操控 Codex 桌面的会话：发消息、停止、审批命令、回答提问"),
     settings: t("主题、配置文件、版本更新与日志诊断，不随 Agent 变化"),
     agentSettings: t("当前 Agent 的专属设置"),
     extension: t("由拓展提供的页面"),

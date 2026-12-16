@@ -214,7 +214,7 @@ fn candidate_binaries() -> Vec<PathBuf> {
     candidates
 }
 
-/// Desktop 应用包里的 CLI 位置（与 `remote_control::sidecar::resolve_codex_cli` 一致）。
+/// Desktop 应用包里的 CLI 位置。
 fn desktop_cli_candidates(app_dir: &Path) -> Vec<PathBuf> {
     if app_dir.extension().is_some_and(|extension| extension == "app") {
         let resources = app_dir.join("Contents").join("Resources");

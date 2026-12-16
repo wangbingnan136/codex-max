@@ -4,7 +4,6 @@ mod auto_takeover;
 pub mod commands;
 pub mod install;
 mod lightweight;
-mod remote_control_commands;
 mod runtime_health;
 mod server_commands;
 mod shutdown_watchdog;
@@ -118,8 +117,9 @@ pub fn run() {
     std::thread::spawn(codex_max_core::update::macos::cleanup_stale_update_transactions);
     // 已经装上的版本不再需要安装包：删掉 updates/ 里不高于当前版本的安装包（#3094）。
     std::thread::spawn(|| {
+        let state_dir = codex_max_core::paths::default_app_state_dir();
         let removed = codex_max_core::update::prune_installed_installers(
-            &codex_max_core::paths::default_app_state_dir().join("updates"),
+            &state_dir.join("updates"),
             codex_max_core::version::VERSION,
         );
         if !removed.is_empty() {
@@ -128,6 +128,20 @@ pub fn run() {
                 serde_json::json!({
                     "count": removed.len(),
                     "files": removed
+                        .iter()
+                        .filter_map(|path| path.file_name())
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .collect::<Vec<_>>(),
+                }),
+            );
+        }
+        let retired = codex_max_core::paths::cleanup_retired_remote_control_state(&state_dir);
+        if !retired.is_empty() {
+            let _ = codex_max_core::diagnostic_log::append_diagnostic_log(
+                "remote_control.retired_state_cleaned",
+                serde_json::json!({
+                    "count": retired.len(),
+                    "entries": retired
                         .iter()
                         .filter_map(|path| path.file_name())
                         .map(|name| name.to_string_lossy().into_owned())
@@ -157,9 +171,11 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(|| {
                 codex_max_core::extension_hooks::sync_default(&commands::default_user_script_manager());
             });
-            codex_max_core::settings::set_external_settings_change_listener(
-                codex_max_launcher::sync_usage_history_capture,
-            );
+            let settings_app = app.handle().clone();
+            codex_max_core::settings::set_external_settings_change_listener(move || {
+                let _ = settings_app.emit("codex-plus-settings-changed", ());
+                codex_max_launcher::sync_usage_history_capture();
+            });
             if start_minimized {
                 set_manager_activation_policy(app.handle(), false);
             }
@@ -173,8 +189,6 @@ pub fn run() {
                 Ok(())
             });
             start_window_activation_listener(app.handle().clone());
-            // 远程控制（默认关闭）：打开过就随管理器启动。
-            remote_control_commands::start_from_saved_state_in_background();
             commands::resume_existing_codex_background(
                 app.handle().clone(),
                 start_codex_at_login || start_codex_on_open,
@@ -194,8 +208,6 @@ pub fn run() {
             commands::restart_codex_plus,
             commands::stop_codex_plus,
             commands::load_settings,
-            remote_control_commands::remote_control_request,
-            remote_control_commands::chat_robot_request,
             commands::save_settings,
             commands::list_tools,
             lightweight::lightweight_mode_enabled,
@@ -308,8 +320,6 @@ pub fn run() {
                                 serde_json::json!({ "message": error.to_string() }),
                             );
                         }
-                        // 远程控制服务停掉侧车 app-server，别留孤儿进程。
-                        codex_max_core::remote_control::shutdown();
                         SHUTDOWN_COMPLETE.store(true, Ordering::SeqCst);
                         app.exit(0);
                     });

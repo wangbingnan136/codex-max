@@ -84,6 +84,7 @@ pub fn delete_local_from_paths(
     session: &SessionRef,
     codex_home: Option<&Path>,
 ) -> DeleteResult {
+    let db_paths: Vec<PathBuf> = db_paths.into_iter().collect();
     let mut result = failed(
         &session.session_id,
         "Thread not found in local storage".to_string(),
@@ -92,17 +93,20 @@ pub fn delete_local_from_paths(
     let mut backup_tokens = Vec::new();
     let mut backup_paths = Vec::new();
     let mut failures = Vec::new();
+    let mut pending_files = Vec::new();
     let mut only_not_found = true;
-    for db_path in db_paths {
+    for db_path in &db_paths {
         let adapter = match codex_home {
             Some(home) => {
-                SQLiteStorageAdapter::new(db_path, backup_store.clone()).with_codex_home(home)
+                SQLiteStorageAdapter::new(db_path.clone(), backup_store.clone()).with_codex_home(home)
             }
-            None => SQLiteStorageAdapter::new(db_path, backup_store.clone()),
+            None => SQLiteStorageAdapter::new(db_path.clone(), backup_store.clone()),
         };
-        let (candidate_result, disposition) = adapter.delete_local_classified(session);
+        let (candidate_result, disposition, deferred_files) =
+            adapter.delete_local_classified_inner(session, true);
         only_not_found &= disposition == DeleteDisposition::NotFound;
-        if let Some(token) = candidate_result.undo_token.as_ref() {
+        if disposition != DeleteDisposition::RolledBack
+            && let Some(token) = candidate_result.undo_token.as_ref() {
             let tokens =
                 serde_json::from_str::<Vec<String>>(token).unwrap_or_else(|_| vec![token.clone()]);
             backup_tokens.extend(tokens);
@@ -113,12 +117,48 @@ pub fn delete_local_from_paths(
         if matches!(candidate_result.status, DeleteStatus::LocalDeleted) {
             deleted_count += 1;
             result = candidate_result;
+            pending_files.extend(deferred_files);
         } else {
             if disposition != DeleteDisposition::NotFound {
                 failures.push(candidate_result.message.clone());
             }
             if deleted_count == 0 {
                 result = candidate_result;
+            }
+        }
+    }
+    if !pending_files.is_empty() {
+        let (still_referenced, unverifiable) = collect_surviving_rollout_references(&db_paths);
+        if !unverifiable {
+            let mut seen = HashSet::new();
+            let mut to_remove = Vec::new();
+            for file in pending_files {
+                let Some(path) = file.get("path").and_then(Value::as_str) else {
+                    continue;
+                };
+                let key = canonical_path_key(Path::new(path));
+                if !seen.insert(key.clone()) || still_referenced.contains(&key) {
+                    continue;
+                }
+                to_remove.push((path.to_owned(), file));
+            }
+            let mut file_errors = Vec::new();
+            for (path, file) in to_remove {
+                if let Err(error) = backup_store.source_file_unchanged(&file) {
+                    file_errors.push(error.to_string());
+                    continue;
+                }
+                if let Err(err) = fs::remove_file(&path)
+                    && err.kind() != std::io::ErrorKind::NotFound
+                {
+                    file_errors.push(format!("{path}: {err}"));
+                }
+            }
+            if !file_errors.is_empty() {
+                failures.push(format!(
+                    "本地数据库已删除，但文件删除失败：{}",
+                    file_errors.join("; ")
+                ));
             }
         }
     }
@@ -152,6 +192,25 @@ pub fn delete_local_from_paths(
     // 索引里也没有才是真的找不到。
     if only_not_found && let Some(home) = codex_home {
         let thread_id = normalize_codex_thread_id(&session.session_id);
+        // API 模式可能连 SQLite 文件都没有。先在相同的备份存储内保存索引和侧栏。
+        let snapshot = (|| -> anyhow::Result<Option<String>> {
+            let mut tables = Map::new();
+            SQLiteStorageAdapter::new(PathBuf::new(), backup_store.clone())
+                .with_codex_home(home)
+                .add_thread_sidebar_backups(&mut tables, &thread_id)?;
+            if !tables.contains_key("__session_index") && !validate_sidebar_restore_shape(&tables["__sidebar"])? {
+                return Ok(None);
+            }
+            let token = backup_store.write_backup(&thread_id, Path::new(""), Value::Object(tables))?;
+            Ok(Some(token))
+        })();
+        let token = match snapshot {
+            Ok(Some(token)) => token,
+            Ok(None) => return result,
+            Err(error) => return failed(&thread_id, format!("无法备份侧栏和索引，未删除：{error}")),
+        };
+        result.backup_path = Some(backup_store.path_for(&token).to_string_lossy().into_owned());
+        result.undo_token = Some(token);
         let mut cleanup_failed = false;
         match crate::provider_sync::remove_session_index_entry(home, &thread_id) {
             Ok(removed) if removed > 0 => {
@@ -205,6 +264,7 @@ enum SchemaKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DeleteDisposition {
     NotFound,
+    RolledBack,
     Attempted,
 }
 
@@ -318,26 +378,33 @@ impl SQLiteStorageAdapter {
     }
 
     pub fn delete_local(&self, session: &SessionRef) -> DeleteResult {
-        self.delete_local_classified(session).0
+        self.delete_local_classified_inner(session, false).0
     }
 
-    fn delete_local_classified(&self, session: &SessionRef) -> (DeleteResult, DeleteDisposition) {
+    fn delete_local_classified_inner(
+        &self,
+        session: &SessionRef,
+        defer_file_removal: bool,
+    ) -> (DeleteResult, DeleteDisposition, Vec<Value>) {
         match fs::metadata(&self.db_path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return (
                     failed(&session.session_id, self.database_not_found_message()),
                     DeleteDisposition::NotFound,
+                    Vec::new(),
                 );
             }
             Err(error) => {
                 return (
                     failed(&session.session_id, error.to_string()),
                     DeleteDisposition::Attempted,
+                    Vec::new(),
                 );
             }
             Ok(_) => {}
         }
         let mut disposition = DeleteDisposition::Attempted;
+        let mut deferred_files = Vec::new();
         let result = (|| -> anyhow::Result<DeleteResult> {
             let mut db =
                 Connection::open_with_flags(&self.db_path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
@@ -377,10 +444,19 @@ impl SQLiteStorageAdapter {
                 ));
             }
             match kind {
-                SchemaKind::GenericSessions => self.delete_generic_session(&mut db, session),
-                SchemaKind::CodexThreads => self.delete_codex_thread(&mut db, session),
+                SchemaKind::GenericSessions => self.delete_generic_session(&mut db, session, &mut disposition),
+                SchemaKind::CodexThreads => {
+                    let (delete_result, files) = self.delete_codex_thread(
+                        &mut db,
+                        session,
+                        &mut disposition,
+                        defer_file_removal,
+                    )?;
+                    deferred_files = files;
+                    Ok(delete_result)
+                }
                 SchemaKind::CodexAutomationRuns => {
-                    self.delete_codex_automation_run(&mut db, session)
+                    self.delete_codex_automation_run(&mut db, session, &mut disposition)
                 }
             }
         })();
@@ -411,7 +487,7 @@ impl SQLiteStorageAdapter {
                 result.message = format!("{}；侧边栏索引清理失败：{error}", result.message);
             }
         }
-        (result, disposition)
+        (result, disposition, deferred_files)
     }
 
     pub fn list_local_sessions(&self) -> anyhow::Result<Vec<LocalSession>> {
@@ -456,7 +532,7 @@ impl SQLiteStorageAdapter {
     pub fn undo(&self, token: &str) -> DeleteResult {
         let result = (|| -> anyhow::Result<DeleteResult> {
             let backups = undo_backups(&self.backup_store, token)?;
-            let session_id = backups[0]["session_id"].as_str().unwrap_or("").to_string();
+            let session_id = backups[0].1["session_id"].as_str().unwrap_or("").to_string();
             restore_backups(
                 &backups,
                 &self.db_path,
@@ -700,6 +776,7 @@ impl SQLiteStorageAdapter {
         &self,
         db: &mut Connection,
         session: &SessionRef,
+        disposition: &mut DeleteDisposition,
     ) -> anyhow::Result<DeleteResult> {
         let sessions = select_dicts(
             db,
@@ -724,7 +801,8 @@ impl SQLiteStorageAdapter {
         let mut tables = Map::new();
         tables.insert("sessions".to_string(), Value::Array(sessions));
         tables.insert("messages".to_string(), Value::Array(messages));
-        self.add_thread_sidebar_backups(&mut tables, &session.session_id)?;
+        let thread_id = normalize_codex_thread_id(&session.session_id);
+        self.add_thread_sidebar_backups(&mut tables, &thread_id)?;
         let token = self.backup_store.write_backup(
             &session.session_id,
             &self.db_path,
@@ -744,6 +822,7 @@ impl SQLiteStorageAdapter {
             Ok(())
         })();
         if let Err(err) = delete_result {
+            *disposition = DeleteDisposition::RolledBack;
             return Ok(failed_with_undo(
                 &session.session_id,
                 err.to_string(),
@@ -758,13 +837,18 @@ impl SQLiteStorageAdapter {
         &self,
         db: &mut Connection,
         session: &SessionRef,
-    ) -> anyhow::Result<DeleteResult> {
+        disposition: &mut DeleteDisposition,
+        defer_file_removal: bool,
+    ) -> anyhow::Result<(DeleteResult, Vec<Value>)> {
         let thread_id = normalize_codex_thread_id(&session.session_id);
         let thread_rows = select_dicts(db, "SELECT * FROM threads WHERE id = ?1", &[&thread_id])?;
         if thread_rows.is_empty() {
-            return Ok(failed(
-                &session.session_id,
-                "Thread not found in local storage".to_string(),
+            return Ok((
+                failed(
+                    &session.session_id,
+                    "Thread not found in local storage".to_string(),
+                ),
+                Vec::new(),
             ));
         }
         let mut tables = Map::new();
@@ -818,9 +902,12 @@ impl SQLiteStorageAdapter {
             &thread_id,
             &file_sources,
         )? {
-            return Ok(failed(
-                &thread_id,
-                format!("forked history still references it (referenced by {dependent})"),
+            return Ok((
+                failed(
+                    &thread_id,
+                    format!("forked history still references it (referenced by {dependent})"),
+                ),
+                Vec::new(),
             ));
         }
         self.add_thread_sidebar_backups(&mut tables, &thread_id)?;
@@ -858,20 +945,26 @@ impl SQLiteStorageAdapter {
             Ok(())
         })();
         if let Err(err) = delete_result {
-            return Ok(failed_with_undo(
-                &thread_id,
-                err.to_string(),
-                &token,
-                Some(&backup_path),
+            *disposition = DeleteDisposition::RolledBack;
+            return Ok((
+                failed_with_undo(&thread_id, err.to_string(), &token, Some(&backup_path)),
+                Vec::new(),
             ));
+        }
+        if defer_file_removal {
+            return Ok((local_deleted(&thread_id, &token, &backup_path), file_backups));
         }
         // issue #162：rollout 文件存在但两种视角都读取失败时，不允许静默报删除成功
         let mut file_errors = unreadable_rollouts
             .into_iter()
             .map(|path| format!("{path}: 读取失败，未删除"))
             .collect::<Vec<_>>();
+        let still_referenced = db_referenced_rollout_paths(db).unwrap_or_default();
         for file in file_backups {
             if let Some(path) = file.get("path").and_then(Value::as_str) {
+                if still_referenced.contains(&canonical_path_key(Path::new(path))) {
+                    continue;
+                }
                 if let Err(error) = self.backup_store.source_file_unchanged(&file) {
                     file_errors.push(error.to_string());
                     continue;
@@ -896,19 +989,22 @@ impl SQLiteStorageAdapter {
             if let Some(note) = session_index_note.as_deref() {
                 message = format!("{message}；{note}");
             }
-            return Ok(DeleteResult {
-                status: DeleteStatus::Failed,
-                session_id: thread_id,
-                message,
-                undo_token: Some(token.clone()),
-                backup_path: Some(backup_path.to_string_lossy().to_string()),
-            });
+            return Ok((
+                DeleteResult {
+                    status: DeleteStatus::Failed,
+                    session_id: thread_id,
+                    message,
+                    undo_token: Some(token.clone()),
+                    backup_path: Some(backup_path.to_string_lossy().to_string()),
+                },
+                Vec::new(),
+            ));
         }
         let mut result = local_deleted(&thread_id, &token, &backup_path);
         if let Some(note) = session_index_note.as_deref() {
             result.message = format!("{}；{}", result.message, note);
         }
-        Ok(result)
+        Ok((result, Vec::new()))
     }
 
     fn add_thread_sidebar_backups(
@@ -919,8 +1015,9 @@ impl SQLiteStorageAdapter {
         let Some(home) = self.codex_home.as_deref() else {
             return Ok(());
         };
+        let thread_id = normalize_codex_thread_id(thread_id);
         let session_index_lines =
-            crate::provider_sync::session_index_lines_for_thread(home, thread_id)?;
+            crate::provider_sync::session_index_lines_for_thread(home, &thread_id)?;
         if !session_index_lines.is_empty() {
             tables.insert(
                 "__session_index".to_string(),
@@ -929,7 +1026,7 @@ impl SQLiteStorageAdapter {
         }
         tables.insert(
             "__sidebar".to_string(),
-            crate::provider_sync::snapshot_thread_sidebar_references(home, thread_id)?,
+            crate::provider_sync::snapshot_thread_sidebar_references(home, &thread_id)?,
         );
         Ok(())
     }
@@ -938,6 +1035,7 @@ impl SQLiteStorageAdapter {
         &self,
         db: &mut Connection,
         session: &SessionRef,
+        disposition: &mut DeleteDisposition,
     ) -> anyhow::Result<DeleteResult> {
         let thread_id = normalize_codex_thread_id(&session.session_id);
         let mut tables = Map::new();
@@ -978,6 +1076,7 @@ impl SQLiteStorageAdapter {
             Ok(())
         })();
         if let Err(err) = delete_result {
+            *disposition = DeleteDisposition::RolledBack;
             return Ok(failed_with_undo(
                 &thread_id,
                 err.to_string(),
@@ -1421,7 +1520,43 @@ fn normalize_codex_thread_id(session_id: &str) -> String {
         .to_string()
 }
 
-fn undo_backups(backup_store: &BackupStore, token: &str) -> anyhow::Result<Vec<Value>> {
+fn db_referenced_rollout_paths(db: &Connection) -> anyhow::Result<HashSet<PathBuf>> {
+    let mut paths = HashSet::new();
+    if schema_kind(db)? != Some(SchemaKind::CodexThreads)
+        || !has_columns(db, "threads", &["rollout_path"])?
+    {
+        return Ok(paths);
+    }
+    let mut stmt =
+        db.prepare("SELECT rollout_path FROM threads WHERE rollout_path IS NOT NULL AND TRIM(rollout_path) <> ''")?;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+    for row in rows {
+        let raw = row?;
+        for view in std::iter::once(raw.clone()).chain(wsl_path_alternative(&raw)) {
+            paths.insert(canonical_path_key(Path::new(&view)));
+        }
+    }
+    Ok(paths)
+}
+
+fn collect_surviving_rollout_references(db_paths: &[PathBuf]) -> (HashSet<PathBuf>, bool) {
+    let mut referenced = HashSet::new();
+    for db_path in db_paths {
+        if !db_path.exists() {
+            continue;
+        }
+        let Ok(db) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+            return (referenced, true);
+        };
+        let Ok(paths) = db_referenced_rollout_paths(&db) else {
+            return (referenced, true);
+        };
+        referenced.extend(paths);
+    }
+    (referenced, false)
+}
+
+fn undo_backups(backup_store: &BackupStore, token: &str) -> anyhow::Result<Vec<(String, Value)>> {
     let tokens =
         serde_json::from_str::<Vec<String>>(token).unwrap_or_else(|_| vec![token.to_string()]);
     if tokens.is_empty() {
@@ -1429,32 +1564,81 @@ fn undo_backups(backup_store: &BackupStore, token: &str) -> anyhow::Result<Vec<V
     }
     tokens
         .into_iter()
-        .map(|token| backup_store.read_backup(&token))
+        .map(|tok| Ok((tok.clone(), backup_store.read_backup(&tok)?)))
         .collect()
 }
 
 fn restore_backups(
-    backups: &[Value],
+    backups: &[(String, Value)],
     fallback_db_path: &Path,
     allowed_db_paths: &[PathBuf],
     codex_home: Option<&Path>,
     backup_store: &BackupStore,
 ) -> anyhow::Result<()> {
     // 所有清单先完整校验；损坏的后续备份不能在前一份已经恢复后才被发现。
-    for backup in backups {
+    for (_, backup) in backups {
         validate_restore_backup(backup)?;
     }
-    for backup in backups {
+    let tokens: Vec<String> = backups.iter().map(|(tok, _)| tok.clone()).collect();
+    let mut committed_tokens = backup_store
+        .read_restore_progress(&tokens)?
+        .unwrap_or_default();
+
+    let mut databases = Vec::new();
+    let mut needed_files: Vec<(PathBuf, String, &Value, Vec<String>)> = Vec::new();
+    let mut needed_file_index: std::collections::HashMap<PathBuf, usize> =
+        std::collections::HashMap::new();
+    let mut seen_file_signatures: std::collections::HashMap<PathBuf, (Option<u64>, Option<String>, Option<String>)> =
+        std::collections::HashMap::new();
+
+    for (tok, backup) in backups {
         let tables = backup["tables"].as_object().unwrap();
-        let source_db = backup_source_db(backup, fallback_db_path, allowed_db_paths)?;
-        let db = Connection::open_with_flags(&source_db, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        detect_restore_conflicts(&db, tables)?;
-        detect_file_restore_conflicts(
-            tables,
-            backup_store,
-            backup["token"].as_str().unwrap_or(""),
-        )?;
-        preflight_restore_rows(&db, tables)?;
+        let file_token = backup["token"].as_str().unwrap_or(tok.as_str());
+        let has_db_rows = tables
+            .keys()
+            .any(|k| !matches!(k.as_str(), "__session_index" | "__sidebar" | "__files"));
+        let mut already_committed = committed_tokens.contains(tok);
+        if has_db_rows {
+            let source_db = backup_source_db(backup, fallback_db_path, allowed_db_paths)?;
+            let db = Connection::open_with_flags(&source_db, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+            if already_committed {
+                match verify_backup_rows_restored(&db, tables)? {
+                    BackupDbState::AlreadyRestored => {}
+                    BackupDbState::Pending => {
+                        committed_tokens.remove(tok);
+                        already_committed = false;
+                    }
+                }
+            }
+            if !already_committed {
+                detect_restore_conflicts(&db, tables)?;
+                preflight_restore_rows(&db, tables)?;
+                databases.push((tok.clone(), db, tables));
+            }
+        }
+        let files_to_publish = detect_file_restore_conflicts(tables, backup_store, file_token)?;
+        for file in files_to_publish {
+            let path = file["path"].as_str().unwrap();
+            let key = canonical_path_key(Path::new(path));
+            let sig = (
+                file.get("size_bytes").and_then(Value::as_u64),
+                file.get("sha256").and_then(Value::as_str).map(str::to_owned),
+                file.get("content_b64").and_then(Value::as_str).map(str::to_owned),
+            );
+            if let Some(existing_sig) = seen_file_signatures.get(&key) {
+                if existing_sig != &sig {
+                    anyhow::bail!("restore conflict: conflicting backup files for {path}");
+                }
+                if let Some(&idx) = needed_file_index.get(&key) {
+                    needed_files[idx].3.push(tok.clone());
+                }
+            } else {
+                seen_file_signatures.insert(key.clone(), sig);
+                let idx = needed_files.len();
+                needed_file_index.insert(key.clone(), idx);
+                needed_files.push((key, file_token.to_string(), file, vec![tok.clone()]));
+            }
+        }
         if let Some(sidebar) = tables.get("__sidebar") {
             let home = codex_home
                 .ok_or_else(|| anyhow::anyhow!("sidebar restore requires a Codex home"))?;
@@ -1473,18 +1657,46 @@ fn restore_backups(
         }
     }
 
-    for backup in backups {
-        let tables = backup["tables"].as_object().unwrap();
-        let source_db = backup_source_db(backup, fallback_db_path, allowed_db_paths)?;
-        let mut db = Connection::open_with_flags(&source_db, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        let tx = db.transaction()?;
+    // 所有待恢复的数据库先开启写事务并写入行；原文发布失败时未提交事务自动回滚。
+    let mut transactions = Vec::new();
+    for (tok, db, tables) in &mut databases {
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        detect_restore_conflicts(&tx, tables)?;
         restore_rows(&tx, tables)?;
+        transactions.push((tok.clone(), tx));
+    }
+    let mut published = Vec::new();
+    for (_, file_token, file, owners) in needed_files {
+        let mut restored = backup_store.restore_file(&file_token, file)?;
+        // 若某个归属库在上一轮重试中已提交，其原文立刻保留，不再因后续库被锁而撤回。
+        if owners.iter().any(|owner| committed_tokens.contains(owner)) {
+            restored.disarm();
+        }
+        published.push((restored, owners));
+    }
+    let track_progress = backups.len() > 1
+        || !committed_tokens.is_empty()
+        || backups.iter().any(|(_, b)| {
+            let t = b["tables"].as_object().unwrap();
+            t.contains_key("__session_index") || t.contains_key("__sidebar")
+        });
+    for (tok, tx) in transactions {
         tx.commit()?;
-        if let Some(files) = tables.get("__files").and_then(Value::as_array) {
-            for file in files {
-                backup_store.restore_file(backup["token"].as_str().unwrap_or(""), file)?;
+        for (file, owners) in &mut published {
+            if owners.iter().any(|owner| owner == &tok) {
+                file.disarm();
             }
         }
+        committed_tokens.insert(tok);
+        if track_progress {
+            backup_store.write_restore_progress(&tokens, &committed_tokens)?;
+        }
+    }
+    for (file, _) in &mut published {
+        file.disarm();
+    }
+    for (_, backup) in backups {
+        let tables = backup["tables"].as_object().unwrap();
         if let Some(entries) = tables.get("__session_index").and_then(Value::as_array) {
             let lines = entries
                 .iter()
@@ -1502,7 +1714,100 @@ fn restore_backups(
             }
         }
     }
+    if track_progress {
+        backup_store.clear_restore_progress(&tokens);
+    }
     Ok(())
+}
+
+enum BackupDbState {
+    AlreadyRestored,
+    Pending,
+}
+
+fn verify_backup_rows_restored(
+    db: &Connection,
+    tables: &Map<String, Value>,
+) -> anyhow::Result<BackupDbState> {
+    let mut matched = 0usize;
+    let mut missing = 0usize;
+    for (table, rows) in tables {
+        if table.starts_with("__") {
+            continue;
+        }
+        let Some(rows) = rows.as_array() else {
+            continue;
+        };
+        if rows.is_empty() {
+            continue;
+        }
+        if !has_table(db, table)? {
+            missing += rows.len();
+            continue;
+        }
+        for row in rows {
+            let Some(row) = row.as_object() else {
+                continue;
+            };
+            let mut key_columns = restore_conflict_key_columns(table, row);
+            if key_columns.is_empty() && table == "agent_job_items" {
+                if let Some((key, _)) = row.get_key_value("id") {
+                    key_columns.push(key);
+                }
+            }
+            if key_columns.is_empty() {
+                key_columns = row.keys().collect();
+            }
+            let where_clause = key_columns
+                .iter()
+                .enumerate()
+                .map(|(index, column)| {
+                    format!("\"{}\" = ?{}", column.replace('"', "\"\""), index + 1)
+                })
+                .collect::<Vec<_>>()
+                .join(" AND ");
+            let values = key_columns
+                .iter()
+                .map(|column| OwnedSqlValue(json_to_sql_value(&row[*column])))
+                .collect::<Vec<_>>();
+            let refs = values
+                .iter()
+                .map(|value| value as &dyn ToSql)
+                .collect::<Vec<_>>();
+            let existing = select_dicts(
+                db,
+                &format!("SELECT * FROM \"{table}\" WHERE {where_clause} LIMIT 1"),
+                refs.as_slice(),
+            )?;
+            let Some(Value::Object(found)) = existing.into_iter().next() else {
+                missing += 1;
+                continue;
+            };
+            if table == "agent_job_items"
+                && row.contains_key("assigned_thread_id")
+                && found.get("assigned_thread_id").is_none_or(Value::is_null)
+            {
+                missing += 1;
+                continue;
+            }
+            let exact = row.iter().all(|(col, expected)| {
+                found.get(col).is_some_and(|actual| {
+                    json_to_sql_value(actual) == json_to_sql_value(expected)
+                })
+            });
+            if !exact {
+                anyhow::bail!("restore conflict: {table} row already exists");
+            }
+            matched += 1;
+        }
+    }
+    if matched > 0 && missing == 0 {
+        Ok(BackupDbState::AlreadyRestored)
+    } else if matched == 0 {
+        Ok(BackupDbState::Pending)
+    } else {
+        anyhow::bail!("restore conflict: database partially matches backup")
+    }
 }
 
 fn preflight_restore_rows(db: &Connection, tables: &Map<String, Value>) -> anyhow::Result<()> {
@@ -1889,27 +2194,32 @@ fn restore_conflict_key_columns<'a>(table: &str, row: &'a Map<String, Value>) ->
     }
 }
 
-fn detect_file_restore_conflicts(
-    tables: &Map<String, Value>,
+fn detect_file_restore_conflicts<'a>(
+    tables: &'a Map<String, Value>,
     backup_store: &BackupStore,
     token: &str,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Vec<&'a Value>> {
     let Some(files) = tables.get("__files").and_then(Value::as_array) else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let allowed_paths = allowed_backup_file_paths(tables);
+    let mut to_publish = Vec::new();
     for file in files {
         if let Some(path) = file.get("path").and_then(Value::as_str) {
             if !allowed_paths.contains(path) {
                 anyhow::bail!("unexpected backup file path: {path}");
             }
+            backup_store.validate_file_backup(token, file)?;
             if Path::new(path).exists() {
+                if backup_store.file_matches_backup(token, file)? {
+                    continue;
+                }
                 anyhow::bail!("restore conflict: file already exists: {path}");
             }
-            backup_store.validate_file_backup(token, file)?;
+            to_publish.push(file);
         }
     }
-    Ok(())
+    Ok(to_publish)
 }
 
 fn allowed_backup_file_paths(tables: &Map<String, Value>) -> HashSet<String> {
@@ -2156,6 +2466,18 @@ fn find_history_base_dependent(
 
 fn canonical_or_raw(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn canonical_path_key(path: &Path) -> PathBuf {
+    if let Ok(canonical) = fs::canonicalize(path) {
+        return canonical;
+    }
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
+        && let Ok(canonical_parent) = fs::canonicalize(parent)
+    {
+        return canonical_parent.join(name);
+    }
+    path.to_path_buf()
 }
 
 fn rollout_uuid_from_path(path: &Path) -> Option<uuid::Uuid> {

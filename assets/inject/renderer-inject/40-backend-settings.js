@@ -107,17 +107,68 @@
 
   async function setBackendSetting(key, value) {
     const seq = ++codexPlusBackendSettingsSeq;
-    const previous = typeof codexPlusBackendSettingsSnapshot === "function" ? codexPlusBackendSettingsSnapshot() : null;
+    const keySeqs = setBackendSetting._keySeqs || (setBackendSetting._keySeqs = new Map());
+    const pending = setBackendSetting._pending || (setBackendSetting._pending = new Map());
+    const rollback = setBackendSetting._rollback || (setBackendSetting._rollback = new Map());
+    const keySeq = (keySeqs.get(key) || 0) + 1;
+    keySeqs.set(key, keySeq);
+    const previous = typeof codexPlusBackendSettingsSnapshot === "function"
+      ? codexPlusBackendSettingsSnapshot()
+      : (typeof codexPlusBackendSettings === "object" && codexPlusBackendSettings ? codexPlusBackendSettings : null);
+    if (!pending.has(key)) {
+      const hadPrevious = Boolean(previous && Object.prototype.hasOwnProperty.call(previous, key));
+      rollback.set(key, { hadPrevious, value: hadPrevious ? previous[key] : undefined });
+    }
+    pending.set(key, keySeq);
     codexPlusBackendSettings = { ...codexPlusBackendSettings, [key]: value };
     codexPlusBackendSettingsLoaded = true;
     if (typeof emitCodexPlusSettingsChanged === "function") emitCodexPlusSettingsChanged(key, value, false);
     refreshCodexPlusBackendToggles();
     try {
       const settings = await postJson("/settings/set", { [key]: value });
-      if (seq === codexPlusBackendSettingsSeq) {
-        codexPlusBackendSettings = { ...codexPlusBackendSettings, ...settings };
-        if (typeof emitCodexPlusSettingsChanged === "function") emitCodexPlusSettingsChanged(key, value, true);
+      const ok = Boolean(
+        settings &&
+        typeof settings === "object" &&
+        settings.status !== "failed" &&
+        ("enhancementsEnabled" in settings || Object.prototype.hasOwnProperty.call(settings, key)),
+      );
+      if (!ok) {
+        throw new Error(settings?.message || "保存设置失败");
       }
+      if (keySeq === keySeqs.get(key)) {
+        pending.delete(key);
+        rollback.delete(key);
+        const merged = { ...codexPlusBackendSettings, ...settings };
+        for (const pendingKey of pending.keys()) {
+          if (Object.prototype.hasOwnProperty.call(codexPlusBackendSettings, pendingKey)) {
+            merged[pendingKey] = codexPlusBackendSettings[pendingKey];
+          }
+        }
+        codexPlusBackendSettings = merged;
+        const persistedValue = Object.prototype.hasOwnProperty.call(settings, key) ? settings[key] : value;
+        if (typeof emitCodexPlusSettingsChanged === "function") emitCodexPlusSettingsChanged(key, persistedValue, true);
+      }
+      return settings;
+    } catch (error) {
+      if (keySeq === keySeqs.get(key)) {
+        const saved = rollback.get(key);
+        pending.delete(key);
+        rollback.delete(key);
+        if (saved?.hadPrevious) {
+          codexPlusBackendSettings = { ...codexPlusBackendSettings, [key]: saved.value };
+          if (typeof emitCodexPlusSettingsChanged === "function") emitCodexPlusSettingsChanged(key, saved.value, false);
+        } else {
+          const reverted = { ...codexPlusBackendSettings };
+          delete reverted[key];
+          codexPlusBackendSettings = reverted;
+          if (typeof loadBackendSettingsState === "function") {
+            void loadBackendSettingsState().then((loaded) => {
+              if (loaded) refreshCodexPlusBackendToggles();
+            });
+          }
+        }
+      }
+      throw error;
     } finally {
       refreshCodexPlusBackendToggles();
     }
@@ -1548,7 +1599,7 @@
       if (backendToggle) {
         const key = backendToggle.getAttribute("data-codex-backend-setting");
         const next = !codexPlusBackendSettings[key];
-        setBackendSetting(key, next);
+        void setBackendSetting(key, next).catch(() => {});
         return;
       }
     }, true);

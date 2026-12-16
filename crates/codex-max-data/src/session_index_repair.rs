@@ -955,7 +955,6 @@ fn repair_session_index_observed(
             turn_owners.entry(turn).or_default().insert(thread);
         }
     }
-    let mut force_rescan = HashSet::<PathBuf>::new();
     let (
         mut report,
         cache_updates,
@@ -965,7 +964,7 @@ fn repair_session_index_observed(
         source_times,
         verified_sources,
         mut pending_observations,
-    ) = loop {
+    ) = {
         let mut report = SessionIndexRepairReport {
             checked_at_ms,
             ..Default::default()
@@ -973,34 +972,28 @@ fn repair_session_index_observed(
         let mut candidates = Vec::new();
         let mut source_times: HashMap<(String, String, i64), i64> = HashMap::new();
         let mut source_fingerprints = HashMap::<PathBuf, String>::new();
-        let mut metadata_cached_sources = HashSet::<PathBuf>::new();
         let mut cache_updates = Vec::<(String, String, String)>::new();
         let mut thread_sources = HashMap::<String, HashSet<PathBuf>>::new();
         let mut verified_sources = HashSet::new();
         let mut pending_observations = Vec::new();
         for path in &files {
             report.scanned_files += 1;
-            let mut used_metadata_cache = false;
             let result: anyhow::Result<ScanResult> = (|| {
                 let metadata = source_metadata_stamp(path)?;
                 let key = path.to_string_lossy();
-                if !force_rescan.contains(path) {
-                    let cached: Option<(String, String)> = cache
-                        .prepare_cached("SELECT stamp,candidates FROM files WHERE path=?1")?
-                        .query_row(params![key.as_ref()], |r| Ok((r.get(0)?, r.get(1)?)))
-                        .optional()?;
-                    // 只读扫描信任 size + mtime，避免每次巡检重读全部历史日志算 SHA-256；
-                    // 涉及实际写库的文件会在写库前补做完整 SHA-256 核验。
-                    // shortcut: non-writing files edited with identical size and nanosecond mtime stay cached until metadata changes; upgrade if in-place fixed-size edits become possible.
-                    if let Some((stamp, raw)) = cached
-                        && stamp.starts_with(&metadata)
-                        && let Ok(items) = serde_json::from_str::<ScanResult>(&raw)
-                    {
-                        report.cached_files += 1;
-                        used_metadata_cache = true;
-                        source_fingerprints.insert(path.clone(), stamp);
-                        return Ok(items);
-                    }
+                let cached: Option<(String, String)> = cache
+                    .prepare_cached("SELECT stamp,candidates FROM files WHERE path=?1")?
+                    .query_row(params![key.as_ref()], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .optional()?;
+                // 同长度、同时间戳不能证明原文未变，纯巡检也要验证摘要。
+                if let Some((stamp, raw)) = cached
+                    && stamp.starts_with(&metadata)
+                    && source_fingerprint(path)? == stamp
+                    && let Ok(items) = serde_json::from_str::<ScanResult>(&raw)
+                {
+                    report.cached_files += 1;
+                    source_fingerprints.insert(path.clone(), stamp);
+                    return Ok(items);
                 }
                 let (items, stamp) = scan_source(path)?;
                 cache_updates.push((
@@ -1011,9 +1004,6 @@ fn repair_session_index_observed(
                 source_fingerprints.insert(path.clone(), stamp);
                 Ok(items)
             })();
-            if used_metadata_cache {
-                metadata_cached_sources.insert(path.clone());
-            }
             match result {
                 Ok(scanned) => {
                     for message in scanned.issues {
@@ -1141,20 +1131,8 @@ fn repair_session_index_observed(
                 .cloned()
                 .collect();
             source_fingerprints.retain(|path, _| write_sources.contains(path));
-            let cached_write_sources: HashMap<PathBuf, String> = source_fingerprints
-                .iter()
-                .filter(|(path, _)| metadata_cached_sources.contains(*path))
-                .map(|(path, stamp)| (path.clone(), stamp.clone()))
-                .collect();
-            if !cached_write_sources.is_empty() {
-                let stale = changed_sources(&cached_write_sources);
-                if !stale.is_empty() {
-                    force_rescan.extend(stale);
-                    continue;
-                }
-            }
         }
-        break (
+        (
             report,
             cache_updates,
             pending,
@@ -1163,7 +1141,7 @@ fn repair_session_index_observed(
             source_times,
             verified_sources,
             pending_observations,
-        );
+        )
     };
     if !pending.is_empty() {
         observe(RepairStage::Scanned);
@@ -1346,11 +1324,11 @@ mod tests {
                 let bytes = bytes.borrow();
                 assert_eq!(
                     bytes.get(&unrelated).copied().unwrap_or(0),
-                    if attempt == 0 { unrelated_length } else { 0 }
+                    unrelated_length
                 );
                 assert_eq!(
                     bytes.get(&path).copied().unwrap_or(0),
-                    if attempt == 1 { 0 } else { length * 4 }
+                    if attempt == 1 { length } else { length * 4 }
                 );
             });
         }
@@ -2112,6 +2090,19 @@ mod tests {
                 .is_none()
         );
         assert!(resolve_owner(&db, &path, &[], RolloutOwner::Ambiguous, &owners,).is_err());
+    }
+
+    #[test]
+    fn readonly_scan_checks_content_even_when_mtime_is_restored() {
+        let home = home_with_rollout();
+        let path = home.path().join("sessions/rollout.jsonl");
+        let old = fs::read_to_string(&path).unwrap();
+        let stamp = fs::metadata(&path).unwrap().modified().unwrap();
+        assert_eq!(repair_session_index(Some(home.path())).unwrap().repaired_items, 1);
+        fs::write(&path, old.replace("完整原文", "替代原文")).unwrap();
+        fs::File::options().write(true).open(path).unwrap().set_modified(stamp).unwrap();
+        let report = repair_session_index(Some(home.path())).unwrap();
+        assert_eq!((report.cached_files, report.already_present, report.skipped_items), (0, 0, 1));
     }
 
     #[test]

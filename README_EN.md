@@ -12,7 +12,7 @@
 
 ## One manager, an extensible workspace
 
-**The host** launches and connects to the official Codex desktop app, manages updates and extensions, and provides session-index repair and an SSH server console. The manager also provides a command palette, plugin marketplace, and an agent collaboration page. Inspect GPU, memory and disk usage, run connection diagnostics, open a terminal, and sync selected local Skills to a remote host. Browser-based remote control is **Beta**. WeChat connectivity has been removed.
+**The host** launches and connects to the official Codex desktop app, manages updates and extensions, and provides session-index repair and an SSH server console. The manager also provides a command palette, plugin marketplace, and an agent collaboration page. Inspect GPU, memory and disk usage, run connection diagnostics, open a terminal, and sync selected local Skills to a remote host.
 
 **The extensions** install on demand. A fresh host includes no bundled extensions and downloads none automatically. Open **Enhancements → Official catalog and import** to choose individual packages, the recommended set or a local ZIP. Check the package source, SHA-256 and declared permissions before installing. Extensions can run code on your machine. See [installation and migration](docs/independent-extensions.md) and the [extension repository](https://github.com/wangbingnan136/codex-max-extensions).
 

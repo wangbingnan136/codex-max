@@ -101,15 +101,22 @@
       const undo = document.createElement("button");
       undo.textContent = "撤销";
       undo.addEventListener("click", async () => {
-        const result = await postJson("/undo", { undo_token: undoToken });
-        text.textContent = result.message || "撤销完成";
-        undo.remove();
-        if (result.status === "undone") {
-          settings.onUndone?.();
-          const refreshed = await refreshRecentConversationsForHost();
-          if (!refreshed) window.location.reload();
+        if (undo.disabled) return;
+        undo.disabled = true;
+        clearTimeout(dismissTimer);
+        const result = await postJson("/undo", { undo_token: undoToken }).catch((error) => ({message: String(error)}));
+        text.textContent = result?.message || (result?.status === "undone" ? "撤销完成" : "撤销失败");
+        if (result?.status !== "undone") {
+          undo.disabled = false;
+          undo.textContent = "重试撤销";
+          dismissTimer = setTimeout(() => dismissCodexPlusToast(toast), 30000);
+          return;
         }
+        undo.remove();
         setTimeout(() => dismissCodexPlusToast(toast), 5000);
+        settings.onUndone?.();
+        const refreshed = await refreshRecentConversationsForHost();
+        if (!refreshed) window.location.reload();
       });
       toast.appendChild(undo);
     } else if (settings.actionLabel && typeof settings.onAction === "function") {
@@ -131,7 +138,7 @@
     // append 之后统一重排：此时这条才进入 DOM，索引才是它真实的层号。
     layoutCodexPlusToasts();
     const lifetime = Number.isFinite(settings.durationMs) && settings.durationMs > 0 ? settings.durationMs : codexPlusToastLifetimeMs;
-    setTimeout(() => dismissCodexPlusToast(toast), lifetime);
+    let dismissTimer = setTimeout(() => dismissCodexPlusToast(toast), lifetime);
     return () => dismissCodexPlusToast(toast);
   }
 

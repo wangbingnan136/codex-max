@@ -286,6 +286,72 @@ impl BackupStore {
         Ok(())
     }
 
+    pub(crate) fn file_matches_backup(&self, token: &str, entry: &Value) -> anyhow::Result<bool> {
+        let path = Path::new(
+            entry["path"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("missing original file path"))?,
+        );
+        let Ok(meta) = fs::symlink_metadata(path) else {
+            return Ok(false);
+        };
+        if !meta.is_file() || meta.file_type().is_symlink() {
+            return Ok(false);
+        }
+        if let Some(content) = entry.get("content_b64").and_then(Value::as_str) {
+            let expected = base64::Engine::decode(
+                &base64::engine::general_purpose::STANDARD,
+                content.as_bytes(),
+            )?;
+            return Ok(fs::read(path)? == expected);
+        }
+        self.validate_file_backup(token, entry)?;
+        let (bytes, hash) = hash_file(path)?;
+        Ok(entry["size_bytes"].as_u64() == Some(bytes)
+            && entry["sha256"].as_str() == Some(hash.as_str()))
+    }
+
+    fn restore_progress_path(&self, tokens: &[String]) -> PathBuf {
+        let digest = Sha256::digest(serde_json::to_vec(tokens).unwrap_or_default());
+        self.root
+            .join(format!("restore-progress-{:x}.json", digest))
+    }
+
+    pub(crate) fn read_restore_progress(
+        &self,
+        tokens: &[String],
+    ) -> anyhow::Result<Option<std::collections::BTreeSet<String>>> {
+        let path = self.restore_progress_path(tokens);
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err.into()),
+        };
+        let value: Value = serde_json::from_str(&text)?;
+        let stored_tokens: Vec<String> = serde_json::from_value(value["tokens"].clone())?;
+        if stored_tokens != tokens {
+            return Ok(None);
+        }
+        let committed: std::collections::BTreeSet<String> =
+            serde_json::from_value(value["committed"].clone())?;
+        Ok(Some(committed))
+    }
+
+    pub(crate) fn write_restore_progress(
+        &self,
+        tokens: &[String],
+        committed: &std::collections::BTreeSet<String>,
+    ) -> anyhow::Result<()> {
+        let path = self.restore_progress_path(tokens);
+        private_directory(&self.root, false)?;
+        let payload = json!({ "tokens": tokens, "committed": committed });
+        private_atomic_write(&path, &serde_json::to_vec_pretty(&payload)?)
+    }
+
+    pub(crate) fn clear_restore_progress(&self, tokens: &[String]) {
+        let _ = fs::remove_file(self.restore_progress_path(tokens));
+    }
+
     pub(crate) fn source_file_unchanged(&self, entry: &Value) -> anyhow::Result<()> {
         let path = Path::new(
             entry["path"]
@@ -301,7 +367,7 @@ impl BackupStore {
         Ok(())
     }
 
-    pub(crate) fn restore_file(&self, token: &str, entry: &Value) -> anyhow::Result<()> {
+    pub(crate) fn restore_file(&self, token: &str, entry: &Value) -> anyhow::Result<RestoredFile> {
         self.validate_file_backup(token, entry)?;
         let path = Path::new(
             entry["path"]
@@ -313,8 +379,10 @@ impl BackupStore {
             .ok_or_else(|| anyhow::anyhow!("restore path has no parent"))?;
         fs::create_dir_all(parent)?;
         let temporary = parent.join(format!(".codex-restore-{}", Uuid::new_v4().simple()));
-        let result = (|| -> anyhow::Result<()> {
-            let mut output = new_private_file(&temporary)?;
+        let mut output = new_private_file(&temporary)?;
+        let mut guard = RestoredFile { temporary, published: None };
+        {
+            let temporary = &guard.temporary;
             if let Some(content) = entry.get("content_b64").and_then(Value::as_str) {
                 let mut reader = base64::read::DecoderReader::new(
                     content.as_bytes(),
@@ -344,12 +412,52 @@ impl BackupStore {
             output.sync_all()?;
             drop(output);
             // 硬链接发布是 create-if-absent；并发重建的目标不会被 rename 覆盖。
-            fs::hard_link(&temporary, path).context("restore target exists or filesystem does not support atomic non-replacing publication")?;
+            let original = hash_file(temporary)?;
+            fs::hard_link(temporary, path).context("restore target exists or filesystem does not support atomic non-replacing publication")?;
+            guard.published = Some((path.to_owned(), original));
             sync_directory(parent)?;
-            Ok(())
-        })();
-        let _ = fs::remove_file(&temporary);
-        result
+        }
+        Ok(guard)
+    }
+}
+
+// 只撤回本次创建且内容仍然相同的文件，已有目标始终由 hard_link 拒绝覆盖。
+pub(crate) struct RestoredFile {
+    temporary: PathBuf,
+    published: Option<(PathBuf, (u64, String))>,
+}
+
+impl RestoredFile {
+    pub(crate) fn disarm(&mut self) {
+        self.published = None;
+    }
+
+    #[cfg(unix)]
+    fn still_linked(&self, path: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        match (fs::symlink_metadata(&self.temporary), fs::symlink_metadata(path)) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+            _ => false,
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn still_linked(&self, _path: &Path) -> bool {
+        // 其他平台由下方的内容摘要判断。
+        true
+    }
+}
+
+impl Drop for RestoredFile {
+    fn drop(&mut self) {
+        if let Some((path, digest)) = &self.published
+            && path.is_file() && !path.is_symlink()
+            && self.still_linked(path)
+            && hash_file(path).is_ok_and(|current| current == *digest)
+        {
+            let _ = fs::remove_file(path);
+        }
+        let _ = fs::remove_file(&self.temporary);
     }
 }
 

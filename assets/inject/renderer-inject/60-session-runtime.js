@@ -421,6 +421,13 @@
       }
       const bridgeResult = await window.__codexSessionDeleteBridge(path, payload);
       recordCodexPlusBridgeSuccess();
+      // 旧版删除拓展遇到失败只显示错误。多库部分成功时，宿主另给已完成部分的撤销入口。
+      if (path === "/delete" && (bridgeResult?.status === "failed" || bridgeResult?.status === "partial")
+          && bridgeResult.undo_token && bridgeResult.session_id === payload.session_id) {
+        showToast("可以撤销本次已完成的本地删除", {
+          undoToken: bridgeResult.undo_token, durationMs: 30000,
+        });
+      }
       return bridgeResult;
     } catch (error) {
       recordCodexPlusBridgeFailure();

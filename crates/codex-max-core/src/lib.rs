@@ -34,7 +34,6 @@ pub mod ports;
 pub mod plugin_market;
 pub mod proxy;
 pub mod codex_config;
-pub mod remote_control;
 pub mod request_log;
 pub mod routes;
 mod ssh_config;

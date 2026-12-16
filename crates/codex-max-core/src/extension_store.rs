@@ -150,7 +150,112 @@ impl UserScriptManager {
         Ok(lock)
     }
 
+    // 续做中断的卸载：只认带操作记录且目录内容哈希匹配的目录，未知来源目录原样保留。
+    fn recover_interrupted_uninstalls_locked(&self, only_id: Option<&str>) -> Result<()> {
+        let store = self.store_dir();
+        if !store.try_exists()? || self.config_unavailable() {
+            return Ok(());
+        }
+        let mut ids = BTreeSet::new();
+        for entry in fs::read_dir(&store)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(file) = name.to_str() else { continue };
+            let Some(id) = file.strip_prefix("uninstall-").and_then(|rest| rest.strip_suffix(".json")) else {
+                continue;
+            };
+            if only_id.is_some_and(|target| target != id) || check_id(id).is_err() {
+                continue;
+            }
+            ids.insert(id.to_owned());
+        }
+        for id in ids {
+            let marker = uninstall_marker(self, &id);
+            let record: UninstallRecord =
+                serde_json::from_slice(&read_limit(&marker, 2 * 1024 * 1024)?)?;
+            ensure!(record.id == id, "卸载记录与拓展 ID 不一致");
+            let current = self.installed_dir().join(&id);
+            let pending = uninstall_quarantine(self, &id);
+            if current.try_exists()? {
+                regular_dir(&self.installed_dir())?;
+                regular_dir(&current)?;
+                ensure!(
+                    tree_hash(&current)? == record.hash,
+                    "{id} 的安装目录已更改，未自动继续卸载"
+                );
+                if pending.try_exists()? {
+                    regular_dir(&pending)?;
+                    fs::remove_dir_all(&pending)?;
+                }
+                fs::rename(&current, &pending)?;
+            }
+            if pending.try_exists()? {
+                regular_dir(&pending)?;
+                ensure!(
+                    tree_hash(&pending)? == record.hash,
+                    "{id} 的隔离卸载目录已更改，未自动继续卸载"
+                );
+            }
+            self.mark_import_done(&id)?;
+            self.erase_data(&id, &record.raw, record.purge)?;
+            if pending.try_exists()? {
+                fs::remove_dir_all(&pending)?;
+            }
+            let backup = previous(self, &id);
+            if backup.try_exists()? {
+                regular_dir(&backup)?;
+                fs::remove_dir_all(&backup)?;
+            }
+            fs::remove_file(&marker)?;
+        }
+        Ok(())
+    }
+
+    // 旧包已移走、候选包还没有落盘时异常退出。仅恢复仍受管理、ID 和清单都匹配的包。
+    fn recover_interrupted_updates(&self) -> Result<()> {
+        if !self.store_dir().try_exists()? || self.config_unavailable() {
+            return Ok(());
+        }
+        let _lock = self.store_lock()?;
+        self.recover_interrupted_uninstalls_locked(None)?;
+        let config = self.load_config();
+        for key in config.scripts.keys() {
+            let Some(id) = key.strip_prefix("installed:") else { continue };
+            if check_id(id).is_err() { continue; }
+            let backup = previous(self, id);
+            let current = self.installed_dir().join(id);
+            let marker = self.store_dir().join(format!("switch-{id}.json"));
+            // 兼容旧版本没有切换记录的备份；有记录却读不出时不能绕过校验。
+            let recovery = if marker.try_exists()? {
+                Some(serde_json::from_slice::<SwitchRecord>(&read_limit(&marker, 2048)?)?)
+            } else {
+                None
+            };
+            if !current.try_exists()? && backup.try_exists()? {
+                regular_dir(&backup)?;
+                let package = load_extension_package(&backup);
+                ensure!(package.id == id && package.error.is_none(), "无法验证 {id} 的恢复包");
+                let hash = tree_hash(&backup)?;
+                if let Some(record) = &recovery {
+                    ensure!(hash == record.hash, "{id} 备份已更改，未自动恢复");
+                }
+                mkdir(&self.installed_dir())?;
+                restore(self, id, &backup)?;
+            }
+            if let Some(record) = recovery && current.is_dir() {
+                if record.enabled && !config.scripts[key] {
+                    let hash = tree_hash(&current)?;
+                    ensure!(hash == record.hash || hash == record.candidate, "{id} 的安装文件已更改，未自动启用");
+                    self.set_script_enabled(key, true)?;
+                }
+                fs::remove_file(marker)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn migrate_legacy_extensions(&self) -> Result<()> {
+        self.recover_interrupted_updates()?;
         let legacy = self.root().join("bundled_extensions");
         if !legacy.exists()
             || !self
@@ -381,13 +486,21 @@ fn permissions(raw: &Value, package: &super::ExtensionPackage) -> BTreeSet<Strin
         ("mcpServers", "注册 MCP 服务"),
         ("agents", "注册角色"),
         ("instructions", "修改全局指令"),
+        ("prompts", "提供提示词"),
+        ("resources", "提供资源"),
         ("hooks", "执行本机钩子"),
         ("tools", "本机工具"),
         ("toolPipeline", "工具中间件"),
         ("manager", "管理器页面"),
         ("settings", "自定义设置页"),
     ] {
-        if raw.get(key).is_some() && (key != "renderer" || !package.renderer.is_empty()) {
+        let active = match key {
+            "renderer" => !package.renderer.is_empty(),
+            "prompts" => !package.codex.prompts.is_empty(),
+            "resources" => !package.codex.resources.is_empty(),
+            _ => true,
+        };
+        if raw.get(key).is_some() && active {
             caps.insert(label.to_owned());
         }
     }
@@ -399,6 +512,12 @@ fn permissions(raw: &Value, package: &super::ExtensionPackage) -> BTreeSet<Strin
     }
     for agent in &package.codex.agents {
         caps.insert(format!("角色 · {}", agent.name));
+    }
+    for prompt in &package.codex.prompts {
+        caps.insert(format!("提示词 · {}", prompt.name));
+    }
+    for resource in &package.codex.resources {
+        caps.insert(format!("资源 · {}", resource.name));
     }
     for (name, label) in [("mcpServers", "MCP"), ("hooks", "Hook")] {
         if let Some(entries) = raw[name].as_object() {
@@ -631,21 +750,25 @@ fn credential_names(raw: &Value) -> impl Iterator<Item = &str> {
         .filter_map(Value::as_str)
 }
 
-fn clear_secrets(value: &mut Value, field: &Value) {
-    if let Some(map) = value.as_object_mut() {
-        if let Some(fields) = field["properties"].as_object() {
-            for (k, f) in fields {
-                if f["secret"] == true {
-                    map.remove(k);
-                } else if let Some(item) = map.get_mut(k) {
-                    clear_secrets(item, f);
-                }
-            }
+fn secret_paths(fields: &Value, prefix: &mut Vec<String>, out: &mut BTreeSet<Vec<String>>) {
+    let Some(fields) = fields.as_object() else { return };
+    for (key, field) in fields {
+        prefix.push(key.clone());
+        if field["secret"] == true || field["items"]["secret"] == true {
+            out.insert(prefix.clone());
+        } else {
+            secret_paths(&field["properties"], prefix, out);
         }
-    } else if let Some(list) = value.as_array_mut() {
-        for v in list {
-            clear_secrets(v, &field["items"]);
-        }
+        prefix.pop();
+    }
+}
+
+fn clear_secret_path(config: &mut serde_json::Map<String, Value>, path: &[String]) {
+    let Some((key, rest)) = path.split_first() else { return };
+    if rest.is_empty() {
+        config.remove(key);
+    } else if let Some(child) = config.get_mut(key).and_then(Value::as_object_mut) {
+        clear_secret_path(child, rest);
     }
 }
 
@@ -668,7 +791,16 @@ impl UserScriptManager {
                     }
                 }
             } else {
-                for name in credential_names(raw).chain(["auth.json"]) {
+                let key = format!("installed:{id}");
+                let retired_creds = self
+                    .load_config()
+                    .retired_credentials
+                    .remove(&key)
+                    .unwrap_or_default();
+                for name in credential_names(raw)
+                    .chain(retired_creds.iter().map(String::as_str))
+                    .chain(["auth.json"])
+                {
                     ensure!(
                         !name.starts_with('.')
                             && !name.is_empty()
@@ -718,15 +850,15 @@ impl UserScriptManager {
         self.change_config(|c| {
             let key = format!("installed:{id}");
             c.scripts.remove(&key);
+            let mut paths = c.retired_secrets.remove(&key).unwrap_or_default();
+            c.retired_credentials.remove(&key);
             if purge {
                 c.configs.remove(&key);
             } else if let Some(config) = c.configs.get_mut(&key) {
-                let mut value = Value::Object(std::mem::take(config));
-                clear_secrets(&mut value, &json!({"properties": raw["config"]}));
-                *config = value
-                    .as_object_mut()
-                    .map(std::mem::take)
-                    .unwrap_or_default();
+                secret_paths(&raw["config"], &mut Vec::new(), &mut paths);
+                for path in paths {
+                    clear_secret_path(config, &path);
+                }
             }
         })
     }
@@ -982,28 +1114,64 @@ pub async fn uninstall(
 ) -> Result<Value> {
     check_id(id)?;
     let _lock = manager.store_lock()?;
+    let key = format!("installed:{id}");
+    let marker = uninstall_marker(manager, id);
+    if marker.try_exists()? {
+        let mut record: UninstallRecord =
+            serde_json::from_slice(&read_limit(&marker, 2 * 1024 * 1024)?)?;
+        ensure!(record.id == id, "卸载记录与拓展 ID 不一致");
+        if purge && !record.purge {
+            record.purge = true;
+            crate::settings::atomic_write(&marker, &serde_json::to_vec(&record)?)?;
+        }
+        manager.recover_interrupted_uninstalls_locked(Some(id))?;
+        let attached = live(manager, port, &key).await.unwrap_or(false);
+        let pending = !attached || restart(&record.raw);
+        if record.purge && manager.pending_purges().contains_key(id) {
+            return Ok(outcome(
+                "已移除本机程序包和专属文件，网页偏好待 Codex 连接后清理",
+                true,
+            ));
+        }
+        return Ok(outcome("已移除拓展包", pending));
+    }
     let path = manager.installed_dir().join(id);
     regular_dir(&manager.installed_dir())?;
     regular_dir(&path)?;
     let raw = manifest(&path)?;
-    let key = format!("installed:{id}");
     ensure!(
         raw["id"] == id && manager.load_config().scripts.contains_key(&key),
         "该拓展不受管理"
     );
     let attached = stop(manager, port, id, &raw).await?;
+    // 先记录并隔离包目录，再删除配置登记；中途退出后可按操作记录续做，不会留下无法管理的目录。
+    let record = UninstallRecord {
+        id: id.to_owned(),
+        hash: tree_hash(&path)?,
+        purge,
+        raw: raw.clone(),
+    };
+    crate::settings::atomic_write(&marker, &serde_json::to_vec(&record)?)?;
+    let pending_dir = uninstall_quarantine(manager, id);
+    if pending_dir.try_exists()? {
+        regular_dir(&pending_dir)?;
+        fs::remove_dir_all(&pending_dir)?;
+    }
+    if let Err(err) = fs::rename(&path, &pending_dir) {
+        let _ = fs::remove_file(&marker);
+        bail!("包文件未能移除，请稍后重试：{err}");
+    }
     // 离线卸载后也不能重复提示补装或重新导入旧偏好。
     manager.mark_import_done(id)?;
     manager.erase_data(id, &raw, purge)?;
-    if let Err(err) = fs::remove_dir_all(&path) {
-        manager.set_script_enabled(&key, false)?;
-        bail!("包文件未能移除，请稍后重试：{err}");
-    }
+    fs::remove_dir_all(&pending_dir)
+        .with_context(|| format!("隔离卸载目录未能清理：{}", pending_dir.display()))?;
     let backup = previous(manager, id);
     if backup.exists() {
         regular_dir(&backup)?;
         fs::remove_dir_all(backup)?;
     }
+    let _ = fs::remove_file(&marker);
     let mut pending = !attached || restart(&raw);
     if purge && attached {
         pending |= !live(manager, port, &key).await?;
@@ -1098,15 +1266,38 @@ mod node_check_path_tests {
 }
 
 async fn syntax_check(stage: &Path) -> Result<()> {
+    let pkg = load_extension_package(stage);
     let Some(node) = crate::extension_node::locate_node() else {
+        ensure!(pkg.renderer.is_empty(), "未找到 Node，无法验证页面脚本，请先安装 Node 或 Codex");
         return Ok(());
     };
-    let pkg = load_extension_package(stage);
-    // 只解析，不执行用户提供的脚本。
-    for file in pkg
-        .renderer
-        .iter()
-        .chain(pkg.backend.iter())
+    // 页面脚本最终拼在同一个 try 块中，不按独立 ESM 文件执行。只编译，不运行。
+    if !pkg.renderer.is_empty() {
+        let mut source = String::from("(() => { try {\n");
+        for file in &pkg.renderer {
+            source.push_str(&fs::read_to_string(file).context("无法读取页面脚本")?);
+            source.push_str("\n;\n");
+        }
+        source.push_str("} catch (_) {} })();");
+        let mut cmd = tokio::process::Command::new(&node);
+        #[cfg(windows)]
+        cmd.creation_flags(crate::windows_create_no_window());
+        cmd.args(["--check", "--input-type=commonjs", "-"])
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null()).kill_on_drop(true);
+        let check = async {
+            use tokio::io::AsyncWriteExt;
+            let mut child = cmd.spawn()?;
+            let mut input = child.stdin.take().context("无法打开语法检查输入")?;
+            input.write_all(source.as_bytes()).await?;
+            drop(input);
+            let status = child.wait().await?;
+            ensure!(status.success(), "脚本未通过语法检查：页面入口必须能在同一普通脚本作用域中执行");
+            Ok::<_, anyhow::Error>(())
+        };
+        tokio::time::timeout(Duration::from_secs(8), check).await.context("脚本检查超时")??;
+    }
+    for file in pkg.backend.iter()
         .chain(pkg.launch.before.iter())
         .chain(pkg.launch.after.iter())
         .chain(
@@ -1138,6 +1329,29 @@ async fn syntax_check(stage: &Path) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[derive(serde::Serialize, Deserialize)]
+struct SwitchRecord {
+    hash: String,
+    candidate: String,
+    enabled: bool,
+}
+
+#[derive(serde::Serialize, Deserialize)]
+struct UninstallRecord {
+    id: String,
+    hash: String,
+    purge: bool,
+    raw: Value,
+}
+
+fn uninstall_marker(manager: &UserScriptManager, id: &str) -> PathBuf {
+    manager.store_dir().join(format!("uninstall-{id}.json"))
+}
+
+fn uninstall_quarantine(manager: &UserScriptManager, id: &str) -> PathBuf {
+    manager.store_dir().join(format!("uninstall-{id}"))
 }
 
 fn previous(manager: &UserScriptManager, id: &str) -> PathBuf {
@@ -1210,6 +1424,7 @@ pub async fn install(
         "预览后安装包已变化，请重新确认"
     );
     let _lock = manager.store_lock()?;
+    manager.recover_interrupted_uninstalls_locked(None)?;
     let item = inspect(manager, &bytes, entry.as_ref())?;
     ensure!(
         allow_new_permissions
@@ -1238,15 +1453,25 @@ pub async fn install(
     } else {
         backup
     };
+    let marker = manager.store_dir().join(format!("switch-{id}.json"));
     if let Some(old) = &item.old {
+        let hash = if replacing_pending { tree_hash(&previous(manager, id))? } else { tree_hash(&target)? };
+        let record = SwitchRecord {
+            hash,
+            candidate: tree_hash(&item.stage.0)?,
+            enabled: switched_on.unwrap_or(false),
+        };
+        crate::settings::atomic_write(&marker, &serde_json::to_vec(&record)?)?;
         if active && let Err(e) = stop(manager, port, id, old).await {
             manager.set_script_enabled(&key, true)?;
             let _ = live(manager, port, &key).await;
+            let _ = fs::remove_file(&marker);
             return Err(e);
         }
         if let Err(e) = fs::rename(&target, &rollback) {
             manager.set_script_enabled(&key, switched_on.unwrap_or(false))?;
             let _ = live(manager, port, &key).await;
+            let _ = fs::remove_file(&marker);
             return Err(e.into());
         }
     }
@@ -1256,6 +1481,20 @@ pub async fn install(
         placed = true;
         manager.change_config(|c| {
             transfer_config(c, id);
+            if let Some(old) = &item.old {
+                let mut paths = BTreeSet::new();
+                secret_paths(&old["config"], &mut Vec::new(), &mut paths);
+                if !paths.is_empty() {
+                    c.retired_secrets.entry(key.clone()).or_default().extend(paths);
+                }
+                let old_creds: BTreeSet<String> = credential_names(old).map(str::to_owned).collect();
+                if !old_creds.is_empty() {
+                    c.retired_credentials
+                        .entry(key.clone())
+                        .or_default()
+                        .extend(old_creds);
+                }
+            }
             if let Some(enabled) = switched_on {
                 c.scripts.insert(key.clone(), enabled);
             }
@@ -1265,6 +1504,7 @@ pub async fn install(
     .await;
     match activation {
         Ok(attached) => {
+            if item.old.is_some() { fs::remove_file(&marker)?; }
             if replacing_pending || (attached && active && item.old.is_some()) {
                 fs::remove_dir_all(&rollback)?;
             }
@@ -1278,33 +1518,137 @@ pub async fn install(
             ))
         }
         Err(e) => {
+            let mut rollback_errors = Vec::new();
             if placed {
-                manager.set_script_enabled(&key, false)?;
-                let _ = live(manager, port, &key).await;
+                if manager.load_config().scripts.get(&key) == Some(&true) {
+                    if let Err(err) = manager.set_script_enabled(&key, false) {
+                        rollback_errors.push(format!("停用失败：{err:#}"));
+                    }
+                    let _ = live(manager, port, &key).await;
+                }
                 let _ = cleanup(manager, id, &item.raw).await;
             }
             if item.old.is_some() {
-                restore(manager, id, &rollback)?;
-            } else if placed {
-                fs::rename(&target, &item.stage.0)?;
-            }
-            manager.change_config(|c| {
-                for k in [key.clone(), format!("bundled:{id}")] {
-                    c.scripts.remove(&k);
-                    c.configs.remove(&k);
-                    if let Some(v) = before.scripts.get(&k) {
-                        c.scripts.insert(k.clone(), *v);
-                    }
-                    if let Some(v) = before.configs.get(&k) {
-                        c.configs.insert(k, v.clone());
-                    }
+                if let Err(err) = restore(manager, id, &rollback) {
+                    rollback_errors.push(format!("恢复旧包失败：{err:#}"));
                 }
-            })?;
+            } else if placed && target.exists() {
+                if let Err(err) = fs::rename(&target, &item.stage.0) {
+                    rollback_errors.push(format!("撤回半安装目录失败：{err:#}"));
+                }
+            }
+            let current = manager.load_config();
+            let config_changed = [key.clone(), format!("bundled:{id}")].iter().any(|k| {
+                current.scripts.get(k) != before.scripts.get(k)
+                    || current.configs.get(k) != before.configs.get(k)
+                    || current.retired_secrets.get(k) != before.retired_secrets.get(k)
+                    || current.retired_credentials.get(k) != before.retired_credentials.get(k)
+            });
+            if config_changed {
+                if let Err(err) = manager.change_config(|c| {
+                    for k in [key.clone(), format!("bundled:{id}")] {
+                        c.scripts.remove(&k);
+                        c.configs.remove(&k);
+                        c.retired_secrets.remove(&k);
+                        c.retired_credentials.remove(&k);
+                        if let Some(v) = before.scripts.get(&k) {
+                            c.scripts.insert(k.clone(), *v);
+                        }
+                        if let Some(v) = before.configs.get(&k) {
+                            c.configs.insert(k.clone(), v.clone());
+                        }
+                        if let Some(v) = before.retired_secrets.get(&k) {
+                            c.retired_secrets.insert(k.clone(), v.clone());
+                        }
+                        if let Some(v) = before.retired_credentials.get(&k) {
+                            c.retired_credentials.insert(k, v.clone());
+                        }
+                    }
+                }) {
+                    rollback_errors.push(format!("恢复配置失败：{err:#}"));
+                }
+            }
+            if item.old.is_some() { let _ = fs::remove_file(&marker); }
             let resumed = live(manager, port, &key).await;
             if let Err(r) = resumed {
-                bail!("安装失败，已撤回文件，请重启 Codex：{e:#}。恢复时：{r:#}")
+                rollback_errors.push(format!("恢复页面失败：{r:#}"));
+            }
+            if !rollback_errors.is_empty() {
+                bail!("安装失败，已撤回文件，请重启 Codex：{e:#}。恢复时：{}", rollback_errors.join("；"))
             }
             bail!("安装失败，已回滚：{e:#}")
         }
+    }
+}
+
+#[cfg(test)]
+mod switch_recovery_tests {
+    use super::*;
+
+    #[test]
+    fn interrupted_update_verifies_the_backup_before_re_enabling_it() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let manager = UserScriptManager::new(root.join("builtin"), root.join("user"), root.join("user_scripts.json"));
+        let backup = previous(&manager, "sample");
+        mkdir(&backup)?;
+        fs::write(backup.join(EXTENSION_MANIFEST_FILE), r#"{"id":"sample","version":"1.0.0","renderer":"main.js"}"#)?;
+        fs::write(backup.join("main.js"), "void 1")?;
+        manager.set_script_enabled("installed:sample", false)?;
+        let marker = manager.store_dir().join("switch-sample.json");
+        let record = SwitchRecord { hash: tree_hash(&backup)?, candidate: "other".into(), enabled: true };
+        fs::write(&marker, serde_json::to_vec(&record)?)?;
+        fs::write(backup.join("main.js"), "void 2")?;
+        assert!(manager.recover_interrupted_updates().is_err());
+        assert!(!manager.load_config().scripts["installed:sample"]);
+        assert!(marker.exists() && backup.exists());
+        fs::write(backup.join("main.js"), "void 1")?;
+        manager.recover_interrupted_updates()?;
+        assert!(manager.load_config().scripts["installed:sample"]);
+        assert!(manager.installed_dir().join("sample/main.js").is_file());
+        assert!(!marker.exists() && !backup.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_uninstall_verifies_hash_and_resumes_cleanly() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let manager = UserScriptManager::new(
+            root.join("builtin"),
+            root.join("user"),
+            root.join("user_scripts.json"),
+        );
+        let installed = manager.installed_dir().join("sample");
+        mkdir(&installed)?;
+        let raw = json!({"id":"sample","version":"1.0.0","renderer":"main.js","privateData":{"credentials":["secret.json"]}});
+        fs::write(installed.join(EXTENSION_MANIFEST_FILE), raw.to_string())?;
+        fs::write(installed.join("main.js"), "void 1")?;
+        manager.set_script_enabled("installed:sample", true)?;
+        let data = manager.data("sample");
+        mkdir(&data)?;
+        fs::write(data.join("secret.json"), "{}")?;
+        let record = UninstallRecord {
+            id: "sample".into(),
+            hash: tree_hash(&installed)?,
+            purge: false,
+            raw,
+        };
+        let marker = uninstall_marker(&manager, "sample");
+        mkdir(&manager.store_dir())?;
+        fs::write(&marker, serde_json::to_vec(&record)?)?;
+        // 目录被外部篡改时，必须拒绝自动删除。
+        fs::write(installed.join("main.js"), "void 2")?;
+        assert!(manager.recover_interrupted_updates().is_err());
+        assert!(installed.exists() && marker.exists());
+        // 恢复原内容后，重启恢复应自动完成卸载并清理凭据与隔离目录。
+        fs::write(installed.join("main.js"), "void 1")?;
+        manager.recover_interrupted_updates()?;
+        assert!(!installed.exists());
+        assert!(!uninstall_quarantine(&manager, "sample").exists());
+        assert!(!marker.exists());
+        assert!(!data.join("secret.json").exists());
+        assert!(!manager.load_config().scripts.contains_key("installed:sample"));
+        Ok(())
     }
 }

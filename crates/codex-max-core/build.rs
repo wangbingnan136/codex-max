@@ -5,7 +5,6 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));
     for (name, source) in [
         ("renderer", "../../assets/inject/renderer-inject.js"),
-        ("remote-control", "assets/remote-control/index.html"),
         ("creator-guide", "../../assets/extension-creator/guide.md"),
         (
             "creator-inspect",

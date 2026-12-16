@@ -13,6 +13,7 @@ it("旧路由 id 换成现在的页面，其余原样返回", () => {
   assert.equal(resolveRouteAlias("recommendations"), "home");
   assert.equal(resolveRouteAlias("sessions"), "sessions");
   assert.equal(resolveRouteAlias("weixin"), "home");
+  assert.equal(resolveRouteAlias("remoteControl"), "home");
   assert.equal(isRouteAlias("toString"), false, "原型上的键不算旧 id");
 });
 

@@ -1123,7 +1123,7 @@ fn cdp_websocket_config() -> WebSocketConfig {
         .max_frame_size(Some(CDP_MAX_MESSAGE_BYTES))
 }
 
-/// 连 CDP WebSocket（校验地址是本机调试端口）。远程控制的桌面镜像也用它。
+/// 连 CDP WebSocket（校验地址是本机调试端口）。
 pub(crate) async fn connect_cdp_websocket(
     websocket_url: &str,
 ) -> anyhow::Result<

@@ -256,3 +256,50 @@ test("downloadUpdateInBackground 只依据已加载的更新偏好，不再直�
   assert.ok(body.includes("autoDownloadEnabled()"));
   assert.ok(!body.includes("settingsRef.current?.settings.updateAutoDownload"));
 });
+
+test("bug20: an older background download finishing early cannot clobber a newer version's pending state", async () => {
+  const states: Array<{ version: string; state: string }> = [];
+  const notifications = new UpdateNotifications(() => ({ getItem: () => null, setItem: () => {} }));
+  notifications.setPreferences({ autoCheck: true, skippedVersion: "", autoDownload: true });
+  const pending = { current: null as string | null };
+  const promise = { current: null as Promise<void> | null };
+  const resolvers = new Map<string, (value: unknown) => void>();
+  const download = handler("downloadUpdateInBackground", {
+    releaseOf: handler("releaseOf", {}),
+    updateNotifications: { current: notifications },
+    ensureUpdatePreferences: async () => {},
+    updateDownloadPending: pending,
+    updateInstallPending: { current: false },
+    updateDownloadPromise: promise,
+    setUpdateDownload: (value: { version: string; state: string }) => states.push(value),
+    setUpdate: () => {},
+    listen: async () => () => {},
+    call: (_command: string, args: { release: { version: string } }) =>
+      new Promise((resolve) => { resolvers.set(args.release.version, resolve); }),
+    isSuccessStatus: (status: string) => status === "ok",
+    stringifyError: String,
+  });
+
+  const v1 = { ...release, latestVersion: "v1.0.0" };
+  const v2 = { ...release, latestVersion: "v2.0.0" };
+  const task1 = download(v1);
+  await Promise.resolve();
+  const task2 = download(v2);
+  await Promise.resolve();
+  assert.equal(pending.current, "v2.0.0");
+  assert.ok(promise.current);
+
+  // 先让旧版本 v1 下载完成：v2 仍在下载中，不能被 v1 清空等待状态或覆写 UI。
+  resolvers.get("v1.0.0")!({ status: "ok", message: "", downloaded: true });
+  await task1;
+  assert.equal(pending.current, "v2.0.0");
+  assert.ok(promise.current, "v2 promise must remain waitable");
+  assert.deepEqual(states.at(-1), { version: "v2.0.0", state: "downloading", percent: null });
+
+  // 再让 v2 下载完成：正常切到 v2 ready 并清理等待状态。
+  resolvers.get("v2.0.0")!({ status: "ok", message: "", downloaded: true });
+  await task2;
+  assert.equal(pending.current, null);
+  assert.equal(promise.current, null);
+  assert.deepEqual(states.at(-1), { version: "v2.0.0", state: "ready", percent: 100 });
+});

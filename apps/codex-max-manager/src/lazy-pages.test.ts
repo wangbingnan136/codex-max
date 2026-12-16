@@ -5,7 +5,7 @@ import test from "node:test";
 // 不常用的页面按需加载：主界面（App 及其静态依赖）里不能再静态引入它们，否则 Vite 会把它们打回主包。
 const LAZY_MODULES = [
   "AgentCollaborationPage", "PluginMarketScreen",
-  "RemoteControlPage", "ExtensionsPage", "ExtensionManagerPanel",
+  "ExtensionsPage", "ExtensionManagerPanel",
   "SettingsScreens", "agent-cache",
 ];
 

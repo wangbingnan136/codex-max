@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
+use sha2::{Digest, Sha256};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -313,8 +314,7 @@ where
     Ok(path)
 }
 
-/// 下载完成的标记文件：安装包旁边的 `<安装包>.complete`，内容是安装包字节数。
-/// 只有标记在、且字节数和安装包一致，才算下好了（下到一半退出、或文件被改过都不算）。
+/// 下载标记绑定版本、来源、文件大小与摘要。旧版的纯长度标记不再复用。
 fn completion_marker(path: &Path) -> PathBuf {
     let mut name = path.file_name().map(|name| name.to_os_string()).unwrap_or_default();
     name.push(".complete");
@@ -325,9 +325,44 @@ fn completion_marker(path: &Path) -> PathBuf {
 pub fn downloaded_installer(release: &Release, download_dir: &Path) -> Option<(PathBuf, u64)> {
     let name = release.asset_name.as_ref()?;
     let path = download_dir.join(safe_asset_name(name).ok()?);
-    let expected: u64 = std::fs::read_to_string(completion_marker(&path)).ok()?.trim().parse().ok()?;
-    let actual = std::fs::metadata(&path).ok()?.len();
-    (expected > 0 && expected == actual).then_some((path, actual))
+    let marker: Value = serde_json::from_slice(&std::fs::read(completion_marker(&path)).ok()?).ok()?;
+    let metadata = std::fs::symlink_metadata(&path).ok()?;
+    if !metadata.is_file() || metadata.len() == 0 || marker["size"].as_u64()? != metadata.len()
+        || marker["version"] != release.version || marker["url"].as_str() != release.asset_url.as_deref()
+    {
+        return None;
+    }
+    let mut file = std::fs::File::open(&path).ok()?;
+    let mut digest = Sha256::new();
+    let bytes = std::io::copy(&mut file, &mut digest).ok()?;
+    (bytes == metadata.len() && marker["sha256"] == format!("{:x}", digest.finalize())).then_some((path, bytes))
+}
+
+fn verify_release_digest(sums: &str, name: &str, bytes: &[u8]) -> anyhow::Result<()> {
+    let mut matching = sums.lines().filter_map(|line| {
+        let (sum, file) = line.split_once(char::is_whitespace)?;
+        (file.trim_start().trim_start_matches('*') == name).then_some(sum)
+    });
+    let expected = matching.next().ok_or_else(|| anyhow::anyhow!("发布校验清单缺少安装包"))?;
+    if matching.next().is_some() || !expected.eq_ignore_ascii_case(&format!("{:x}", Sha256::digest(bytes))) {
+        anyhow::bail!("安装包 SHA-256 与发布清单不一致，未安装");
+    }
+    Ok(())
+}
+
+async fn verify_official_download(release: &Release, bytes: &[u8]) -> anyhow::Result<()> {
+    let url = release.asset_url.as_deref().unwrap_or_default();
+    let prefix = format!("https://github.com/{DEFAULT_REPOSITORY}/releases/download/");
+    if !url.starts_with(&prefix) {
+        return Ok(());
+    }
+    let name = release.asset_name.as_deref().ok_or_else(|| anyhow::anyhow!("安装包名称为空"))?;
+    let base = format!("{prefix}{}/", release.version);
+    anyhow::ensure!(url == format!("{base}{name}"), "更新版本与安装包地址不匹配");
+    let response = update_http_client()?.get(format!("{base}SHA256SUMS.txt")).send().await?;
+    anyhow::ensure!(response.status() == reqwest::StatusCode::OK, "读取发布校验清单失败");
+    let sums = response.text().await?;
+    verify_release_digest(&sums, name, bytes)
 }
 
 async fn download_release_asset_with_progress<F>(
@@ -385,6 +420,10 @@ where
 
     // 用流式读取替代 response.bytes()，让 UI 能拿到真实下载字节数；
     // 仍先把完整安装包收集到内存，写盘行为与旧实现保持一致。
+    anyhow::ensure!(
+        response.status() == reqwest::StatusCode::OK && !response.headers().contains_key("content-range"),
+        "未收到完整安装包（HTTP {}）", response.status()
+    );
     let total_bytes = response.content_length();
     on_progress(UpdateProgress {
         stage: UpdateStage::Downloading,
@@ -432,6 +471,9 @@ where
             });
         }
     }
+    anyhow::ensure!(downloaded_bytes > 0 && total_bytes.is_none_or(|size| size == downloaded_bytes),
+        "安装包为空或下载长度不匹配");
+    verify_official_download(release, &bytes).await?;
     let _ = crate::diagnostic_log::append_diagnostic_log(
         "update.download.completed",
         json!({
@@ -501,18 +543,18 @@ pub fn download_asset_to(
         .asset_name
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("没有可下载的 Release asset"))?;
+    anyhow::ensure!(!bytes.is_empty(), "安装包为空");
     let safe = safe_asset_name(name)?;
     std::fs::create_dir_all(download_dir)?;
     let path = download_dir.join(safe);
-    // 先写临时文件再改名，最后写完成标记：中途退出不会留下一个看着完整的半截安装包。
     let marker = completion_marker(&path);
-    let _ = std::fs::remove_file(&marker);
-    let mut partial_name = path.file_name().map(|name| name.to_os_string()).unwrap_or_default();
-    partial_name.push(".part");
-    let partial = path.with_file_name(partial_name);
-    std::fs::write(&partial, bytes)?;
-    std::fs::rename(&partial, &path)?;
-    std::fs::write(&marker, bytes.len().to_string())?;
+    let info = json!({
+        "size": bytes.len(), "sha256": format!("{:x}", Sha256::digest(bytes)),
+        "version": release.version, "url": release.asset_url,
+    });
+    anyhow::ensure!(!path.is_symlink() && !marker.is_symlink(), "更新缓存目标不能是链接");
+    crate::settings::atomic_write(&path, bytes)?;
+    crate::settings::atomic_write(&marker, &serde_json::to_vec(&info)?)?;
     // 历史安装包会一直留在 updates/ 里占磁盘（#2544）：每次下载成功后只保留
     // 最近 `UPDATE_KEEP_INSTALLERS` 个安装包（含本次），其余删除。清理失败
     // 不影响本次更新。
@@ -906,6 +948,41 @@ mod tests {
             remaining.iter().any(|name| name == "notes.txt"),
             "非安装包文件不得删除：{remaining:?}"
         );
+    }
+
+    #[test]
+    fn manifest_requires_one_matching_file_and_hash() {
+        let sums = format!("{:x}  setup.exe\n", Sha256::digest(b"verified"));
+        assert!(verify_release_digest(&sums, "setup.exe", b"verified").is_ok());
+        assert!(verify_release_digest(&sums, "setup.exe", b"altered!").is_err());
+        assert!(verify_release_digest(&sums, "other.exe", b"verified").is_err());
+        assert!(verify_release_digest(&sums.repeat(2), "setup.exe", b"verified").is_err());
+    }
+
+    #[tokio::test]
+    async fn partial_or_empty_responses_are_never_marked_complete() {
+        for wire in [
+            "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-2/100\r\nContent-Length: 3\r\n\r\nabc",
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0; 2048]);
+                stream.write_all(wire.as_bytes()).unwrap();
+            });
+            let release = Release {
+                version: "v1.0.0".into(), url: String::new(), body: String::new(),
+                asset_name: Some("test.dmg".into()), asset_url: Some(format!("http://{address}/test.dmg")),
+            };
+            let t = tempfile::tempdir().unwrap();
+            assert!(download_update_with_progress(&release, t.path(), |_| {}).await.is_err());
+            server.join().unwrap();
+            assert!(!t.path().join("test.dmg").exists());
+            assert!(downloaded_installer(&release, t.path()).is_none());
+        }
     }
 
     #[tokio::test]

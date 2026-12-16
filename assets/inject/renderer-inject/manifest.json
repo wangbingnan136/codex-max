@@ -3,7 +3,7 @@
     {
       "name": "00-prelude.js",
       "description": "IIFE 开头、环境守卫、平台探测与常量",
-      "lines": 142
+      "lines": 141
     },
     {
       "name": "01-registry.js",
@@ -28,7 +28,7 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页与用户脚本状态",
-      "lines": 2039
+      "lines": 2090
     },
     {
       "name": "46-service-settings.js",
@@ -38,7 +38,7 @@
     {
       "name": "46-remote-connections-page.js",
       "description": "codex-max 设置页的「远程连接」双栏控制台：SSH 主机筛选、资源监控、Skill 同步、四步分层诊断、增改与安全删除",
-      "lines": 1904
+      "lines": 1848
     },
     {
       "name": "50-navigation.js",
@@ -48,7 +48,7 @@
     {
       "name": "60-session-runtime.js",
       "description": "会话身份与行读取、原生删除客户端、后端桥接等共用运行时",
-      "lines": 514
+      "lines": 521
     },
     {
       "name": "60-app-server-runtime.js",
@@ -58,7 +58,7 @@
     {
       "name": "80-session-share.js",
       "description": "会话运行时工具：提示条与撤销、删除确认框、已删会话行隐藏、行操作布局",
-      "lines": 480
+      "lines": 487
     },
     {
       "name": "82-boot-shell-recovery.js",
@@ -113,7 +113,7 @@
     {
       "name": "95-usage-and-scan.js",
       "description": "官方用量策略重写、扫描主循环",
-      "lines": 587
+      "lines": 174
     },
     {
       "name": "96-session-title.js",

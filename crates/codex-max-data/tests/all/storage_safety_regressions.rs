@@ -274,19 +274,17 @@ fn safety_failed_database_transaction_keeps_its_backup_alongside_successful_back
     assert_eq!(result.status, DeleteStatus::Failed);
     assert!(result.message.contains("fixture transaction blocked"));
     assert!(result.backup_path.is_none());
-    let tokens: Vec<String> = serde_json::from_str(result.undo_token.as_deref().unwrap()).unwrap();
-    assert_eq!(tokens.len(), 2);
-    for token in tokens {
-        assert!(store.path_for(&token).is_file());
-        assert!(
-            result
-                .message
-                .contains(store.path_for(&token).to_string_lossy().as_ref())
-        );
-    }
-    assert_eq!(count(&a), 0);
-    assert_eq!(count(&b), 1);
-    assert!(blocked.exists());
+    // 事务失败的诊断备份保留，但不能放进需要撤销的操作列表。
+    assert_eq!(fs::read_dir(temp.path().join("backups")).unwrap().flatten()
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "json")).count(), 2);
+    let token = result.undo_token.unwrap();
+    assert!(store.path_for(&token).is_file());
+    assert_eq!((count(&a), count(&b)), (0, 1));
+    let restored = SQLiteStorageAdapter::new(&a, store).with_allowed_db_paths([b.clone()])
+        .with_codex_home(&home).undo(&token);
+    assert_eq!(restored.status, DeleteStatus::Undone, "{}", restored.message);
+    assert_eq!((count(&a), count(&b)), (1, 1));
+    assert!(small.exists() && blocked.exists());
 }
 
 #[test]
@@ -361,4 +359,246 @@ fn safety_grouped_undo_validates_every_manifest_before_restoring_any_rows() {
     assert_eq!(count(&b), 0);
     assert!(!a_file.exists());
     assert!(!b_file.exists());
+}
+
+#[test]
+fn index_only_delete_is_undoable_without_any_sqlite_file() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    sidebar(&home);
+    let store = BackupStore::new(t.path().join("backups"));
+    let deleted = delete_local_from_paths([], store.clone(), &session(), Some(&home));
+    assert_eq!(deleted.status, DeleteStatus::LocalDeleted, "{}", deleted.message);
+    assert!(!fs::read_to_string(home.join("session_index.jsonl")).unwrap().contains("fixture"));
+    let restored = SQLiteStorageAdapter::new(home.join("missing.db"), store).with_codex_home(&home)
+        .undo(&deleted.undo_token.unwrap());
+    assert_eq!(restored.status, DeleteStatus::Undone, "{}", restored.message);
+    assert!(fs::read_to_string(home.join("session_index.jsonl")).unwrap().contains("fixture"));
+    assert!(fs::read_to_string(home.join(".codex-global-state.json")).unwrap().contains("fixture"));
+}
+
+#[test]
+fn rollout_restore_can_retry_with_the_same_token() {
+    let t = tempfile::tempdir().unwrap();
+    let parent = t.path().join("sessions");
+    fs::create_dir(&parent).unwrap();
+    let file = parent.join("rollout.jsonl");
+    fs::write(&file, "message").unwrap();
+    let db = t.path().join("state.db");
+    database(&db, &file);
+    let adapter = SQLiteStorageAdapter::new(&db, BackupStore::new(t.path().join("backups")));
+    let token = adapter.delete_local(&session()).undo_token.unwrap();
+    fs::remove_dir(&parent).unwrap();
+    fs::write(&parent, "blocked").unwrap();
+    assert_eq!(adapter.undo(&token).status, DeleteStatus::Failed);
+    assert_eq!(count(&db), 0);
+    fs::remove_file(&parent).unwrap();
+    assert_eq!(adapter.undo(&token).status, DeleteStatus::Undone);
+    assert_eq!(fs::read_to_string(file).unwrap(), "message");
+    assert_eq!(count(&db), 1);
+}
+
+#[test]
+fn grouped_restore_rolls_back_published_files_if_a_later_directory_is_blocked() {
+    let temp = tempfile::tempdir().unwrap();
+    let first = temp.path().join("first.jsonl");
+    let parent = temp.path().join("sessions");
+    fs::create_dir(&parent).unwrap();
+    let second = parent.join("second.jsonl");
+    fs::write(&first, "one").unwrap();
+    fs::write(&second, "two").unwrap();
+    let a = temp.path().join("first.db");
+    let b = temp.path().join("second.db");
+    database(&a, &first);
+    database(&b, &second);
+    let store = BackupStore::new(temp.path().join("backups"));
+    let deleted = delete_local_from_paths([a.clone(), b.clone()], store.clone(), &session(), None);
+    let token = deleted.undo_token.unwrap();
+    let adapter = SQLiteStorageAdapter::new(&a, store).with_allowed_db_paths([b.clone()]);
+    fs::remove_dir(&parent).unwrap();
+    fs::write(&parent, "blocked").unwrap();
+    assert_eq!(adapter.undo(&token).status, DeleteStatus::Failed);
+    assert_eq!((count(&a), count(&b)), (0, 0));
+    assert!(!first.exists());
+    assert_eq!(fs::read_to_string(&parent).unwrap(), "blocked");
+    fs::remove_file(&parent).unwrap();
+    let result = adapter.undo(&token);
+    assert_eq!(result.status, DeleteStatus::Undone, "{}", result.message);
+    assert_eq!((count(&a), count(&b)), (1, 1));
+    assert_eq!(fs::read_to_string(first).unwrap(), "one");
+    assert_eq!(fs::read_to_string(second).unwrap(), "two");
+}
+
+#[test]
+fn bug02_grouped_undo_survives_second_db_commit_lock_and_resumes_on_retry() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    sidebar(&home);
+    let first = home.join("first.jsonl");
+    let second = home.join("second.jsonl");
+    let second_body = "two\n".repeat(1024 * 1024);
+    fs::write(&first, "one").unwrap();
+    fs::write(&second, &second_body).unwrap();
+    let a = home.join("a.db");
+    let b = home.join("b.db");
+    database(&a, &first);
+    database(&b, &second);
+    let store = BackupStore::new(temp.path().join("backups"));
+    let deleted = delete_local_from_paths([a.clone(), b.clone()], store.clone(), &session(), Some(&home));
+    assert_eq!(deleted.status, DeleteStatus::LocalDeleted, "{}", deleted.message);
+    let token = deleted.undo_token.unwrap();
+    assert!(!first.exists() && !second.exists());
+
+    // 预检通过后，在第一份原文刚落盘时对第二库加只读事务锁，逼迫第二库在 commit 阶段报错。
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let first_watch = first.clone();
+    let b_watch = b.clone();
+    let locker = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !first_watch.exists() && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        let conn = Connection::open(&b_watch).unwrap();
+        conn.execute_batch("BEGIN DEFERRED; SELECT count(*) FROM threads;").unwrap();
+        let _ = release_rx.recv();
+        let _ = conn.execute_batch("ROLLBACK");
+    });
+
+    let adapter = SQLiteStorageAdapter::new(&a, store.clone())
+        .with_allowed_db_paths([b.clone()])
+        .with_codex_home(&home);
+    let first_try = adapter.undo(&token);
+    let _ = release_tx.send(());
+    let _ = locker.join();
+    assert_eq!(first_try.status, DeleteStatus::Failed, "{}", first_try.message);
+    assert!(first_try.message.to_lowercase().contains("locked"), "{}", first_try.message);
+    assert_eq!((count(&a), count(&b)), (1, 0));
+    assert!(first.exists(), "committed database must keep its restored rollout");
+    assert!(!second.exists(), "uncommitted database must roll back its restored rollout");
+
+    // 解锁后使用同一 undo_token 重试应续做第二库与索引，恢复完整。
+    let retry = adapter.undo(&token);
+    assert_eq!(retry.status, DeleteStatus::Undone, "{}", retry.message);
+    assert_eq!((count(&a), count(&b)), (1, 1));
+    assert_eq!(fs::read_to_string(&first).unwrap(), "one");
+    assert_eq!(fs::read_to_string(&second).unwrap(), second_body);
+    assert!(fs::read_to_string(home.join("session_index.jsonl")).unwrap().contains("\"id\":\"t\""));
+
+    // 完整撤销完成后，重复撤销仍按冲突拦截。
+    let again = adapter.undo(&token);
+    assert_eq!(again.status, DeleteStatus::Failed);
+    assert!(again.message.to_lowercase().contains("restore conflict"));
+}
+
+#[test]
+fn unreadable_second_database_reports_preserved_rollout_and_keeps_undo() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    sidebar(&home);
+    let rollout = home.join("saved.jsonl");
+    fs::write(&rollout, "body").unwrap();
+    let db = home.join("ok.db");
+    database(&db, &rollout);
+    let bad = home.join("bad.db");
+    fs::write(&bad, "invalid sqlite").unwrap();
+    let store = BackupStore::new(temp.path().join("backups"));
+    let result = delete_local_from_paths([db, bad], store, &session(), Some(&home));
+    assert_eq!(result.status, DeleteStatus::Failed);
+    assert!(result.message.contains("已保留可能共用的会话原文"), "{}", result.message);
+    assert!(result.undo_token.is_some());
+    assert_eq!(fs::read_to_string(rollout).unwrap(), "body");
+}
+
+#[test]
+fn bug03_shared_rollout_survives_partial_delete_and_restores_cleanly() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    sidebar(&home);
+    let shared = home.join("shared.jsonl");
+    fs::write(&shared, "shared rollout body").unwrap();
+    let a = home.join("a.db");
+    let b = home.join("b.db");
+    database(&a, &shared);
+    database(&b, &shared);
+    Connection::open(&b)
+        .unwrap()
+        .execute_batch("CREATE TRIGGER keep_b BEFORE DELETE ON threads BEGIN SELECT RAISE(ABORT, 'refuse delete'); END;")
+        .unwrap();
+    let store = BackupStore::new(temp.path().join("backups"));
+    let deleted = delete_local_from_paths([a.clone(), b.clone()], store.clone(), &session(), Some(&home));
+    assert_eq!(deleted.status, DeleteStatus::Failed, "{}", deleted.message);
+    assert_eq!((count(&a), count(&b)), (0, 1));
+    assert!(shared.exists(), "shared rollout must stay while second db still references it");
+    let restored = SQLiteStorageAdapter::new(&a, store)
+        .with_allowed_db_paths([b.clone()])
+        .with_codex_home(&home)
+        .undo(deleted.undo_token.as_deref().unwrap());
+    assert_eq!(restored.status, DeleteStatus::Undone, "{}", restored.message);
+    assert_eq!((count(&a), count(&b)), (1, 1));
+    assert_eq!(fs::read_to_string(&shared).unwrap(), "shared rollout body");
+}
+
+#[test]
+fn bug05_repeated_session_index_titles_preserve_latest_title_on_undo() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    fs::create_dir_all(&home).unwrap();
+    let older = r#"{"id":"t","thread_name":"旧标题","updated_at":"2026-10-16T00:00:00Z"}"#;
+    let newer = r#"{"id":"t","thread_name":"最新标题","updated_at":"2026-10-17T00:00:00Z"}"#;
+    fs::write(home.join("session_index.jsonl"), format!("{older}\n{newer}\n")).unwrap();
+    let rollout = home.join("rollout.jsonl");
+    fs::write(&rollout, "body").unwrap();
+    let db = home.join("state.db");
+    database(&db, &rollout);
+    let adapter = SQLiteStorageAdapter::new(&db, BackupStore::new(temp.path().join("backups")))
+        .with_codex_home(&home);
+    let deleted = adapter.delete_local(&session());
+    assert_eq!(deleted.status, DeleteStatus::LocalDeleted, "{}", deleted.message);
+    let restored = adapter.undo(deleted.undo_token.as_deref().unwrap());
+    assert_eq!(restored.status, DeleteStatus::Undone, "{}", restored.message);
+    let index = fs::read_to_string(home.join("session_index.jsonl")).unwrap();
+    let lines: Vec<&str> = index.lines().collect();
+    assert_eq!(lines.len(), 2, "both historical title entries should be restored: {index}");
+    assert_eq!(lines[0], older);
+    assert_eq!(lines[1], newer);
+}
+
+#[test]
+fn bug06_generic_sessions_with_local_prefix_backup_and_restore_session_index() {
+    for raw_id in ["local:t", "t"] {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        sidebar(&home);
+        let db = home.join("generic.db");
+        Connection::open(&db)
+            .unwrap()
+            .execute_batch(&format!(
+                "CREATE TABLE sessions(id TEXT PRIMARY KEY, title TEXT);
+                 INSERT INTO sessions VALUES('{raw_id}', 'fixture');"
+            ))
+            .unwrap();
+        let adapter = SQLiteStorageAdapter::new(&db, BackupStore::new(temp.path().join("backups")))
+            .with_codex_home(&home);
+        let target = SessionRef::new(raw_id, "fixture").unwrap();
+        let deleted = adapter.delete_local(&target);
+        assert_eq!(deleted.status, DeleteStatus::LocalDeleted, "{}", deleted.message);
+        assert!(
+            !fs::read_to_string(home.join("session_index.jsonl"))
+                .unwrap()
+                .contains("\"id\":\"t\"")
+        );
+        let restored = adapter.undo(deleted.undo_token.as_deref().unwrap());
+        assert_eq!(restored.status, DeleteStatus::Undone, "{}", restored.message);
+        assert!(
+            fs::read_to_string(home.join("session_index.jsonl"))
+                .unwrap()
+                .contains("\"id\":\"t\""),
+            "session_index entry missing after undo for {raw_id}"
+        );
+        let row_id: String = Connection::open(&db)
+            .unwrap()
+            .query_row("SELECT id FROM sessions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(row_id, raw_id);
+    }
 }

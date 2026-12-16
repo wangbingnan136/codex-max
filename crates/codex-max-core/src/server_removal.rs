@@ -14,6 +14,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::server_panel::RemoteConnection;
+use crate::ssh_config::{directive, host_tokens, rewrite_host_line};
 
 const GLOBAL_STATE_FILE: &str = ".codex-global-state.json";
 const GLOBAL_STATE_BACKUP_PREFIX: &str = ".codex-global-state.json.backup-";
@@ -52,31 +53,10 @@ pub fn parse_codex2autodl_artifact(name: &str) -> Option<(String, u16)> {
     Some((alias.to_string(), port.parse().ok()?))
 }
 
-fn directive(line: &str) -> Option<(&str, &str)> {
-    let trimmed = line.trim_end_matches(['\r', '\n']).trim();
-    if trimmed.is_empty() || trimmed.starts_with('#') {
-        return None;
-    }
-    trimmed.split_once(|character: char| character.is_whitespace())
-}
-
 fn block_start(line: &str) -> Option<&str> {
     let (keyword, _) = directive(line)?;
     (keyword.eq_ignore_ascii_case("host") || keyword.eq_ignore_ascii_case("match"))
         .then_some(keyword)
-}
-
-fn host_tokens(line: &str) -> Option<Vec<String>> {
-    let (keyword, rest) = directive(line)?;
-    if !keyword.eq_ignore_ascii_case("host") {
-        return None;
-    }
-    Some(
-        rest.split_whitespace()
-            .filter(|token| !token.starts_with('#'))
-            .map(str::to_string)
-            .collect(),
-    )
 }
 
 fn directive_value(line: &str, keyword: &str) -> Option<String> {
@@ -86,19 +66,6 @@ fn directive_value(line: &str, keyword: &str) -> Option<String> {
     }
     let value = rest.trim().trim_matches(['"', '\'']);
     (!value.is_empty()).then(|| value.to_string())
-}
-
-fn rewrite_host_line(original: &str, tokens: &[&str]) -> String {
-    let ending = if original.ends_with("\r\n") {
-        "\r\n"
-    } else if original.ends_with('\n') {
-        "\n"
-    } else {
-        ""
-    };
-    let body = original.trim_end_matches('\n').trim_end_matches('\r');
-    let indent = &body[..body.len() - body.trim_start().len()];
-    format!("{indent}Host {}{ending}", tokens.join(" "))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -129,10 +96,10 @@ pub fn remove_ssh_config_alias(contents: &str, alias: &str) -> SshConfigRewrite 
         let Some(tokens) = host_tokens(lines[start]) else {
             continue;
         };
-        if !tokens.iter().any(|token| token == alias) {
+        if !tokens.contains(&alias) {
             continue;
         }
-        if tokens.len() == 1 {
+        if tokens.iter().all(|token| *token == alias) {
             for line in &lines[start..end] {
                 if let Some(identity) = directive_value(line, "identityfile") {
                     removed_identity_files.push(identity);
@@ -145,8 +112,8 @@ pub fn remove_ssh_config_alias(contents: &str, alias: &str) -> SshConfigRewrite 
         } else {
             let remaining: Vec<&str> = tokens
                 .iter()
-                .filter(|token| token.as_str() != alias)
-                .map(String::as_str)
+                .copied()
+                .filter(|token| *token != alias)
                 .collect();
             replacements.insert(start, rewrite_host_line(lines[start], &remaining));
             removed_host_tokens += 1;
@@ -161,6 +128,10 @@ pub fn remove_ssh_config_alias(contents: &str, alias: &str) -> SshConfigRewrite 
             Some(replacement) => updated.push_str(replacement),
             None => updated.push_str(line),
         }
+    }
+    // Include 即使位于待删除块内，也必须在改写前检查。
+    if contents.lines().filter_map(directive).any(|(k, _)| k.eq_ignore_ascii_case("include")) {
+        removed_identity_files.clear();
     }
     SshConfigRewrite {
         updated,
@@ -206,19 +177,19 @@ pub fn identity_file_still_referenced(contents: &str, identity: &str, home: &Pat
         .lines()
         .filter_map(|line| directive_value(line, "identityfile"))
         // 按路径组件比较：Windows 上 `~/.ssh/id` 展开后 `\` 与 `/` 混用，比字符串会误判为没人引用而挪走私钥。
-        .any(|value| Path::new(&expand_home(&value, home)) == Path::new(&target))
+        .any(|value| {
+            // 带展开标记的引用无法静态排除。路径相异时还需考虑符号链接等别名。
+            let path = PathBuf::from(expand_home(&value, home));
+            value.contains(['%', '$']) || path == Path::new(&target)
+                || (cfg!(windows) && path.to_string_lossy().replace('\\', "/")
+                    .eq_ignore_ascii_case(&target.replace('\\', "/")))
+                || matches!((path.canonicalize(), Path::new(&target).canonicalize()), (Ok(a), Ok(b)) if a == b)
+        })
 }
 
 /// 删服务器时会挪进废纸篓的私钥：去重、没有别的 Host 再引用、位于 `~/.ssh` 里（不许 `..` 跳出）。
 /// 配置里有 `Include` 时被包含的文件也可能引用同一把私钥，看不全就一律不动。确认框和执行共用这一份。
 fn removable_identity_paths(rewrite: &SshConfigRewrite, home: &Path) -> Vec<PathBuf> {
-    let has_include = rewrite.updated.lines().any(|line| {
-        let keyword = line.trim_start().split(|c: char| c.is_whitespace() || c == '=').next().unwrap_or("");
-        keyword.eq_ignore_ascii_case("include")
-    });
-    if has_include {
-        return Vec::new();
-    }
     let ssh_dir = home.join(".ssh");
     let mut seen = HashSet::new();
     rewrite
@@ -228,7 +199,9 @@ fn removable_identity_paths(rewrite: &SshConfigRewrite, home: &Path) -> Vec<Path
         .filter(|identity| !identity_file_still_referenced(&rewrite.updated, identity, home))
         .map(|identity| PathBuf::from(expand_home(identity, home)))
         .filter(|path| {
-            path.starts_with(&ssh_dir)
+            path != &ssh_dir && path.starts_with(&ssh_dir)
+                && !path.is_dir()
+                && !path.ancestors().skip(1).take_while(|p| *p != home).any(Path::is_symlink)
                 && !path.components().any(|part| matches!(part, std::path::Component::ParentDir))
         })
         .collect()
@@ -568,7 +541,9 @@ pub fn execute_alias_removal(
                 path.clone(),
                 PathBuf::from(format!("{}.pub", path.display())),
             ] {
-                if candidate.exists() {
+                if candidate.is_file()
+                    && !identity_file_still_referenced(&rewrite.updated, &candidate.to_string_lossy(), &context.home)
+                {
                     moved.push(
                         move_to_trash(&candidate, &context.trash_dir)?
                             .to_string_lossy()
@@ -1039,4 +1014,40 @@ Host other
                 .ends_with(".backup-nas-1700")
         );
     }
+
+    #[test]
+    fn deleting_a_host_keeps_equals_blocks_comments_and_shared_keys() {
+        for reference in [
+            "IdentityFile=~/.ssh/shared",
+            "IdentityFile ~/.ssh/shared # still needed",
+            "IdentityFile = \"~/.ssh/shared\" # still needed",
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let home = tmp.path();
+            let ctx = RemovalContext {
+                home: home.into(), codex_home: home.join(".codex"),
+                trash_dir: home.join("trash"), launch_agents_dir: home.join("launch"),
+            };
+            fs::create_dir(home.join(".ssh")).unwrap();
+            let key = home.join(".ssh/shared");
+            fs::write(&key, "test placeholder").unwrap();
+            let config = home.join(".ssh/config");
+            let keep = format!("Host=stay\n  HostName second.example\n  {reference}\n");
+            fs::write(&config, format!("Host gone # work server\n  IdentityFile ~/.ssh/shared\n{keep}")).unwrap();
+            let plan = scan_alias_artifacts(&ctx, "gone", None, None).unwrap();
+            execute_alias_removal(&ctx, &plan).unwrap();
+            assert_eq!(fs::read_to_string(config).unwrap(), keep);
+            assert_eq!(fs::read_to_string(key).unwrap(), "test placeholder");
+        }
+    }
+
+    #[test]
+    fn removing_a_host_preserves_other_aliases_and_match_rules() {
+        let text = "Host=gone stay # shared server\r\n  User me\r\nMatch=all\r\n  ServerAliveInterval 60\r\n";
+        let out = remove_ssh_config_alias(text, "gone");
+        assert_eq!(out.updated, "Host stay # shared server\r\n  User me\r\nMatch=all\r\n  ServerAliveInterval 60\r\n");
+        let out = remove_ssh_config_alias("Host gone\n Include ~/.ssh/other\n IdentityFile ~/.ssh/key\n", "gone");
+        assert!(removable_identity_paths(&out, Path::new("/home/user")).is_empty());
+    }
+
 }

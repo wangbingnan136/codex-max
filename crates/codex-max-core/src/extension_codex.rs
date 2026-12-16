@@ -292,19 +292,32 @@ pub struct EnabledCodexAssets {
 
 /// 展开 `${extensionDir}`、`${config.键}`。
 fn expand(text: &str, root: &Path, config: &Value) -> String {
-    let mut out = text.replace("${extensionDir}", &root.to_string_lossy());
-    while let Some(start) = out.find("${config.") {
-        let Some(end) = out[start..].find('}').map(|end| start + end) else {
+    // 仅扫描原模板，替换值中的占位符是普通文本，避免递归引用。
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((prefix, tail)) = rest.split_once("${") {
+        out.push_str(prefix);
+        let Some((key, next)) = tail.split_once('}') else {
+            out.push_str("${");
+            rest = tail;
             break;
         };
-        let key = &out[start + "${config.".len()..end];
-        let replacement = match config.get(key) {
-            Some(Value::String(text)) => text.clone(),
-            Some(Value::Null) | None => String::new(),
-            Some(other) => other.to_string(),
-        };
-        out.replace_range(start..=end, &replacement);
+        if key == "extensionDir" {
+            out.push_str(&root.to_string_lossy());
+        } else if let Some(name) = key.strip_prefix("config.") {
+            match config.get(name) {
+                Some(Value::String(value)) => out.push_str(value),
+                Some(Value::Null) | None => (),
+                Some(other) => out.push_str(&other.to_string()),
+            }
+        } else {
+            out.push_str("${");
+            out.push_str(key);
+            out.push('}');
+        }
+        rest = next;
     }
+    out.push_str(rest);
     out
 }
 
@@ -368,6 +381,8 @@ struct SyncState {
     mcp_server_summaries: BTreeMap<String, String>,
     #[serde(default)]
     agent_summaries: BTreeMap<String, String>,
+    #[serde(default)]
+    role_files: BTreeMap<String, String>,
 }
 
 fn sync_dir(manager: &UserScriptManager) -> PathBuf {
@@ -384,6 +399,7 @@ fn sync_config_section(
     owned: &[String],
     summaries: &BTreeMap<String, String>,
     wanted: &BTreeMap<String, Table>,
+    colliding: &std::collections::BTreeSet<String>,
     conflicts: &mut Vec<String>,
 ) -> anyhow::Result<(Vec<String>, BTreeMap<String, String>)> {
     let mut next_owned = Vec::new();
@@ -402,7 +418,17 @@ fn sync_config_section(
         .with_context(|| format!("{section} 必须是 TOML 表，未修改配置"))?;
 
     // 停用、更新或卸载：只有当前内容仍等于我们上次写入的摘要时才能删除。
+    // 正在发生多拓展重名冲突的条目原样保留，等冲突解决后再处理。
     for name in owned {
+        if colliding.contains(name) {
+            if table.contains_key(name) {
+                next_owned.push(name.clone());
+                if let Some(summary) = summaries.get(name) {
+                    next_summaries.insert(name.clone(), summary.clone());
+                }
+            }
+            continue;
+        }
         if wanted.contains_key(name) {
             continue;
         }
@@ -417,6 +443,9 @@ fn sync_config_section(
     }
 
     for (name, entry) in wanted {
+        if colliding.contains(name) {
+            continue;
+        }
         let desired = Item::Table(entry.clone());
         let desired_summary = item_summary(&desired);
         if let Some(existing) = table.get(name) {
@@ -446,8 +475,10 @@ fn sync_config_text(
     state: &SyncState,
     agents: &BTreeMap<String, Table>,
     servers: &BTreeMap<String, Table>,
+    colliding_agents: &std::collections::BTreeSet<String>,
+    colliding_servers: &std::collections::BTreeSet<String>,
     conflicts: &mut Vec<String>,
-) -> anyhow::Result<(String, SyncState)> {
+) -> anyhow::Result<(DocumentMut, SyncState)> {
     let mut document = contents.parse::<DocumentMut>().map_err(|_| anyhow::anyhow!("Codex 配置不是有效 TOML，未修改"))?;
     let mut next = SyncState::default();
     (next.agents, next.agent_summaries) = sync_config_section(
@@ -456,6 +487,7 @@ fn sync_config_text(
         &state.agents,
         &state.agent_summaries,
         agents,
+        colliding_agents,
         conflicts,
     )?;
     (next.mcp_servers, next.mcp_server_summaries) = sync_config_section(
@@ -464,59 +496,81 @@ fn sync_config_text(
         &state.mcp_servers,
         &state.mcp_server_summaries,
         servers,
+        colliding_servers,
         conflicts,
     )?;
-    Ok((document.to_string(), next))
+    Ok((document, next))
 }
 
-/// AGENTS.md 里替换（或去掉）codex-max 托管的一段。
-pub fn sync_instructions_text(contents: &str, block: Option<&str>) -> String {
-    let mut text = contents.to_string();
-    if let (Some(start), Some(end)) = (text.find(INSTRUCTIONS_START), text.find(INSTRUCTIONS_END)) {
-        if end > start {
-            let mut end = end + INSTRUCTIONS_END.len();
-            if text[end..].starts_with('\n') {
-                end += 1;
-            }
-            text.replace_range(start..end, "");
+/// AGENTS.md 里替换（或去掉）codex-max 托管的一段；标记不完整、错序或重复时拒绝写入。
+pub fn try_sync_instructions_text(contents: &str, block: Option<&str>) -> anyhow::Result<String> {
+    let starts: Vec<usize> = contents.match_indices(INSTRUCTIONS_START).map(|(i, _)| i).collect();
+    let ends: Vec<usize> = contents.match_indices(INSTRUCTIONS_END).map(|(i, _)| i).collect();
+    let valid_markers = match (starts.as_slice(), ends.as_slice()) {
+        ([], []) => false,
+        ([start], [end]) if *end >= start + INSTRUCTIONS_START.len() => true,
+        _ => anyhow::bail!("AGENTS.md 中的 codex-max 托管标记不完整、错序或重复，已停止写入"),
+    };
+    if let Some(block) = block
+        && (block.contains(INSTRUCTIONS_START) || block.contains(INSTRUCTIONS_END))
+    {
+        anyhow::bail!("拓展全局指令包含保留托管标记，已停止写入");
+    }
+    let nl = if contents.contains("\r\n") { "\r\n" } else { "\n" };
+    let format_managed = |b: &str| {
+        let normalized = b.trim().replace("\r\n", "\n").replace('\n', nl);
+        format!("{INSTRUCTIONS_START}{nl}{normalized}{nl}{INSTRUCTIONS_END}")
+    };
+    if valid_markers {
+        let start = starts[0];
+        let end_after = ends[0] + INSTRUCTIONS_END.len();
+        if let Some(block) = block {
+            let mut out = String::with_capacity(contents.len() + block.len());
+            out.push_str(&contents[..start]);
+            out.push_str(&format_managed(block));
+            out.push_str(&contents[end_after..]);
+            return Ok(out);
         }
+        let before = &contents[..start];
+        let after = &contents[end_after..];
+        let after = after
+            .strip_prefix("\r\n")
+            .or_else(|| after.strip_prefix('\n'))
+            .unwrap_or(after);
+        if after.is_empty() {
+            if before.trim().is_empty() {
+                return Ok(String::new());
+            }
+            return Ok(format!("{}{nl}", before.trim_end_matches(['\r', '\n'])));
+        }
+        let before_clean = before
+            .strip_suffix("\r\n\r\n")
+            .or_else(|| before.strip_suffix("\n\n"))
+            .map(|prefix| format!("{prefix}{nl}"))
+            .unwrap_or_else(|| before.to_string());
+        return Ok(format!("{before_clean}{after}"));
     }
     let Some(block) = block else {
-        return text.trim_end().to_string() + if text.trim().is_empty() { "" } else { "\n" };
+        return Ok(contents.to_string());
     };
-    let mut out = text.trim_end().to_string();
-    if !out.is_empty() {
-        out.push_str("\n\n");
+    let managed = format!("{}{nl}", format_managed(block));
+    if contents.trim().is_empty() {
+        return Ok(managed);
     }
-    out.push_str(INSTRUCTIONS_START);
-    out.push('\n');
-    out.push_str(block.trim());
-    out.push('\n');
-    out.push_str(INSTRUCTIONS_END);
-    out.push('\n');
-    out
+    let prefix = contents.trim_end_matches(['\r', '\n']);
+    Ok(format!("{prefix}{nl}{nl}{managed}"))
 }
 
-fn dir_size(path: &Path) -> u64 {
-    let mut total = 0;
-    let mut stack = vec![path.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { continue };
-            if meta.is_dir() {
-                stack.push(entry.path());
-            } else if meta.is_file() {
-                total += meta.len();
-            }
-        }
-    }
-    total
+/// AGENTS.md 里替换（或去掉）codex-max 托管的一段。标记损坏时原样返回，不删除用户内容。
+pub fn sync_instructions_text(contents: &str, block: Option<&str>) -> String {
+    try_sync_instructions_text(contents, block).unwrap_or_else(|_| contents.to_string())
 }
 
 /// 复制目录（跳过符号链接）。
 fn copy_dir(from: &Path, to: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)?.flatten() {
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
         let path = entry.path();
         let meta = std::fs::symlink_metadata(&path)?;
         let target = to.join(entry.file_name());
@@ -529,34 +583,95 @@ fn copy_dir(from: &Path, to: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// 目录内容的指纹：相对路径 + 大小 + 修改时间。
-fn dir_fingerprint(path: &Path) -> String {
-    let mut parts = Vec::new();
-    let mut stack = vec![path.to_path_buf()];
+fn content_hash(bytes: &[u8]) -> String {
+    format!("sha256:{:x}", Sha256::digest(bytes))
+}
+
+/// 同时检查内容和相对路径，用户新增的文件、空目录或链接也阻止自动清理。
+fn skill_digest(root: &Path) -> anyhow::Result<String> {
+    let mut files = BTreeMap::new();
+    let mut stack = vec![root.to_owned()];
+    let mut left = SKILL_MAX_BYTES;
     while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { continue };
-            if meta.is_dir() {
-                stack.push(entry.path());
-            } else if meta.is_file() {
-                let modified = meta.modified().ok().and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|time| time.as_nanos()).unwrap_or_default();
-                parts.push(format!("{}|{}|{modified}", entry.path().strip_prefix(path).unwrap_or(&entry.path()).display(), meta.len()));
+        anyhow::ensure!(std::fs::symlink_metadata(&dir)?.is_dir(), "技能目录不是普通目录");
+        for entry in std::fs::read_dir(&dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let name = path.strip_prefix(root)?.to_str().context("技能路径不是 UTF-8")?.to_owned();
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                files.insert(name, String::new());
+                stack.push(path);
+            } else {
+                anyhow::ensure!(kind.is_file(), "技能目录包含链接或特殊文件");
+                if name == SKILL_MARKER { continue; }
+                anyhow::ensure!(entry.metadata()?.len() <= left, "技能目录超过 4 MiB");
+                let bytes = std::fs::read(path)?;
+                left = left.checked_sub(bytes.len() as u64).context("技能目录超过 4 MiB")?;
+                files.insert(name, content_hash(&bytes));
             }
         }
     }
-    parts.sort();
-    parts.join("\n")
+    Ok(content_hash(&serde_json::to_vec(&files)?))
 }
 
-fn sync_skills(home: &Path, wanted: &[(String, PathBuf)], report: &mut Map<String, Value>) -> anyhow::Result<()> {
+fn unchanged_skill(path: &Path) -> bool {
+    let Ok(marker) = std::fs::read_to_string(path.join(SKILL_MARKER)) else { return false };
+    skill_digest(path).is_ok_and(|digest| marker.lines().nth(1) == Some(digest.as_str()))
+}
+
+fn install_skill(source: &Path, target: &Path, fingerprint: &str) -> anyhow::Result<()> {
+    use std::fs;
+    let parent = target.parent().context("技能目录缺少上级目录")?;
+    fs::create_dir_all(parent)?;
+    let staging = tempfile::Builder::new().prefix(".codex-max-").tempdir_in(parent)?;
+    let next = staging.path().join("next");
+    let previous = staging.path().join("previous");
+    copy_dir(source, &next)?;
+    anyhow::ensure!(skill_digest(&next)? == fingerprint, "复制过程中技能内容已变化");
+    crate::settings::atomic_write(
+        &next.join(SKILL_MARKER),
+        format!("{}\n{fingerprint}\n", source.display()).as_bytes(),
+    )?;
+    let replacing = target.try_exists()?;
+    if replacing {
+        anyhow::ensure!(unchanged_skill(target), "技能已被修改，未覆盖");
+        fs::rename(target, &previous)?;
+    }
+    if let Err(error) = fs::rename(&next, target) {
+        if replacing && let Err(restore) = fs::rename(&previous, target) {
+            let saved = staging.keep().join("previous");
+            anyhow::bail!("安装失败：{error}，恢复失败：{restore}，旧技能保留在 {}", saved.display());
+        }
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+fn sync_skills(
+    home: &Path,
+    wanted: &[(String, PathBuf)],
+    colliding: &BTreeMap<String, Vec<String>>,
+    report: &mut Map<String, Value>,
+) -> anyhow::Result<()> {
     let skills_dir = home.join("skills");
     let mut installed = Vec::new();
     let mut errors = Vec::new();
-    // 去掉不再需要的（只认带标记文件的目录）。
+    for (name, sources) in colliding {
+        errors.push(format!("{name}：多个拓展技能重名冲突（{}），已保留既有内容", sources.join("、")));
+    }
+    // 去掉不再需要的（只认带标记文件的目录）。发生重名冲突的目录先原样保留。
     for entry in std::fs::read_dir(&skills_dir).into_iter().flatten().flatten() {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
-        if !path.join(SKILL_MARKER).is_file() || wanted.iter().any(|(wanted, _)| *wanted == name) {
+        if !path.join(SKILL_MARKER).is_file()
+            || colliding.contains_key(&name)
+            || wanted.iter().any(|(wanted, _)| *wanted == name)
+        {
+            continue;
+        }
+        if !unchanged_skill(&path) {
+            errors.push(format!("{name}：技能被修改或缺少摘要，已保留"));
             continue;
         }
         if let Err(error) = std::fs::remove_dir_all(&path) {
@@ -570,20 +685,28 @@ fn sync_skills(home: &Path, wanted: &[(String, PathBuf)], report: &mut Map<Strin
             errors.push(format!("{name}：~/.codex/skills 里已有同名的技能，没有覆盖"));
             continue;
         }
-        if dir_size(source) > SKILL_MAX_BYTES {
-            errors.push(format!("{name}：技能目录超过 4 MiB"));
-            continue;
-        }
-        let fingerprint = dir_fingerprint(source);
-        if std::fs::read_to_string(&marker).ok().is_some_and(|text| text.lines().nth(1) == Some(&fingerprint.replace('\n', "\u{1f}"))) {
-            installed.push(name.clone());
-            continue;
-        }
+        let fingerprint = match skill_digest(source) {
+            Ok(hash) => hash,
+            Err(error) => {
+                errors.push(format!("{name}：{error}"));
+                continue;
+            }
+        };
         if target.exists() {
-            std::fs::remove_dir_all(&target).with_context(|| format!("无法更新技能 {name}"))?;
+            let current = skill_digest(&target);
+            if current.as_ref().ok() == Some(&fingerprint) {
+                if !unchanged_skill(&target) {
+                    crate::settings::atomic_write(&marker, format!("{}\n{fingerprint}\n", source.display()).as_bytes())?;
+                }
+                installed.push(name.clone());
+                continue;
+            }
+            if !unchanged_skill(&target) {
+                errors.push(format!("{name}：技能被修改或缺少摘要，已保留"));
+                continue;
+            }
         }
-        copy_dir(source, &target).with_context(|| format!("无法安装技能 {name}"))?;
-        std::fs::write(&marker, format!("{}\n{}\n", source.display(), fingerprint.replace('\n', "\u{1f}")))?;
+        install_skill(source, &target, &fingerprint).with_context(|| format!("无法安装技能 {name}"))?;
         installed.push(name.clone());
     }
     report.insert("skills".into(), json!(installed));
@@ -593,6 +716,25 @@ fn sync_skills(home: &Path, wanted: &[(String, PathBuf)], report: &mut Map<Strin
     Ok(())
 }
 
+/// 只把文件不存在视为可新建。读取、解码失败时不允许覆盖原文件。
+fn read_optional_text(path: &Path) -> anyhow::Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("无法读取 {}，未覆盖原文件", path.display())),
+    }
+}
+
+fn write_if_unchanged(path: &Path, before: Option<&str>, updated: &str) -> anyhow::Result<()> {
+    if before == Some(updated) {
+        return Ok(());
+    }
+    if read_optional_text(path)?.as_deref() != before {
+        anyhow::bail!("{} 在同步期间被修改，未覆盖", path.display());
+    }
+    crate::settings::atomic_write(path, updated.as_bytes())
+}
+
 /// 把启用中拓展的技能、子 agent、MCP 服务器、全局指令同步进 Codex home。
 pub fn sync(home: &Path, manager: &UserScriptManager, enabled: &[EnabledCodexAssets]) -> anyhow::Result<Value> {
     let mut report = Map::new();
@@ -600,19 +742,71 @@ pub fn sync(home: &Path, manager: &UserScriptManager, enabled: &[EnabledCodexAss
     let state_path = state_dir.join("state.json");
     let state: SyncState = std::fs::read_to_string(&state_path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
 
-    // 技能。
-    let skills = enabled
-        .iter()
-        .flat_map(|item| item.assets.skills.iter().map(move |dir| (format!("{}-{}", item.id, dir.file_name().unwrap_or_default().to_string_lossy()), dir.clone())))
-        .collect::<Vec<_>>();
-    sync_skills(home, &skills, &mut report)?;
+    let agents_md = home.join("AGENTS.md");
+    let instructions_before = match read_optional_text(&agents_md) {
+        Ok(text) => text,
+        // 没有托管指令要写时，其他拓展应仍可独立同步。不可读的文件保持原样。
+        Err(error) if enabled.iter().all(|e| e.assets.instructions.is_none()) => {
+            report.insert("instructionsError".into(), json!(error.to_string()));
+            None
+        }
+        Err(error) => return Err(error),
+    };
+    let path = home.join("config.toml");
+    let before = read_optional_text(&path)?;
 
-    // 子 agent：角色配置文件写在 codex-max 数据目录，config.toml 里只放描述和路径。
+    // 技能：先按最终目录名查重，不同拓展撞名时报告双方来源并保留既有内容。
+    let mut skill_sources: BTreeMap<String, Vec<(String, PathBuf)>> = BTreeMap::new();
+    for item in enabled {
+        for dir in &item.assets.skills {
+            let dir_name = dir.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let final_name = format!("{}-{dir_name}", item.id);
+            skill_sources
+                .entry(final_name)
+                .or_default()
+                .push((format!("{}/{dir_name}", item.id), dir.clone()));
+        }
+    }
+    let mut skills = Vec::new();
+    let mut colliding_skills = BTreeMap::new();
+    for (name, mut entries) in skill_sources {
+        if entries.len() > 1 {
+            colliding_skills.insert(name, entries.into_iter().map(|(source, _)| source).collect());
+        } else if let Some((_, dir)) = entries.pop() {
+            skills.push((name, dir));
+        }
+    }
+    sync_skills(home, &skills, &colliding_skills, &mut report)?;
+
+    let mut conflicts = Vec::new();
+
+    // 子 agent：先按最终名称查重，角色配置文件写在 codex-max 数据目录，config.toml 里只放描述和路径。
     let agents_dir = state_dir.join("agents");
-    let mut agents = BTreeMap::new();
+    let mut agent_sources: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for item in enabled {
         for agent in &item.assets.agents {
             let name = format!("{}-{}", item.id, agent.name);
+            agent_sources
+                .entry(name)
+                .or_default()
+                .push(format!("{}/{}", item.id, agent.name));
+        }
+    }
+    let mut colliding_agents = std::collections::BTreeSet::new();
+    for (name, sources) in &agent_sources {
+        if sources.len() > 1 {
+            colliding_agents.insert(name.clone());
+            conflicts.push(format!("agents.{name}（重名冲突：{}）", sources.join("、")));
+        }
+    }
+    let mut agents = BTreeMap::new();
+    let mut roles = BTreeMap::new();
+    for item in enabled {
+        for agent in &item.assets.agents {
+            let name = format!("{}-{}", item.id, agent.name);
+            if colliding_agents.contains(&name) {
+                continue;
+            }
             let mut role = DocumentMut::new();
             if let Some(model) = &agent.model {
                 role["model"] = value(model.as_str());
@@ -623,12 +817,8 @@ pub fn sync(home: &Path, manager: &UserScriptManager, enabled: &[EnabledCodexAss
             if let Some(instructions) = &agent.instructions {
                 role["developer_instructions"] = value(expand(instructions, &item.root, &item.config));
             }
-            std::fs::create_dir_all(&agents_dir)?;
             let file = agents_dir.join(format!("{name}.toml"));
-            let text = role.to_string();
-            if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
-                crate::settings::atomic_write(&file, text.as_bytes())?;
-            }
+            roles.insert(name.clone(), role.to_string());
             let mut entry = Table::new();
             entry["description"] = value(agent.description.as_str());
             entry["config_file"] = value(file.to_string_lossy().as_ref());
@@ -642,18 +832,31 @@ pub fn sync(home: &Path, manager: &UserScriptManager, enabled: &[EnabledCodexAss
             agents.insert(name, entry);
         }
     }
-    // 不再需要的角色文件顺手删掉（只删自己目录里的单个文件）。
-    for entry in std::fs::read_dir(&agents_dir).into_iter().flatten().flatten() {
-        let stem = entry.path().file_stem().map(|stem| stem.to_string_lossy().to_string()).unwrap_or_default();
-        if !agents.contains_key(&stem) {
-            let _ = std::fs::remove_file(entry.path());
+    // MCP 服务器：同样按最终名称查重。
+    let mut server_sources: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for item in enabled {
+        for server in &item.assets.mcp_servers {
+            let name = format!("{}-{}", item.id, server.name);
+            server_sources
+                .entry(name)
+                .or_default()
+                .push(format!("{}/{}", item.id, server.name));
         }
     }
-
-    // MCP 服务器。
+    let mut colliding_servers = std::collections::BTreeSet::new();
+    for (name, sources) in &server_sources {
+        if sources.len() > 1 {
+            colliding_servers.insert(name.clone());
+            conflicts.push(format!("mcp_servers.{name}（重名冲突：{}）", sources.join("、")));
+        }
+    }
     let mut servers = BTreeMap::new();
     for item in enabled {
         for server in &item.assets.mcp_servers {
+            let name = format!("{}-{}", item.id, server.name);
+            if colliding_servers.contains(&name) {
+                continue;
+            }
             let spec = expand_value(&Value::Object(server.spec.clone()), &item.root, &item.config);
             let mut entry = Table::new();
             for (key, field) in spec.as_object().into_iter().flatten() {
@@ -661,22 +864,71 @@ pub fn sync(home: &Path, manager: &UserScriptManager, enabled: &[EnabledCodexAss
                     entry[snake_case(key).as_str()] = value(converted);
                 }
             }
-            servers.insert(format!("{}-{}", item.id, server.name), entry);
+            servers.insert(name, entry);
         }
     }
-    let path = home.join("config.toml");
-    let before = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error).context("无法读取 Codex 配置"),
-    };
-    let mut conflicts = Vec::new();
-    let (updated, next_state) = sync_config_text(&before, &state, &agents, &servers, &mut conflicts)?;
-    if updated != before {
-        if std::fs::read_to_string(&path).unwrap_or_default() != before {
-            anyhow::bail!("Codex 配置在同步期间被修改，未覆盖");
+    let (document, mut next_state) = sync_config_text(
+        before.as_deref().unwrap_or_default(),
+        &state,
+        &agents,
+        &servers,
+        &colliding_agents,
+        &colliding_servers,
+        &mut conflicts,
+    )?;
+    // 先确认归属。用户改过的条目或处于重名冲突中的既有条目，不再改写它引用的角色文件。
+    for name in &next_state.agents {
+        if colliding_agents.contains(name) {
+            if let Some(saved) = state.role_files.get(name) {
+                next_state.role_files.insert(name.clone(), saved.clone());
+            }
+            continue;
         }
-        crate::settings::atomic_write(&path, updated.as_bytes()).context("无法写入 Codex 配置")?;
+        let Some(desired) = roles.get(name) else {
+            continue;
+        };
+        std::fs::create_dir_all(&agents_dir)?;
+        let file = agents_dir.join(format!("{name}.toml"));
+        let old = read_optional_text(&file)?;
+        if let Some(text) = &old
+            && text != desired
+            && state.role_files.get(name) != Some(&content_hash(text.as_bytes()))
+        {
+            conflicts.push(format!("agents.{name}.config_file"));
+            continue;
+        }
+        write_if_unchanged(&file, old.as_deref(), desired)?;
+        next_state.role_files.insert(name.clone(), content_hash(desired.as_bytes()));
+    }
+    let updated = document.to_string();
+    if before.is_some() || !updated.is_empty() {
+        write_if_unchanged(&path, before.as_deref(), &updated)?;
+    }
+
+    // 只清理上一次托管、本次已撤下，且没有其他角色仍引用的文件。
+    let remaining = document.get("agents").and_then(Item::as_table);
+    for name in &state.agents {
+        if !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+            || remaining.is_some_and(|table| table.contains_key(name))
+        {
+            continue;
+        }
+        let file = agents_dir.join(format!("{name}.toml"));
+        let referenced = remaining.into_iter().flat_map(|t| t.iter()).any(|(_, entry)| {
+            entry.get("config_file").and_then(Item::as_str).is_some_and(|raw| {
+                let target = home.join(raw);
+                target == file || matches!((target.canonicalize(), file.canonicalize()), (Ok(a), Ok(b)) if a == b)
+            })
+        });
+        if !referenced && file.is_file() {
+            if !file.is_symlink() && state.role_files.get(name).is_some_and(|saved| {
+                std::fs::read(&file).is_ok_and(|raw| content_hash(&raw) == *saved)
+            }) {
+                std::fs::remove_file(&file).context("无法清理已停用的角色文件")?;
+            } else {
+                conflicts.push(format!("agents.{name}.config_file"));
+            }
+        }
     }
     std::fs::create_dir_all(&state_dir)?;
     crate::settings::atomic_write(&state_path, serde_json::to_string_pretty(&next_state)?.as_bytes())?;
@@ -691,18 +943,14 @@ pub fn sync(home: &Path, manager: &UserScriptManager, enabled: &[EnabledCodexAss
         .iter()
         .filter_map(|item| item.assets.instructions.as_ref().map(|text| format!("## {}\n\n{}", item.name, expand(text, &item.root, &item.config).trim())))
         .collect::<Vec<_>>();
-    let agents_md = home.join("AGENTS.md");
-    let before = std::fs::read_to_string(&agents_md).unwrap_or_default();
+    let original = instructions_before.as_deref().unwrap_or_default();
     let block = (!blocks.is_empty()).then(|| blocks.join("\n\n"));
-    if block.is_some() || before.contains(INSTRUCTIONS_START) {
-        let after = sync_instructions_text(&before, block.as_deref());
-        if after != before {
-            if after.trim().is_empty() && !agents_md.exists() {
-                // 没有原文件、也没有要写的：什么都不做。
-            } else {
-                crate::settings::atomic_write(&agents_md, after.as_bytes()).context("无法写入 AGENTS.md")?;
-            }
-        }
+    if block.is_some()
+        || original.contains(INSTRUCTIONS_START)
+        || original.contains(INSTRUCTIONS_END)
+    {
+        let after = try_sync_instructions_text(original, block.as_deref())?;
+        write_if_unchanged(&agents_md, instructions_before.as_deref(), &after)?;
     }
     report.insert("instructions".into(), json!(blocks.len()));
     Ok(Value::Object(report))
@@ -733,4 +981,31 @@ pub fn render_prompt(template: &str, arguments: &Value) -> String {
     }
     out.push_str(rest);
     out
+}
+
+#[cfg(test)]
+mod skill_update_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn staging_failure_preserves_managed_skill() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let source = tmp.path().join("source");
+        let target = tmp.path().join("skills/sample");
+        fs::create_dir(&source)?;
+        fs::write(source.join("SKILL.md"), "old")?;
+        install_skill(&source, &target, &skill_digest(&source)?)?;
+        fs::write(source.join("SKILL.md"), "new")?;
+        let expected = skill_digest(&source)?;
+        fs::write(source.join("SKILL.md"), "changed during copy")?;
+        assert!(install_skill(&source, &target, &expected).is_err());
+        assert_eq!(fs::read_to_string(target.join("SKILL.md"))?, "old");
+        assert!(unchanged_skill(&target));
+        fs::write(source.join("SKILL.md"), "new")?;
+        install_skill(&source, &target, &expected)?;
+        assert_eq!(fs::read_to_string(target.join("SKILL.md"))?, "new");
+        assert!(unchanged_skill(&target));
+        Ok(())
+    }
 }

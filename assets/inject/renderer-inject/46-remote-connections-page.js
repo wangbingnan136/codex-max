@@ -25,87 +25,33 @@
     modal: null, // null | { kind: "upsert", ... } | { kind: "delete", ... } | { kind: "batchSkill", ... }
   };
 
-  function parseCodexSshCommandLocal(raw) {
-    const text = String(raw || "").trim();
-    if (!text) return null;
-    const words = [];
-    let current = "";
-    let quote = "";
-    let escaped = false;
-    for (let i = 0; i < text.length; i += 1) {
-      const ch = text[i];
-      if (escaped) { current += ch; escaped = false; continue; }
-      if (quote) {
-        if (ch === "\\" && quote === '"') escaped = true;
-        else if (ch === quote) quote = "";
-        else current += ch;
-        continue;
+  // 与保存共用 Rust 解析器。旧请求晚到、弹窗关闭或手动编辑均不能覆盖用户的新值。
+  function parseCodexSshCommand(modal) {
+    modal.error = "";
+    modal.parseFailed = false;
+    const raw = modal.raw.trim();
+    if (!raw) {
+      modal.parsing = null;
+      refreshCodexPlusRemoteConnectionsView();
+      return;
+    }
+    const before = { ...modal };
+    const request = postJson("/servers", { action: "parseCommand", raw }).then((response) => {
+      if (codexPlusSshState.modal !== modal || modal.parsing !== request) return;
+      if (response?.status !== "ok" || !response.parsed) throw new Error(response?.message || "SSH 命令解析失败");
+      for (const field of ["alias", "hostname", "user", "port", "identity"]) {
+        if (modal[field] === before[field]) modal[field] = String(response.parsed[field] ?? "");
       }
-      if (ch === "\\") escaped = true;
-      else if (ch === "'" || ch === '"') quote = ch;
-      else if (/\s/.test(ch)) {
-        if (current) { words.push(current); current = ""; }
-      } else current += ch;
-    }
-    if (current) words.push(current);
-    if (!words.length) return null;
-
-    let idx = words[0].toLowerCase() === "ssh" ? 1 : 0;
-    let port = null;
-    let user = "";
-    let identity = "";
-    let target = "";
-    const optsWithArg = new Set(["-b", "-c", "-D", "-E", "-e", "-F", "-I", "-J", "-L", "-m", "-O", "-o", "-Q", "-R", "-S", "-W", "-w", "-B"]);
-    while (idx < words.length) {
-      const token = words[idx];
-      if (token === "-p" && words[idx + 1]) {
-        const parsed = Number(words[idx + 1]);
-        if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) port = parsed;
-        idx += 2;
-      } else if (/^-p\d+$/.test(token)) {
-        const parsed = Number(token.slice(2));
-        if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) port = parsed;
-        idx += 1;
-      } else if (token === "-l" && words[idx + 1]) {
-        user = words[idx + 1];
-        idx += 2;
-      } else if (token === "-i" && words[idx + 1]) {
-        identity = words[idx + 1];
-        idx += 2;
-      } else if (optsWithArg.has(token)) {
-        idx += 2;
-      } else if (token.startsWith("-")) {
-        idx += 1;
-      } else {
-        if (!target) target = token;
-        idx += 1;
-      }
-    }
-    if (!target) return null;
-    let parsedUser = "";
-    let hostPart = target;
-    const atIndex = target.indexOf("@");
-    if (atIndex > 0) {
-      parsedUser = target.slice(0, atIndex);
-      hostPart = target.slice(atIndex + 1);
-    }
-    if (parsedUser && !user) user = parsedUser;
-    let hostname = hostPart;
-    let inlinePort = null;
-    const colonIdx = hostPart.lastIndexOf(":");
-    if (colonIdx > 0 && !hostPart.slice(0, colonIdx).includes(":") && /^\d+$/.test(hostPart.slice(colonIdx + 1))) {
-      const p = Number(hostPart.slice(colonIdx + 1));
-      if (p > 0 && p <= 65535) {
-        hostname = hostPart.slice(0, colonIdx);
-        inlinePort = p;
-      }
-    }
-    hostname = hostname.replace(/^\[|\]$/g, "").trim();
-    if (!hostname) return null;
-    const finalPort = port || inlinePort || 22;
-    const head = (hostname.split(".")[0] || hostname).replace(/[^a-zA-Z0-9_-]/g, "").replace(/^-+/, "") || "ssh-host";
-    const alias = finalPort !== 22 ? `${head}-${finalPort}` : head;
-    return { alias, hostname, user, port: finalPort, identity };
+    }).catch((error) => {
+      if (codexPlusSshState.modal !== modal || modal.parsing !== request) return;
+      modal.parseFailed = true;
+      modal.error = error?.message || String(error);
+    }).finally(() => {
+      if (codexPlusSshState.modal !== modal || modal.parsing !== request) return;
+      modal.parsing = null;
+      refreshCodexPlusRemoteConnectionsView();
+    });
+    modal.parsing = request;
   }
 
   function codexPlusSshFormatBytes(value) {
@@ -929,6 +875,8 @@
   async function codexPlusSshSubmitUpsert() {
     const modal = codexPlusSshState.modal;
     if (!modal || modal.kind !== "upsert" || modal.busy) return;
+    if (modal.parsing) await modal.parsing;
+    if (codexPlusSshState.modal !== modal || modal.busy || modal.parsing || modal.parseFailed) return;
     const alias = String(modal.alias || "").trim();
     const hostname = String(modal.hostname || "").trim();
     const user = String(modal.user || "").trim();
@@ -1653,17 +1601,7 @@
         return true;
       }
       codexPlusSshState.modal[field] = target.value;
-      if (field === "raw") {
-        const parsed = parseCodexSshCommandLocal(target.value);
-        if (parsed) {
-          codexPlusSshState.modal.alias = parsed.alias;
-          codexPlusSshState.modal.hostname = parsed.hostname;
-          if (parsed.user) codexPlusSshState.modal.user = parsed.user;
-          codexPlusSshState.modal.port = String(parsed.port);
-          if (parsed.identity) codexPlusSshState.modal.identity = parsed.identity;
-          refreshCodexPlusRemoteConnectionsView();
-        }
-      }
+      if (field === "raw") parseCodexSshCommand(codexPlusSshState.modal);
       return true;
     }
     return false;
@@ -1675,6 +1613,9 @@
       target.value = String(next);
       void setBackendSetting("sshConnectionGuardMaxFailures", next).then(() => {
         codexPlusSshToast(`已将连接守护阈值设为连续失败 ${next} 次`);
+        refreshCodexPlusRemoteConnectionsView();
+      }).catch(() => {
+        codexPlusSshToast("保存连接守护阈值失败");
         refreshCodexPlusRemoteConnectionsView();
       });
       return true;
@@ -1713,6 +1654,9 @@
       if (Number.isInteger(next) && next >= 1 && next <= 20) {
         void setBackendSetting("sshConnectionGuardMaxFailures", next).then(() => {
           codexPlusSshToast(`已将连接守护阈值设为连续失败 ${next} 次`);
+          refreshCodexPlusRemoteConnectionsView();
+        }).catch(() => {
+          codexPlusSshToast("保存连接守护阈值失败");
           refreshCodexPlusRemoteConnectionsView();
         });
       }

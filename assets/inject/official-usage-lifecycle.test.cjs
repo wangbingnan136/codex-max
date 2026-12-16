@@ -2,12 +2,21 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const source = fs.readFileSync(require.resolve("./renderer-inject.js"), "utf8");
-const begin = source.indexOf('  const officialUsageWindowMarker =');
-const end = source.indexOf('  function scanDeferred', begin);
-assert.ok(begin >= 0 && end > begin);
-const profile = source.slice(source.indexOf('  function codexRemoteSessionActiveProfile()'), source.indexOf('  function codexRemoteSessionProviderPatchEnabled()'));
-const install = `(function(){let codexPlusBackendSettings={};let codexPlusBackendSettingsLoaded=false;const sendCodexPlusDiagnostic=()=>{};${profile}\n${source.slice(begin, end)}})()`;
+// 供应商已下线。直接执行正式分片，旧设置不得接管原生缓存或隐藏提示。
+const source = fs.readFileSync(require.resolve("./renderer-inject/95-usage-and-scan.js"), "utf8");
+const install = `(function(){
+  let codexPlusBackendSettings = {};
+  let codexPlusBackendSettingsLoaded = false;
+  ${source}
+  return {
+    setBackendSettings(settings) {
+      codexPlusBackendSettings = settings;
+      codexPlusBackendSettingsLoaded = true;
+    },
+    install: syncOfficialUsagePolicy,
+    findClient: findCodexQueryClient,
+  };
+})()`;
 const settings = mixed => ({ relayProfilesEnabled: true, activeRelayId: "active", relayProfiles: [{ id: "active", relayMode: "official", officialMixApiKey: mixed }] });
 const usage = (allowed = false) => ({ plan_type: "free", account_id: "account", user_id: "user", rate_limit: { allowed, limit_reached: !allowed, primary_window: { used_percent: allowed ? 0 : 100 } }, rate_limit_warning: { title: "low" } });
 
@@ -35,34 +44,38 @@ function fixture({ copyOnPublish = false } = {}) {
   const image = new Query(["rate-limit-status","image-generation"], usage());
   const cache = { getAll:()=>queries, findAll:()=>queries, find:({queryKey})=>queries.find(q=>JSON.stringify(q.queryKey)===JSON.stringify(queryKey)), subscribe:f=>{listeners.push(f);return()=>listeners.splice(listeners.indexOf(f),1);} };
   const client = { getQueryCache:()=>cache, setQueryData:(key,value)=>{const q=queries.find(q=>JSON.stringify(q.queryKey)===JSON.stringify(key));return q?.setData(typeof value==="function"?value(q.state.data):value);}, invalidateQueries:()=>new Promise(()=>{}) };
-  const window = { __CODEX_PLUS_TEST_RATE_LIMIT_UNLOCK__:true, __REACT_QUERY_CLIENT__:client };
+  const window = { __REACT_QUERY_CLIENT__:client };
   const context = vm.createContext({window,document,Node:{ELEMENT_NODE:1},MutationObserver:Observer,setTimeout,clearTimeout});
-  const load = () => {vm.runInContext(install,context);return window.__codexPlusRateLimitUnlockTest;};
+  const load = () => vm.runInContext(install, context);
   const inject = mixed => {const api=load();api.setBackendSettings(settings(mixed));api.install();return api;};
   const deliver = records => { for(const o of observers)if(o.active)o.callback(records); };
   const card = text => {const e=body.append(new Element("section",text));e.setAttribute("role","status");e.className="rounded-2xl ring-border";return e;};
   return {inject,load,window,document,body,Element,main,image,client,events,observers,deliver,card,domReady,listenerCount:()=>listeners.length};
 }
 
-test("reinjecting replaces quota policy in both directions before publication",()=>{
+test("reinjection with old relay settings leaves native publications untouched",()=>{
   for(const [first,second] of [[true,false],[false,true]]) {
     const f=fixture();f.inject(first);f.inject(second);f.main.setData(usage());
-    assert.equal(f.events.at(-1).allowed,second);
-    assert.equal(f.main.state.data.rate_limit.allowed,second);
+    assert.deepEqual(f.events.map(event => event.allowed), [false]);
+    assert.equal(f.main.state.data.rate_limit.allowed,false);
     assert.equal(f.image.state.data.rate_limit.allowed,false);
   }
 });
-test("turning mixed mode off restores raw usage immediately even while refresh hangs",()=>{
-  const f=fixture(),raw=f.main.state.data,api=f.inject(true);
+test("legacy cached usage is restored even while invalidation hangs",()=>{
+  const f = fixture(), raw = f.main.state.data;
+  const old = usage(true);
+  f.main.state.data = old;
+  f.window.__codexPlusOfficialUsageRuntime = { rawPayloads: new WeakMap([[old, raw]]), rewriteDepth: 0 };
+  const api = f.inject(true);
   api.setBackendSettings(settings(false));api.install();
   assert.equal(f.main.state.data,raw);
   assert.equal(f.main.state.data.rate_limit.allowed,false);
   assert.equal(f.main.state.data.rate_limit.limit_reached,true);
   assert.equal(f.main.state.data.rate_limit_warning.title,"low");
 });
-test("reinjection retains the last known policy while its settings request is pending",()=>{
+test("reinjection never carries old overrides into a pending settings read",()=>{
   const f=fixture();f.inject(true);const api=f.load();
-  f.main.setData(usage());assert.equal(f.main.state.data.rate_limit.allowed,true);
+  f.main.setData(usage());assert.equal(f.main.state.data.rate_limit.allowed,false);
   api.setBackendSettings(settings(false));api.install();assert.equal(f.main.state.data.rate_limit.allowed,false);
 });
 test("raw snapshots survive reinjection and follow the latest account response",()=>{
@@ -71,7 +84,7 @@ test("raw snapshots survive reinjection and follow the latest account response",
   f.main.setData(latest);f.inject(false);
   assert.equal(f.main.state.data,latest);
 });
-test("leaving relay mode restores raw data and repeated heartbeats do not republish",()=>{
+test("repeated heartbeats install no cache hooks and publish no synthetic data",()=>{
   for(const patch of [{relayProfilesEnabled:false},{relayProfiles:[{id:"active",relayMode:"pureApi",officialMixApiKey:false}]}]) {
     const f=fixture(),raw=f.main.state.data,api=f.inject(true),published=f.events.length;
     for(let i=0;i<5;i++)api.install();
@@ -80,7 +93,7 @@ test("leaving relay mode restores raw data and repeated heartbeats do not republ
     assert.equal(f.main.state.data,raw);
   }
   const f=fixture();for(let i=0;i<5;i++)f.inject(i%2===0);
-  assert.equal(f.listenerCount(),1,"reinjection should reuse the existing cache subscription");
+  assert.equal(f.listenerCount(),0,"retired features should not keep any cache subscription");
 });
 test("functional cache updates see the real usage and preserve unrelated updates",()=>{
   const f=fixture(),api=f.inject(true);
@@ -106,46 +119,55 @@ test("synchronous subscribers updating a structurally shared result preserve raw
   assert.equal(f.main.state.data.promo.title,"subscriber update");
   assert.equal(f.main.state.data.extra.title,"second update");
 });
-test("reinjection disposes the previous observer before leaving mixed mode",()=>{
-  const f=fixture();f.inject(true);f.inject(true);f.inject(false);
+test("reinjection disposes an observer left by the old host exactly once",()=>{
+  const f = fixture();
+  let cleanups = 0;
+  const old = { active: true };
+  f.observers.push(old);
+  f.window.__codexPlusOfficialUsageWindowCleanup = () => { old.active = false; cleanups++; };
+  f.inject(true);f.inject(true);f.inject(false);
+  assert.equal(cleanups, 1);
   assert.equal(f.observers.filter(o=>o.active).length,0);
   const card=f.card("10% usage remaining");f.deliver([{type:"childList",target:f.body,addedNodes:[card]}]);
   assert.equal(card.display,"");
 });
-test("existing cards become hidden when text or nested children change",()=>{
+test("text and nested child changes never hide native usage warnings",()=>{
   const f=fixture(),card=f.card("Loading");f.inject(true);
-  assert.equal(f.observers.at(-1).options.characterData,true);
+  assert.equal(f.observers.length, 0);
   card.textContent="10% usage remaining";
   f.deliver([{type:"characterData",target:{nodeType:3,parentElement:card},addedNodes:[]}]);
-  assert.equal(card.display,"none");
+  assert.equal(card.display,"");
   const aside=f.body.append(new f.Element("aside"));aside.className="rounded-3xl";
   const text=aside.append(new f.Element("span","Codex 和工作使用额度已用完"));
   f.deliver([{type:"childList",target:aside,addedNodes:[text]}]);
-  assert.equal(aside.display,"none");
+  assert.equal(aside.display,"");
 });
 test("reused cards with ordinary text become visible and retain their original display",()=>{
   const f=fixture(),card=f.card("10% usage remaining");card.style.setProperty("display","flex","important");f.inject(true);
   card.textContent="Upload finished";f.deliver([{type:"characterData",target:{nodeType:3,parentElement:card},addedNodes:[]}]);
   assert.equal(card.display,"flex");assert.equal(card.priority,"important");
 });
-test("reinjecting before DOM readiness leaves only the newest observer",()=>{
+test("reinjection before DOM readiness leaves no hidden observer or deferred handler",()=>{
   const f=fixture();f.document.body=null;f.inject(true);f.inject(true);f.document.body=f.body;
   for(const callback of [...f.domReady])callback();
-  assert.equal(f.observers.filter(o=>o.active).length,1);
+  assert.equal(f.domReady.size, 0);
+  assert.equal(f.observers.filter(o=>o.active).length,0);
 });
-test("mixed mode also unlocks the per-model limit that blocks sending (#2646)",()=>{
+test("legacy mixed mode preserves per-model limits and the parent allowance (#2646)",()=>{
   const f=fixture(),api=f.inject(true);
   const perModel={...usage(true),additional_rate_limits:[{limit_name:"gpt-6.1-sol",rate_limit:{allowed:false,limit_reached:true,used_percent:100}}]};
   f.main.setData(perModel);
   const limit=f.main.state.data.additional_rate_limits[0];
-  assert.equal(limit.rate_limit.allowed,true);
-  assert.equal(limit.rate_limit.limit_reached,false);
+  assert.equal(f.main.state.data, perModel);
+  assert.equal(f.main.state.data.rate_limit.allowed, true);
+  assert.equal(limit.rate_limit.allowed,false);
+  assert.equal(limit.rate_limit.limit_reached,true);
   assert.equal(limit.rate_limit.used_percent,100);
   assert.equal(limit.limit_name,"gpt-6.1-sol");
   api.setBackendSettings(settings(false));api.install();
   assert.equal(f.main.state.data.additional_rate_limits[0].rate_limit.allowed,false);
 });
-// 模型聚合：成员里有官方登录、又有 API Key 成员时，与官登混入 Key 一样解锁发送（#2704）。
+// 旧配置可能还存着聚合成员，宿主不再据此修改用量。
 const aggregateSettings = (members, extra = {}) => ({
   relayProfilesEnabled: true,
   activeRelayId: "agg",
@@ -160,13 +182,13 @@ const aggregateSettings = (members, extra = {}) => ({
   activeAggregateRelayId: "agg",
   ...extra,
 });
-test("aggregate with an official login member and an API member unlocks sending (#2704)",()=>{
+test("old aggregates with mixed members leave native limits unchanged (#2704)",()=>{
   for(const members of [["login","api-a"],["api-b","login"],["mixed"],["login","mixed"]]) {
     const f=fixture(),api=f.load();api.setBackendSettings(aggregateSettings(members));api.install();
     f.main.setData(usage());
-    assert.equal(f.main.state.data.rate_limit.allowed,true,members.join("+"));
-    assert.equal(f.main.state.data.rate_limit.limit_reached,false,members.join("+"));
-    assert.equal(api.policyKey(),"official-hide");
+    assert.equal(f.main.state.data.rate_limit.allowed,false,members.join("+"));
+    assert.equal(f.main.state.data.rate_limit.limit_reached,true,members.join("+"));
+    assert.equal(f.main.state.data.rate_limit_warning.title,"low");
     assert.equal(f.image.state.data.rate_limit.allowed,false);
   }
 });
@@ -184,22 +206,22 @@ test("aggregate without both an official login and an API member keeps the quota
     const f=fixture(),api=f.load();api.setBackendSettings(value);api.install();
     f.main.setData(usage());
     assert.equal(f.main.state.data.rate_limit.allowed,false);
-    assert.equal(api.policyKey(),"off");
+    assert.equal(f.events.length,1);
   }
 });
-test("empty activeAggregateRelayId falls back to the active relay id",()=>{
+test("empty activeAggregateRelayId does not reactivate a retired profile",()=>{
   const f=fixture(),api=f.load();api.setBackendSettings(aggregateSettings(["login","api-a"],{activeAggregateRelayId:""}));api.install();
   f.main.setData(usage());
-  assert.equal(f.main.state.data.rate_limit.allowed,true);
+  assert.equal(f.main.state.data.rate_limit.allowed,false);
 });
-test("switching from a mixed aggregate to a login-only aggregate restores the raw usage",()=>{
+test("switching between old aggregates retains the same usage object",()=>{
   const f=fixture(),raw=f.main.state.data,api=f.load();
   api.setBackendSettings(aggregateSettings(["login","api-a"]));api.install();
-  assert.equal(f.main.state.data.rate_limit.allowed,true);
+  assert.equal(f.main.state.data.rate_limit.allowed,false);
   api.setBackendSettings(aggregateSettings(["login"]));api.install();
   assert.equal(f.main.state.data,raw);
 });
-test("codex-plus-gateway profile unlocks sending in official usage policy",()=>{
+test("old gateway profile preserves native quota warnings and status",()=>{
   const f=fixture(),api=f.load();
   api.setBackendSettings({
     relayProfilesEnabled: true,
@@ -208,7 +230,35 @@ test("codex-plus-gateway profile unlocks sending in official usage policy",()=>{
   });
   api.install();
   f.main.setData(usage());
-  assert.equal(f.main.state.data.rate_limit.allowed,true);
-  assert.equal(f.main.state.data.rate_limit.limit_reached,false);
-  assert.equal(api.policyKey(),"official-hide");
+  assert.equal(f.main.state.data.rate_limit.allowed,false);
+  assert.equal(f.main.state.data.rate_limit.limit_reached,true);
+  assert.equal(f.main.state.data.rate_limit_warning.title,"low");
+});
+
+
+test("a clean page retains native Query and client methods across injections", () => {
+  const f = fixture();
+  const publish = f.main.setData, update = f.client.setQueryData;
+  const api = f.inject(true);
+  f.inject(false);
+  assert.equal(api.findClient(), f.client, "extensions can still discover the native client");
+  assert.equal(f.main.setData, publish);
+  assert.equal(f.client.setQueryData, update);
+  assert.equal(f.window.__codexPlusOfficialUsageRuntime, undefined);
+});
+
+test("legacy restoration leaves image and unrelated queries untouched", () => {
+  const f = fixture();
+  const raw = usage(), stale = usage(true);
+  f.image.state.data = stale;
+  f.main.state.data = stale;
+  const runtime = { rawPayloads: new WeakMap([[stale, raw]]), rewriteDepth: 0, rewrite: () => stale };
+  f.window.__codexPlusOfficialUsageRuntime = runtime;
+  f.inject(true);
+  f.inject(false);
+  assert.equal(f.main.state.data, raw);
+  assert.equal(f.image.state.data, stale);
+  assert.equal(f.events.length, 1);
+  const latest = usage(true);
+  assert.equal(runtime.rewrite(latest), latest, "previously installed wrappers now pass through real responses");
 });

@@ -138,11 +138,13 @@ fn assert_codex_setting_row(script: &str, backend_key: &str, local_key: &str) ->
 }
 
 #[test]
-fn usage_status_rewrite_targets_the_main_rate_limit_cache() {
+fn legacy_usage_cleanup_only_restores_main_queries_and_installs_no_hooks() {
     let script = assets::injection_script(57321);
 
     assert!(script.contains("function syncOfficialUsagePolicy"));
-    assert!(script.contains("image_generation_limit_reached"));
+    assert!(script.contains("legacyUsage.rawPayloads.get(query.state?.data)"));
+    assert!(!script.contains("patchOfficialUsageQueryClient"));
+    assert!(!script.contains("unlockAdditionalRateLimits"));
     assert!(script.contains("queryKey[1] !== \"image-generation\""));
     assert!(!script.contains("officialUsageAlertCards"));
     assert!(!script.contains("codex-plus-hide-usage-alert"));

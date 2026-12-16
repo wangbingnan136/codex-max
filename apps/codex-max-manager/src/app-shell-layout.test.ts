@@ -48,7 +48,7 @@ test("侧栏没有本地服务入口，旧入口仍可回到上次打开的 Code
 test("状态卡在四项主导航上方，官方插件和拓展贡献的页面另行保留", () => {
   const sidebar = functionSource("AppSidebar");
   assert.match(sidebar, /className="studio-status-card"[\s\S]*?<nav[\s\S]*?className="cx-side-group studio-primary-nav">\{studioNavigationRoutes\.map\(renderRoute\)\}/);
-  assert.match(text, /const studioNavigationRoutes = \[defaultRoute, "remoteControl", "enhance"\] as const;/);
+  assert.match(text, /const studioNavigationRoutes = \[defaultRoute, "enhance"\] as const;/);
   assert.match(sidebar, /const selected = route === routeId;[\s\S]*?aria-current=\{selected \? "page" : undefined\}[\s\S]*?onClick=\{\(\) => onNavigate\(routeId\)\}/);
   assert.doesNotMatch(sidebar, /\{renderRoute\("pluginMarket"\)\}/);
   assert.match(readSource("./ExtensionsPage.tsx"), /onClick=\{onOpenPluginMarket\}/);
@@ -61,8 +61,8 @@ test("状态卡在四项主导航上方，官方插件和拓展贡献的页面�
   assert.doesNotMatch(text, /id: "overview"/);
   assert.match(text, /const settingsModeRoutes = new Set<Route>\(\["settings", "agentSettings", "agentCache", "agentCollaboration", "servers"\]\);/);
   assert.doesNotMatch(text, /key: "codexConnection"|key: "legacyProxy"|key: "legacyRelay"/);
-  assert.doesNotMatch(text, /id: "relay"|id: "multiLaunch"/);
-  assert.doesNotMatch(functionSource("App"), /<AgentPageTabs\b/);
+  assert.doesNotMatch(text, /id: "relay"|id: "multiLaunch"|id: "remoteControl"/);
+  assert.doesNotMatch(functionSource("App"), /<AgentPageTabs\b|<RemoteControlPage\b/);
 });
 
 test("⌘K 打开命令面板", () => {

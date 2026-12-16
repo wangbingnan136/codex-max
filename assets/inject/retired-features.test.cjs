@@ -13,7 +13,8 @@ test("retired project enhancements have no UI, dispatch or scanner entry", () =>
 
   // 已发布的类名只保留兼容声明，没有入口或事件处理。
   assert.match(source, /upstreamWorktreeDialogClass = "codex-upstream-worktree-dialog"/);
-  assert.match(source, /function installCodexRemoteSessionRecoveryListener\(/);
+  // 随旧供应商功能下线的监听器不应被再次安装，远程控制由独立服务负责。
+  assert.doesNotMatch(source, /installCodexRemoteSessionRecoveryListener\(|__codexPlusRemoteSessionRecoveryInstalled|codexRemoteSessionRecoveryVersion/);
   assert.match(source, /sessionShareButtonClass = "codex-session-share-button"/);
   // 会话分享（按钮、导入监听、开关）已整体下线。
   assert.doesNotMatch(source, /function (?:installSessionShareButton|createSessionShare|installSessionShareImportListener)\(/);

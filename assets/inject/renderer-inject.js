@@ -52,7 +52,6 @@
   const codexAppServerModelRequestPatchVersion = "51";
   const codexAppServerClientCaptureMarker = "AppServerRequestClient is missing a message dispatcher";
   const codexAppServerClientCaptureAnchor = "async sendRequest(";
-  const codexRemoteSessionRecoveryVersion = "8";
   ["__codexPlusHtmlCenteredThreadWidth", "__codexPlusViewportCenteredThreadWidth", "__codexPlusBoundedThreadCenter"].forEach((key) => {
     try {
       window[key]?.cleanup?.();
@@ -3040,17 +3039,68 @@
 
   async function setBackendSetting(key, value) {
     const seq = ++codexPlusBackendSettingsSeq;
-    const previous = typeof codexPlusBackendSettingsSnapshot === "function" ? codexPlusBackendSettingsSnapshot() : null;
+    const keySeqs = setBackendSetting._keySeqs || (setBackendSetting._keySeqs = new Map());
+    const pending = setBackendSetting._pending || (setBackendSetting._pending = new Map());
+    const rollback = setBackendSetting._rollback || (setBackendSetting._rollback = new Map());
+    const keySeq = (keySeqs.get(key) || 0) + 1;
+    keySeqs.set(key, keySeq);
+    const previous = typeof codexPlusBackendSettingsSnapshot === "function"
+      ? codexPlusBackendSettingsSnapshot()
+      : (typeof codexPlusBackendSettings === "object" && codexPlusBackendSettings ? codexPlusBackendSettings : null);
+    if (!pending.has(key)) {
+      const hadPrevious = Boolean(previous && Object.prototype.hasOwnProperty.call(previous, key));
+      rollback.set(key, { hadPrevious, value: hadPrevious ? previous[key] : undefined });
+    }
+    pending.set(key, keySeq);
     codexPlusBackendSettings = { ...codexPlusBackendSettings, [key]: value };
     codexPlusBackendSettingsLoaded = true;
     if (typeof emitCodexPlusSettingsChanged === "function") emitCodexPlusSettingsChanged(key, value, false);
     refreshCodexPlusBackendToggles();
     try {
       const settings = await postJson("/settings/set", { [key]: value });
-      if (seq === codexPlusBackendSettingsSeq) {
-        codexPlusBackendSettings = { ...codexPlusBackendSettings, ...settings };
-        if (typeof emitCodexPlusSettingsChanged === "function") emitCodexPlusSettingsChanged(key, value, true);
+      const ok = Boolean(
+        settings &&
+        typeof settings === "object" &&
+        settings.status !== "failed" &&
+        ("enhancementsEnabled" in settings || Object.prototype.hasOwnProperty.call(settings, key)),
+      );
+      if (!ok) {
+        throw new Error(settings?.message || "保存设置失败");
       }
+      if (keySeq === keySeqs.get(key)) {
+        pending.delete(key);
+        rollback.delete(key);
+        const merged = { ...codexPlusBackendSettings, ...settings };
+        for (const pendingKey of pending.keys()) {
+          if (Object.prototype.hasOwnProperty.call(codexPlusBackendSettings, pendingKey)) {
+            merged[pendingKey] = codexPlusBackendSettings[pendingKey];
+          }
+        }
+        codexPlusBackendSettings = merged;
+        const persistedValue = Object.prototype.hasOwnProperty.call(settings, key) ? settings[key] : value;
+        if (typeof emitCodexPlusSettingsChanged === "function") emitCodexPlusSettingsChanged(key, persistedValue, true);
+      }
+      return settings;
+    } catch (error) {
+      if (keySeq === keySeqs.get(key)) {
+        const saved = rollback.get(key);
+        pending.delete(key);
+        rollback.delete(key);
+        if (saved?.hadPrevious) {
+          codexPlusBackendSettings = { ...codexPlusBackendSettings, [key]: saved.value };
+          if (typeof emitCodexPlusSettingsChanged === "function") emitCodexPlusSettingsChanged(key, saved.value, false);
+        } else {
+          const reverted = { ...codexPlusBackendSettings };
+          delete reverted[key];
+          codexPlusBackendSettings = reverted;
+          if (typeof loadBackendSettingsState === "function") {
+            void loadBackendSettingsState().then((loaded) => {
+              if (loaded) refreshCodexPlusBackendToggles();
+            });
+          }
+        }
+      }
+      throw error;
     } finally {
       refreshCodexPlusBackendToggles();
     }
@@ -4481,7 +4531,7 @@
       if (backendToggle) {
         const key = backendToggle.getAttribute("data-codex-backend-setting");
         const next = !codexPlusBackendSettings[key];
-        setBackendSetting(key, next);
+        void setBackendSetting(key, next).catch(() => {});
         return;
       }
     }, true);
@@ -5150,87 +5200,33 @@
     modal: null, // null | { kind: "upsert", ... } | { kind: "delete", ... } | { kind: "batchSkill", ... }
   };
 
-  function parseCodexSshCommandLocal(raw) {
-    const text = String(raw || "").trim();
-    if (!text) return null;
-    const words = [];
-    let current = "";
-    let quote = "";
-    let escaped = false;
-    for (let i = 0; i < text.length; i += 1) {
-      const ch = text[i];
-      if (escaped) { current += ch; escaped = false; continue; }
-      if (quote) {
-        if (ch === "\\" && quote === '"') escaped = true;
-        else if (ch === quote) quote = "";
-        else current += ch;
-        continue;
+  // 与保存共用 Rust 解析器。旧请求晚到、弹窗关闭或手动编辑均不能覆盖用户的新值。
+  function parseCodexSshCommand(modal) {
+    modal.error = "";
+    modal.parseFailed = false;
+    const raw = modal.raw.trim();
+    if (!raw) {
+      modal.parsing = null;
+      refreshCodexPlusRemoteConnectionsView();
+      return;
+    }
+    const before = { ...modal };
+    const request = postJson("/servers", { action: "parseCommand", raw }).then((response) => {
+      if (codexPlusSshState.modal !== modal || modal.parsing !== request) return;
+      if (response?.status !== "ok" || !response.parsed) throw new Error(response?.message || "SSH 命令解析失败");
+      for (const field of ["alias", "hostname", "user", "port", "identity"]) {
+        if (modal[field] === before[field]) modal[field] = String(response.parsed[field] ?? "");
       }
-      if (ch === "\\") escaped = true;
-      else if (ch === "'" || ch === '"') quote = ch;
-      else if (/\s/.test(ch)) {
-        if (current) { words.push(current); current = ""; }
-      } else current += ch;
-    }
-    if (current) words.push(current);
-    if (!words.length) return null;
-
-    let idx = words[0].toLowerCase() === "ssh" ? 1 : 0;
-    let port = null;
-    let user = "";
-    let identity = "";
-    let target = "";
-    const optsWithArg = new Set(["-b", "-c", "-D", "-E", "-e", "-F", "-I", "-J", "-L", "-m", "-O", "-o", "-Q", "-R", "-S", "-W", "-w", "-B"]);
-    while (idx < words.length) {
-      const token = words[idx];
-      if (token === "-p" && words[idx + 1]) {
-        const parsed = Number(words[idx + 1]);
-        if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) port = parsed;
-        idx += 2;
-      } else if (/^-p\d+$/.test(token)) {
-        const parsed = Number(token.slice(2));
-        if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) port = parsed;
-        idx += 1;
-      } else if (token === "-l" && words[idx + 1]) {
-        user = words[idx + 1];
-        idx += 2;
-      } else if (token === "-i" && words[idx + 1]) {
-        identity = words[idx + 1];
-        idx += 2;
-      } else if (optsWithArg.has(token)) {
-        idx += 2;
-      } else if (token.startsWith("-")) {
-        idx += 1;
-      } else {
-        if (!target) target = token;
-        idx += 1;
-      }
-    }
-    if (!target) return null;
-    let parsedUser = "";
-    let hostPart = target;
-    const atIndex = target.indexOf("@");
-    if (atIndex > 0) {
-      parsedUser = target.slice(0, atIndex);
-      hostPart = target.slice(atIndex + 1);
-    }
-    if (parsedUser && !user) user = parsedUser;
-    let hostname = hostPart;
-    let inlinePort = null;
-    const colonIdx = hostPart.lastIndexOf(":");
-    if (colonIdx > 0 && !hostPart.slice(0, colonIdx).includes(":") && /^\d+$/.test(hostPart.slice(colonIdx + 1))) {
-      const p = Number(hostPart.slice(colonIdx + 1));
-      if (p > 0 && p <= 65535) {
-        hostname = hostPart.slice(0, colonIdx);
-        inlinePort = p;
-      }
-    }
-    hostname = hostname.replace(/^\[|\]$/g, "").trim();
-    if (!hostname) return null;
-    const finalPort = port || inlinePort || 22;
-    const head = (hostname.split(".")[0] || hostname).replace(/[^a-zA-Z0-9_-]/g, "").replace(/^-+/, "") || "ssh-host";
-    const alias = finalPort !== 22 ? `${head}-${finalPort}` : head;
-    return { alias, hostname, user, port: finalPort, identity };
+    }).catch((error) => {
+      if (codexPlusSshState.modal !== modal || modal.parsing !== request) return;
+      modal.parseFailed = true;
+      modal.error = error?.message || String(error);
+    }).finally(() => {
+      if (codexPlusSshState.modal !== modal || modal.parsing !== request) return;
+      modal.parsing = null;
+      refreshCodexPlusRemoteConnectionsView();
+    });
+    modal.parsing = request;
   }
 
   function codexPlusSshFormatBytes(value) {
@@ -6054,6 +6050,8 @@
   async function codexPlusSshSubmitUpsert() {
     const modal = codexPlusSshState.modal;
     if (!modal || modal.kind !== "upsert" || modal.busy) return;
+    if (modal.parsing) await modal.parsing;
+    if (codexPlusSshState.modal !== modal || modal.busy || modal.parsing || modal.parseFailed) return;
     const alias = String(modal.alias || "").trim();
     const hostname = String(modal.hostname || "").trim();
     const user = String(modal.user || "").trim();
@@ -6778,17 +6776,7 @@
         return true;
       }
       codexPlusSshState.modal[field] = target.value;
-      if (field === "raw") {
-        const parsed = parseCodexSshCommandLocal(target.value);
-        if (parsed) {
-          codexPlusSshState.modal.alias = parsed.alias;
-          codexPlusSshState.modal.hostname = parsed.hostname;
-          if (parsed.user) codexPlusSshState.modal.user = parsed.user;
-          codexPlusSshState.modal.port = String(parsed.port);
-          if (parsed.identity) codexPlusSshState.modal.identity = parsed.identity;
-          refreshCodexPlusRemoteConnectionsView();
-        }
-      }
+      if (field === "raw") parseCodexSshCommand(codexPlusSshState.modal);
       return true;
     }
     return false;
@@ -6800,6 +6788,9 @@
       target.value = String(next);
       void setBackendSetting("sshConnectionGuardMaxFailures", next).then(() => {
         codexPlusSshToast(`已将连接守护阈值设为连续失败 ${next} 次`);
+        refreshCodexPlusRemoteConnectionsView();
+      }).catch(() => {
+        codexPlusSshToast("保存连接守护阈值失败");
         refreshCodexPlusRemoteConnectionsView();
       });
       return true;
@@ -6838,6 +6829,9 @@
       if (Number.isInteger(next) && next >= 1 && next <= 20) {
         void setBackendSetting("sshConnectionGuardMaxFailures", next).then(() => {
           codexPlusSshToast(`已将连接守护阈值设为连续失败 ${next} 次`);
+          refreshCodexPlusRemoteConnectionsView();
+        }).catch(() => {
+          codexPlusSshToast("保存连接守护阈值失败");
           refreshCodexPlusRemoteConnectionsView();
         });
       }
@@ -7462,6 +7456,13 @@
       }
       const bridgeResult = await window.__codexSessionDeleteBridge(path, payload);
       recordCodexPlusBridgeSuccess();
+      // 旧版删除拓展遇到失败只显示错误。多库部分成功时，宿主另给已完成部分的撤销入口。
+      if (path === "/delete" && (bridgeResult?.status === "failed" || bridgeResult?.status === "partial")
+          && bridgeResult.undo_token && bridgeResult.session_id === payload.session_id) {
+        showToast("可以撤销本次已完成的本地删除", {
+          undoToken: bridgeResult.undo_token, durationMs: 30000,
+        });
+      }
       return bridgeResult;
     } catch (error) {
       recordCodexPlusBridgeFailure();
@@ -8375,15 +8376,22 @@
       const undo = document.createElement("button");
       undo.textContent = "撤销";
       undo.addEventListener("click", async () => {
-        const result = await postJson("/undo", { undo_token: undoToken });
-        text.textContent = result.message || "撤销完成";
-        undo.remove();
-        if (result.status === "undone") {
-          settings.onUndone?.();
-          const refreshed = await refreshRecentConversationsForHost();
-          if (!refreshed) window.location.reload();
+        if (undo.disabled) return;
+        undo.disabled = true;
+        clearTimeout(dismissTimer);
+        const result = await postJson("/undo", { undo_token: undoToken }).catch((error) => ({message: String(error)}));
+        text.textContent = result?.message || (result?.status === "undone" ? "撤销完成" : "撤销失败");
+        if (result?.status !== "undone") {
+          undo.disabled = false;
+          undo.textContent = "重试撤销";
+          dismissTimer = setTimeout(() => dismissCodexPlusToast(toast), 30000);
+          return;
         }
+        undo.remove();
         setTimeout(() => dismissCodexPlusToast(toast), 5000);
+        settings.onUndone?.();
+        const refreshed = await refreshRecentConversationsForHost();
+        if (!refreshed) window.location.reload();
       });
       toast.appendChild(undo);
     } else if (settings.actionLabel && typeof settings.onAction === "function") {
@@ -8405,7 +8413,7 @@
     // append 之后统一重排：此时这条才进入 DOM，索引才是它真实的层号。
     layoutCodexPlusToasts();
     const lifetime = Number.isFinite(settings.durationMs) && settings.durationMs > 0 ? settings.durationMs : codexPlusToastLifetimeMs;
-    setTimeout(() => dismissCodexPlusToast(toast), lifetime);
+    let dismissTimer = setTimeout(() => dismissCodexPlusToast(toast), lifetime);
     return () => dismissCodexPlusToast(toast);
   }
 
@@ -14957,167 +14965,6 @@
     }
     return registerCodexPlusExtension("settingsPanel", codexPlusRegistry.settingsPanels, id, instanceId ? { ...definition, instanceId } : definition, scriptKey);
   }
-  const officialUsageWindowMarker = "data-codex-plus-official-usage-window";
-  // 重新注入会替换局部配置；已有 Query 钩子必须通过同一个运行时读取新策略。
-  const officialUsageRuntime = window.__codexPlusOfficialUsageRuntime ||= {
-    rawPayloads: new WeakMap(),
-    rewriteDepth: 0,
-  };
-  officialUsageRuntime.pendingPublications ||= new WeakMap();
-  officialUsageRuntime.rewrite = rewriteTrackedOfficialUsagePayload;
-  window.__codexPlusOfficialUsageWindowCleanup?.();
-
-  function isOfficialLowQuotaSidebarCard(node) {
-    if (node?.nodeType !== Node.ELEMENT_NODE || node.getAttribute("role") !== "status") return false;
-    const className = typeof node.className === "string" ? node.className : "";
-    if (!className.includes("rounded-2xl") || !className.includes("ring-border")) return false;
-    const content = node.textContent || "";
-    return content.includes("usage remaining")
-      || (content.includes("剩余") && content.includes("使用量"))
-      || content.includes("重新加入 Plus")
-      || content.includes("Rejoin Plus");
-  }
-
-  function isOfficialLowQuotaComposerBanner(node) {
-    return isOfficialLowQuotaUpsellBanner(node) || isOfficialLowQuotaComposerAside(node);
-  }
-
-  function isOfficialLowQuotaUpsellBanner(node) {
-    if (node?.nodeType !== Node.ELEMENT_NODE || node.getAttribute("role") !== "status") return false;
-    const labelledBy = node.getAttribute("aria-labelledby") || "";
-    const describedBy = node.getAttribute("aria-describedby") || "";
-    if (!labelledBy.startsWith("upsell-banner-title-") || !describedBy.startsWith("upsell-banner-description-")) return false;
-    const content = node.textContent || "";
-    return content.includes("Codex 和工作使用额度已用完")
-      || content.includes("You’re out of Codex and Work usage")
-      || content.includes("You're out of Codex and Work usage")
-      || content.includes("立即升级以获取更多使用量")
-      || content.includes("Upgrade for more now");
-  }
-
-  function isOfficialLowQuotaComposerAside(node) {
-    if (node?.nodeType !== Node.ELEMENT_NODE || node.tagName !== "ASIDE") return false;
-    const className = typeof node.className === "string" ? node.className : "";
-    if (!className.includes("rounded-3xl")) return false;
-    const content = node.textContent || "";
-    if (content.length > 400) return false;
-    return content.includes("Codex 和工作使用额度已用完")
-      || content.includes("You’re out of Codex and Work usage")
-      || content.includes("You're out of Codex and Work usage");
-  }
-
-  function isOfficialLowQuotaWindow(node) {
-    return isOfficialLowQuotaSidebarCard(node) || isOfficialLowQuotaComposerBanner(node);
-  }
-
-  let officialUsageWindowObserver = null;
-  let officialUsageWindowHidden = false;
-  let officialUsageWindowStartPending = false;
-  let officialUsageWindowActive = true;
-  const officialUsageWindowDisplays = new WeakMap();
-
-  function restoreOfficialUsageWindow(node) {
-    if (node.getAttribute(officialUsageWindowMarker) !== "hidden") return;
-    node.removeAttribute(officialUsageWindowMarker);
-    const display = officialUsageWindowDisplays.get(node);
-    if (display?.value) node.style.setProperty("display", display.value, display.priority);
-    else node.style.removeProperty("display");
-    officialUsageWindowDisplays.delete(node);
-  }
-
-  function syncOfficialUsageWindow(node) {
-    if (!isOfficialLowQuotaWindow(node)) {
-      restoreOfficialUsageWindow(node);
-      return;
-    }
-    if (node.getAttribute(officialUsageWindowMarker) !== "hidden") {
-      officialUsageWindowDisplays.set(node, {
-        value: node.style.getPropertyValue("display"),
-        priority: node.style.getPropertyPriority("display"),
-      });
-      node.setAttribute(officialUsageWindowMarker, "hidden");
-      node.style.setProperty("display", "none", "important");
-    }
-  }
-
-  function hideOfficialUsageWindowsWithin(root) {
-    if (typeof Node === "undefined" || !root || root.nodeType !== Node.ELEMENT_NODE) return;
-    const nodes = [root, ...root.querySelectorAll(`[role="status"], aside, [${officialUsageWindowMarker}]`)];
-    for (const node of nodes) syncOfficialUsageWindow(node);
-  }
-
-  function restoreOfficialUsageWindows() {
-    for (const node of document.querySelectorAll(`[${officialUsageWindowMarker}="hidden"]`)) {
-      restoreOfficialUsageWindow(node);
-    }
-  }
-
-  function startOfficialUsageWindowBlock() {
-    if (officialUsageWindowObserver || typeof MutationObserver !== "function" || !document.body) return;
-    officialUsageWindowObserver = new MutationObserver((records) => {
-      if (!officialUsageWindowActive || !officialUsageWindowHidden) return;
-      const changedContainers = new Set();
-      for (const record of records) {
-        // React 可只更新已有文本或插入卡片内部节点，因此也检查变更目标的祖先。
-        let parent = record.target?.nodeType === Node.ELEMENT_NODE ? record.target : record.target?.parentElement;
-        for (; parent; parent = parent.parentElement) {
-          if (parent.matches?.(`[role="status"], aside, [${officialUsageWindowMarker}]`)) changedContainers.add(parent);
-        }
-        for (const node of record.addedNodes || []) {
-          if (node?.nodeType !== Node.ELEMENT_NODE) continue;
-          hideOfficialUsageWindowsWithin(node);
-        }
-      }
-      for (const node of changedContainers) syncOfficialUsageWindow(node);
-    });
-    officialUsageWindowObserver.observe(document.body, {
-      childList: true, subtree: true, characterData: true,
-      attributes: true, attributeFilter: ["role", "class", "aria-labelledby", "aria-describedby"],
-    });
-    hideOfficialUsageWindowsWithin(document.body);
-  }
-
-  function stopOfficialUsageWindowBlock() {
-    officialUsageWindowObserver?.disconnect();
-    officialUsageWindowObserver = null;
-    restoreOfficialUsageWindows();
-  }
-
-  function startOfficialUsageWindowsAfterReady() {
-    officialUsageWindowStartPending = false;
-    if (officialUsageWindowActive) syncOfficialUsageWindowMode(officialUsagePolicyKey());
-  }
-
-  window.__codexPlusOfficialUsageWindowCleanup = () => {
-    officialUsageWindowActive = false;
-    officialUsageWindowHidden = false;
-    document.removeEventListener("DOMContentLoaded", startOfficialUsageWindowsAfterReady);
-    stopOfficialUsageWindowBlock();
-  };
-
-  // 卡片不读用量字段。观察器只在开关打开时挂一次；心跳不查页面。
-  // 关掉或离开官登时只按标记恢复，不再整页重认。
-  function syncOfficialUsageWindowMode(key) {
-    if (!officialUsageWindowActive) return;
-    const hide = key === "official-hide";
-    if (!hide) {
-      if (!officialUsageWindowHidden && !officialUsageWindowObserver) return;
-      officialUsageWindowHidden = false;
-      officialUsageWindowStartPending = false;
-      stopOfficialUsageWindowBlock();
-      return;
-    }
-    officialUsageWindowHidden = true;
-    if (officialUsageWindowObserver) return;
-    if (!document.body) {
-      if (officialUsageWindowStartPending) return;
-      officialUsageWindowStartPending = true;
-      document.addEventListener("DOMContentLoaded", startOfficialUsageWindowsAfterReady, { once: true });
-      return;
-    }
-    startOfficialUsageWindowBlock();
-  }
-
   function scanLightweight() {
     // 轻量扫描里的拓展步骤（轮次回退、滚动位置恢复……），同样经 ctx.onScan 登记。
     runCodexPlusScanSteps("light");
@@ -15136,112 +14983,10 @@
     scheduleBackendHeartbeat();
   }
 
-  // 「官登混入 Key」时隐藏官方额度提示、解锁发送：供应商配置已从 codex-max 移除，策略恒为关闭。
-  function officialUsagePolicy() {
-    return { official: false, hideAlerts: false, unlockSend: false };
-  }
-
-  function officialUsagePolicyKey(policy = officialUsagePolicy()) {
-    if (!policy.hideAlerts && !policy.unlockSend) return "off";
-    return "official-hide";
-  }
-
-  function isOfficialUsageStatus(value) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-    const rateLimit = value.rate_limit;
-    if (!rateLimit || typeof rateLimit !== "object" || typeof rateLimit.allowed !== "boolean") return false;
-    return typeof value.plan_type === "string"
-      || typeof value.user_id === "string"
-      || typeof value.account_id === "string";
-  }
-
-  function isImageGenerationUpsell(value) {
-    return String(value?.banner_type || "") === "image_generation_limit_reached";
-  }
-
   function isMainRateLimitQueryKey(queryKey) {
     return Array.isArray(queryKey)
       && queryKey[0] === "rate-limit-status"
       && queryKey[1] !== "image-generation";
-  }
-
-  // Codex 26.1016 起还会按模型单独限额：additional_rate_limits 里当前模型那一条
-  // limit_reached 为 true 或 allowed 为 false 时，同样锁住发送（#2646）。
-  // 混入时一并解锁，只改这两个字段，其余额度信息不动。
-  function unlockAdditionalRateLimits(limits) {
-    if (!Array.isArray(limits)) return null;
-    let changed = false;
-    const next = limits.map((entry) => {
-      const rateLimit = entry?.rate_limit;
-      if (!rateLimit || typeof rateLimit !== "object") return entry;
-      if (rateLimit.allowed !== false && rateLimit.limit_reached !== true) return entry;
-      changed = true;
-      return { ...entry, rate_limit: { ...rateLimit, allowed: true, limit_reached: false } };
-    });
-    return changed ? next : null;
-  }
-
-  // 低额度提示和发送锁都只看当前是不是官登混入 Key（含官登 + API 成员的模型聚合）。纯官登不改这份用量。
-  // 桌面端发送按钮读 rate_limit.allowed；limit_reached 为 true 也会被当成已用完。
-  // 混入时在查询发布前把 allowed 写成 true，并清掉 limit_reached。
-  // 百分比、重置时间、账号、积分和消费上限不动。图片额度横幅单独留下。
-  function rewriteOfficialUsageStatus(value, policy = officialUsagePolicy()) {
-    if (!policy.official || (!policy.hideAlerts && !policy.unlockSend) || !isOfficialUsageStatus(value)) return null;
-    const next = { ...value };
-    let changed = false;
-    if (value.rate_limit_reached_type != null) {
-      next.rate_limit_reached_type = null;
-      changed = true;
-    }
-    if (value.model_picker_upsell != null) {
-      next.model_picker_upsell = null;
-      changed = true;
-    }
-    const rateLimit = value.rate_limit;
-    if (policy.unlockSend && (rateLimit.allowed !== true || rateLimit.limit_reached === true)) {
-      next.rate_limit = { ...rateLimit, allowed: true, limit_reached: false };
-      changed = true;
-    }
-    const additionalRateLimits = policy.unlockSend
-      ? unlockAdditionalRateLimits(value.additional_rate_limits)
-      : null;
-    if (additionalRateLimits) {
-      next.additional_rate_limits = additionalRateLimits;
-      changed = true;
-    }
-    if (policy.hideAlerts) {
-      if (value.sidebar_usage_warnings != null) {
-        next.sidebar_usage_warnings = null;
-        changed = true;
-      }
-      if (value.rate_limit_warning != null) {
-        next.rate_limit_warning = null;
-        changed = true;
-      }
-      if (value.rate_limit_upsell != null && !isImageGenerationUpsell(value.rate_limit_upsell)) {
-        next.rate_limit_upsell = null;
-        changed = true;
-      }
-    }
-    return changed ? next : null;
-  }
-
-  function rewriteOfficialUsagePayload(value, policy = officialUsagePolicy()) {
-    if (!value || typeof value !== "object") return value;
-    if (isOfficialUsageStatus(value)) return rewriteOfficialUsageStatus(value, policy) || value;
-    if (value.usage && value.usage !== value && isOfficialUsageStatus(value.usage)) {
-      const usage = rewriteOfficialUsageStatus(value.usage, policy);
-      return usage ? { ...value, usage } : value;
-    }
-    return value;
-  }
-
-  function rewriteTrackedOfficialUsagePayload(value) {
-    const raw = officialUsageRuntime.rawPayloads.get(value) || value;
-    if (officialUsagePolicyKey() === "off") return raw;
-    const next = rewriteOfficialUsagePayload(value);
-    if (next !== value) officialUsageRuntime.rawPayloads.set(next, raw);
-    return next;
   }
 
   function looksLikeQueryClient(value) {
@@ -15250,8 +14995,7 @@
       && typeof value.setQueryData === "function";
   }
 
-  // 图片额度使用同一条 /wham/usage，只能靠查询键 image-generation 排除。
-  // 这里只在第一次挂上缓存时找客户端，不进每轮 DOM 扫描。
+  // 供原生连接、会话和拓展共用，按需查找。
   function queryClientFromFiber(fiber) {
     const seen = new Set();
     const stack = [fiber];
@@ -15273,12 +15017,12 @@
     return null;
   }
 
-  let officialUsageClient = null;
+  let cachedCodexQueryClient = null;
 
   function findCodexQueryClient() {
     const explicit = window.__REACT_QUERY_CLIENT__ || window.__codexQueryClient;
     if (looksLikeQueryClient(explicit)) return explicit;
-    if (looksLikeQueryClient(officialUsageClient)) return officialUsageClient;
+    if (looksLikeQueryClient(cachedCodexQueryClient)) return cachedCodexQueryClient;
     const roots = [document.getElementById?.("root"), document.body, document.documentElement].filter(Boolean);
     for (const root of roots) {
       let key = "";
@@ -15292,7 +15036,7 @@
       if (fiber?.stateNode?.current) fiber = fiber.stateNode.current;
       const client = queryClientFromFiber(fiber);
       if (client) {
-        officialUsageClient = client;
+        cachedCodexQueryClient = client;
         return client;
       }
     }
@@ -15312,173 +15056,24 @@
     return [];
   }
 
-  // Query.setData 是 GET /wham/usage 和 SSE snapshot 共用的发布点。
-  // 在通知订阅者之前改写，RK 第一次读到的 allowed 就是结果。
-  function patchOfficialUsageQueryPublication(client) {
-    const cache = client.getQueryCache?.();
-    if (!cache) return;
-    const listed = typeof cache.getAll === "function"
-      ? cache.getAll()
-      : (typeof cache.findAll === "function" ? cache.findAll({ queryKey: ["rate-limit-status"] }) : []);
-    const query = listed.find((item) => typeof Object.getPrototypeOf(item)?.setData === "function");
-    if (!query) return;
-    const proto = Object.getPrototypeOf(query);
-    if (typeof proto.setData !== "function" || proto.setData.__codexPlusUsagePublication) return;
-    const original = proto.setData;
-    function codexPlusPublishUsageData(data, ...rest) {
-      if (!isMainRateLimitQueryKey(this?.queryKey)) return original.call(this, data, ...rest);
-      const raw = officialUsageRuntime.rawPayloads.get(data) || data;
-      const next = officialUsageRuntime.rewrite(data);
-      const previousPublication = officialUsageRuntime.pendingPublications.get(this);
-      const publication = { raw };
-      officialUsageRuntime.pendingPublications.set(this, publication);
-      officialUsageRuntime.rewriteDepth += 1;
-      try {
-        const stored = original.call(this, next, ...rest);
-        // TanStack 结构共享可能返回另一对象；快照绑定实际缓存对象，不绑定输入副本。
-        // 若订阅者已嵌套发布更新，沿用它登记的快照，不能用外层旧值覆盖。
-        if (publication.raw === raw && stored && typeof stored === "object") {
-          if (next !== raw) officialUsageRuntime.rawPayloads.set(stored, raw);
-          else officialUsageRuntime.rawPayloads.delete(stored);
-        }
-        if (previousPublication) previousPublication.raw = publication.raw;
-        return stored;
-      } finally {
-        officialUsageRuntime.rewriteDepth -= 1;
-        if (previousPublication) officialUsageRuntime.pendingPublications.set(this, previousPublication);
-        else officialUsageRuntime.pendingPublications.delete(this);
-      }
-    }
-    codexPlusPublishUsageData.__codexPlusUsagePublication = true;
-    proto.setData = codexPlusPublishUsageData;
-  }
-
-  function patchOfficialUsageQueryClient(client) {
-    if (!client || typeof client.setQueryData !== "function") return;
-    patchOfficialUsageQueryPublication(client);
-    if (client.__codexPlusUsageRewrite) return;
-    const original = client.setQueryData;
-    client.setQueryData = function codexPlusSetUsageQueryData(queryKey, updater, ...rest) {
-      if (!isMainRateLimitQueryKey(queryKey)) {
-        return original.call(this, queryKey, updater, ...rest);
-      }
-      const nextUpdater = typeof updater === "function"
-        ? (previous) => {
-          // setData 的同步订阅者可能马上写回，此时结构共享对象尚未返回。
-          const query = this.getQueryCache?.()?.find?.({ queryKey, exact: true });
-          const publishing = query && officialUsageRuntime.pendingPublications.get(query);
-          const raw = publishing ? publishing.raw : (officialUsageRuntime.rawPayloads.get(previous) || previous);
-          return officialUsageRuntime.rewrite(updater(raw));
-        }
-        : officialUsageRuntime.rewrite(updater);
-      officialUsageRuntime.rewriteDepth += 1;
-      try {
-        return original.call(this, queryKey, nextUpdater, ...rest);
-      } finally {
-        officialUsageRuntime.rewriteDepth -= 1;
-      }
-    };
-    const cache = client.getQueryCache?.();
-    if (cache && typeof cache.subscribe === "function") {
-      cache.subscribe((event) => {
-        if (officialUsageRuntime.rewriteDepth > 0) return;
-        const query = event?.query;
-        if (!isMainRateLimitQueryKey(query?.queryKey)) return;
-        const current = query.state?.data;
-        const next = officialUsageRuntime.rewrite(current);
-        if (next === current) return;
-        client.setQueryData(query.queryKey, next);
-      });
-    }
-    client.__codexPlusUsageRewrite = true;
-  }
-
-  function rewriteCachedOfficialUsage(client) {
-    if (!client || !officialUsagePolicy().official) return;
-    for (const query of mainRateLimitQueries(client)) {
-      const current = query.state?.data;
-      const next = officialUsageRuntime.rewrite(current);
-      if (next !== current) client.setQueryData(query.queryKey, next);
-    }
-  }
-
-  function invalidateMainRateLimitQueries(client) {
-    if (!client || typeof client.invalidateQueries !== "function") return;
-    for (const query of mainRateLimitQueries(client)) {
-      try {
-        Promise.resolve(client.invalidateQueries({ queryKey: query.queryKey, exact: true })).catch(() => {});
-      } catch {
-      }
-    }
-  }
-
-  let officialUsagePolicyApplied = "";
-  let officialUsageClientTimer = null;
+  // 供应商功能已下线。老页面可能仍持有以前的观察器、缓存包装和用量快照。
+  // 新页面不安装任何用量钩子，也不为此扫描 React 树。
+  window.__codexPlusOfficialUsageWindowCleanup?.();
+  window.__codexPlusOfficialUsageWindowCleanup = null;
+  const legacyUsage = window.__codexPlusOfficialUsageRuntime;
+  if (legacyUsage) legacyUsage.rewrite = (value) => value;
+  window.__codexPlusComposerReadiness?.tick(null, false);
 
   function syncOfficialUsagePolicy() {
-    const key = officialUsagePolicyKey();
-    syncOfficialUsageWindowMode(key);
+    if (!legacyUsage?.rawPayloads || window.__codexPlusOfficialUsageRuntime !== legacyUsage) return;
     const client = findCodexQueryClient();
-    if (client) {
-      officialUsageClient = client;
-      patchOfficialUsageQueryClient(client);
-      if (officialUsageClientTimer) {
-        clearTimeout(officialUsageClientTimer);
-        officialUsageClientTimer = null;
-      }
-    } else if (!officialUsageClientTimer) {
-      let attempts = 0;
-      const retry = () => {
-        attempts += 1;
-        officialUsageClientTimer = null;
-        if (findCodexQueryClient()) {
-          syncOfficialUsagePolicy();
-          return;
-        }
-        if (attempts < 20) officialUsageClientTimer = setTimeout(retry, 300);
-      };
-      officialUsageClientTimer = setTimeout(retry, 300);
-      return;
-    } else {
-      return;
+    if (!client) return;
+    // 只还原旧版本确实改写过、且仍在缓存中的对象，不触碰后续的真实响应。
+    for (const query of mainRateLimitQueries(client)) {
+      const raw = legacyUsage.rawPayloads.get(query.state?.data);
+      if (raw) client.setQueryData(query.queryKey, raw);
     }
-    const recoveredHomeReads = window.__codexPlusComposerReadiness?.tick(client, officialUsagePolicy().unlockSend) || 0;
-    if (recoveredHomeReads > 0) {
-      sendCodexPlusDiagnostic("composer_home_read_retried", { count: recoveredHomeReads });
-    }
-    if (key === officialUsagePolicyApplied) {
-      if (key !== "off") rewriteCachedOfficialUsage(client);
-      return;
-    }
-    const previous = officialUsagePolicyApplied;
-    officialUsagePolicyApplied = key;
-    if (key === "off") {
-      // 先同步恢复真实用量；断网或刷新悬挂时也不能沿用混入模式的解锁结果。
-      for (const query of mainRateLimitQueries(client)) {
-        const raw = officialUsageRuntime.rawPayloads.get(query.state?.data);
-        if (raw) client.setQueryData(query.queryKey, raw);
-      }
-      if (previous) invalidateMainRateLimitQueries(client);
-      return;
-    }
-    rewriteCachedOfficialUsage(client);
-    if (previous) invalidateMainRateLimitQueries(client);
-  }
-
-  if (window.__CODEX_PLUS_TEST_RATE_LIMIT_UNLOCK__) {
-    window.__codexPlusRateLimitUnlockTest = {
-      setBackendSettings: (settings) => {
-        codexPlusBackendSettings = { ...codexPlusBackendSettings, ...settings };
-        codexPlusBackendSettingsLoaded = true;
-      },
-      setHideAlerts: (hidden) => {
-        window.__CODEX_PLUS_HIDE_OFFICIAL_USAGE_ALERT__ = hidden === true;
-      },
-      install: () => syncOfficialUsagePolicy(),
-      policyKey: () => officialUsagePolicyKey(),
-      isRateLimitQueryKey: (queryKey) => isMainRateLimitQueryKey(queryKey),
-      rewrite: (value) => rewriteOfficialUsagePayload(value),
-    };
+    delete window.__codexPlusOfficialUsageRuntime;
   }
 
   function scanDeferred() {

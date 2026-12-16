@@ -8,31 +8,60 @@ const B = "remote-ssh-codex-managed:beta";
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 const host = (id: string, autoConnect = true) => ({ hostId: id, displayName: id, autoConnect });
 
-test("远程连接工作台本地 SSH 命令解析覆盖常见云主机格式", () => {
-  const wbSource = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
-  const { parse } = new Function(`${wbSource}\nreturn { parse: parseCodexSshCommandLocal };`)();
-  assert.deepEqual(parse("ssh -p 31245 root@connect.bjb1.seetacloud.com"), {
-    alias: "connect-31245",
-    hostname: "connect.bjb1.seetacloud.com",
-    user: "root",
-    port: 31245,
-    identity: "",
+function sshFormFixture(parseCommand: (raw: string) => Promise<any>) {
+  const wb = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  const saved: any[] = [];
+  const ctx = new Function("document", "postJson", wb + "\nreturn { state: codexPlusSshState, open: codexPlusSshOpenUpsertModal, input: handleCodexPlusRemoteConnectionsInput, submit: codexPlusSshSubmitUpsert };")(
+    { querySelectorAll: () => [] },
+    async (path: string, payload: any) => {
+      assert.equal(path, "/servers");
+      if (payload.action === "parseCommand") return parseCommand(payload.raw);
+      assert.equal(payload.action, "upsert");
+      saved.push(payload);
+      return { status: "failed", message: "测试停在提交边界" };
+    },
+  );
+  ctx.open(null);
+  const input = (value: string, field = "raw") => ctx.input({ value, getAttribute: () => field });
+  return { ...ctx, saved, input };
+}
+
+test("粘贴 SSH 命令后立即保存，提交后端解析出的账号、端口和密钥", async () => {
+  const command = "ssh -i~/key -lubuntu -o Port=2222 demo.example";
+  const parsed = { alias: "demo-2222", hostname: "demo.example", user: "ubuntu", port: 2222, identity: "~/key" };
+  const f = sshFormFixture(async (raw) => {
+    assert.equal(raw, command);
+    await flush();
+    return { status: "ok", parsed };
   });
-  assert.deepEqual(parse('ssh -i "~/.ssh/my key" -l ubuntu 10.0.0.9 -p2222'), {
-    alias: "10-2222",
-    hostname: "10.0.0.9",
-    user: "ubuntu",
-    port: 2222,
-    identity: "~/.ssh/my key",
+  f.input(command);
+  await f.submit();
+  assert.deepEqual(f.saved, [{ action: "upsert", originalAlias: undefined, ...parsed, testAfterSave: true }]);
+});
+
+test("迟到的解析结果不能覆盖新命令和手动修改，解析失败时不能提交旧值", async () => {
+  let finish!: (r: any) => void;
+  const f = sshFormFixture(async (raw) => {
+    if (raw === "old") return new Promise((resolve) => { finish = resolve; });
+    if (raw === "bad") return { status: "failed", message: "端口无效" };
+    return { status: "ok", parsed: { alias: "new", hostname: "new", user: "u", port: 2022, identity: "" } };
   });
-  assert.deepEqual(parse("deploy@gpu.example.com:2200"), {
-    alias: "gpu-2200",
-    hostname: "gpu.example.com",
-    user: "deploy",
-    port: 2200,
-    identity: "",
-  });
-  assert.equal(parse("   "), null);
+  f.input("old");
+  f.input("new");
+  f.input("manual", "alias");
+  await flush();
+  finish({ status: "ok", parsed: { alias: "old", hostname: "old", user: "root", port: 22, identity: "old-key" } });
+  await flush();
+  assert.equal(f.state.modal.alias, "manual");
+  assert.equal(f.state.modal.hostname, "new");
+  f.input("bad");
+  await f.submit();
+  assert.equal(f.saved.length, 0);
+  assert.match(f.state.modal.error, /端口无效/);
+  f.input("");
+  await f.submit();
+  assert.equal(f.saved.length, 1);
+  assert.equal(f.saved[0].alias, "manual");
 });
 
 test("删除服务器采用乐观秒响应：后台尚未返回时即关窗移出，部分失败时仅恢复失败项", async () => {

@@ -109,6 +109,31 @@ pub fn mask_secret_config(schema: &Value, config: &Value) -> Value {
     )
 }
 
+/// 只在合并接口还原掩码。数组结构发生变化时无法判定掩码指向哪个旧值。
+pub(crate) fn merge_field(field: &ExtensionConfigField, old: &Value, incoming: &Value) -> anyhow::Result<Value> {
+    if field.secret && incoming.as_str() == Some(SECRET_MASK) {
+        return Ok(old.clone());
+    }
+    if field.kind == "object" && let Some(values) = incoming.as_object() {
+        let mut result = old.as_object().cloned().unwrap_or_default();
+        for (key, value) in values {
+            let child = field.properties.iter().find(|f| &f.key == key)
+                .with_context(|| format!("未声明的配置子项 {key}"))?;
+            result.insert(key.clone(), merge_field(child, &old[key], value)?);
+        }
+        return Ok(Value::Object(result));
+    }
+    if let (Some(item), Some(items)) = (&field.items, incoming.as_array())
+        && item.secret && items.iter().any(|v| v.as_str() == Some(SECRET_MASK))
+    {
+        let previous = old.as_array().context("无法确定数组中打码值的原位置")?;
+        anyhow::ensure!(previous.len() == items.len(), "含打码值的数组不能同时增删元素");
+        return items.iter().zip(previous).map(|(new, old)| merge_field(item, old, new))
+            .collect::<anyhow::Result<Vec<_>>>().map(Value::Array);
+    }
+    Ok(incoming.clone())
+}
+
 /// 生效配置：每个声明的键取已存且合法的值，否则取默认值（对象按子字段合并）。
 pub fn resolve_extension_config(schema: &[ExtensionConfigField], stored: Option<&Map<String, Value>>) -> Value {
     let mut resolved = Map::new();

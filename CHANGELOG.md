@@ -1,5 +1,33 @@
 # 更新日志
 
+## 0.2.4 - 2026-12-16
+
+### 从 0.2.1 升级前请看
+
+- **拓展改为按需安装。** 宿主负责启动、挂载、更新、会话修复和 SSH 管理。首次安装不附带拓展。打开「功能增强 → 官方目录与导入」即可选择推荐组合、单个拓展或本地 ZIP。[迁移说明](https://github.com/wangbingnan136/codex-max/blob/main/docs/independent-extensions.md)列出了旧包和偏好的迁移条件。
+- **微信连接、浏览器远控、加加助手和钉钉／飞书通知已移除。** 首次启动会清理旧远控配置、配对证书与通知配置。需要留档时请先备份状态目录里的 `remote-control.json`、`remote-control-tls.json` 和 `chat-notifications.json`。上传的附件和助手工作区会保留，SSH 远程连接控制台继续可用。
+
+### 本次修复
+
+- **会话撤销**会保留历史标题和已有的新记录。多个数据库共用原文时，只要仍有引用或无法核验，就保留原文。某个库被锁住时，解锁后可以重试恢复。
+- **拓展升级**会提示新增能力，保留停用状态和用户修改。连续升级中断可恢复，技能复制失败时保留原文件。配置损坏后暂停加载，避免重新启用已关闭的脚本。Windows 导入拓展时修复了脚本路径检查。
+- **SSH 管理**改进粘贴命令和主机配置解析，删除主机时保护共用密钥和其他主机的设置。
+- **设置和更新**修复保存失败却提示成功、跳过版本后覆盖外部设置、不同版本下载进度混在一起等问题。新版管理器会核对官方安装包的 SHA-256，并在复用缓存前重新检查文件。
+
+### 安装
+
+可在管理器点击「检查更新」，或下载下方附件并核对 `SHA256SUMS.txt`。macOS 提供 Intel 和 Apple Silicon 通用 DMG，采用 ad-hoc 本地签名，**未经 Apple 公证**。Windows 提供 x64 和 ARM64 安装程序及便携 ZIP。Linux 提供 amd64 和 arm64 的 DEB，以及 Arch Linux x86_64 包。[安装说明](https://github.com/wangbingnan136/codex-max/blob/main/README.md#macos)
+
+### English
+
+- **Extensions are now optional.** Fresh installations include the host only. Open **Enhancements → Official catalog and import** to choose a recommended set, individual extensions or a local ZIP. See the [migration guide](https://github.com/wangbingnan136/codex-max/blob/main/docs/independent-extensions.md) for existing packages and preferences.
+- **WeChat, browser remote control, Jiajia and DingTalk/Feishu alerts have been retired.** Back up `remote-control.json`, `remote-control-tls.json` and `chat-notifications.json` before the first launch if you need them. Startup removes these settings and pairing files. Uploaded attachments, the assistant workspace and the SSH console remain available.
+- **Session recovery** preserves title history and newer entries, keeps shared or unverifiable files, and supports retrying a restore after a database lock clears.
+- **Extensions and SSH** gain safer upgrades, permission previews, recovery after interrupted installs, Windows script path fixes and protection for shared keys. Damaged settings pause extension loading.
+- **Settings and updates** report failed saves, preserve external edits and separate download progress by version. The new manager verifies checksums on official packages and rechecks cached installers.
+
+Use **Check for updates** or download an asset and verify it against `SHA256SUMS.txt`. The universal macOS DMG uses ad-hoc signing and **has no Apple notarization**. Windows installers and ZIPs support x64 and ARM64. Linux packages cover amd64 and arm64 DEB plus Arch x86_64. [Installation guide](https://github.com/wangbingnan136/codex-max/blob/main/README_EN.md#macos)
+
 ## 0.2.3 - 2026-12-14
 
 ### 宿主与独立拓展

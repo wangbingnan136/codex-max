@@ -663,8 +663,13 @@ pub async fn call(
     timeout: Duration,
     instance: Option<&str>,
 ) -> anyhow::Result<Value> {
-    // 扫描拓展目录在锁外做。
-    let declared = declared_backend(manager, key);
+    // 跨进程更新的急救状态必须优先于短期扫描缓存。
+    let config = manager.load_config();
+    let declared = if config.skipped_session || !config.enabled {
+        Err(anyhow::anyhow!("本次启动已跳过拓展或拓展已关闭"))
+    } else {
+        declared_backend(manager, key)
+    };
     call_declared(manager, key, method, params, timeout, instance, declared).await
 }
 

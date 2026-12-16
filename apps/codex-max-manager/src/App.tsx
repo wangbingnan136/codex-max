@@ -84,7 +84,6 @@ import { PageErrorBoundary } from "./page-error-boundary";
 // 不常用的页面按需加载（首页、侧栏、Codex 连接 / 多开 / 会话 / MCP 等常用页仍随主界面一起加载）。
 const AgentCollaborationPage = lazyNamed(() => import("./AgentCollaborationPage"), "AgentCollaborationPage");
 const PluginMarketScreen = lazyNamed(() => import("./PluginMarketScreen"), "PluginMarketScreen");
-const RemoteControlPage = lazyNamed(() => import("./RemoteControlPage"), "RemoteControlPage");
 const UserScriptsScreen = lazyNamed(() => import("./ExtensionsPage"), "UserScriptsScreen");
 const EnhanceScreen = lazyNamed(() => import("./ExtensionsPage"), "EnhanceScreen");
 const ExtensionManagerPanel = lazyNamed(() => import("./ExtensionManagerPanel"), "ExtensionManagerPanel");
@@ -322,27 +321,14 @@ export function App() {
       showNotice(t("该工具暂不可切换"), tf("{0} 的供应商配置还没接入，切过去只会显示空列表。", [target.name]), "failed");
       return;
     }
+    // 保存失败时保持当前工具、页面和草稿，避免失败响应里的兜底设置覆盖表单。
+    const saved = await saveSettingsValue({ ...settingsForm, activeTool: toolId });
+    if (!saved) return;
     setActiveTool(toolId);
-    const next = { ...settingsForm, activeTool: toolId };
-    setSettingsForm(next);
-    // 供应商页是跟着工具走的，切工具后如果当前页不属于新工具就跳到它自己的页。
-    // 设置页也只属于 Codex，同样按这条规则跳走。
     const currentRoute = routes.find((candidate) => candidate.id === route);
-    if (!pageVisibleForTool(currentRoute, toolId)) {
-      setRoute(agentHomeRoute[toolId] ?? "userScripts");
-    }
-    const result = await run(() => call<SettingsResult>("save_settings", { settings: next }));
-    if (result) {
-      setSettings(result);
-      setSettingsForm(normalizeSettings(result.settings));
-      // 先保存 Agent 选择，再离开通用页；失败时保留原页面与布局。
-      if (destination) await navigate(destination, { fromSwitch: true });
-      else if (globalNavigationRoutes.includes(route)) await navigate(agentEntryRoute(toolId), { fromSwitch: true });
-    } else {
-      // 写盘失败就回滚 UI，别让侧栏显示一个没保存的状态。
-      setActiveTool(activeTool);
-      void refreshSettings(true);
-    }
+    if (destination) await navigate(destination, { fromSwitch: true });
+    else if (globalNavigationRoutes.includes(route)) await navigate(agentEntryRoute(toolId), { fromSwitch: true });
+    else if (!pageVisibleForTool(currentRoute, toolId)) setRoute(agentHomeRoute[toolId] ?? "userScripts");
   };
 
   const refreshOverview = async (silent = false) => {
@@ -847,7 +833,7 @@ export function App() {
   };
 
   // 「跳过此版本」：本次会话立即生效，并只把这一个键写进 settings.json；
-  // 写完只合并该键和版本号，别处没保存的草稿保持不动。
+  // 写完以服务端返回的最新设置为基线合并本窗口尚未保存的草稿，避免静默覆盖外部修改。
   const skipUpdateVersion = async (version: string) => {
     updateNotifications.current.skipVersion(version);
     setUpdatePrompt(null);
@@ -857,9 +843,15 @@ export function App() {
         showNotice(t("跳过此版本"), result.message, "failed");
         return;
       }
+      const previous = settingsRef.current?.settings;
       const fresh = normalizeSettings(result.settings);
       setSettings(result);
-      setSettingsForm((current) => ({ ...current, updateSkippedVersion: fresh.updateSkippedVersion, revision: fresh.revision }));
+      setSettingsForm((current) => {
+        const merged = previous
+          ? rebaseSettingsEdits(normalizeSettings(current), normalizeSettings(previous), fresh)
+          : fresh;
+        return { ...merged, updateSkippedVersion: fresh.updateSkippedVersion, revision: fresh.revision };
+      });
     } catch (error) {
       showNotice(t("跳过此版本"), stringifyError(error), "failed");
     }
@@ -884,34 +876,44 @@ export function App() {
     const release = releaseOf(result);
     if (!result.updateAvailable || !release) return;
     if (result.downloaded) {
+      updateDownloadPending.current = null;
+      updateDownloadPromise.current = null;
       setUpdateDownload({ version: release.version, state: "ready", percent: 100 });
       return;
     }
     if (!updateNotifications.current.preferencesLoaded) await ensureUpdatePreferences();
     if (!updateNotifications.current.autoDownloadEnabled()) return;
     if (updateDownloadPending.current === release.version || updateInstallPending.current) return;
-    updateDownloadPending.current = release.version;
-    setUpdateDownload({ version: release.version, state: "downloading", percent: null });
     let finish = () => {};
-    updateDownloadPromise.current = new Promise<void>((resolve) => { finish = resolve; });
+    const task = new Promise<void>((resolve) => { finish = resolve; });
+    const isCurrent = () => updateDownloadPromise.current === task;
+    updateDownloadPending.current = release.version;
+    updateDownloadPromise.current = task;
+    setUpdateDownload({ version: release.version, state: "downloading", percent: null });
     let unlisten: (() => void) | null = null;
     try {
-      unlisten = await listen<UpdateProgressEvent>("update-download-progress", (event) => {
-        const progress = event.payload;
+      unlisten = await listen<{ version: string; progress: UpdateProgressEvent }>("update-download-progress", (event) => {
+        if (!isCurrent() || event.payload.version !== release.version) return;
+        const { progress } = event.payload;
         setUpdateDownload({ version: release.version, state: "downloading", percent: progress.stage === "downloading" ? progress.percent ?? null : 100 });
       });
+      if (!isCurrent()) return;
       const downloaded = await call<UpdateResult>("download_update", { release });
       if (isSuccessStatus(downloaded.status)) {
-        setUpdateDownload({ version: release.version, state: "ready", percent: 100 });
         setUpdate((current) => (current?.latestVersion === release.version ? { ...current, downloaded: true } : current));
-      } else {
+        if (isCurrent()) setUpdateDownload({ version: release.version, state: "ready", percent: 100 });
+      } else if (isCurrent()) {
         setUpdateDownload({ version: release.version, state: "failed", percent: null, message: downloaded.message });
       }
     } catch (error) {
-      setUpdateDownload({ version: release.version, state: "failed", percent: null, message: stringifyError(error) });
+      if (isCurrent()) {
+        setUpdateDownload({ version: release.version, state: "failed", percent: null, message: stringifyError(error) });
+      }
     } finally {
-      updateDownloadPending.current = null;
-      updateDownloadPromise.current = null;
+      if (isCurrent()) {
+        updateDownloadPending.current = null;
+        updateDownloadPromise.current = null;
+      }
       finish();
       unlisten?.();
     }
@@ -1262,21 +1264,36 @@ export function App() {
   useEffect(() => {
     let disposed = false;
     let stopListening: (() => void) | undefined;
+    let request = 0;
     const syncExternalSettings = async () => {
+      const sequence = ++request;
+      const revision = settingsRef.current?.settings.revision;
       let result: SettingsResult;
       try {
         result = await call<SettingsResult>("load_settings");
       } catch {
         return;
       }
-      if (disposed || !isSuccessStatus(result.status)) return;
+      if (disposed || sequence !== request || !isSuccessStatus(result.status)) return;
       const previous = settingsRef.current?.settings;
+      // 读取期间有保存完成时，重新取最新值，避免较早的响应覆盖已保存的编辑。
+      if (previous?.revision !== revision) {
+        void syncExternalSettings();
+        return;
+      }
       const latest = normalizeSettings(result.settings);
+      if (latest.revision && latest.revision === previous?.revision) return;
       setSettings(result);
+      if (previous?.activeTool !== latest.activeTool) setActiveTool(visibleActiveTool(latest.activeTool));
+      setLaunchForm((current) => current.appPath === (previous?.codexAppPath || "")
+        ? { ...current, appPath: latest.codexAppPath }
+        : current);
       setSettingsForm((current) => (previous
         ? rebaseSettingsEdits(normalizeSettings(current), normalizeSettings(previous), latest)
         : latest));
     };
+    // 窗口隐藏或重建期间可能错过事件，重新聚焦时也检查一次。
+    window.addEventListener("focus", syncExternalSettings);
     void listen("codex-plus-settings-changed", () => {
       if (!disposed) void syncExternalSettings();
     }).then((unlisten) => {
@@ -1285,6 +1302,7 @@ export function App() {
     });
     return () => {
       disposed = true;
+      window.removeEventListener("focus", syncExternalSettings);
       stopListening?.();
     };
   }, []);
@@ -1309,16 +1327,24 @@ export function App() {
   }, []);
 
   const saveCodexAppPath = async (appPath: string) => {
-    const next = { ...settingsForm, codexAppPath: appPath };
-    const result = await run(() => call<SettingsResult>("save_settings", { settings: next }));
-    if (result) {
-      setSettings(result);
-      const normalized = normalizeSettings(result.settings);
-      setSettingsForm(normalized);
-      setLaunchForm((current) => ({ ...current, appPath: normalized.codexAppPath }));
+    const saved = await saveSettingsValue({ ...settingsForm, codexAppPath: appPath });
+    if (!saved) return;
+    const requested = appPath.trim();
+    const effective = saved.codexAppPath.trim();
+    if (requested && !effective) {
+      showNotice(
+        t("Codex 应用路径"),
+        t("输入的路径不是有效的 Codex 应用，未保存该路径，后续启动会使用自动探测。"),
+        "failed",
+      );
       await refreshOverview(true);
+      return;
     }
-    return result;
+    setLaunchForm((current) => ({ ...current, appPath: saved.codexAppPath }));
+    showNotice(t("Codex 应用路径"), effective
+      ? t("应用路径已保存，之后启动会自动复用。")
+      : t("已清除保存路径，后续启动会回到自动探测。"), "ok");
+    await refreshOverview(true);
   };
 
   // 页面拿到的操作：方法引用整个生命周期不变、调用时总读最新 state（以前是依赖列表很长的 useMemo，
@@ -1362,33 +1388,17 @@ export function App() {
           return;
         }
         if (typeof selected === "string" && selected.trim()) {
-          const result = await saveCodexAppPath(selected.trim());
-          if (result) {
-            showNotice(t("Codex 应用路径"), t("应用路径已保存，之后启动会自动复用。"), result.status);
-          }
+          await saveCodexAppPath(selected.trim());
         }
       },
-      clearCodexAppPath: async () => {
-        const next = { ...settingsForm, codexAppPath: "" };
-        const result = await run(() => call<SettingsResult>("save_settings", { settings: next }));
-        if (result) {
-          setSettings(result);
-          setSettingsForm(normalizeSettings(result.settings));
-          setLaunchForm((current) => ({ ...current, appPath: "" }));
-          showNotice(t("Codex 应用路径"), t("已清除保存路径，后续启动会回到自动探测。"), result.status);
-          await refreshOverview(true);
-        }
-      },
+      clearCodexAppPath: () => saveCodexAppPath(""),
       saveManualCodexAppPath: async () => {
         const appPath = launchForm.appPath.trim();
         if (!appPath) {
           showNotice(t("Codex 应用路径"), t("请先填写或选择应用路径。"), "failed");
           return;
         }
-        const result = await saveCodexAppPath(appPath);
-        if (result) {
-          showNotice(t("Codex 应用路径"), t("应用路径已保存，之后启动会自动复用。"), result.status);
-        }
+        await saveCodexAppPath(appPath);
       },
       refreshLiveContextEntries,
       refreshUserScriptInventory,
@@ -1710,7 +1720,6 @@ export function App() {
           {route === "agentCache" ? <AgentCachePanel /> : null}
           {route === "servers" ? <ServerPanel /> : null}
           {route === "agentCollaboration" ? <AgentCollaborationPage /> : null}
-          {route === "remoteControl" ? <RemoteControlPage /> : null}
           {route === "agentSettings" ? (
             // 设置与安装维护合在一页：左侧分类目录，右侧限宽列表。
             <div className="settings-page codex-settings-page">

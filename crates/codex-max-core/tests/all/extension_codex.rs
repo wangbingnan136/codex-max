@@ -1,7 +1,7 @@
 //! 拓展声明的 Codex 原生能力：技能装进 ~/.codex/skills、子 agent 与 MCP 服务器写进 config.toml、
 //! 全局指令合并进 AGENTS.md 的托管段；停用后只撤掉自己写过的，不碰用户自己的同名条目。
 
-use codex_max_core::extension_codex::{SKILL_MARKER, sync, sync_instructions_text};
+use codex_max_core::extension_codex::{SKILL_MARKER, sync, sync_instructions_text, try_sync_instructions_text};
 use codex_max_core::user_scripts::UserScriptManager;
 use serde_json::{Value, json};
 use std::fs;
@@ -82,6 +82,7 @@ fn skills_agents_mcp_servers_and_instructions_sync_into_codex_home() {
     // 停用：撤掉自己写的，用户的原样保留。
     manager.set_script_enabled("user:kit", false).unwrap();
     sync(&home, &manager, &manager.enabled_codex_assets().unwrap()).unwrap();
+    assert!(!std::path::Path::new(role_file).exists());
     assert!(!home.join("skills/kit-review").exists() && home.join("skills/user-own/SKILL.md").is_file());
     let config = fs::read_to_string(home.join("config.toml")).unwrap();
     assert!(!config.contains("kit-reviewer") && !config.contains("kit-docs") && config.contains("command = \"user-owned\""), "{config}");
@@ -112,6 +113,9 @@ fn edited_managed_entries_are_preserved_on_update_uninstall_and_repeated_sync() 
         .replace("command = \"node\"", "command = \"user-edited\"");
     fs::write(&config_path, &edited).unwrap();
 
+    let role = temp.path().join("extension-data/.codex-sync/agents/remove-kit-planner.toml");
+    assert!(role.is_file());
+    fs::write(&role, "# custom role").unwrap();
     // 卸载第二个拓展；第一个仍在同步。两者都已被用户修改，因此都必须保留。
     fs::remove_dir_all(temp.path().join("user/remove-kit")).unwrap();
     let report = sync(&home, &manager, &manager.enabled_codex_assets().unwrap()).unwrap();
@@ -125,11 +129,13 @@ fn edited_managed_entries_are_preserved_on_update_uninstall_and_repeated_sync() 
         assert!(conflicts.iter().any(|item| item == expected), "缺少冲突 {expected}: {report}");
     }
     assert_eq!(fs::read_to_string(&config_path).unwrap(), edited);
+    assert_eq!(fs::read_to_string(&role).unwrap(), "# custom role");
 
     // 冲突发生后归属已经放弃，重复同步不能把用户修改过的条目重新接管。
     let report = sync(&home, &manager, &manager.enabled_codex_assets().unwrap()).unwrap();
     assert_eq!(report["conflicts"], json!(["agents.update-kit-reviewer", "mcp_servers.update-kit-docs"]));
     assert_eq!(fs::read_to_string(&config_path).unwrap(), edited);
+    assert_eq!(fs::read_to_string(&role).unwrap(), "# custom role");
     let state: Value =
         serde_json::from_str(&fs::read_to_string(temp.path().join("extension-data/.codex-sync/state.json")).unwrap()).unwrap();
     assert!(state["agents"].as_array().unwrap().iter().all(|item| !item.as_str().unwrap().starts_with("update-kit-")));
@@ -210,4 +216,175 @@ fn live_sync_into_codex_home() {
     }).to_string()).unwrap();
     let report = sync(&home, &manager, &manager.enabled_codex_assets().unwrap()).unwrap();
     println!("{report}");
+}
+
+#[test]
+fn unreadable_instructions_remain_untouched_when_syncing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let m = manager(&tmp);
+    let home = tmp.path().join("home");
+    fs::create_dir_all(&home).unwrap();
+    let path = home.join("AGENTS.md");
+    let raw = [0xff, 0xfe, b'A', 0, b'B', 0];
+    fs::write(&path, raw).unwrap();
+    write_package(&tmp, "guide", json!({"instructions":"rules"}), &[]);
+    let result = sync(&home, &m, &m.enabled_codex_assets().unwrap());
+    assert_eq!(fs::read(&path).unwrap(), raw);
+    assert!(result.unwrap_err().to_string().contains("AGENTS.md"));
+}
+
+#[test]
+fn role_file_kept_while_another_role_references_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let m = manager(&tmp);
+    let home = tmp.path().join("codex-home");
+    fs::create_dir_all(&home).unwrap();
+    write_package(&tmp, "kit", json!({"agents":[{"name":"reviewer","description":"review"}]}), &[]);
+    sync(&home, &m, &m.enabled_codex_assets().unwrap()).unwrap();
+    let cfg = home.join("config.toml");
+    let mut doc = fs::read_to_string(&cfg).unwrap().parse::<toml_edit::DocumentMut>().unwrap();
+    let file = doc["agents"]["kit-reviewer"]["config_file"].as_str().unwrap().to_owned();
+    assert!(std::path::Path::new(&file).is_file());
+    doc["agents"]["mine"]["config_file"] = toml_edit::value(&file);
+    fs::write(&cfg, doc.to_string()).unwrap();
+    m.set_script_enabled("user:kit", false).unwrap();
+    sync(&home, &m, &m.enabled_codex_assets().unwrap()).unwrap();
+    assert!(std::path::Path::new(&file).is_file());
+}
+
+#[test]
+fn managed_files_with_user_edits_are_neither_replaced_nor_removed() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(&t);
+    let home = t.path().join("home");
+    write_package(&t, "demo", json!({"agents":[{"name":"writer","description":"a","model":"original"}]}),
+        &[("skills/notes/SKILL.md", "# old")]);
+    let run = || sync(&home, &m, &m.enabled_codex_assets().unwrap()).unwrap();
+    run();
+    let role = t.path().join("extension-data/.codex-sync/agents/demo-writer.toml");
+    let skill = home.join("skills/demo-notes");
+    fs::write(&role, "model='mine'").unwrap();
+    fs::write(skill.join("SKILL.md"), "# new").unwrap();
+    fs::write(skill.join("extra"), "keep").unwrap();
+    fs::write(t.path().join("user/demo/skills/notes/SKILL.md"), "# updated").unwrap();
+    let result = run();
+    assert!(result["conflicts"].is_array() && result["skillErrors"].is_array());
+    m.set_script_enabled("user:demo", false).unwrap();
+    run();
+    assert_eq!(fs::read_to_string(&role).unwrap(), "model='mine'");
+    assert_eq!(fs::read_to_string(skill.join("SKILL.md")).unwrap(), "# new");
+    assert_eq!(fs::read_to_string(skill.join("extra")).unwrap(), "keep");
+}
+
+#[test]
+fn config_expansion_never_rescans_replacement_values() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(&t);
+    let home = t.path().join("home");
+    let template = ["$", "{config.label}"].concat();
+    write_package(&t, "demo", json!({"config":{"label":{"type":"string","default":template}},"instructions":template}), &[]);
+    sync(&home, &m, &m.enabled_codex_assets().unwrap()).unwrap();
+    assert!(fs::read_to_string(home.join("AGENTS.md")).unwrap().contains(&template));
+}
+
+#[test]
+fn bug01_incomplete_or_malformed_instruction_markers_stop_sync_and_preserve_user_text() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(&t);
+    let home = t.path().join("home");
+    fs::create_dir_all(&home).unwrap();
+    write_package(&t, "guide", json!({"instructions": "托管规则"}), &[]);
+
+    let first = sync_instructions_text("", Some("初版"));
+    let start_marker = first.lines().next().unwrap();
+    let end_marker = first.lines().last().unwrap();
+
+    for broken in [
+        format!("{start_marker}\r\n我的个人说明\r\n第二行\r\n"),
+        format!("我的个人说明\n{end_marker}\n"),
+        format!("{end_marker}\n中间内容\n{start_marker}\n"),
+        format!("{start_marker}\n一\n{start_marker}\n二\n{end_marker}\n"),
+    ] {
+        let agents_md = home.join("AGENTS.md");
+        fs::write(&agents_md, &broken).unwrap();
+        assert!(try_sync_instructions_text(&broken, Some("托管规则")).is_err());
+        assert_eq!(sync_instructions_text(&broken, Some("托管规则")), broken);
+        // 连续两次同步都必须报错且一字不改原文件和换行。
+        assert!(sync(&home, &m, &m.enabled_codex_assets().unwrap()).is_err());
+        assert_eq!(fs::read_to_string(&agents_md).unwrap(), broken);
+        assert!(sync(&home, &m, &m.enabled_codex_assets().unwrap()).is_err());
+        assert_eq!(fs::read_to_string(&agents_md).unwrap(), broken);
+    }
+
+    // 正常带 CRLF 换行的文件：更新与清理都保留原始换行和用户文字。
+    let crlf_user = "个人规则一\r\n个人规则二\r\n";
+    let with_block = try_sync_instructions_text(crlf_user, Some("扩展规则")).unwrap();
+    assert!(with_block.starts_with("个人规则一\r\n个人规则二\r\n\r\n"));
+    let removed = try_sync_instructions_text(&with_block, None).unwrap();
+    assert_eq!(removed, crlf_user);
+}
+
+#[test]
+fn bug11_colliding_agent_mcp_and_skill_names_report_both_sources_and_preserve_existing() {
+    let t = tempfile::tempdir().unwrap();
+    let m = manager(&t);
+    let home = t.path().join("home");
+    fs::create_dir_all(&home).unwrap();
+    write_package(
+        &t,
+        "kit",
+        json!({
+            "agents": [{"name": "demo-editor", "description": "from kit"}],
+            "mcpServers": {"demo-editor": {"command": "node", "args": ["kit.js"]}},
+        }),
+        &[("skills/demo-editor/SKILL.md", "# kit skill")],
+    );
+    // 先单独启用 kit，验证既有内容在后续冲突时被保留。
+    let initial = sync(&home, &m, &m.enabled_codex_assets().unwrap()).unwrap();
+    assert_eq!(initial["agents"], json!(["kit-demo-editor"]));
+    assert_eq!(initial["mcpServers"], json!(["kit-demo-editor"]));
+    assert!(initial.get("conflicts").is_none());
+
+    write_package(
+        &t,
+        "kit-demo",
+        json!({
+            "agents": [{"name": "editor", "description": "from kit-demo"}],
+            "mcpServers": {"editor": {"command": "node", "args": ["kit-demo.js"]}},
+        }),
+        &[("skills/editor/SKILL.md", "# kit-demo skill")],
+    );
+    let report = sync(&home, &m, &m.enabled_codex_assets().unwrap()).unwrap();
+    let conflicts: Vec<&str> = report["conflicts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        conflicts.iter().any(|c| c.contains("agents.kit-demo-editor") && c.contains("kit/demo-editor") && c.contains("kit-demo/editor")),
+        "missing agent collision report: {conflicts:?}"
+    );
+    assert!(
+        conflicts.iter().any(|c| c.contains("mcp_servers.kit-demo-editor") && c.contains("kit/demo-editor") && c.contains("kit-demo/editor")),
+        "missing mcp collision report: {conflicts:?}"
+    );
+    let skill_errors: Vec<&str> = report["skillErrors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        skill_errors.iter().any(|e| e.contains("kit-demo-editor") && e.contains("kit/demo-editor") && e.contains("kit-demo/editor")),
+        "missing skill collision report: {skill_errors:?}"
+    );
+    // 冲突未解决时既有内容必须原样保留。
+    let config = fs::read_to_string(home.join("config.toml")).unwrap();
+    assert!(config.contains("from kit") && config.contains("kit.js"), "{config}");
+    assert!(!config.contains("from kit-demo") && !config.contains("kit-demo.js"), "{config}");
+    assert_eq!(
+        fs::read_to_string(home.join("skills/kit-demo-editor/SKILL.md")).unwrap(),
+        "# kit skill"
+    );
 }

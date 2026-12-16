@@ -5,6 +5,7 @@
 // 用法：
 //   node scripts/release.mjs 2.2.2            # 正式发版
 //   node scripts/release.mjs 2.2.2 --dry-run  # 只做检查、打印将要改的内容，不写文件不推送
+// --keep-draft=vX.Y.Z 只保留明确指定的旧草稿，可重复。--macos-ad-hoc 明确使用本地签名。
 //
 // 发版前先在 CHANGELOG.md 顶部写好「## 2.2.2 - YYYY-MM-DD」这一节（可以不提交，脚本会一起提交）。
 // 版本号早已改好、只差打 tag 的情况（比如草稿一直没发）也能直接用，脚本会跳过改号。
@@ -25,6 +26,8 @@ import {
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
+const adHoc = args.includes("--macos-ad-hoc");
+const keepDrafts = new Set(args.filter((arg) => arg.startsWith("--keep-draft=")).map((arg) => arg.slice("--keep-draft=".length)));
 const version = (args.find((arg) => !arg.startsWith("--")) || "").replace(/^v/i, "");
 const tag = `v${version}`;
 
@@ -91,17 +94,22 @@ if (releases.ok) {
   const otherDrafts = JSON.parse(releases.out || "[]")
     .filter((release) => release.isDraft && release.tagName !== tag)
     .map((release) => release.tagName);
-  if (otherDrafts.length) {
-    fail(`还有没发布的草稿 Release：${otherDrafts.join("、")}。先发布或删除它们，或者直接发那个版本号`);
+  const blocking = otherDrafts.filter((draft) =>
+    !keepDrafts.has(draft) || !VERSION_PATTERN.test(draft.replace(/^v/i, "")) || compareVersions(draft, version) >= 0,
+  );
+  if (blocking.length) {
+    fail(`还有没发布的草稿 Release：${blocking.join("、")}。要保留指定旧草稿请使用 --keep-draft=vX.Y.Z`);
   }
-  step("没有其他版本的草稿 Release");
+  step(otherDrafts.length ? `保留旧草稿：${otherDrafts.join("、")}` : "没有其他版本的草稿 Release");
 } else {
-  console.warn(`! 查不到 Release 列表（gh 不可用或未登录），跳过草稿检查：${releases.out.split("\n")[0]}`);
+  fail(`无法检查草稿 Release：${releases.out.split("\n")[0]}`);
 }
 
 // 5. CHANGELOG.md 里要有这一版的说明，CI 会原样作为 Release 说明。
 const notes = changelogSection(version);
 if (!notes) fail(`CHANGELOG.md 里没有「## ${version}」这一节，先写好更新日志`);
+if (adHoc && !/ad-hoc/i.test(notes)) fail("请在本次发布说明中明确标注 macOS ad-hoc 签名");
+step(adHoc ? "macOS 使用 ad-hoc 签名，未经 Apple 公证" : "macOS 要求 Developer ID 签名和公证");
 step(`CHANGELOG.md 有 ${version} 的说明（${notes.split("\n").length} 行）`);
 
 // 6. 版本号：各文件必须读得出来且彼此一致，新版本不能比当前旧。
@@ -145,7 +153,8 @@ if (toCommit.length) {
   run("git", ["commit", "-m", `release: ${tag}`], { stdio: ["ignore", "pipe", "inherit"] });
   step(`已提交 release: ${tag}`);
 }
-run("git", ["tag", "-a", tag, "-m", `codex-max ${tag}`]);
+const signing = adHoc ? ["-m", "macOS-Signing: ad-hoc"] : [];
+run("git", ["tag", "-a", tag, "-m", `codex-max ${tag}`, ...signing]);
 step(`已打 tag ${tag} → ${run("git", ["rev-parse", "--short", "HEAD"])}`);
 execFileSync("git", ["push", "--atomic", "origin", "HEAD:refs/heads/main", `refs/tags/${tag}`], { cwd: root, stdio: "inherit" });
 

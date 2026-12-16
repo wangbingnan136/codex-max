@@ -3,14 +3,6 @@
 fn main() {
     let args: Vec<_> = std::env::args_os().collect();
     // MCP 是独立 stdio 进程，必须在 GUI、单实例锁和启动日志之前处理。
-    // 加加（远程控制里的聊天机器人）的工具：只做转发，由侧车 app-server 给加加的会话拉起。
-    if args.get(1).is_some_and(|arg| arg == codex_max_core::remote_control::jiajia::MCP_FLAG) {
-        if let Err(error) = codex_max_core::remote_control::jiajia::mcp::serve() {
-            eprintln!("加加 MCP 退出：{error:#}");
-            std::process::exit(1);
-        }
-        return;
-    }
     // 旧版卸载器在删除主程序前调用：codex-max 已不再改写 Codex 的供应商配置，无需清理，直接退出。
     if args.get(1).is_some_and(|arg| arg == "--codex-plus-uninstall-cleanup") {
         return;

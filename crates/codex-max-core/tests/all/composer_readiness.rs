@@ -17,13 +17,13 @@ fn mixed_key_composer_recovers_stalled_native_home_reads() {
 }
 
 #[test]
-fn composer_recovery_is_loaded_before_the_renderer_and_runs_on_policy_sync() {
+fn reinjection_resets_previous_composer_recovery_without_enabling_it() {
     let script = codex_max_core::assets::injection_script(57321);
     let module = script
         .find("function createRecovery(")
         .expect("recovery module is bundled");
     let tick = script
-        .find("window.__codexPlusComposerReadiness?.tick(client, officialUsagePolicy().unlockSend)")
-        .expect("policy heartbeat drives recovery");
+        .find("window.__codexPlusComposerReadiness?.tick(null, false)")
+        .expect("retired policy cancels any queued retries");
     assert!(module < tick);
 }

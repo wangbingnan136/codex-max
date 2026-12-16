@@ -56,7 +56,6 @@ mod tests {
     fn embedded_resources_match_source_and_share_storage() {
         assert_eq!(renderer_script(), include_str!("../../../assets/inject/renderer-inject.js"));
         assert_eq!(renderer_script().as_ptr(), renderer_script().as_ptr());
-        assert_eq!(packed_text!("remote-control"), include_str!("../assets/remote-control/index.html"));
         assert_eq!(packed_text!("creator-guide"), include_str!("../../../assets/extension-creator/guide.md"));
         assert_eq!(packed_text!("creator-inspect"), include_str!("../../../assets/extension-creator/inspect.js"));
         assert_eq!(packed_text!("extension-api"), include_str!("../../../assets/inject/renderer-inject/91-extension-api.js"));

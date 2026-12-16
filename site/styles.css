@@ -463,6 +463,8 @@ h1, h2, h3, h4, p { margin: 0; }
 /* Main Sections */
 .section-block {
   padding-block: 64px;
+  /* Leave room for the sticky navigation when opening a section link. */
+  scroll-margin-block-start: 24px;
 }
 .section-head {
   max-width: 64ch;
@@ -718,6 +720,7 @@ h2 {
 
 @media (max-width: 680px) {
   .wrap { width: calc(100% - 32px); }
+  .section-block { scroll-margin-block-start: 56px; }
   .header-inner {
     grid-template-columns: auto 1fr;
     gap: 4px 12px;

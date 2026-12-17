@@ -91,6 +91,13 @@ function harness(disabled = false, label = "返回") {
   };
 }
 
+test("the native Back button is also looked up in the titlebar of shells that have no application top bar", () => {
+  // 实测：这类外壳里旧的两个选择器一个元素都匹配不到，返回按钮找不到，点它关不掉 codex-max 页面。
+  const prelude = readFileSync(new URL("../../../assets/inject/renderer-inject/00-prelude.js", import.meta.url), "utf8");
+  const headers = (prelude.match(/appHeader: '([^']+)'/)?.[1] ?? "").split(",").map((header) => header.trim());
+  assert.ok(headers.includes("[data-app-shell-titlebar]"), headers.join(" | "));
+});
+
 test("Back closes the page without also executing native history navigation", () => {
   const h = harness();
   h.install();

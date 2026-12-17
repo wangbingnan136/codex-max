@@ -451,6 +451,7 @@
     if (!root) return;
     const open = Boolean(document.querySelector(`.${codexPlusPageClass}`));
     syncCodexPlusPagePopupStyle(open);
+    syncCodexPlusPageNativeSidebar();
     if (!open) {
       root.removeAttribute("data-codex-plus-page-open");
       root.style.removeProperty("--codex-plus-rail-dim");
@@ -461,6 +462,20 @@
     const dim = unselected ? getComputedStyle(unselected).color : "";
     if (dim) root.style.setProperty("--codex-plus-rail-dim", dim);
     root.setAttribute("data-codex-plus-page-open", "");
+  }
+
+  /**
+   * 「原生外壳 + 侧栏展开」的页面开着时给根节点打标记，CSS 据此藏起被页面透出来的原生会话列表和页面内容。
+   * 不写成 html:has(页面…)：根节点上的 :has() 会让页面任何一处增删节点都重算几百个元素的样式，
+   * 而聊天滚动、流式输出一直在增删节点。只在状态变化时写 DOM。
+   */
+  function syncCodexPlusPageNativeSidebar() {
+    const root = document.documentElement;
+    if (!root) return;
+    const on = Boolean(document.querySelector(`.${codexPlusPageClass}[data-codex-plus-surface="native"][data-codex-plus-sidebar="open"]`));
+    if (on === root.hasAttribute("data-codex-plus-page-native-sidebar")) return;
+    if (on) root.setAttribute("data-codex-plus-page-native-sidebar", "");
+    else root.removeAttribute("data-codex-plus-page-native-sidebar");
   }
 
   function positionCodexPlusPage(overlay) {
@@ -592,6 +607,7 @@
       overlay.style.removeProperty("--codex-plus-native-sidebar-width");
       overlay.style.removeProperty("--codex-plus-native-peek-width");
     }
+    syncCodexPlusPageNativeSidebar();
     // 侧栏开合时 aside 本身的尺寸不一定变，原生面板 backing 的宽度一定变，所以也盯着它。
     const surfaceBacking = document.querySelector("[data-app-shell-surface-backing]");
     if (window.__codexPlusPageLayoutObserver &&
@@ -613,6 +629,8 @@
    * 盖住图标栏和标题栏，顶上的切换压在红绿灯底下。每轮扫描比一下量的还是不是现在这批节点，换了就重量。
    */
   function refreshCodexPlusPagePosition() {
+    // 页面若没走关页流程就被摘掉，根节点上的标记会一直藏着原生内容；每轮扫描对一次。
+    syncCodexPlusPageNativeSidebar();
     const overlay = document.querySelector(`.${codexPlusPageClass}`);
     if (!overlay) return;
     const targets = window.__codexPlusPageLayoutTargets || {};

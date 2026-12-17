@@ -11,8 +11,26 @@
     row.querySelectorAll(`.${actionGroupClass}`).forEach((group) => group.remove());
   }
 
+  /**
+   * 收起的菜单放在一个不显示的容器里，打开时才挂到 body 下。
+   * 每行一个菜单直接挂在 body 下时，Codex 样式里的通用兄弟规则会让页面每次增删节点都把它们全部重算一遍
+   * （40 行实测每次重算 10.5ms → 8.0ms）；不显示的容器里的节点不参与样式计算。
+   */
+  function sessionMoreMenuPool() {
+    let pool = window.__codexSessionMoreMenuPool;
+    if (!pool?.isConnected) {
+      pool = document.createElement("div");
+      pool.setAttribute("data-codex-plus-ext", "session-more-menu");
+      pool.setAttribute("style", "display:none");
+      document.body.appendChild(pool);
+      window.__codexSessionMoreMenuPool = pool;
+    }
+    return pool;
+  }
+
   function closeSessionMoreMenu(menu) {
     menu.hidden = true;
+    if (menu.parentElement === document.body) sessionMoreMenuPool().appendChild(menu);
     const row = menu.__codexSessionMoreRow || menu.closest?.("[data-codex-delete-row]");
     row?.classList?.remove("codex-session-more-open");
     menu.__codexSessionMoreGroup?.querySelector?.(`.${moreButtonClass}`)?.setAttribute("aria-expanded", "false");
@@ -45,7 +63,7 @@
 
   function pruneSessionMoreMenus(removedMenus = []) {
     let needsScan = false;
-    // 菜单挂在 body 下，不会随 React 会话行一起卸载；复用现有观察器及时释放。
+    // 菜单挂在 body 下（收起时在 body 下的容器里），不会随 React 会话行一起卸载；复用现有观察器及时释放。
     const menus = new Set([...document.querySelectorAll(`.${moreMenuClass}`), ...removedMenus]);
     menus.forEach((menu) => {
       const row = menu.__codexSessionMoreRow;
@@ -125,6 +143,7 @@
     const nextHidden = !menu.hidden;
     closeSessionMoreMenus(menu);
     menu.hidden = nextHidden;
+    (nextHidden ? sessionMoreMenuPool() : document.body).appendChild(menu);
     row.classList.toggle("codex-session-more-open", !menu.hidden);
     button.setAttribute("aria-expanded", String(!menu.hidden));
   }
@@ -430,7 +449,7 @@
       moreMenu.__codexSessionMoreRow = row;
       moreMenu.__codexSessionMoreGroup = group;
       group.__codexSessionMoreMenu = moreMenu;
-      document.body.appendChild(moreMenu);
+      sessionMoreMenuPool().appendChild(moreMenu);
       installSessionMoreMenuAutoClose(row, moreMenu);
     }
     inlineItems.forEach((item) => {

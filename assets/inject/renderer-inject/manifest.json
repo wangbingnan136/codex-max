@@ -28,7 +28,7 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页与用户脚本状态",
-      "lines": 2108
+      "lines": 2110
     },
     {
       "name": "46-service-settings.js",
@@ -93,7 +93,7 @@
     {
       "name": "92-extension-host.js",
       "description": "拓展宿主：把注册中心里的第三方项渲染成 DOM",
-      "lines": 585
+      "lines": 579
     },
     {
       "name": "92-extension-slots.js",

@@ -890,11 +890,15 @@
         flex-basis: var(--codex-plus-native-sidebar-width) !important;
         background: transparent !important;
       }
-      html:has(.${codexPlusPageClass}[data-codex-plus-surface="native"][data-codex-plus-sidebar="open"]) :is([data-sidebar-navigation-root], [data-app-shell-active-page]) {
+      /*
+       * 根节点上的标记由 syncCodexPlusPageNativeSidebar 在「原生外壳 + 侧栏展开」的页面开着时打上。
+       * 别改回在 html 上挂 :has() 的写法：根节点一旦挂上它，页面任何一处增删节点都要重算几百个元素的样式。
+       */
+      html[data-codex-plus-page-native-sidebar] :is([data-sidebar-navigation-root], [data-app-shell-active-page]) {
         visibility: hidden !important;
       }
       /* 标题栏（侧栏开关、前进后退）挂在原生页面里面，单独放出来。 */
-      html:has(.${codexPlusPageClass}[data-codex-plus-surface="native"][data-codex-plus-sidebar="open"]) [data-app-shell-titlebar] {
+      html[data-codex-plus-page-native-sidebar] [data-app-shell-titlebar] {
         visibility: visible !important;
       }
       /*
@@ -965,8 +969,11 @@
         border-right: 0 !important;
         background: transparent !important;
       }
-      /* 页面开着时鼠标停在原生入口上，原生悬浮侧栏（带 popover 底色的那张卡）要浮在页面之上，和在原生页面上一样。 */
-      html[data-codex-plus-page-open]:has([data-sidebar-navigation-root][class*="sidebar-popover-background"]) aside.app-shell-left-panel {
+      /*
+       * 页面开着时鼠标停在原生入口上，原生悬浮侧栏（带 popover 底色的那张卡）要浮在页面之上，和在原生页面上一样。
+       * :has() 挂在侧栏自己身上（那张卡就在侧栏里面），不挂在根节点上，理由同上。
+       */
+      html[data-codex-plus-page-open] aside.app-shell-left-panel:has([data-sidebar-navigation-root][class*="sidebar-popover-background"]) {
         z-index: 2147482002 !important;
       }
       .codex-plus-modal-body { scrollbar-color: var(--codex-plus-text-tertiary) transparent; }

@@ -49,8 +49,18 @@ function layoutHarness(zoom = 1) {
     addEventListener(_event: string, listener: () => void) { listeners.add(listener); },
     removeEventListener(_event: string, listener: () => void) { listeners.delete(listener); },
   };
+  const rootAttributes = new Set<string>();
+  let rootWrites = 0;
+  const nativeSidebarPage = '.codex-plus-page-overlay[data-codex-plus-surface="native"][data-codex-plus-sidebar="open"]';
   const document = {
-    querySelector: (selector: string) => nodes[selector] ?? null,
+    documentElement: {
+      hasAttribute: (name: string) => rootAttributes.has(name),
+      setAttribute: (name: string) => { rootAttributes.add(name); rootWrites++; },
+      removeAttribute: (name: string) => { rootAttributes.delete(name); rootWrites++; },
+    },
+    querySelector: (selector: string) => selector === nativeSidebarPage
+      ? (overlay.isConnected && overlay.dataset.codexPlusSurface === "native" && overlay.dataset.codexPlusSidebar === "open" ? overlay : null)
+      : nodes[selector] ?? null,
     querySelectorAll: (selector: string) => selector === "[data-app-shell-titlebar]"
       ? [...titlebars, ...(nodes[selector] ? [nodes[selector]] : [])]
       : overlay.isConnected ? [{ remove() { overlay.isConnected = false; } }] : [],
@@ -66,6 +76,7 @@ function layoutHarness(zoom = 1) {
     function restoreCodexPlusPageBackButton() {}
     // 悬浮左栏的鼠标逻辑不在布局生命周期里。
     function installCodexPlusNavPeek() {}
+    ${functionSource("syncCodexPlusPageNativeSidebar")}
     ${functionSource("positionCodexPlusPage")}
     ${functionSource("observeCodexPlusPageLayout")}
     ${functionSource("closeCodexPlusPage")}
@@ -73,7 +84,7 @@ function layoutHarness(zoom = 1) {
   `)(document, window, Observer, () => zoom, (node: { radius?: string; background?: string }) => ({ borderTopLeftRadius: node.radius ?? "0px", backgroundColor: node.background ?? "rgba(0, 0, 0, 0)", getPropertyValue: () => "" })) as {
     position(node: typeof overlay): void; attach(node: typeof overlay): void; close(): void;
   };
-  return { ...runtime, overlay, nodes, listeners, observers, window, document };
+  return { ...runtime, overlay, nodes, listeners, observers, window, document, rootAttributes, rootWrites: () => rootWrites };
 }
 
 it("keeps panel edges in layout coordinates without rewriting zoom during positioning", () => {
@@ -120,6 +131,10 @@ it("starts at the window top under the transparent titlebar when the native pane
     assert.equal(h.overlay.style.values.get("--codex-plus-page-radius-end"), "0px");
     assert.equal(h.overlay.dataset.codexPlusSidebar, "open", "sidebar open: pages with a left column draw over the native sidebar");
     assert.equal(h.overlay.style.values.get("--codex-plus-native-sidebar-width"), `${(320 - 62) / zoom}px`, "left column ends where the native panel starts");
+    assert.equal(h.rootAttributes.has("data-codex-plus-page-native-sidebar"), true, "sidebar open: the root marker hides the native list and page behind the see-through page");
+    const writes = h.rootWrites();
+    h.position(h.overlay);
+    assert.equal(h.rootWrites(), writes, "unchanged state writes nothing to the root");
     h.nodes["[data-app-shell-surface-backing]"].rect.left = 0;
     // 收起后原生侧栏仍按原宽排着，只是被裁掉；悬浮卡片比它窄左边那 4px 缝。
     add("[data-sidebar-navigation-root]", { left: 62, top: 40, width: 258, height: 760, right: 320 });
@@ -128,6 +143,7 @@ it("starts at the window top under the transparent titlebar when the native pane
     assert.equal(h.overlay.dataset.codexPlusSidebar, "floating", "sidebar collapsed: left column floats like the native peek");
     assert.equal(h.overlay.style.values.get("--codex-plus-native-sidebar-width"), undefined);
     assert.equal(h.overlay.style.values.get("--codex-plus-native-peek-width"), `${258 / zoom - 4}px`);
+    assert.equal(h.rootAttributes.has("data-codex-plus-page-native-sidebar"), false, "sidebar collapsed: native content is no longer hidden");
     (h.nodes["[data-app-shell-surface-backing]"] as unknown as { background: string }).background = "rgba(0, 0, 0, 0)";
     h.position(h.overlay);
     assert.equal(h.overlay.dataset.codexPlusSurface, undefined, "a skin-cleared panel never makes the page see-through");
@@ -288,8 +304,15 @@ it("re-measures an open page on scan once Codex has rebuilt the shell it was mea
   const overlay = { id: "page" };
   const shell = { rail: { id: "rail-1" }, backing: { id: "backing-1" }, main: { id: "main-1" } };
   let open = true;
+  const rootAttributes = new Set(["data-codex-plus-page-native-sidebar"]);
   const document = {
+    documentElement: {
+      hasAttribute: (name: string) => rootAttributes.has(name),
+      setAttribute: (name: string) => rootAttributes.add(name),
+      removeAttribute: (name: string) => rootAttributes.delete(name),
+    },
     querySelector: (selector: string) => {
+      if (selector === '.codex-plus-page-overlay[data-codex-plus-surface="native"][data-codex-plus-sidebar="open"]') return open ? overlay : null;
       if (selector === ".codex-plus-page-overlay") return open ? overlay : null;
       if (selector === "nav[data-app-navigation-rail]") return shell.rail;
       if (selector === "[data-app-shell-surface-backing]") return shell.backing;
@@ -302,6 +325,7 @@ it("re-measures an open page on scan once Codex has rebuilt the shell it was mea
   const refresh = new Function("document", "window", "positionCodexPlusPage", `
     const codexPlusPageClass = "codex-plus-page-overlay";
     const codexPlusRailSelector = "nav[data-app-navigation-rail]";
+    ${functionSource("syncCodexPlusPageNativeSidebar")}
     ${functionSource("refreshCodexPlusPagePosition")}
     return refreshCodexPlusPagePosition;
   `)(document, window, (node: unknown) => positioned.push(node));
@@ -318,6 +342,38 @@ it("re-measures an open page on scan once Codex has rebuilt the shell it was mea
   shell.main = { id: "main-2" };
   refresh();
   assert.equal(positioned.length, 2, "no page open: nothing to measure");
+  assert.equal(rootAttributes.has("data-codex-plus-page-native-sidebar"), false, "a page that vanished without closing must not leave the native content hidden");
+});
+
+it("restores the shell when a page disappears without scheduling a scan", () => {
+  const h = layoutHarness();
+  let cleanups = 0;
+  h.window.__codexPlusExtensionPageCleanup = () => { cleanups++; };
+  h.attach(h.overlay);
+  const callback = source.match(/window\.__codexSessionDeleteObserver = (new MutationObserver\(\(mutations\) => \{[^]*?\n  \}\));/)![1];
+  const notify = new Function("window", "document", "closeCodexPlusPage", `
+    const codexPlusPageClass = "codex-plus-page-overlay";
+    const codexPlusMutationListeners = [];
+    function MutationObserver(fn) { return fn; }
+    function runScanStep(fn) { fn(); }
+    function hideDeletedSessionRowsInMutations() {}
+    function syncComposerUiSlotsInMutations() {}
+    function scheduleScan() {} // The scheduler ignores mutations of our own UI.
+    return ${callback}
+  `)(h.window, h.document, h.close);
+  const removed = [{ target: h.document, removedNodes: [h.overlay] }];
+  notify(removed);
+  assert.equal(cleanups, 0, "a synchronous move leaves the page connected");
+  h.overlay.isConnected = false;
+  h.nodes[".codex-plus-page-overlay"] = h.nodes.main;
+  notify(removed);
+  assert.equal(cleanups, 0, "never close a replacement page");
+  delete h.nodes[".codex-plus-page-overlay"];
+  notify(removed);
+  notify(removed);
+  assert.equal(cleanups, 1);
+  assert.equal(h.listeners.size, 0);
+  assert.equal(h.window.__codexPlusPageLayoutTargets, null);
 });
 
 it("retargets the layout observer when the host replaces its main or rail", () => {
@@ -399,6 +455,63 @@ it("cleans up the previous extension before opening another extension page", () 
   assert.equal(h.listeners.size, 0);
 });
 
+it("does not accumulate rail listeners or let a stale close callback dismiss the next page", () => {
+  const window: Record<string, any> = {};
+  let listeners = 0, cleanups = 0;
+  const rail = { addEventListener() { listeners++; } };
+  const document = {
+    querySelectorAll: () => [],
+    querySelector: () => rail,
+    createElement: () => ({ dataset: {}, querySelector: () => ({}) }),
+    body: { appendChild() {} },
+  };
+  const open = new Function("document", "window", `
+    const codexPlusPageClass = "page", codexPlusRailSelector = "rail";
+    function applyCodexPlusTheme() {}
+    function applyCodexPlusZoom() {}
+    function escapeHtml(text) { return text; }
+    function observeCodexPlusPageLayout(overlay) { window.__codexPlusPageLayoutTargets = { overlay }; }
+    function setCodexPlusExtensionNavActive() {}
+    function runCodexPlusExtensionCallback(key, name, run) { run(); return { ok: true }; }
+    function closeCodexPlusPage() {
+      window.__codexPlusPageLayoutTargets = null;
+      window.__codexPlusExtensionPageCleanup?.();
+      window.__codexPlusExtensionPageCleanup = null;
+    }
+    ${functionSource("openCodexPlusModalForExtension")}
+    return openCodexPlusModalForExtension;
+  `)(document, window);
+  const closes: Array<() => void> = [];
+  for (let i = 0; i < 50; i++) {
+    open("same-id", {
+      render: ({ close }: { close: () => void }) => closes.push(close),
+      onCleanup() { cleanups++; },
+    });
+  }
+  closes[0]();
+  assert.equal(cleanups, 49);
+  closes.at(-1)!();
+  assert.equal(cleanups, 50);
+  assert.equal(listeners, 0, "the rail owns one shared handler");
+});
+
+it("unmounts settings on the detached overlay exactly once", () => {
+  const h = layoutHarness();
+  h.attach(h.overlay);
+  h.overlay.isConnected = false;
+  const roots: unknown[] = [];
+  const close = new Function("window", "document", "unmountCodexPlusSettingsSections", `
+    const codexPlusPageClass = "page";
+    function setCodexPlusSidebarNavActive() {}
+    function restoreCodexPlusPageBackButton() {}
+    ${functionSource("closeCodexPlusPage")}
+    return closeCodexPlusPage;
+  `)(h.window, h.document, (root: unknown) => roots.push(root));
+  close();
+  close();
+  assert.equal(roots.filter(root => root === h.overlay).length, 1);
+});
+
 it("only the home page lights the built-in rail entry", () => {
   const buttons = Array.from({ length: 3 }, () => ({
     dataset: {} as Record<string, string>,
@@ -474,8 +587,11 @@ it("replaces version 31 styles with bounded panel geometry and keeps reinjection
   // 侧栏展开：有左栏的页面整块透明、左栏对齐原生侧栏，原生会话列表与页面内容藏起来，标题栏照常显示。
   assert.match(existing!.textContent!, /\[data-codex-plus-sidebar="open"\]:has\(\.codex-plus-page-nav\) \{\s*border-radius: 0 !important;\s*background: transparent !important;/);
   assert.match(existing!.textContent!, /\[data-codex-plus-sidebar="open"\] \.codex-plus-page-nav \{[^}]*width: var\(--codex-plus-native-sidebar-width\) !important;/);
-  assert.match(existing!.textContent!, /html:has\([^)]*\[data-codex-plus-sidebar="open"\]\) :is\(\[data-sidebar-navigation-root\], \[data-app-shell-active-page\]\) \{\s*visibility: hidden !important;/);
-  assert.match(existing!.textContent!, /html:has\([^)]*\[data-codex-plus-sidebar="open"\]\) \[data-app-shell-titlebar\] \{\s*visibility: visible !important;/);
+  assert.match(existing!.textContent!, /html\[data-codex-plus-page-native-sidebar\] :is\(\[data-sidebar-navigation-root\], \[data-app-shell-active-page\]\) \{\s*visibility: hidden !important;/);
+  assert.match(existing!.textContent!, /html\[data-codex-plus-page-native-sidebar\] \[data-app-shell-titlebar\] \{\s*visibility: visible !important;/);
+  // 根节点上不能挂 :has()：那会让页面任何一处增删节点都重算几百个元素的样式。
+  assert.doesNotMatch(existing!.textContent!, /(^|[\s,}])(html|:root|body)[^\s,{>+~]*:has\(/);
+  assert.match(functionSource("syncCodexPlusRailNativeSelection"), /syncCodexPlusPageNativeSidebar\(\);/, "opening and closing a page re-syncs the root marker");
   // 侧栏收起：左栏是悬浮卡片（位置、圆角、底色照原生悬浮侧栏），平时藏着，data-codex-plus-nav-peek 时浮出。
   const floating = existing!.textContent!.match(/\[data-codex-plus-sidebar="floating"\] \.codex-plus-modal-content > \.codex-plus-page-layout > \.codex-plus-page-nav \{([^}]+)\}/)![1];
   assert.match(floating, /position: absolute;/);
@@ -486,7 +602,7 @@ it("replaces version 31 styles with bounded panel geometry and keeps reinjection
   assert.match(floating, /visibility: hidden;\s*pointer-events: none;/);
   assert.match(existing!.textContent!, /\[data-codex-plus-sidebar="floating"\]\[data-codex-plus-nav-peek="true"\] \.codex-plus-modal-content > \.codex-plus-page-layout > \.codex-plus-page-nav \{\s*opacity: 1;\s*transform: none;\s*visibility: visible;\s*pointer-events: auto;/);
   // 原生自己的悬浮侧栏浮在页面之上。
-  assert.match(existing!.textContent!, /html\[data-codex-plus-page-open\]:has\(\[data-sidebar-navigation-root\]\[class\*="sidebar-popover-background"\]\) aside\.app-shell-left-panel \{\s*z-index: 2147482002 !important;/);
+  assert.match(existing!.textContent!, /html\[data-codex-plus-page-open\] aside\.app-shell-left-panel:has\(\[data-sidebar-navigation-root\]\[class\*="sidebar-popover-background"\]\) \{\s*z-index: 2147482002 !important;/);
   assert.match(existing!.textContent!, /\[data-codex-plus-surface="native"\] \{\s*--codex-plus-bg-primary: var\(--codex-plus-shell-surface\) !important;\s*--codex-plus-settings-page-bg: var\(--codex-plus-shell-surface\) !important;\s*--codex-plus-nav-bg: var\(--codex-plus-shell-surface\) !important;/);
   const modalRules = existing!.textContent!.match(/\.codex-plus-modal-overlay\s*\{([^}]+)\}/)![1];
   assert.match(modalRules, /height: calc\(100vh \/ var\(--codex-plus-zoom, 1\)\)/);

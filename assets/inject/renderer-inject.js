@@ -1265,11 +1265,15 @@
         flex-basis: var(--codex-plus-native-sidebar-width) !important;
         background: transparent !important;
       }
-      html:has(.${codexPlusPageClass}[data-codex-plus-surface="native"][data-codex-plus-sidebar="open"]) :is([data-sidebar-navigation-root], [data-app-shell-active-page]) {
+      /*
+       * 根节点上的标记由 syncCodexPlusPageNativeSidebar 在「原生外壳 + 侧栏展开」的页面开着时打上。
+       * 别改回在 html 上挂 :has() 的写法：根节点一旦挂上它，页面任何一处增删节点都要重算几百个元素的样式。
+       */
+      html[data-codex-plus-page-native-sidebar] :is([data-sidebar-navigation-root], [data-app-shell-active-page]) {
         visibility: hidden !important;
       }
       /* 标题栏（侧栏开关、前进后退）挂在原生页面里面，单独放出来。 */
-      html:has(.${codexPlusPageClass}[data-codex-plus-surface="native"][data-codex-plus-sidebar="open"]) [data-app-shell-titlebar] {
+      html[data-codex-plus-page-native-sidebar] [data-app-shell-titlebar] {
         visibility: visible !important;
       }
       /*
@@ -1340,8 +1344,11 @@
         border-right: 0 !important;
         background: transparent !important;
       }
-      /* 页面开着时鼠标停在原生入口上，原生悬浮侧栏（带 popover 底色的那张卡）要浮在页面之上，和在原生页面上一样。 */
-      html[data-codex-plus-page-open]:has([data-sidebar-navigation-root][class*="sidebar-popover-background"]) aside.app-shell-left-panel {
+      /*
+       * 页面开着时鼠标停在原生入口上，原生悬浮侧栏（带 popover 底色的那张卡）要浮在页面之上，和在原生页面上一样。
+       * :has() 挂在侧栏自己身上（那张卡就在侧栏里面），不挂在根节点上，理由同上。
+       */
+      html[data-codex-plus-page-open] aside.app-shell-left-panel:has([data-sidebar-navigation-root][class*="sidebar-popover-background"]) {
         z-index: 2147482002 !important;
       }
       .codex-plus-modal-body { scrollbar-color: var(--codex-plus-text-tertiary) transparent; }
@@ -3383,6 +3390,7 @@
     if (!root) return;
     const open = Boolean(document.querySelector(`.${codexPlusPageClass}`));
     syncCodexPlusPagePopupStyle(open);
+    syncCodexPlusPageNativeSidebar();
     if (!open) {
       root.removeAttribute("data-codex-plus-page-open");
       root.style.removeProperty("--codex-plus-rail-dim");
@@ -3393,6 +3401,20 @@
     const dim = unselected ? getComputedStyle(unselected).color : "";
     if (dim) root.style.setProperty("--codex-plus-rail-dim", dim);
     root.setAttribute("data-codex-plus-page-open", "");
+  }
+
+  /**
+   * 「原生外壳 + 侧栏展开」的页面开着时给根节点打标记，CSS 据此藏起被页面透出来的原生会话列表和页面内容。
+   * 不写成 html:has(页面…)：根节点上的 :has() 会让页面任何一处增删节点都重算几百个元素的样式，
+   * 而聊天滚动、流式输出一直在增删节点。只在状态变化时写 DOM。
+   */
+  function syncCodexPlusPageNativeSidebar() {
+    const root = document.documentElement;
+    if (!root) return;
+    const on = Boolean(document.querySelector(`.${codexPlusPageClass}[data-codex-plus-surface="native"][data-codex-plus-sidebar="open"]`));
+    if (on === root.hasAttribute("data-codex-plus-page-native-sidebar")) return;
+    if (on) root.setAttribute("data-codex-plus-page-native-sidebar", "");
+    else root.removeAttribute("data-codex-plus-page-native-sidebar");
   }
 
   function positionCodexPlusPage(overlay) {
@@ -3524,6 +3546,7 @@
       overlay.style.removeProperty("--codex-plus-native-sidebar-width");
       overlay.style.removeProperty("--codex-plus-native-peek-width");
     }
+    syncCodexPlusPageNativeSidebar();
     // 侧栏开合时 aside 本身的尺寸不一定变，原生面板 backing 的宽度一定变，所以也盯着它。
     const surfaceBacking = document.querySelector("[data-app-shell-surface-backing]");
     if (window.__codexPlusPageLayoutObserver &&
@@ -3535,7 +3558,7 @@
       for (const target of new Set([main, sidebar, rail, surfaceBacking])) {
         if (target) window.__codexPlusPageLayoutObserver.observe(target);
       }
-      window.__codexPlusPageLayoutTargets = { main, sidebar, rail, backing: surfaceBacking };
+      window.__codexPlusPageLayoutTargets = { overlay, main, sidebar, rail, backing: surfaceBacking };
     }
   }
 
@@ -3545,6 +3568,8 @@
    * 盖住图标栏和标题栏，顶上的切换压在红绿灯底下。每轮扫描比一下量的还是不是现在这批节点，换了就重量。
    */
   function refreshCodexPlusPagePosition() {
+    // 页面若没走关页流程就被摘掉，根节点上的标记会一直藏着原生内容；每轮扫描对一次。
+    syncCodexPlusPageNativeSidebar();
     const overlay = document.querySelector(`.${codexPlusPageClass}`);
     if (!overlay) return;
     const targets = window.__codexPlusPageLayoutTargets || {};
@@ -4114,7 +4139,9 @@
     const item = codexPlusRegistry.settingsSections.get(mount.getAttribute("data-codex-plus-settings-section-mount"));
     if (!item) return;
     const outcome = runCodexPlusExtensionCallback(item.scriptKey, "settingsSection.render", () =>
-      item.render({ container: mount, close: () => closeCodexPlusPage(), script: item.scriptKey }));
+      item.render({ container: mount, close: () => {
+        if (mount.isConnected && mount.__codexPlusSectionMounted) closeCodexPlusPage();
+      }, script: item.scriptKey }));
     if (outcome.ok && typeof outcome.value === "function") mount.__codexPlusSectionCleanup = outcome.value;
     if (!outcome.ok) {
       mount.innerHTML = `
@@ -13117,31 +13144,22 @@
     // 拓展入口不在内置的三个 id 里，setCodexPlusSidebarNavActive 认不出来，
     // 所以自己点亮该入口，再调一次 sync 让原生选中态被压下去。
     setCodexPlusExtensionNavActive(id);
-    // 与内置页面一致：点图标栏上的任何原生按钮就关掉这个覆盖层。
-    //
-    // 注意必须连拓展自己的入口一起排除：拓展入口 id 是动态生成的，不在那三个内置
-    // id 里，若只排除内置项，点自己的入口会被当成「点了原生按钮」，页面刚打开就
-    // 被这条监听关掉。
-    const rail = document.querySelector(codexPlusRailSelector);
-    rail?.addEventListener("click", (event) => {
-      const target = event.target instanceof Element ? event.target : event.target?.parentElement;
-      if (target?.closest(`#${codexPlusRailNavId}`)) return;
-      if (target?.closest(`[${codexPlusExtensionConstants.extensionAttribute}]`)) return;
-      if (target?.closest("button, a")) closeCodexPlusPageAfterNativeNavigation();
-    }, true);
+    // 原生导航点击由 installCodexPlusRailNavigation 在每条图标栏上统一监听。
 
     const panel = overlay.querySelector(`[data-codex-plus-extension-panel="${id}"]`);
     if (!panel) return;
     // 拓展的 render 每次打开都重新调用，禁止缓存 DOM——见 91 顶部的生命周期约定。
+    // render 可以同步关页，也可能在异步操作结束后才调用 close。只允许它关闭自己的页面。
+    window.__codexPlusExtensionPageCleanup = definition.onCleanup;
+    const close = () => {
+      if (window.__codexPlusPageLayoutTargets?.overlay === overlay) closeCodexPlusPage();
+    };
     const outcome = runCodexPlusExtensionCallback(definition.scriptKey, "page.render", () =>
-      definition.render({ container: panel, close: () => closeCodexPlusPage(), script: definition.scriptKey }));
+      definition.render({ container: panel, close, script: definition.scriptKey }));
     if (!outcome.ok) {
       panel.innerHTML = `<div class="codex-plus-row"><div><div class="codex-plus-row-title">拓展页面加载失败</div><div class="codex-plus-row-description">${escapeHtml(definition.scriptKey || "")}：${escapeHtml(outcome.error)}</div></div></div>`;
       panel.dataset.extensionError = "true";
     }
-    definition.onCleanup && runCodexPlusExtensionCallback(definition.scriptKey, "page.onCleanup", () => {
-      window.__codexPlusExtensionPageCleanup = definition.onCleanup;
-    });
   }
 
   /**
@@ -13190,9 +13208,12 @@
     window.__codexPlusPageResizeHandler = null;
     window.__codexPlusPageLayoutObserver?.disconnect();
     window.__codexPlusPageLayoutObserver = null;
+    const overlay = window.__codexPlusPageLayoutTargets?.overlay;
     window.__codexPlusPageLayoutTargets = null;
-    // 设置页里画着的拓展分区先收掉，让拓展的清理函数跑（40-backend-settings.js）。
-    if (typeof unmountCodexPlusSettingsSections === "function") unmountCodexPlusSettingsSections();
+    // 异常摘除后 document 已经查不到分区，仍需在原节点上执行清理。
+    if (typeof unmountCodexPlusSettingsSections === "function") {
+      unmountCodexPlusSettingsSections(overlay || document);
+    }
     document.querySelectorAll(`.${codexPlusPageClass}`).forEach((node) => node.remove());
     setCodexPlusSidebarNavActive(false);
     restoreCodexPlusPageBackButton();
@@ -15440,6 +15461,12 @@
     runScanStep(() => hideDeletedSessionRowsInMutations(mutations));
     runScanStep(() => syncComposerUiSlotsInMutations(mutations));
     for (const listener of codexPlusMutationListeners) runScanStep(() => listener(mutations));
+    // 自己的页面被直接摘掉时不会触发扫描。等同一批搬移、换页完成后再收尾，
+    // 避免留下隐藏原生会话的标记，也不能误关刚打开的新页面。
+    const page = window.__codexPlusPageLayoutTargets?.overlay;
+    if (page && !page.isConnected && !document.querySelector(`.${codexPlusPageClass}`)) {
+      runScanStep(closeCodexPlusPage);
+    }
     scheduleScan(mutations);
   });
   window.__codexSessionDeleteObserver.observe(document.body || document.documentElement, {

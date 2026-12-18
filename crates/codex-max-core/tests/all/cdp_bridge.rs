@@ -736,7 +736,9 @@ fn injection_script_moves_export_and_project_move_into_more_menu() {
     assert!(script.contains("installSessionMoreMenuAutoClose(row, moreMenu)"));
     assert!(script.contains("updateSessionMoreMenuDirection(moreButton, moreMenu)"));
     assert!(script.contains("positionSessionMoreMenu(moreButton, moreMenu)"));
-    assert!(script.contains("document.body.appendChild(moreMenu)"));
+    // 收起的菜单留在隐藏容器中，打开时才挂到 body。菜单的实际迁移由前端 DOM 测试覆盖。
+    assert!(script.contains("sessionMoreMenuPool().appendChild(moreMenu)"));
+    assert!(script.contains("(nextHidden ? sessionMoreMenuPool() : document.body).appendChild(menu)"));
     assert!(script.contains("position: fixed;"));
     assert!(script.contains("codex-session-more-menu-open-up"));
     assert!(script.contains("transform: translateY(calc(-100% - 34px));"));

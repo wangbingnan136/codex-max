@@ -34,7 +34,7 @@ class Element {
   querySelector(selector: string) {
     return (selector.includes(":not(") ? this.backIcon : this.forwardIcon) ? {} : null;
   }
-  getBoundingClientRect() { return { left: 40, top: 8, width: this.visible ? 24 : 0, height: 24, bottom: 32 }; }
+  getBoundingClientRect() { return { left: 40, top: 8, right: 64, width: this.visible ? 24 : 0, height: 24, bottom: 32 }; }
   closest(selector: string) {
     if (selector === "button") return this.button;
     if (selector === selectors.appHeader) return this.header ? this : null;
@@ -61,6 +61,7 @@ function harness(disabled = false, label = "返回") {
     setTimeout: (callback: Function) => { navigations++; timers.set(++timerId, callback); return timerId; },
     clearTimeout: (id: number) => timers.delete(id),
     window: {
+      innerWidth: 800, innerHeight: 600,
       addEventListener: (_: string, handler: Function) => listeners.add(handler),
       removeEventListener: (_: string, handler: Function) => listeners.delete(handler),
     }, Element, codexPlusPageClass: "page",
@@ -113,6 +114,34 @@ test("a hidden titlebar cannot capture the visible Back control", () => {
   assert.equal(hidden.getAttribute("disabled"), "");
   assert.equal(h.button.getAttribute("disabled"), null);
   assert.ok(h.click(h.button).stopped);
+});
+
+test("off-screen and inert titlebars do not claim the active button", () => {
+  const h = harness(true);
+  const outside = new Element({ "aria-label": "Back", disabled: "" });
+  outside.getBoundingClientRect = () => ({ left: -80, right: -56, width: 24, top: 8, bottom: 32, height: 24 });
+  const inert = new Element({ "aria-label": "Back", disabled: "" });
+  inert.closest = (selector: string) => selector === "[inert]" ? inert : null;
+  h.context.document.querySelectorAll = () => [outside, inert, h.button];
+  h.install();
+  assert.equal(outside.getAttribute("disabled"), "");
+  assert.equal(inert.getAttribute("disabled"), "");
+  assert.equal(h.button.getAttribute("disabled"), null);
+});
+
+test("a host that disables Back again keeps its new state after the overlay closes", () => {
+  const h = harness();
+  h.install();
+  h.button.setAttribute("disabled", "");
+  h.button.setAttribute("aria-disabled", "true");
+  h.button.setAttribute("tabindex", "-1");
+  h.install();
+  assert.equal(h.button.getAttribute("disabled"), null);
+  assert.equal(h.button.getAttribute("tabindex"), null);
+  assert.ok(h.click(h.button).stopped);
+  assert.equal(h.button.getAttribute("disabled"), "");
+  assert.equal(h.button.getAttribute("aria-disabled"), "true");
+  assert.equal(h.button.getAttribute("tabindex"), "-1");
 });
 
 test("only an overlay intercepting Back needs to leave the titlebar uncovered", () => {

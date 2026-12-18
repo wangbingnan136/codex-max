@@ -3426,6 +3426,14 @@
     else root.removeAttribute("data-codex-plus-page-native-sidebar");
   }
 
+  function codexPlusVisibleTitlebar() {
+    return Array.from(document.querySelectorAll("[data-app-shell-titlebar]")).find((node) => {
+      const rect = node.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0
+        && rect.left < window.innerWidth && rect.top < window.innerHeight && !node.closest?.("[inert]");
+    }) || null;
+  }
+
   function positionCodexPlusPage(overlay) {
     if (!overlay?.classList?.contains(codexPlusPageClass)) return;
     const sidebar = document.querySelector("aside.app-shell-left-panel");
@@ -3441,10 +3449,7 @@
     // 原生底色——用户截图圈出的「顶上多出来一块黑的」就是它。这种外壳下改成和原生面板一样从标题栏
     // 顶边铺起，由 CSS 把标题栏抬到 overlay 之上，内容整体下移标题栏的高度，按钮和拖动都照旧。
     // 外壳里常同时挂着两个标题栏，前一个是 0×0 的空壳，要取真正有尺寸的那个。
-    const titlebar = pageSurface
-      ? null
-      : Array.from(document.querySelectorAll("[data-app-shell-titlebar]"))
-        .find((node) => node.getBoundingClientRect().height > 0);
+    const titlebar = pageSurface ? null : codexPlusVisibleTitlebar();
     const titlebarRect = titlebar?.getBoundingClientRect?.();
     const backing = titlebarRect && titlebarRect.height > 0
       ? document.querySelector("[data-app-shell-surface-backing]")
@@ -3562,12 +3567,14 @@
         (window.__codexPlusPageLayoutTargets?.main !== main ||
          window.__codexPlusPageLayoutTargets?.sidebar !== sidebar ||
          window.__codexPlusPageLayoutTargets?.rail !== rail ||
-         window.__codexPlusPageLayoutTargets?.backing !== surfaceBacking)) {
+         window.__codexPlusPageLayoutTargets?.backing !== surfaceBacking ||
+         window.__codexPlusPageLayoutTargets?.titlebar !== titlebar)) {
       window.__codexPlusPageLayoutObserver.disconnect();
-      for (const target of new Set([main, sidebar, rail, surfaceBacking])) {
+      for (const target of new Set([main, sidebar, rail, surfaceBacking, titlebar])) {
         if (target) window.__codexPlusPageLayoutObserver.observe(target);
       }
-      window.__codexPlusPageLayoutTargets = { overlay, main, sidebar, rail, backing: surfaceBacking };
+      window.__codexPlusPageLayoutTargets = { overlay, main, sidebar, rail, backing: surfaceBacking, titlebar };
+      observeCodexPlusTitlebarChanges(overlay);
     }
   }
 
@@ -3582,17 +3589,54 @@
     const overlay = document.querySelector(`.${codexPlusPageClass}`);
     if (!overlay) return;
     const targets = window.__codexPlusPageLayoutTargets || {};
+    const pageSurface = document.querySelector('[class*="_PageSurface_"], [class^="PageSurface-"], [class*=" PageSurface-"]');
+    const titlebar = pageSurface ? null : codexPlusVisibleTitlebar();
     if (targets.rail === document.querySelector(codexPlusRailSelector)
       && targets.backing === document.querySelector("[data-app-shell-surface-backing]")
-      && targets.main === document.querySelector("main")) return;
+      && targets.main === document.querySelector("main")
+      && targets.sidebar === document.querySelector("aside.app-shell-left-panel")
+      && targets.titlebar === titlebar) return;
     positionCodexPlusPage(overlay);
+    syncCodexPlusPageBackButton(true);
+  }
+
+  // 只在覆盖页打开时观察标题栏及其祖先。标题栏被隐藏、切换层级或原生按钮重新禁用时，
+  // 直接校正当前页面，不让对话区的文字和样式变化触发全页扫描。
+  function observeCodexPlusTitlebarChanges(overlay) {
+    window.__codexPlusHeaderObserver?.disconnect();
+    const observer = new MutationObserver((records) => {
+      if (!overlay.isConnected || window.__codexPlusHeaderObserver !== observer) return;
+      const layout = records.some(({ attributeName }) => ["hidden", "inert", "style", "class"].includes(attributeName));
+      if (layout) positionCodexPlusPage(overlay);
+      if (layout || records.some(({ target, attributeName }) =>
+        target === window.__codexPlusPageBackButtonState?.button && target.hasAttribute(attributeName))) {
+        syncCodexPlusPageBackButton(layout);
+      }
+    });
+    window.__codexPlusHeaderObserver = observer;
+    const layoutAttributes = ["hidden", "inert", "style", "class"];
+    const ancestors = new Set();
+    for (const header of document.querySelectorAll(selectors.appHeader)) {
+      if (overlay.contains(header)) continue;
+      observer.observe(header, {
+        subtree: true, attributes: true,
+        attributeFilter: [...layoutAttributes, "disabled", "aria-disabled", "data-disabled", "tabindex"],
+      });
+      for (let node = header.parentElement; node && node !== document.body; node = node.parentElement) {
+        ancestors.add(node);
+      }
+    }
+    for (const node of ancestors) observer.observe(node, { attributes: true, attributeFilter: layoutAttributes });
   }
 
   function observeCodexPlusPageLayout(overlay) {
     window.__codexPlusPageLayoutObserver?.disconnect();
     window.removeEventListener("resize", window.__codexPlusPageResizeHandler);
     const reposition = () => {
-      if (overlay.isConnected) positionCodexPlusPage(overlay);
+      if (overlay.isConnected) {
+        positionCodexPlusPage(overlay);
+        syncCodexPlusPageBackButton(true);
+      }
     };
     window.__codexPlusPageLayoutObserver = new ResizeObserver(reposition);
     window.__codexPlusPageLayoutTargets = {};
@@ -4600,6 +4644,8 @@
     window.__codexPlusPageResizeHandler = null;
     window.__codexPlusPageLayoutObserver?.disconnect();
     window.__codexPlusPageLayoutObserver = null;
+    window.__codexPlusHeaderObserver?.disconnect();
+    window.__codexPlusHeaderObserver = null;
     window.__codexPlusPageLayoutTargets = null;
     // typeof 守卫：测试会把关页函数单独切出来执行。
     if (typeof unmountCodexPlusSettingsSections === "function") unmountCodexPlusSettingsSections();
@@ -4619,7 +4665,11 @@
     // 同时挂载的隐藏标题栏可能排在可见标题栏前面。只量候选按钮，保留图标优先的匹配顺序。
     const visible = (button) => {
       const rect = button.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0 && getComputedStyle(button).visibility === "visible";
+      return rect.width > 0 && rect.height > 0
+        && rect.right > 0 && rect.bottom > 0
+        && rect.left < window.innerWidth && rect.top < window.innerHeight
+        && getComputedStyle(button).visibility === "visible"
+        && !button.closest("[inert]");
     };
     return buttons.find((button) => button.querySelector(backIcon) && visible(button))
       || buttons.find((button) => labels.has(String(button.getAttribute("aria-label") || button.title || "").trim().toLowerCase()) && visible(button))
@@ -4636,7 +4686,7 @@
     }
   }
 
-  function syncCodexPlusPageBackButton() {
+  function syncCodexPlusPageBackButton(verifyTitlebarLayer = false) {
     if (window.__codexPlusPageNavigationCloseTimer != null) return;
     const page = document.querySelector(`.${codexPlusPageClass}`);
     if (!page) {
@@ -4657,14 +4707,22 @@
           .map((name) => [name, button.getAttribute(name)]),
       };
     }
+    // 原生界面可能在覆盖页打开期间重新写入禁用状态，关页时要还原最新值。
+    if (!changed) {
+      for (const attribute of window.__codexPlusPageBackButtonState.attributes) {
+        const value = button.getAttribute(attribute[0]);
+        if (value !== null) attribute[1] = value;
+      }
+    }
     // 覆盖页自身可返回，即使原生历史尚无上一页也必须能点击。
     button.removeAttribute("disabled");
     button.removeAttribute("aria-disabled");
     button.removeAttribute("data-disabled");
     if (button.getAttribute("tabindex") === "-1") button.removeAttribute("tabindex");
     // 标题栏位于独立层叠上下文时，单独提高按钮的 z-index 仍会被页面挡住。
-    // 只在接管按钮时检测一次，普通透明标题栏保持原来的面板底色。
-    if (changed && page.dataset?.codexPlusTitlebar === "inset") {
+    // 先撤销上一轮裁切再判断遮挡，避免连续测量交替打开、关闭裁切。
+    if ((changed || verifyTitlebarLayer) && page.dataset?.codexPlusTitlebar === "inset") {
+      delete page.dataset.codexPlusTitlebarBehind;
       const rect = button.getBoundingClientRect();
       const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
       if (page.contains(hit)) {
@@ -13250,6 +13308,8 @@
     window.__codexPlusPageResizeHandler = null;
     window.__codexPlusPageLayoutObserver?.disconnect();
     window.__codexPlusPageLayoutObserver = null;
+    window.__codexPlusHeaderObserver?.disconnect();
+    window.__codexPlusHeaderObserver = null;
     const overlay = window.__codexPlusPageLayoutTargets?.overlay;
     window.__codexPlusPageLayoutTargets = null;
     // 异常摘除后 document 已经查不到分区，仍需在原节点上执行清理。

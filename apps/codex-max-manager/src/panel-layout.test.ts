@@ -77,6 +77,8 @@ function layoutHarness(zoom = 1) {
     // 悬浮左栏的鼠标逻辑不在布局生命周期里。
     function installCodexPlusNavPeek() {}
     ${functionSource("syncCodexPlusPageNativeSidebar")}
+    function observeCodexPlusTitlebarChanges() {}
+    ${functionSource("codexPlusVisibleTitlebar")}
     ${functionSource("positionCodexPlusPage")}
     ${functionSource("observeCodexPlusPageLayout")}
     ${functionSource("closeCodexPlusPage")}
@@ -302,7 +304,7 @@ it("floats each rail entry's own sidebar card like the native sidebar peek while
 it("re-measures an open page on scan once Codex has rebuilt the shell it was measured against", () => {
   // 实测：外壳重建中途量到的全是 0，页面从窗口左上角铺满，盖住图标栏和标题栏，之后再没人重量。
   const overlay = { id: "page" };
-  const shell = { rail: { id: "rail-1" }, backing: { id: "backing-1" }, main: { id: "main-1" } };
+  const shell = { titlebar: null, sidebar: null, rail: { id: "rail-1" }, backing: { id: "backing-1" }, main: { id: "main-1" } };
   let open = true;
   const rootAttributes = new Set(["data-codex-plus-page-native-sidebar"]);
   const document = {
@@ -322,13 +324,15 @@ it("re-measures an open page on scan once Codex has rebuilt the shell it was mea
   };
   const window: Record<string, any> = { __codexPlusPageLayoutTargets: { ...shell } };
   const positioned: unknown[] = [];
-  const refresh = new Function("document", "window", "positionCodexPlusPage", `
+  let titlebar: unknown = null;
+  const refresh = new Function("document", "window", "positionCodexPlusPage", "codexPlusVisibleTitlebar", `
     const codexPlusPageClass = "codex-plus-page-overlay";
     const codexPlusRailSelector = "nav[data-app-navigation-rail]";
     ${functionSource("syncCodexPlusPageNativeSidebar")}
+    function syncCodexPlusPageBackButton() {}
     ${functionSource("refreshCodexPlusPagePosition")}
     return refreshCodexPlusPagePosition;
-  `)(document, window, (node: unknown) => positioned.push(node));
+  `)(document, window, (node: unknown) => positioned.push(node), () => titlebar);
   refresh();
   assert.deepEqual(positioned, [], "still measured against the live shell: nothing to do");
   shell.rail = { id: "rail-2" };
@@ -338,10 +342,14 @@ it("re-measures an open page on scan once Codex has rebuilt the shell it was mea
   shell.backing = { id: "backing-2" };
   refresh();
   assert.equal(positioned.length, 2, "the native panel was replaced: measure again");
+  window.__codexPlusPageLayoutTargets = { ...shell };
+  titlebar = { id: "late-header" };
+  refresh();
+  assert.equal(positioned.length, 3, "a late titlebar changes the inset even if main is unchanged");
   open = false;
   shell.main = { id: "main-2" };
   refresh();
-  assert.equal(positioned.length, 2, "no page open: nothing to measure");
+  assert.equal(positioned.length, 3, "no page open: nothing to measure");
   assert.equal(rootAttributes.has("data-codex-plus-page-native-sidebar"), false, "a page that vanished without closing must not leave the native content hidden");
 });
 
@@ -374,6 +382,41 @@ it("restores the shell when a page disappears without scheduling a scan", () => 
   assert.equal(cleanups, 1);
   assert.equal(h.listeners.size, 0);
   assert.equal(h.window.__codexPlusPageLayoutTargets, null);
+});
+
+it("watches titlebar changes only while the overlay owns the observer", () => {
+  const body = {};
+  const shell = { parentElement: body };
+  const header = { parentElement: shell };
+  const page = { isConnected: true, contains: () => false };
+  const button = { hasAttribute: () => true };
+  const window: Record<string, any> = { __codexPlusPageBackButtonState: { button } };
+  const events: string[] = [];
+  class Observer {
+    targets = new Set<unknown>();
+    notify: (records: unknown[]) => void;
+    constructor(notify: (records: unknown[]) => void) { this.notify = notify; }
+    observe(node: unknown) { this.targets.add(node); }
+    disconnect() { this.targets.clear(); }
+  }
+  const watch = new Function("window", "document", "MutationObserver", "events", `
+    const selectors = { appHeader: "header" };
+    function positionCodexPlusPage() { events.push("layout"); }
+    function syncCodexPlusPageBackButton(layer) { events.push(layer ? "layer" : "enable"); }
+    ${functionSource("observeCodexPlusTitlebarChanges")}
+    return observeCodexPlusTitlebarChanges;
+  `)(window, { body, querySelectorAll: () => [header] }, Observer, events);
+  watch(page);
+  const observer = window.__codexPlusHeaderObserver;
+  assert.deepEqual([...observer.targets], [header, shell]);
+  observer.notify([{ target: button, attributeName: "disabled" }]);
+  observer.notify([{ target: shell, attributeName: "style" }]);
+  watch(page);
+  assert.equal(observer.targets.size, 0);
+  observer.notify([{ target: header, attributeName: "hidden" }]);
+  page.isConnected = false;
+  window.__codexPlusHeaderObserver.notify([{ target: button, attributeName: "disabled" }]);
+  assert.deepEqual(events, ["enable", "layout", "layer"]);
 });
 
 it("retargets the layout observer when the host replaces its main or rail", () => {

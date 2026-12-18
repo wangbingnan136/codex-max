@@ -4147,7 +4147,9 @@
     const item = codexPlusRegistry.settingsSections.get(mount.getAttribute("data-codex-plus-settings-section-mount"));
     if (!item) return;
     const outcome = runCodexPlusExtensionCallback(item.scriptKey, "settingsSection.render", () =>
-      item.render({ container: mount, close: () => closeCodexPlusPage(), script: item.scriptKey }));
+      item.render({ container: mount, close: () => {
+        if (mount.isConnected && mount.__codexPlusSectionMounted) closeCodexPlusPage();
+      }, script: item.scriptKey }));
     if (outcome.ok && typeof outcome.value === "function") mount.__codexPlusSectionCleanup = outcome.value;
     if (!outcome.ok) {
       mount.innerHTML = `
@@ -13184,31 +13186,22 @@
     // 拓展入口不在内置的三个 id 里，setCodexPlusSidebarNavActive 认不出来，
     // 所以自己点亮该入口，再调一次 sync 让原生选中态被压下去。
     setCodexPlusExtensionNavActive(id);
-    // 与内置页面一致：点图标栏上的任何原生按钮就关掉这个覆盖层。
-    //
-    // 注意必须连拓展自己的入口一起排除：拓展入口 id 是动态生成的，不在那三个内置
-    // id 里，若只排除内置项，点自己的入口会被当成「点了原生按钮」，页面刚打开就
-    // 被这条监听关掉。
-    const rail = document.querySelector(codexPlusRailSelector);
-    rail?.addEventListener("click", (event) => {
-      const target = event.target instanceof Element ? event.target : event.target?.parentElement;
-      if (target?.closest(`#${codexPlusRailNavId}`)) return;
-      if (target?.closest(`[${codexPlusExtensionConstants.extensionAttribute}]`)) return;
-      if (target?.closest("button, a")) closeCodexPlusPageAfterNativeNavigation();
-    }, true);
+    // 原生导航点击由 installCodexPlusRailNavigation 在每条图标栏上统一监听。
 
     const panel = overlay.querySelector(`[data-codex-plus-extension-panel="${id}"]`);
     if (!panel) return;
     // 拓展的 render 每次打开都重新调用，禁止缓存 DOM——见 91 顶部的生命周期约定。
+    // render 可以同步关页，也可能在异步操作结束后才调用 close。只允许它关闭自己的页面。
+    window.__codexPlusExtensionPageCleanup = definition.onCleanup;
+    const close = () => {
+      if (window.__codexPlusPageLayoutTargets?.overlay === overlay) closeCodexPlusPage();
+    };
     const outcome = runCodexPlusExtensionCallback(definition.scriptKey, "page.render", () =>
-      definition.render({ container: panel, close: () => closeCodexPlusPage(), script: definition.scriptKey }));
+      definition.render({ container: panel, close, script: definition.scriptKey }));
     if (!outcome.ok) {
       panel.innerHTML = `<div class="codex-plus-row"><div><div class="codex-plus-row-title">拓展页面加载失败</div><div class="codex-plus-row-description">${escapeHtml(definition.scriptKey || "")}：${escapeHtml(outcome.error)}</div></div></div>`;
       panel.dataset.extensionError = "true";
     }
-    definition.onCleanup && runCodexPlusExtensionCallback(definition.scriptKey, "page.onCleanup", () => {
-      window.__codexPlusExtensionPageCleanup = definition.onCleanup;
-    });
   }
 
   /**
@@ -13257,9 +13250,12 @@
     window.__codexPlusPageResizeHandler = null;
     window.__codexPlusPageLayoutObserver?.disconnect();
     window.__codexPlusPageLayoutObserver = null;
+    const overlay = window.__codexPlusPageLayoutTargets?.overlay;
     window.__codexPlusPageLayoutTargets = null;
-    // 设置页里画着的拓展分区先收掉，让拓展的清理函数跑（40-backend-settings.js）。
-    if (typeof unmountCodexPlusSettingsSections === "function") unmountCodexPlusSettingsSections();
+    // 异常摘除后 document 已经查不到分区，仍需在原节点上执行清理。
+    if (typeof unmountCodexPlusSettingsSections === "function") {
+      unmountCodexPlusSettingsSections(overlay || document);
+    }
     document.querySelectorAll(`.${codexPlusPageClass}`).forEach((node) => node.remove());
     setCodexPlusSidebarNavActive(false);
     restoreCodexPlusPageBackButton();

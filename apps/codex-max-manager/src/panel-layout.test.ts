@@ -455,6 +455,63 @@ it("cleans up the previous extension before opening another extension page", () 
   assert.equal(h.listeners.size, 0);
 });
 
+it("does not accumulate rail listeners or let a stale close callback dismiss the next page", () => {
+  const window: Record<string, any> = {};
+  let listeners = 0, cleanups = 0;
+  const rail = { addEventListener() { listeners++; } };
+  const document = {
+    querySelectorAll: () => [],
+    querySelector: () => rail,
+    createElement: () => ({ dataset: {}, querySelector: () => ({}) }),
+    body: { appendChild() {} },
+  };
+  const open = new Function("document", "window", `
+    const codexPlusPageClass = "page", codexPlusRailSelector = "rail";
+    function applyCodexPlusTheme() {}
+    function applyCodexPlusZoom() {}
+    function escapeHtml(text) { return text; }
+    function observeCodexPlusPageLayout(overlay) { window.__codexPlusPageLayoutTargets = { overlay }; }
+    function setCodexPlusExtensionNavActive() {}
+    function runCodexPlusExtensionCallback(key, name, run) { run(); return { ok: true }; }
+    function closeCodexPlusPage() {
+      window.__codexPlusPageLayoutTargets = null;
+      window.__codexPlusExtensionPageCleanup?.();
+      window.__codexPlusExtensionPageCleanup = null;
+    }
+    ${functionSource("openCodexPlusModalForExtension")}
+    return openCodexPlusModalForExtension;
+  `)(document, window);
+  const closes: Array<() => void> = [];
+  for (let i = 0; i < 50; i++) {
+    open("same-id", {
+      render: ({ close }: { close: () => void }) => closes.push(close),
+      onCleanup() { cleanups++; },
+    });
+  }
+  closes[0]();
+  assert.equal(cleanups, 49);
+  closes.at(-1)!();
+  assert.equal(cleanups, 50);
+  assert.equal(listeners, 0, "the rail owns one shared handler");
+});
+
+it("unmounts settings on the detached overlay exactly once", () => {
+  const h = layoutHarness();
+  h.attach(h.overlay);
+  h.overlay.isConnected = false;
+  const roots: unknown[] = [];
+  const close = new Function("window", "document", "unmountCodexPlusSettingsSections", `
+    const codexPlusPageClass = "page";
+    function setCodexPlusSidebarNavActive() {}
+    function restoreCodexPlusPageBackButton() {}
+    ${functionSource("closeCodexPlusPage")}
+    return closeCodexPlusPage;
+  `)(h.window, h.document, (root: unknown) => roots.push(root));
+  close();
+  close();
+  assert.equal(roots.filter(root => root === h.overlay).length, 1);
+});
+
 it("only the home page lights the built-in rail entry", () => {
   const buttons = Array.from({ length: 3 }, () => ({
     dataset: {} as Record<string, string>,

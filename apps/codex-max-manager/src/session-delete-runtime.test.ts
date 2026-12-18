@@ -242,6 +242,7 @@ function attachButtonFixture(id: string) {
     applyNativeSessionActionStyle() {},
     installMoreButtonEvents() {},
     installSessionMoreMenuAutoClose() {},
+    sessionMoreMenuPool: () => body,
     installActionButtonEvents() {},
     syncNativeSessionActionStyle() {},
     installNativeSessionActionStyleSync() {},

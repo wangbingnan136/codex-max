@@ -1,5 +1,31 @@
 # 更新日志
 
+## 0.2.5 - 2026-12-18
+
+### 会话和页面导航
+
+- **减少滚动和流式输出时的重复计算。** 侧栏收起的「更多操作」菜单集中存放，打开时才显示。聊天内容变化时，Codex 不再为判断拓展页是否打开而反复检查整页样式。
+- **返回时留在原来的会话。** 打开 codex-max 设置或拓展页后，点击标题栏的「返回」会关闭当前页面，保留原来的会话。标题栏延迟出现、切换或重建时也能重新识别按钮。点击「前进」后，返回按钮会跟随 Codex 的导航状态。
+- **修复页面意外消失后会话区空白的问题。** 会话列表和正文会立即恢复。反复打开拓展页不再累积点击监听，旧页面的延迟回调也不会关掉新页面。
+
+### 拓展更新
+
+- **保留可用的回滚备份。** 旧页面报告的加载成功或失败不会再被算到新版头上。管理器会区分磁盘上的版本和页面实际运行的版本。
+- 修复连续安装、更新或卸载时偶尔误报「另一项拓展操作正在进行」的问题。
+
+### 安装与升级
+
+在管理器中点击「检查更新」，或从下方下载对应系统的安装包并核对 `SHA256SUMS.txt`。macOS 通用 DMG 采用 ad-hoc 本地签名，**未经 Apple 公证**。[安装说明](https://github.com/wangbingnan136/codex-max/blob/v0.2.5/README.md#macos)
+
+### English
+
+- **Less work while scrolling and streaming.** Closed session menus share a hidden container. Chat updates no longer trigger page-wide style checks to determine whether an extension page is open.
+- **Back returns to the same conversation.** Back closes the current codex-max page without navigating the conversation underneath. The controls keep working when the titlebar appears late, switches or rebuilds. Forward preserves the native navigation state.
+- **No blank conversation after an extension page disappears.** The sidebar and conversation return immediately. Reopening pages no longer adds duplicate click handlers, and a delayed callback from a previous page cannot close the current one.
+- **Safer extension updates.** A result from an older page can no longer confirm or roll back a newer package. The manager distinguishes the installed version from the running version. This release also fixes a spurious busy message during consecutive extension operations.
+
+Use **Check for updates** in the manager or verify a download against `SHA256SUMS.txt`. The universal macOS DMG is ad-hoc signed and **has not been notarized by Apple**. [Installation guide](https://github.com/wangbingnan136/codex-max/blob/v0.2.5/README_EN.md#macos)
+
 ## 0.2.4 - 2026-12-16
 
 ### 从 0.2.1 升级前请看

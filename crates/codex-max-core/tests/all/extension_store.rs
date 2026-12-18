@@ -462,7 +462,10 @@ async fn candidate_failed_on_next_launch_restores_and_reloads_prior_files() {
                     .unwrap()
                     .contains(expected)
             );
-            let reply = json!({"mode":"scripts","ran":true,"scripts":{"installed:sample":{"status":status}}});
+            let version = if status == "failed" { "1.1.0" } else { "1.0.0" };
+            let reply = json!({"mode":"scripts","ran":true,"scripts":{"installed:sample":{
+                "status":status, "manifest":{"id":"sample","version":version}
+            }}});
             socket.send(Message::Text(json!({"id":command["id"],"result":{"result":{"type":"string","value":reply.to_string()}}}).to_string().into())).await.unwrap();
         }
     });
@@ -1041,4 +1044,122 @@ async fn bug12_upgrade_preview_lists_new_prompts_and_resources_and_requires_conf
     );
     install(&m, &path_str, sha, true, None).await.unwrap();
     assert_eq!(script(&m, "installed:sample")["package"]["version"], "1.1.0");
+}
+
+async fn load_initial_bundle_on_fixture_page(
+    manager: &UserScriptManager,
+    previous_page_bundle: Option<String>,
+) -> (Value, Value) {
+    use codex_max_core::user_scripts::load_scripts_at;
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let page = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let command: Value = serde_json::from_str(
+            socket.next().await.unwrap().unwrap().to_text().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(command["method"], "Runtime.evaluate");
+        let previous = serde_json::to_string(&previous_page_bundle).unwrap();
+        let bundle = serde_json::to_string(&command["params"]["expression"]).unwrap();
+        let program = format!(
+            "globalThis.window=globalThis;window.codexPlus={{extension(){{}}}};const previous={previous};if(previous)eval(previous);const reply=JSON.parse(eval({bundle}));console.log(JSON.stringify({{first:globalThis.firstRuns||0,second:globalThis.secondRuns||0,reply}}));"
+        );
+        // 两个完整注入包可能超出 Windows 的命令行长度限制。
+        let mut child = std::process::Command::new("node")
+            .arg("-")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(program.as_bytes()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let observed: Value = serde_json::from_slice(&output.stdout).unwrap();
+        socket
+            .send(Message::Text(
+                json!({"id":command["id"],"result":{"result":{"type":"string","value":observed["reply"].to_string()}}})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        observed
+    });
+    let inventory = load_scripts_at(&format!("ws://{address}"), manager)
+        .await
+        .unwrap();
+    (inventory, page.await.unwrap())
+}
+
+#[tokio::test]
+async fn an_old_page_cannot_confirm_or_rollback_a_new_extension_candidate() {
+    for previous_status in ["fresh", "loaded", "failed"] {
+        let root = tempfile::tempdir().unwrap();
+        let m = manager(root.path());
+        add(
+            &m,
+            &bundle(
+                root.path(),
+                "1.0.0",
+                "main.js",
+                if previous_status == "failed" {
+                    "globalThis.firstRuns=1;throw Error('old error')"
+                } else {
+                    "globalThis.firstRuns=1"
+                },
+                json!({}),
+            ),
+        )
+        .await;
+        let old_page_bundle = (previous_status != "fresh").then(|| m.build_initial_bundle().unwrap());
+        add(
+            &m,
+            &bundle(
+                root.path(),
+                "2.0.0",
+                "main.js",
+                "globalThis.secondRuns=(globalThis.secondRuns||0)+1",
+                json!({}),
+            ),
+        )
+        .await;
+        let backup = root.path().join("extension-store/previous-sample");
+        assert!(backup.is_dir());
+
+        let (stale_inventory, stale_runtime) =
+            load_initial_bundle_on_fixture_page(&m, old_page_bundle).await;
+        assert_eq!(stale_inventory["scripts"][0]["package"]["version"], "2.0.0");
+        if previous_status != "fresh" {
+            assert_eq!(stale_runtime["first"], 1);
+            assert_eq!(stale_runtime["second"], 0);
+            assert_eq!(stale_runtime["reply"]["ran"], false);
+            assert_eq!(stale_runtime["reply"]["scripts"]["installed:sample"]["status"], previous_status);
+            assert_eq!(stale_inventory["scripts"][0]["status"], "not_loaded");
+            assert_eq!(stale_inventory["scripts"][0]["error"], "");
+            assert_eq!(stale_inventory["scripts"][0]["runtimeVersion"], "1.0.0");
+            assert!(backup.is_dir(), "stale loaded status must keep the rollback package");
+        } else {
+            assert_eq!(stale_runtime["first"], 0);
+            assert_eq!(stale_runtime["second"], 1);
+            assert_eq!(stale_inventory["scripts"][0]["runtimeVersion"], "2.0.0");
+            assert!(!backup.exists(), "the executed candidate confirms its own version");
+            continue;
+        }
+
+        let (fresh_inventory, fresh_runtime) = load_initial_bundle_on_fixture_page(&m, None).await;
+        assert_eq!(fresh_runtime["second"], 1);
+        assert_eq!(fresh_inventory["scripts"][0]["runtimeVersion"], "2.0.0");
+        assert_eq!(fresh_inventory["scripts"][0]["status"], "loaded");
+        assert!(!backup.exists(), "the candidate is confirmed after its code runs");
+    }
 }

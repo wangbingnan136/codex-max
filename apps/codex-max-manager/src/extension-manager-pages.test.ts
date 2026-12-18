@@ -142,6 +142,17 @@ test("不带运行状态的清单沿用上一份的运行状态；清单错误�
   assert.equal(next.scripts[0].status, "not_loaded", "不改传进来的清单");
 });
 
+test("拓展换版后不沿用旧页面的成功或失败状态", () => {
+  const row = { key: "installed:sample", enabled: true, error: "", manifestError: "", status: "not_loaded" };
+  for (const status of ["loaded", "failed"]) {
+    const previous = { scripts: [{ ...row, status, package: { version: "1.0.0" } }] };
+    const next = { scripts: [{ ...row, package: { version: "2.0.0" } }] };
+    assert.equal(keepUserScriptRuntime(previous, next), next);
+    const same = { scripts: [{ ...row, package: { version: "1.0.0" } }] };
+    assert.equal(keepUserScriptRuntime(previous, same).scripts[0].status, status);
+  }
+});
+
 test("沿用运行状态的边界：总开关、没有上一份、没有可沿用的", () => {
   const item = (key: string, status: string, enabled = true) => ({ key, enabled, status, error: "", manifestError: "" });
   const loaded = { enabled: true, scripts: [item("user:a", "loaded"), item("user:b", "loaded")] };

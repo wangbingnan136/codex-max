@@ -106,7 +106,8 @@ pub async fn load_scripts_at(
     if !manager.config_unavailable() && let Some(ran) = inventory.get("initial_ran").and_then(Value::as_bool) {
         manager.settle_initial_load(inventory["reload_mode"] == "skipped", ran)?;
     }
-    if !skip && store::settle_updates(manager, &inventory)? {
+    // 桥接恢复会返回上一个页面的注册表，只有本次真正运行过的包才能确认更新。
+    if !skip && inventory["initial_ran"] == true && store::settle_updates(manager, &inventory)? {
         crate::extension_hooks::sync_default(manager);
         return reload_scripts_at(websocket, manager).await;
     }
@@ -1447,6 +1448,17 @@ impl UserScriptManager {
                     "not_loaded"
                 };
                 let live = runtime_scripts.and_then(|items| items.get(&script.key));
+                // 磁盘可能刚升级，旧页面的 loaded/failed 都不属于新版本。
+                let runtime_version = live.and_then(|item| item.pointer("/manifest/version")?.as_str());
+                let live = live.filter(|item| {
+                    if script.source != "installed" {
+                        return true;
+                    }
+                    script.package.as_ref().is_some_and(|package| {
+                        item.pointer("/manifest/id").and_then(Value::as_str) == Some(package.id.as_str())
+                            && runtime_version == Some(package.version.as_str())
+                    })
+                });
                 let status = if fallback_status == "disabled" || package_error.is_some() {
                     fallback_status
                 } else {
@@ -1471,6 +1483,7 @@ impl UserScriptManager {
                     "replacedBy": script.replaced_by,
                     "status": status,
                     "error": error,
+                    "runtimeVersion": runtime_version,
                     // 只是清单本身的问题（坏 JSON、版本不兼容……）。`error` 还混着页面里运行时报的错，
                     // 管理器判断「这个拓展的清单能不能用」（它的管理器页面、侧栏入口）要看这一项。
                     "manifestError": package_error.unwrap_or(""),

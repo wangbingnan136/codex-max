@@ -147,7 +147,7 @@ function numberParam(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-type RuntimeScript = { key: string; enabled: boolean; status: string; error: string; manifestError?: string };
+type RuntimeScript = { key: string; enabled: boolean; status: string; error: string; manifestError?: string; package?: { version?: string } | null };
 type RuntimeInventory = { enabled?: boolean; scripts?: RuntimeScript[] };
 
 /** 后端只扫磁盘、没有问 Codex 页面时，启用且清单无误的拓展的兜底状态。 */
@@ -159,7 +159,7 @@ const FALLBACK_SCRIPT_STATUS = "not_loaded";
  * 只有 `refresh_user_script_inventory` / `reload_user_scripts` 会去问 Codex 页面各拓展的运行状态；其余命令
  * （保存设置、切「下次启动跳过拓展」、保存拓展配置……）返回的清单只扫了磁盘，启用的拓展一律是兜底的 `not_loaded`、
  * `error` 为空。直接拿它替换，列表里的「已加载」会全部变成「未加载」。所以这类清单里：
- * 同一个 key、启停没变、新状态是兜底值的拓展，沿用上一份的 `status` / `error`；
+ * 同一个 key、版本和启停没变、新状态是兜底值的拓展，沿用上一份的 `status` / `error`；
  * 清单有错或已停用（`failed` / `disabled`）、新增的、启停变了的，以及上一份里是清单错误或停用状态的，都以新清单为准。
  * 没有要沿用的就原样返回 `next`（引用不变）。带运行状态的清单不要经过这里。
  */
@@ -191,7 +191,7 @@ export function keepUserScriptRuntime<T extends RuntimeInventory | null | undefi
   const scripts = next.scripts.map((script) => {
     if (script.status !== FALLBACK_SCRIPT_STATUS || scriptManifestError(script)) return script;
     const before = known.get(script.key);
-    if (!before || before.enabled !== script.enabled) return script;
+    if (!before || before.enabled !== script.enabled || before.package?.version !== script.package?.version) return script;
     // 上一份里的「停用」「清单有错」不是运行状态：总开关刚打开、清单刚修好时不能把它们带过来。
     if (before.status === "disabled" || scriptManifestError(before)) return script;
     if (before.status === script.status && before.error === script.error) return script;

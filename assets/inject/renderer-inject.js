@@ -64,7 +64,8 @@
   const selectors = {
     sidebarThread: "[data-app-action-sidebar-thread-id]",
     threadTitle: "[data-thread-title]",
-    appHeader: '[class*="ApplicationMenuTopBar"], .app-header-tint',
+    legacyAppHeader: '[class*="ApplicationMenuTopBar"], .app-header-tint',
+    get appHeader() { return this.legacyAppHeader + ", [data-app-shell-titlebar]"; },
     archiveNav: 'button[aria-label="已归档对话"], button[aria-label="Archived conversations"]',
     pluginNavButton: 'nav[role="navigation"] button.h-token-nav-row.w-full',
     pluginSvgPath: 'svg path[d^="M7.94562 14.0277"]',
@@ -905,6 +906,9 @@
       .${codexPlusPageClass}[data-codex-plus-titlebar="inset"] > .codex-plus-modal-content > * {
         -webkit-app-region: no-drag;
       }
+      .${codexPlusPageClass}[data-codex-plus-titlebar="inset"][data-codex-plus-titlebar-behind] {
+        clip-path: inset(var(--codex-plus-page-inset-top) 0 0 0);
+      }
       .${codexPlusPageClass} .codex-plus-modal-content {
         width: auto;
         height: 100%;
@@ -1274,6 +1278,9 @@
       }
       /* 标题栏（侧栏开关、前进后退）挂在原生页面里面，单独放出来。 */
       html[data-codex-plus-page-native-sidebar] [data-app-shell-titlebar] {
+        visibility: visible !important;
+      }
+      html[data-codex-plus-page-native-sidebar] :is(.app-header-tint, [class*="ApplicationMenuTopBar"]) {
         visibility: visible !important;
       }
       /*
@@ -3401,6 +3408,8 @@
     const dim = unselected ? getComputedStyle(unselected).color : "";
     if (dim) root.style.setProperty("--codex-plus-rail-dim", dim);
     root.setAttribute("data-codex-plus-page-open", "");
+    // 先应用标题栏的置顶样式，再检测原生返回按钮是否仍被遮住。
+    syncCodexPlusPageBackButton();
   }
 
   /**
@@ -3415,6 +3424,14 @@
     if (on === root.hasAttribute("data-codex-plus-page-native-sidebar")) return;
     if (on) root.setAttribute("data-codex-plus-page-native-sidebar", "");
     else root.removeAttribute("data-codex-plus-page-native-sidebar");
+  }
+
+  function codexPlusVisibleTitlebar() {
+    return Array.from(document.querySelectorAll("[data-app-shell-titlebar]")).find((node) => {
+      const rect = node.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0
+        && rect.left < window.innerWidth && rect.top < window.innerHeight && !node.closest?.("[inert]");
+    }) || null;
   }
 
   function positionCodexPlusPage(overlay) {
@@ -3432,10 +3449,7 @@
     // 原生底色——用户截图圈出的「顶上多出来一块黑的」就是它。这种外壳下改成和原生面板一样从标题栏
     // 顶边铺起，由 CSS 把标题栏抬到 overlay 之上，内容整体下移标题栏的高度，按钮和拖动都照旧。
     // 外壳里常同时挂着两个标题栏，前一个是 0×0 的空壳，要取真正有尺寸的那个。
-    const titlebar = pageSurface
-      ? null
-      : Array.from(document.querySelectorAll("[data-app-shell-titlebar]"))
-        .find((node) => node.getBoundingClientRect().height > 0);
+    const titlebar = pageSurface ? null : codexPlusVisibleTitlebar();
     const titlebarRect = titlebar?.getBoundingClientRect?.();
     const backing = titlebarRect && titlebarRect.height > 0
       ? document.querySelector("[data-app-shell-surface-backing]")
@@ -3553,12 +3567,14 @@
         (window.__codexPlusPageLayoutTargets?.main !== main ||
          window.__codexPlusPageLayoutTargets?.sidebar !== sidebar ||
          window.__codexPlusPageLayoutTargets?.rail !== rail ||
-         window.__codexPlusPageLayoutTargets?.backing !== surfaceBacking)) {
+         window.__codexPlusPageLayoutTargets?.backing !== surfaceBacking ||
+         window.__codexPlusPageLayoutTargets?.titlebar !== titlebar)) {
       window.__codexPlusPageLayoutObserver.disconnect();
-      for (const target of new Set([main, sidebar, rail, surfaceBacking])) {
+      for (const target of new Set([main, sidebar, rail, surfaceBacking, titlebar])) {
         if (target) window.__codexPlusPageLayoutObserver.observe(target);
       }
-      window.__codexPlusPageLayoutTargets = { overlay, main, sidebar, rail, backing: surfaceBacking };
+      window.__codexPlusPageLayoutTargets = { overlay, main, sidebar, rail, backing: surfaceBacking, titlebar };
+      observeCodexPlusTitlebarChanges(overlay);
     }
   }
 
@@ -3573,24 +3589,60 @@
     const overlay = document.querySelector(`.${codexPlusPageClass}`);
     if (!overlay) return;
     const targets = window.__codexPlusPageLayoutTargets || {};
+    const pageSurface = document.querySelector('[class*="_PageSurface_"], [class^="PageSurface-"], [class*=" PageSurface-"]');
+    const titlebar = pageSurface ? null : codexPlusVisibleTitlebar();
     if (targets.rail === document.querySelector(codexPlusRailSelector)
       && targets.backing === document.querySelector("[data-app-shell-surface-backing]")
-      && targets.main === document.querySelector("main")) return;
+      && targets.main === document.querySelector("main")
+      && targets.sidebar === document.querySelector("aside.app-shell-left-panel")
+      && targets.titlebar === titlebar) return;
     positionCodexPlusPage(overlay);
+    syncCodexPlusPageBackButton(true);
+  }
+
+  // 只在覆盖页打开时观察标题栏及其祖先。标题栏被隐藏、切换层级或原生按钮重新禁用时，
+  // 直接校正当前页面，不让对话区的文字和样式变化触发全页扫描。
+  function observeCodexPlusTitlebarChanges(overlay) {
+    window.__codexPlusHeaderObserver?.disconnect();
+    const observer = new MutationObserver((records) => {
+      if (!overlay.isConnected || window.__codexPlusHeaderObserver !== observer) return;
+      const layout = records.some(({ attributeName }) => ["hidden", "inert", "style", "class"].includes(attributeName));
+      if (layout) positionCodexPlusPage(overlay);
+      if (layout || records.some(({ target, attributeName }) =>
+        target === window.__codexPlusPageBackButtonState?.button && target.hasAttribute(attributeName))) {
+        syncCodexPlusPageBackButton(layout);
+      }
+    });
+    window.__codexPlusHeaderObserver = observer;
+    const layoutAttributes = ["hidden", "inert", "style", "class"];
+    const ancestors = new Set();
+    for (const header of document.querySelectorAll(selectors.appHeader)) {
+      if (overlay.contains(header)) continue;
+      observer.observe(header, {
+        subtree: true, attributes: true,
+        attributeFilter: [...layoutAttributes, "disabled", "aria-disabled", "data-disabled", "tabindex"],
+      });
+      for (let node = header.parentElement; node && node !== document.body; node = node.parentElement) {
+        ancestors.add(node);
+      }
+    }
+    for (const node of ancestors) observer.observe(node, { attributes: true, attributeFilter: layoutAttributes });
   }
 
   function observeCodexPlusPageLayout(overlay) {
     window.__codexPlusPageLayoutObserver?.disconnect();
     window.removeEventListener("resize", window.__codexPlusPageResizeHandler);
     const reposition = () => {
-      if (overlay.isConnected) positionCodexPlusPage(overlay);
+      if (overlay.isConnected) {
+        positionCodexPlusPage(overlay);
+        syncCodexPlusPageBackButton(true);
+      }
     };
     window.__codexPlusPageLayoutObserver = new ResizeObserver(reposition);
     window.__codexPlusPageLayoutTargets = {};
     window.__codexPlusPageResizeHandler = reposition;
     window.addEventListener("resize", reposition);
     positionCodexPlusPage(overlay);
-    syncCodexPlusPageBackButton();
     installCodexPlusNavPeek();
   }
 
@@ -4592,6 +4644,8 @@
     window.__codexPlusPageResizeHandler = null;
     window.__codexPlusPageLayoutObserver?.disconnect();
     window.__codexPlusPageLayoutObserver = null;
+    window.__codexPlusHeaderObserver?.disconnect();
+    window.__codexPlusHeaderObserver = null;
     window.__codexPlusPageLayoutTargets = null;
     // typeof 守卫：测试会把关页函数单独切出来执行。
     if (typeof unmountCodexPlusSettingsSections === "function") unmountCodexPlusSettingsSections();
@@ -4608,8 +4662,18 @@
       .filter((button) => !button.closest(`.${codexPlusPageClass}, [data-codex-plus-ext]`));
     // 宿主的前进按钮复用返回箭头并水平翻转；路径识别不依赖界面语言。
     const backIcon = 'svg:not([class~="-scale-x-100"]) path[d^="M6.96231 2.96214C7.16727 2.7574"]';
-    return buttons.find((button) => button.querySelector(backIcon)) || buttons.find((button) =>
-      labels.has(String(button.getAttribute("aria-label") || button.title || "").trim().toLowerCase())) || null;
+    // 同时挂载的隐藏标题栏可能排在可见标题栏前面。只量候选按钮，保留图标优先的匹配顺序。
+    const visible = (button) => {
+      const rect = button.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0
+        && rect.right > 0 && rect.bottom > 0
+        && rect.left < window.innerWidth && rect.top < window.innerHeight
+        && getComputedStyle(button).visibility === "visible"
+        && !button.closest("[inert]");
+    };
+    return buttons.find((button) => button.querySelector(backIcon) && visible(button))
+      || buttons.find((button) => labels.has(String(button.getAttribute("aria-label") || button.title || "").trim().toLowerCase()) && visible(button))
+      || null;
   }
 
   function restoreCodexPlusPageBackButton() {
@@ -4622,15 +4686,20 @@
     }
   }
 
-  function syncCodexPlusPageBackButton() {
+  function syncCodexPlusPageBackButton(verifyTitlebarLayer = false) {
     if (window.__codexPlusPageNavigationCloseTimer != null) return;
-    if (!document.querySelector(`.${codexPlusPageClass}`)) {
+    const page = document.querySelector(`.${codexPlusPageClass}`);
+    if (!page) {
       restoreCodexPlusPageBackButton();
       return;
     }
     const button = codexPlusNativeBackButton();
-    if (!button) return;
-    if (window.__codexPlusPageBackButtonState?.button !== button) {
+    if (!button) {
+      restoreCodexPlusPageBackButton();
+      return;
+    }
+    const changed = window.__codexPlusPageBackButtonState?.button !== button;
+    if (changed) {
       restoreCodexPlusPageBackButton();
       window.__codexPlusPageBackButtonState = {
         button,
@@ -4638,11 +4707,32 @@
           .map((name) => [name, button.getAttribute(name)]),
       };
     }
+    // 原生界面可能在覆盖页打开期间重新写入禁用状态，关页时要还原最新值。
+    if (!changed) {
+      for (const attribute of window.__codexPlusPageBackButtonState.attributes) {
+        const value = button.getAttribute(attribute[0]);
+        if (value !== null) attribute[1] = value;
+      }
+    }
     // 覆盖页自身可返回，即使原生历史尚无上一页也必须能点击。
     button.removeAttribute("disabled");
     button.removeAttribute("aria-disabled");
     button.removeAttribute("data-disabled");
     if (button.getAttribute("tabindex") === "-1") button.removeAttribute("tabindex");
+    // 标题栏位于独立层叠上下文时，单独提高按钮的 z-index 仍会被页面挡住。
+    // 先撤销上一轮裁切再判断遮挡，避免连续测量交替打开、关闭裁切。
+    if ((changed || verifyTitlebarLayer) && page.dataset?.codexPlusTitlebar === "inset") {
+      delete page.dataset.codexPlusTitlebarBehind;
+      const rect = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      if (page.contains(hit)) {
+        const header = button.closest(selectors.appHeader);
+        const zoom = Number(page.style.getPropertyValue("--codex-plus-zoom")) || 1;
+        const inset = (header.getBoundingClientRect().bottom - page.getBoundingClientRect().top) / zoom;
+        page.style.setProperty("--codex-plus-page-inset-top", `${Math.max(0, inset)}px`);
+        page.dataset.codexPlusTitlebarBehind = "true";
+      }
+    }
   }
 
   function closeCodexPlusPageAfterNativeNavigation() {
@@ -4666,13 +4756,23 @@
     window.__codexPlusPageNavigationCloseHandler = (event) => {
       if (!document.querySelector(`.${codexPlusPageClass}`)) return;
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
-      const backButton = codexPlusNativeBackButton();
-      if (backButton && target?.closest("button") === backButton) {
+      const button = target?.closest("button");
+      const nativeButton = button?.closest(selectors.appHeader) && !button.closest(`.${codexPlusPageClass}, [data-codex-plus-ext]`);
+      if (nativeButton && button === codexPlusNativeBackButton()) {
         // 原生界面仍在覆盖页下方，关闭即可；继续后退会跳过进入前的界面。
         event.preventDefault();
         event.stopImmediatePropagation();
         closeCodexPlusPage();
         return;
+      }
+      // 前进由原生处理。必须在原生历史更新前撤销临时启用，否则关页会把返回重新禁用。
+      if (nativeButton) {
+        const label = String(button.getAttribute("aria-label") || button.title || "").trim();
+        if (/^(?:forward|go forward|前进)$/i.test(label)
+            || button.querySelector('svg[class~="-scale-x-100"] path[d^="M6.96231 2.96214C7.16727 2.7574"]')) {
+          closeCodexPlusPageAfterNativeNavigation();
+          return;
+        }
       }
       // 侧栏收起时原生侧栏能悬浮在页面之上（10-style.js），点里面的入口同样是去原生页面。
       const nativeSidebarItem = target?.closest("[data-sidebar-navigation-root] :is(button, a)");
@@ -13208,6 +13308,8 @@
     window.__codexPlusPageResizeHandler = null;
     window.__codexPlusPageLayoutObserver?.disconnect();
     window.__codexPlusPageLayoutObserver = null;
+    window.__codexPlusHeaderObserver?.disconnect();
+    window.__codexPlusHeaderObserver = null;
     const overlay = window.__codexPlusPageLayoutTargets?.overlay;
     window.__codexPlusPageLayoutTargets = null;
     // 异常摘除后 document 已经查不到分区，仍需在原节点上执行清理。
@@ -15275,7 +15377,8 @@
       ".composer-footer",
       "[data-codex-composer-root]",
       "[data-composer-footer-responsive]",
-      selectors.appHeader,
+      // 透明标题栏的文本频繁变化，只在标题栏或导航按钮挂载时补扫。
+      selectors.legacyAppHeader,
       selectors.archiveNav,
       selectors.pluginNavButton,
       'aside.app-shell-left-panel nav[role="navigation"]',
@@ -15300,7 +15403,9 @@
   function isScanRelevantNode(node) {
     if (node.nodeType !== 1) return false;
     if (isExtensionUiNode(node)) return false;
-    return nodeSelfOrAncestorMatchesScanRelevance(node) || !!node.querySelector?.(scanRelevantSelector()) || nodeLooksLikeCodexUserBubble(node);
+    const titlebar = "[data-app-shell-titlebar], [data-app-shell-titlebar] button";
+    return nodeSelfOrAncestorMatchesScanRelevance(node) || !!node.matches?.(titlebar)
+      || !!node.querySelector?.(`${scanRelevantSelector()}, ${titlebar}`) || nodeLooksLikeCodexUserBubble(node);
   }
 
   function isChatContentMutation(mutation) {

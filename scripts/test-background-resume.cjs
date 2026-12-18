@@ -150,7 +150,8 @@ check("virtualized turn mounting and shell output do not schedule a whole-window
   refs.turn = make(["[data-turn-key]", '[data-testid="conversation-turn"]'], refs.scroller);
   refs.side = make(["[data-sidebar-fixture]"]);
   Object.assign(context, {
-    selectors: { sidebarThread: "[data-sidebar-fixture]", appHeader: "[data-header-fixture]" },
+    selectors: { sidebarThread: "[data-sidebar-fixture]", legacyAppHeader: "[data-header-fixture]",
+      appHeader: "[data-header-fixture], [data-app-shell-titlebar]" },
     codexPluginMarketplacePatchEnabled: () => false,
     nodeOrAncestorLooksLikeCodexUserBubble: () => false,
     nodeLooksLikeCodexUserBubble: () => false,
@@ -158,6 +159,11 @@ check("virtualized turn mounting and shell output do not schedule a whole-window
   });
   const mutate = (target, addedNodes = [], removedNodes = []) => ({ type: "childList", target, addedNodes, removedNodes });
   try {
+    const titlebar = make(["[data-app-shell-titlebar]"]);
+    const button = make(["[data-app-shell-titlebar] button"], titlebar);
+    assert.equal(context.shouldScheduleScan([mutate(make([]), [titlebar])]), true);
+    assert.equal(context.shouldScheduleScan([mutate(titlebar, [button])]), true);
+    assert.equal(context.shouldScheduleScan([mutate(button, [{ nodeType: 3 }])]), false);
     const shell = mutate(refs.turn, [make(['[data-message-author-role]'], refs.turn)]);
     const mount = mutate(refs.scroller, [refs.turn], [make(["[data-measured-turn]"])]);
     const nativeWrapper = mutate(refs.scroller, [make(["[data-virtualized-turn]", '[data-testid="conversation-turn"]'])]);

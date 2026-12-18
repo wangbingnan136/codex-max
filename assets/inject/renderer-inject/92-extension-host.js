@@ -140,6 +140,8 @@
     window.__codexPlusPageResizeHandler = null;
     window.__codexPlusPageLayoutObserver?.disconnect();
     window.__codexPlusPageLayoutObserver = null;
+    window.__codexPlusHeaderObserver?.disconnect();
+    window.__codexPlusHeaderObserver = null;
     const overlay = window.__codexPlusPageLayoutTargets?.overlay;
     window.__codexPlusPageLayoutTargets = null;
     // 异常摘除后 document 已经查不到分区，仍需在原节点上执行清理。

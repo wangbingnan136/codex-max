@@ -64,7 +64,8 @@
   const selectors = {
     sidebarThread: "[data-app-action-sidebar-thread-id]",
     threadTitle: "[data-thread-title]",
-    appHeader: '[class*="ApplicationMenuTopBar"], .app-header-tint',
+    legacyAppHeader: '[class*="ApplicationMenuTopBar"], .app-header-tint',
+    get appHeader() { return this.legacyAppHeader + ", [data-app-shell-titlebar]"; },
     archiveNav: 'button[aria-label="已归档对话"], button[aria-label="Archived conversations"]',
     pluginNavButton: 'nav[role="navigation"] button.h-token-nav-row.w-full',
     pluginSvgPath: 'svg path[d^="M7.94562 14.0277"]',

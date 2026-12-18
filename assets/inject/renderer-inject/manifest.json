@@ -128,7 +128,7 @@
     {
       "name": "99-startup.js",
       "description": "启动序列：resize 处理、MutationObserver 与事件绑定",
-      "lines": 40
+      "lines": 46
     },
     {
       "name": "99-tail.js",

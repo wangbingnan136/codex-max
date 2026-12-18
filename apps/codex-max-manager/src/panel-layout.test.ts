@@ -345,6 +345,37 @@ it("re-measures an open page on scan once Codex has rebuilt the shell it was mea
   assert.equal(rootAttributes.has("data-codex-plus-page-native-sidebar"), false, "a page that vanished without closing must not leave the native content hidden");
 });
 
+it("restores the shell when a page disappears without scheduling a scan", () => {
+  const h = layoutHarness();
+  let cleanups = 0;
+  h.window.__codexPlusExtensionPageCleanup = () => { cleanups++; };
+  h.attach(h.overlay);
+  const callback = source.match(/window\.__codexSessionDeleteObserver = (new MutationObserver\(\(mutations\) => \{[^]*?\n  \}\));/)![1];
+  const notify = new Function("window", "document", "closeCodexPlusPage", `
+    const codexPlusPageClass = "codex-plus-page-overlay";
+    const codexPlusMutationListeners = [];
+    function MutationObserver(fn) { return fn; }
+    function runScanStep(fn) { fn(); }
+    function hideDeletedSessionRowsInMutations() {}
+    function syncComposerUiSlotsInMutations() {}
+    function scheduleScan() {} // The scheduler ignores mutations of our own UI.
+    return ${callback}
+  `)(h.window, h.document, h.close);
+  const removed = [{ target: h.document, removedNodes: [h.overlay] }];
+  notify(removed);
+  assert.equal(cleanups, 0, "a synchronous move leaves the page connected");
+  h.overlay.isConnected = false;
+  h.nodes[".codex-plus-page-overlay"] = h.nodes.main;
+  notify(removed);
+  assert.equal(cleanups, 0, "never close a replacement page");
+  delete h.nodes[".codex-plus-page-overlay"];
+  notify(removed);
+  notify(removed);
+  assert.equal(cleanups, 1);
+  assert.equal(h.listeners.size, 0);
+  assert.equal(h.window.__codexPlusPageLayoutTargets, null);
+});
+
 it("retargets the layout observer when the host replaces its main or rail", () => {
   const h = layoutHarness();
   h.attach(h.overlay);

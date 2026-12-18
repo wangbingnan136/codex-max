@@ -530,6 +530,9 @@
       .${codexPlusPageClass}[data-codex-plus-titlebar="inset"] > .codex-plus-modal-content > * {
         -webkit-app-region: no-drag;
       }
+      .${codexPlusPageClass}[data-codex-plus-titlebar="inset"][data-codex-plus-titlebar-behind] {
+        clip-path: inset(var(--codex-plus-page-inset-top) 0 0 0);
+      }
       .${codexPlusPageClass} .codex-plus-modal-content {
         width: auto;
         height: 100%;
@@ -899,6 +902,9 @@
       }
       /* 标题栏（侧栏开关、前进后退）挂在原生页面里面，单独放出来。 */
       html[data-codex-plus-page-native-sidebar] [data-app-shell-titlebar] {
+        visibility: visible !important;
+      }
+      html[data-codex-plus-page-native-sidebar] :is(.app-header-tint, [class*="ApplicationMenuTopBar"]) {
         visibility: visible !important;
       }
       /*

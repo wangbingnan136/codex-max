@@ -64,8 +64,8 @@
   const selectors = {
     sidebarThread: "[data-app-action-sidebar-thread-id]",
     threadTitle: "[data-thread-title]",
-    // 带透明标题栏的外壳里前两个选择器匹配不到任何元素，返回/前进按钮在 [data-app-shell-titlebar] 里。
-    appHeader: '[class*="ApplicationMenuTopBar"], .app-header-tint, [data-app-shell-titlebar]',
+    legacyAppHeader: '[class*="ApplicationMenuTopBar"], .app-header-tint',
+    get appHeader() { return this.legacyAppHeader + ", [data-app-shell-titlebar]"; },
     archiveNav: 'button[aria-label="已归档对话"], button[aria-label="Archived conversations"]',
     pluginNavButton: 'nav[role="navigation"] button.h-token-nav-row.w-full',
     pluginSvgPath: 'svg path[d^="M7.94562 14.0277"]',

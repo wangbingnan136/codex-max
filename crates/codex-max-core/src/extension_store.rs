@@ -1415,9 +1415,24 @@ pub(super) fn settle_updates(manager: &UserScriptManager, inventory: &Value) -> 
         if !backup.exists() {
             continue;
         }
+        let Some(version) = row["runtimeVersion"].as_str() else {
+            continue;
+        };
+        if row["package"]["version"] != version || row["package"]["id"] != id {
+            continue;
+        }
         let Ok(_lock) = manager.store_lock() else {
             continue;
         };
+        // 读清单到拿锁之间，另一个窗口可能切换了候选包或已经完成回滚。
+        let current = manager.installed_dir().join(id);
+        if !backup.is_dir() || !current.is_dir() {
+            continue;
+        }
+        let current_manifest = manifest(&current)?;
+        if current_manifest["id"] != id || current_manifest["version"] != version {
+            continue;
+        }
         match row["status"].as_str() {
             Some("loaded") => {
                 fs::remove_dir_all(backup)?;

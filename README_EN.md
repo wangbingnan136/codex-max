@@ -91,7 +91,7 @@ Download the package for your platform from [GitHub Releases](https://github.com
 #### macOS
 
 1. Download `codex-max-<version>-macos-universal.dmg` (universal binary for both Intel and Apple Silicon), open the disk image, and drag **codex-max.app** into **Applications**.
-2. Launch **codex-max** from **Applications**. Because `v0.2.4` is ad-hoc signed and not yet notarized by Apple, macOS may show an unverified-developer alert on first launch; dismiss that dialog first.
+2. Launch **codex-max** from **Applications**. Because `v0.2.5` is ad-hoc signed and not yet notarized by Apple, macOS may show an unverified-developer alert on first launch. Dismiss that dialog first.
 3. After verifying the download came from this repository's Releases page, open **System Settings -> Privacy &amp; Security**, scroll to the `codex-max` notice, click **Open Anyway**, and confirm **Open**. Subsequent launches open directly. [Apple Support](https://support.apple.com/en-us/102445)
 
 #### Windows
@@ -109,7 +109,7 @@ Click **Start Codex** in the `codex-max` manager (if Codex is already running st
 
 - **Enable Usage Dashboard**: Open `codex-max` settings in the left sidebar, grant **Local usage history** under extension permissions, then open **Usage**.
 - **Open Plugin Sidebar**: Open a new right-hand tab in Codex and click the **Plugins** card alongside Files, Terminal, and Changes.
-- **Upgrading from dev `2.9.7`**: If you previously used a local development build versioned `2.9.7`, install `0.2.4` manually once; future higher versions will appear in the in-app updater.
+- **Upgrading from dev `2.9.7`**: If you previously used a local development build versioned `2.9.7`, install `0.2.5` manually once. Future releases will appear in the in-app updater.
 
 ## Build and Test from Source
 
@@ -121,7 +121,7 @@ npm run check --prefix apps/codex-max-manager
 npm test --prefix apps/codex-max-manager
 npm run vite:build --prefix apps/codex-max-manager
 node scripts/assemble-renderer-inject.mjs --check
-node scripts/release-meta.mjs check v0.2.4
+node scripts/release-meta.mjs check v0.2.5
 cargo test --locked --workspace --exclude codex-max-data
 cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager

@@ -12,7 +12,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 fn checked_version(db: &Connection) -> Result<i64> {
     let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
     ensure!(
-        matches!(version, 0 | 1 | 2),
+        matches!(version, 0 | 1 | 2 | 3),
         "unsupported Token snapshot version {version}"
     );
     if version == 0 {
@@ -119,6 +119,17 @@ impl Store {
                     rollout_ordinal = json_extract(CAST(payload AS TEXT), '$.rollout_position[0]');
                  CREATE INDEX token_observation_days ON token_observations (day, session_id);
                  PRAGMA user_version = 2;",
+            )?;
+        }
+        if version < 3 {
+            // 旧版把用户分叉对话里抄来的历史记成了它自己的消费。删掉这些来源，下一轮按新规则重读；
+            // 子代理的头里也有上级会话，但没有抄来的计数，不用动。
+            tx.execute_batch(
+                "DELETE FROM token_sources
+                  WHERE json_extract(CAST(checkpoint AS TEXT), '$.role') = 'main'
+                    AND json_extract(CAST(checkpoint AS TEXT), '$.history_boundary.parent') IS NOT NULL
+                    AND json_extract(CAST(checkpoint AS TEXT), '$.history_boundary.start') IS NULL;
+                 PRAGMA user_version = 3;",
             )?;
         }
         tx.commit()?;

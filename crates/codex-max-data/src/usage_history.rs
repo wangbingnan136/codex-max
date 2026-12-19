@@ -358,18 +358,35 @@ impl Tokens {
 pub(crate) struct UsageHistoryBoundary {
     pub(crate) parent: Option<String>,
     start: Option<u64>,
+    // 用户分叉的对话：头里只有分叉时间，没有历史边界的序号。
+    #[serde(default)]
+    copied_before: Option<i64>,
 }
 
 impl UsageHistoryBoundary {
     pub(crate) fn from_meta(payload: &Value, session: &str) -> Self {
+        let parent = payload["forked_from_id"]
+            .as_str()
+            .or_else(|| payload["parent_thread_id"].as_str())
+            .and_then(normalize_session_id)
+            .filter(|parent| parent != session);
+        let start = payload["subagent_history_start_ordinal"].as_u64();
+        let copied_before = payload["forked_from_id"]
+            .as_str()
+            .filter(|_| parent.is_some() && start.is_none())
+            .and_then(|_| payload["timestamp"].as_str())
+            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+            .map(|at| at.timestamp_millis());
         Self {
-            parent: payload["forked_from_id"]
-                .as_str()
-                .or_else(|| payload["parent_thread_id"].as_str())
-                .and_then(normalize_session_id)
-                .filter(|parent| parent != session),
-            start: payload["subagent_history_start_ordinal"].as_u64(),
+            parent,
+            start,
+            copied_before,
         }
+    }
+
+    /// 用户分叉出来的对话把原对话的历史整份抄进新文件；分叉时间之前的计数是抄来的。
+    pub(crate) fn copied(&self, at: i64) -> bool {
+        self.copied_before.is_some_and(|forked| at < forked)
     }
 
     pub(crate) fn contains(&self, ordinal: Option<u64>) -> bool {

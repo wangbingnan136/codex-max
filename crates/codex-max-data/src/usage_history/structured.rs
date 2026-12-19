@@ -1801,7 +1801,7 @@ struct UsageEvent {
     context_conflicts: ContextConflicts,
 }
 
-fn context_fields(raw: &str) -> serde_json::Result<[(&'static str, Option<&RawValue>); 14]> {
+fn context_fields(raw: &str) -> serde_json::Result<[(&'static str, Option<&RawValue>); 15]> {
     #[derive(Deserialize)]
     struct Fields<'a> {
         #[serde(borrow)]
@@ -1827,6 +1827,8 @@ fn context_fields(raw: &str) -> serde_json::Result<[(&'static str, Option<&RawVa
         #[serde(borrow)]
         subagent_history_start_ordinal: Option<&'a RawValue>,
         #[serde(borrow)]
+        timestamp: Option<&'a RawValue>,
+        #[serde(borrow)]
         thread_settings: Option<&'a RawValue>,
         #[serde(borrow, rename = "type")]
         kind: Option<&'a RawValue>,
@@ -1849,6 +1851,7 @@ fn context_fields(raw: &str) -> serde_json::Result<[(&'static str, Option<&RawVa
             "subagent_history_start_ordinal",
             fields.subagent_history_start_ordinal,
         ),
+        ("timestamp", fields.timestamp),
         ("thread_settings", fields.thread_settings),
         ("type", fields.kind),
         ("info", fields.info),
@@ -3839,6 +3842,16 @@ impl FileState {
             before.modified().ok(),
             observed_file_identity(path, &before)?,
         );
+        // macOS 重启后同一个卷的设备号可能变。同一路径、文件编号没变就还是同一个文件，
+        // 不能当成被替换而把全部会话从头重读；大小和修改时间的变化照常按追加或改写处理。
+        if cfg!(unix)
+            && let Some(old) = &mut self.stamp
+            && let Some((before, now)) = old.2.zip(observed.2)
+            && before.0 != now.0
+            && before.1 == now.1
+        {
+            old.2 = observed.2;
+        }
         let unchanged =
             self.stamp == Some(observed) && self.reader.is_none() && !self.resume_pending;
         let mut file = if unchanged {
@@ -4550,7 +4563,8 @@ impl FileState {
                 self.offset,
             )
         });
-        if date < cutoff {
+        // 抄来的历史在原对话里已经记过一次，和过期记录一样只留累计水位，不算作本对话的消费。
+        if date < cutoff || self.history_boundary.copied(time.timestamp_millis()) {
             if let Some(position) = rollout_position {
                 self.expired_count = Some((position, total));
             }

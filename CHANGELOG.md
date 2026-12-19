@@ -4,7 +4,7 @@
 
 ### 侧栏和拓展
 
-- **找回拓展入口。** 在没有独立图标栏的 Codex 中，拓展页面会列在侧栏的 codex-max 下方。侧栏重绘后会补回缺失的入口，并保留当前页面的选中状态。
+- **用量统计和任务面板移入 codex-max → 功能。** 安装并启用后，两个入口紧跟「远程连接」。点开才加载，切走即停止页面轮询。窄窗口会把任务详情放在列表下方。其他拓展页面在没有图标栏时仍能从侧栏打开。
 - **修复拓展发起对话后无法打开会话的问题。** 新消息和中途插话会补齐文字标记。拓展工具可以识别发起调用的会话。
 - **兼容新版 Codex 的请求和重连。** 请求模块加载较晚时也能被识别。重连时替换旧的事件订阅，保留请求的取消信号。输入区和消息区的多次刷新会合并到同一帧处理。
 
@@ -20,7 +20,7 @@
 
 ### English
 
-- **Sidebar navigation.** On Codex builds without an icon rail, extension pages appear below codex-max in the sidebar. Missing entries return after a redraw and the current page stays selected.
+- **Usage analytics and Task Board** now appear under **codex-max → Features**, below Remote connections, when installed and enabled. They load on selection and stop polling when you switch away. Narrow windows show task details below the list. Other extension pages remain accessible in the sidebar without an icon rail.
 - **Extension conversations.** Text sent by extensions now carries the metadata Codex needs to reopen a conversation. Extension tools can identify the calling thread.
 - **Compatibility and rendering.** The host detects late-loading request modules, replaces stale subscriptions on reconnect and preserves cancellation signals. Composer and message slot refreshes are grouped by frame.
 - **Usage estimates.** Forks no longer count copied history twice. Totals may decrease, especially if the original conversation has been deleted. This affects estimates only. A device number change alone no longer forces a full reread after a macOS restart.

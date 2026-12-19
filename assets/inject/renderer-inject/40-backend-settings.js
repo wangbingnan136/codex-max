@@ -1151,7 +1151,47 @@
     return codexPlusSettingsNavSections[id] || "功能";
   }
 
+  // 只在打开/更新设置导航时同步两个空挂载点。清单异步抵达时保留已挂载的页面及其草稿。
+  function syncCodexPlusFeatureGroups(root) {
+    const pages = codexPlusRegistry.featurePages;
+    if (!pages) return;
+    const panel = root.querySelector('[data-codex-plus-panel="home"]');
+    if (!panel) return;
+    let anchor = panel.querySelector('[data-codex-plus-settings-group="connections"]');
+    const fallback = () => panel.querySelector('[data-codex-plus-feature], [data-codex-plus-settings-group="ext-permissions"], [data-codex-plus-settings-extension], [data-codex-plus-settings-group="ext-menu"], [data-codex-plus-settings-tools]');
+    for (const key of ["usage-dashboard", "task-board"]) {
+      const entry = pages.get(key);
+      let group = panel.querySelector(`[data-codex-plus-feature="${key}"]`);
+      if (group && group.__codexPlusFeature !== entry) {
+        unmountCodexPlusSettingsSections(group);
+        group.remove();
+        if (!entry && codexPlusSettingsActiveGroup === "feature:" + key) codexPlusSettingsActiveGroup = "";
+        group = null;
+      }
+      if (!entry) continue;
+      if (!group) {
+        group = document.createElement("div");
+        group.className = "codex-plus-settings-group";
+        group.dataset.codexPlusFeature = key;
+        group.dataset.codexPlusSettingsGroup = "feature:" + key;
+        group.dataset.codexPlusSettingsLabel = entry.label;
+        group.__codexPlusFeature = entry;
+        const mount = document.createElement("div");
+        mount.dataset.codexPlusSettingsSectionMount = entry.pageId;
+        mount.dataset.codexPlusFeatureMount = key;
+        markCodexPlusExtensionNode(mount, entry.scriptKey);
+        group.appendChild(mount);
+      }
+      const before = anchor ? anchor.nextElementSibling : fallback();
+      if (before !== group && (group.parentElement !== panel || group.nextElementSibling !== before)) {
+        panel.insertBefore(group, before);
+      }
+      anchor = group;
+    }
+  }
+
   function renderCodexPlusSettingsNavItems(root = document) {
+    syncCodexPlusFeatureGroups(root);
     const groups = codexPlusSettingsGroupNodes(root);
     const active = codexPlusResolvedSettingsGroup(groups);
     let section = "";
@@ -1160,13 +1200,16 @@
       const label = node.getAttribute("data-codex-plus-settings-label") || id;
       const current = id === active;
       const nextSection = codexPlusSettingsNavSection(id);
+      const icon = node.__codexPlusFeature
+        ? codexPlusExtensionIconMarkup(node.__codexPlusFeature)
+        : codexPlusSettingsGroupIcon(node.getAttribute("data-codex-plus-settings-icon") || id);
       const title = nextSection !== section
         ? `
       <div class="codex-plus-page-nav-section-title" role="presentation">${escapeHtml(nextSection)}</div>`
         : "";
       section = nextSection;
       return `${title}
-      <button type="button" class="codex-plus-page-nav-item" data-codex-plus-settings-nav="${escapeHtml(id)}" data-active="${String(current)}"${current ? ' aria-current="page"' : ""}><span class="codex-plus-page-nav-item-icon" aria-hidden="true">${codexPlusSettingsGroupIcon(node.getAttribute("data-codex-plus-settings-icon") || id)}</span><span class="codex-plus-page-nav-item-name">${escapeHtml(label)}</span></button>`;
+      <button type="button" class="codex-plus-page-nav-item" data-codex-plus-settings-nav="${escapeHtml(id)}" data-active="${String(current)}"${current ? ' aria-current="page"' : ""}><span class="codex-plus-page-nav-item-icon" aria-hidden="true">${icon}</span><span class="codex-plus-page-nav-item-name">${escapeHtml(label)}</span></button>`;
     }).join("");
   }
 
@@ -1197,12 +1240,21 @@
       if (current) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
+    const body = root.querySelector('[data-codex-plus-panel="home"]')?.closest(".codex-plus-modal-body");
+    if (body) {
+      const feature = active.startsWith("feature:") ? active.slice(8) : "";
+      if (feature && body.dataset.codexPlusFeatureView !== feature) body.dataset.codexPlusFeatureView = feature;
+      if (!feature && body.dataset.codexPlusFeatureView) body.removeAttribute("data-codex-plus-feature-view");
+    }
     syncCodexPlusSettingsSectionMounts(root);
   }
 
   function selectCodexPlusSettingsGroup(id) {
     codexPlusSettingsActiveGroup = String(id || "");
-    try { window.localStorage.setItem(codexPlusSettingsGroupStorageKey, codexPlusSettingsActiveGroup); } catch {}
+    // 大页面只在本次点击时挂载，重开设置不自动启动历史读取或任务轮询。
+    if (!codexPlusSettingsActiveGroup.startsWith("feature:")) {
+      try { window.localStorage.setItem(codexPlusSettingsGroupStorageKey, codexPlusSettingsActiveGroup); } catch {}
+    }
     syncCodexPlusSettingsGroups();
     // 换一组从顶上看起。
     const body = document.querySelector('[data-codex-plus-panel="home"]')?.closest(".codex-plus-modal-body");
@@ -1244,9 +1296,13 @@
   }
 
   function mountCodexPlusSettingsSection(mount) {
-    mount.__codexPlusSectionMounted = true;
-    const item = codexPlusRegistry.settingsSections.get(mount.getAttribute("data-codex-plus-settings-section-mount"));
+    const isFeature = mount.hasAttribute("data-codex-plus-feature-mount");
+    const registry = isFeature ? codexPlusRegistry.pages : codexPlusRegistry.settingsSections;
+    const item = registry.get(mount.getAttribute("data-codex-plus-settings-section-mount"));
     if (!item) return;
+    mount.__codexPlusSectionMounted = true;
+    mount.__codexPlusSectionOwner = item.scriptKey;
+    if (isFeature) mount.__codexPlusSectionCleanup = item.onCleanup;
     const outcome = runCodexPlusExtensionCallback(item.scriptKey, "settingsSection.render", () =>
       item.render({ container: mount, close: () => {
         if (mount.isConnected && mount.__codexPlusSectionMounted) closeCodexPlusPage();
@@ -1263,8 +1319,7 @@
     mount.__codexPlusSectionCleanup = null;
     mount.__codexPlusSectionMounted = false;
     if (typeof cleanup === "function") {
-      const item = codexPlusRegistry.settingsSections.get(mount.getAttribute("data-codex-plus-settings-section-mount"));
-      runCodexPlusExtensionCallback(item?.scriptKey || "", "settingsSection.cleanup", cleanup);
+      runCodexPlusExtensionCallback(mount.__codexPlusSectionOwner || "", "settingsSection.cleanup", cleanup);
     }
     mount.replaceChildren();
   }
@@ -1274,7 +1329,8 @@
     root.querySelectorAll("[data-codex-plus-settings-section-mount]").forEach((mount) => {
       const group = mount.closest("[data-codex-plus-settings-group]");
       const paged = !!mount.closest('[data-codex-plus-settings-paged="true"]');
-      const visible = !paged || group?.getAttribute("data-active") === "true";
+      const visible = paged ? group?.getAttribute("data-active") === "true"
+        : !mount.hasAttribute("data-codex-plus-feature-mount");
       if (visible && !mount.__codexPlusSectionMounted) mountCodexPlusSettingsSection(mount);
       else if (!visible && mount.__codexPlusSectionMounted) unmountCodexPlusSettingsSection(mount);
     });
@@ -1517,7 +1573,7 @@
     let rendered = false;
     document.querySelectorAll('[data-codex-plus-panel="home"]').forEach((panel) => {
       // 顺序：清单分组 → 拓展分区 → 拓展设置 → 工具与关于。清单分组插在后三者里最靠前的那个前面。
-      const anchor = panel.querySelector('[data-codex-plus-settings-extension], [data-codex-plus-settings-group="ext-menu"], [data-codex-plus-settings-tools]');
+      const anchor = panel.querySelector('[data-codex-plus-feature], [data-codex-plus-settings-extension], [data-codex-plus-settings-group="ext-menu"], [data-codex-plus-settings-tools]');
       if (!anchor) return;
       const retryFocused = !!document.activeElement?.closest?.("[data-codex-plus-settings-catalog-retry]");
       panel.querySelectorAll("[data-codex-plus-settings-catalog]").forEach((node) => node.remove());
@@ -1543,6 +1599,7 @@
     document.querySelectorAll(".codex-plus-modal-overlay").forEach((node) => node.remove());
     document.querySelectorAll(`.${codexPlusPageClass}, [data-codex-plus-dialog="true"]`).forEach((node) => node.remove());
     const overlay = document.createElement("div");
+    if (codexPlusSettingsActiveGroup.startsWith("feature:")) codexPlusSettingsActiveGroup = "";
     overlay.className = pageMode ? codexPlusPageClass : "codex-plus-modal-overlay";
     overlay.dataset.codexPlusPage = String(pageMode);
     applyCodexPlusTheme(overlay);

@@ -8,12 +8,12 @@
     {
       "name": "01-registry.js",
       "description": "拓展注册中心、扩展选择器登记与失败上报",
-      "lines": 234
+      "lines": 235
     },
     {
       "name": "10-style.js",
       "description": "样式注入、默认设置、后端设置映射与持久化",
-      "lines": 1817
+      "lines": 1855
     },
     {
       "name": "20-menu.js",
@@ -28,7 +28,7 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页与用户脚本状态",
-      "lines": 2226
+      "lines": 2283
     },
     {
       "name": "46-service-settings.js",
@@ -78,7 +78,7 @@
     {
       "name": "91-extension-api.js",
       "description": "对外接口层 window.codexPlus：路由白名单、UI 注册、toast",
-      "lines": 667
+      "lines": 682
     },
     {
       "name": "91-extension-runtime.js",

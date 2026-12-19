@@ -18,6 +18,7 @@
   const codexPlusRegistry = {
     rowActions: new Map(),
     navEntries: new Map(),
+    featurePages: new Map(),
     pages: new Map(),
     menuItems: new Map(),
     composerActions: new Map(),

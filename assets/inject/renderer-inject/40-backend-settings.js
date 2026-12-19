@@ -15,6 +15,9 @@
    * typeof 守卫：本分片会被切片到不带拓展内核的沙箱里执行。
    */
   function emitCodexPlusSettingsLoaded(reason, changedKeys) {
+    if (typeof codexMaxConnections !== "undefined") {
+      codexMaxConnections.forget(codexPlusBackendSettings.pendingRemovedServers);
+    }
     if (typeof codexPlusEmitExtensionEvent !== "function") return;
     // 心跳带上这次变了的字段名（管理器里改的设置靠它识别）；启动时第一次读到设置不带。
     const detail = Array.isArray(changedKeys) ? { reason, changedKeys } : { reason };

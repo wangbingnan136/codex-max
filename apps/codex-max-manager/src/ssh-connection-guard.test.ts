@@ -82,7 +82,7 @@ test("删除服务器采用乐观秒响应：后台尚未返回时即关窗移�
   ctx.state.filter = "hidden";
   ctx.state.selectedHostId = A;
   ctx.state.selectedBatchIds = new Set([A, B]);
-  ctx.state.modal = { kind: "delete", hostIds: [A, B], loading: false, busy: false, error: "", plans: [], codexRunning: true };
+  ctx.state.modal = { kind: "delete", hostIds: [A, B], loading: false, busy: false, error: "", plans: [{hostId:A}, {hostId:B}], codexRunning: true };
 
   const pending = ctx.confirmDelete();
   // 后台请求尚未返回前，弹窗和列表条目已立刻更新。
@@ -539,4 +539,66 @@ test("筛选器只读权限不能暂停主机、写项目或修改失败次数",
   assert.throws(()=>read.reportFailures({}),/权限/);
   off();
   await assert.rejects(read.state(A),/订阅已结束/);
+});
+
+test("已清除的 SSH 即使原生目录重新推送也不复活，保留其他主机与配置别名", async () => {
+  const f = directoryFixture();
+  const updates: any[] = [];
+  const off = f.directory.subscribe((s:any) => updates.push(s));
+  await flush();
+  f.directory.setSaved([host(A),host(B)]);
+  assert.equal(f.directory.snapshot().hosts[A].autoConnect, true);
+  assert.equal(f.directory.snapshot().hosts[B].localOnly, true);
+  f.directory.forget([A]);
+  f.catalog({ssh:[host(A),host(B)]});
+  assert.deepEqual(Object.keys(f.directory.snapshot().hosts), [B]);
+  assert.deepEqual(Object.keys(updates.at(-1).hosts), [B]);
+  off();
+});
+
+test("清理预览失败、缺项或迟到不能授权删除，深度清理必须重新预览", async () => {
+  const wb = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  const pending: any[] = [];
+  const ctx = new Function("document", "postJson", wb + "\nreturn {state:codexPlusSshState,open:codexPlusSshOpenDeleteModal,confirm:codexPlusSshConfirmDelete};")(
+    {querySelectorAll:()=>[]}, (_:string,payload:any) => new Promise(resolve => pending.push({resolve,payload})));
+  const first = ctx.open([A]);
+  const second = ctx.open([B], true);
+  pending[0].resolve({status:"ok",hosts:[{hostId:A}]});
+  await first;
+  assert.equal(ctx.state.modal.loading, true);
+  assert.equal(pending[0].payload.fullCleanup, false);
+  assert.equal(pending[1].payload.fullCleanup, true);
+  pending[1].resolve({status:"ok",hosts:[]});
+  await second;
+  assert.ok(ctx.state.modal.error);
+  await ctx.confirm();
+  assert.equal(pending.length, 2);
+});
+
+test("批量只选当前搜索内缺少配置的记录，不能误选离线主机或上一次勾选的主机", () => {
+  const wb = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  const {state,click} = new Function("document", wb + "\nreturn {state:codexPlusSshState,click:handleCodexPlusRemoteConnectionsClick};")({querySelectorAll:()=>[]});
+  state.hosts = [
+    {hostId:A,alias:"alpha",status:"offline"},
+    {hostId:B,alias:"alpha-old",status:"missingConfig"},
+    {hostId:"third",alias:"gamma",status:"missingConfig"},
+  ];
+  state.search = "alpha";
+  state.selectedBatchIds.add(A);
+  click({closest:(selector:string)=>selector==="[data-codex-ssh-batch-select-missing]"});
+  assert.deepEqual([...state.selectedBatchIds], [B]);
+});
+
+test("探测结果同步给侧栏，原生连接状态仍供守护使用", async () => {
+  const f=directoryFixture();
+  const off=f.directory.subscribe(()=>{});
+  await flush();
+  f.directory.setSaved([{hostId:A,status:"online"},{hostId:B,status:"missingConfig"}]);
+  const {hosts}=f.directory.snapshot();
+  assert.equal(hosts[A].probeStatus,"online");
+  assert.equal(hosts[A].state,"disconnected");
+  assert.equal(hosts[B].probeStatus,"missingConfig");
+  f.directory.setSaved([{hostId:A,status:"offline"}],false);
+  assert.equal(f.directory.snapshot().hosts[B].probeStatus,"missingConfig");
+  off();
 });

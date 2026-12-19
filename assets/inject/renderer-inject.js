@@ -701,11 +701,12 @@
       .codex-plus-backend-indicator[data-status="failed"] { background: var(--codex-plus-danger); }
       .codex-plus-backend-indicator[data-status="checking"] { background: var(--codex-plus-warning); }
       .codex-plus-backend-indicator[data-status="degraded"] { background: var(--codex-plus-warning); }
-      #${codexPlusSidebarNavId} {
+      /* 拓展页面在侧栏里的行没有这个 id，靠属性认；:is() 保住原来 id 级别的优先级。 */
+      :is(#${codexPlusSidebarNavId}, [data-codex-plus-sidebar-nav]) {
         position: relative;
         flex: 0 0 auto;
       }
-      #${codexPlusSidebarNavId} .codex-plus-sidebar-nav-icon {
+      :is(#${codexPlusSidebarNavId}, [data-codex-plus-sidebar-nav]) .codex-plus-sidebar-nav-icon {
         width: 20px;
         height: 20px;
         flex: 0 0 20px;
@@ -713,7 +714,7 @@
         align-items: center;
         justify-content: center;
       }
-      #${codexPlusSidebarNavId} .codex-plus-sidebar-nav-icon svg {
+      :is(#${codexPlusSidebarNavId}, [data-codex-plus-sidebar-nav]) .codex-plus-sidebar-nav-icon svg {
         width: 19px;
         height: 19px;
         display: block;
@@ -732,7 +733,7 @@
       }
       #${codexPlusSidebarNavId} .codex-plus-sidebar-nav-status[data-status="failed"] { background: #ef4444; }
       #${codexPlusSidebarNavId} .codex-plus-sidebar-nav-status[data-status="checking"] { background: #fbbf24; }
-      #${codexPlusSidebarNavId} button[data-active="true"] {
+      :is(#${codexPlusSidebarNavId}, [data-codex-plus-sidebar-nav]) button[data-active="true"] {
         background: var(--codex-plus-bg-selected);
         color: var(--codex-plus-text);
       }
@@ -4776,11 +4777,46 @@
       }
       // 侧栏收起时原生侧栏能悬浮在页面之上（10-style.js），点里面的入口同样是去原生页面。
       const nativeSidebarItem = target?.closest("[data-sidebar-navigation-root] :is(button, a)");
-      if (!target?.closest(selectors.sidebarThread) && !(nativeSidebarItem && !nativeSidebarItem.closest(`#${codexPlusSidebarNavId}`))) return;
+      if (!target?.closest(selectors.sidebarThread) && !(nativeSidebarItem && !nativeSidebarItem.closest("[data-codex-plus-sidebar-nav]"))) return;
       // Let Codex's own click handler update its route before removing our page.
       closeCodexPlusPageAfterNativeNavigation();
     };
     window.addEventListener("click", window.__codexPlusPageNavigationCloseHandler, true);
+  }
+
+  /**
+   * 侧栏里的一行入口：codex-max 自己的入口，以及没有图标栏的外壳里拓展页面的入口。
+   * 复制一个原生行当模板，外观跟着 Codex 走。
+   */
+  function createCodexPlusSidebarNavRow({ id, template, label, iconMarkup, withStatus, onActivate }) {
+    const wrapper = document.createElement("div");
+    wrapper.id = id;
+    wrapper.__codexPlusGeneration = codexPlusBackendGeneration;
+    wrapper.dataset.codexPlusSidebarNav = "true";
+    const button = (template || document.createElement("button")).cloneNode(true);
+    if (!(button instanceof HTMLElement)) return null;
+    if (!button.className) button.className = "h-token-nav-row w-full flex items-center gap-2 px-3 py-2 text-sm";
+    button.type = "button";
+    button.removeAttribute("data-state");
+    button.removeAttribute("data-sidebar-destination");
+    button.removeAttribute("aria-current");
+    // 模板可能是正选中的 codex-max 行，选中态不能跟着复制过来。
+    button.removeAttribute("data-active");
+    button.removeAttribute("disabled");
+    button.removeAttribute("aria-disabled");
+    button.setAttribute("aria-label", label);
+    button.textContent = "";
+    button.innerHTML = `<span class="codex-plus-sidebar-nav-icon" aria-hidden="true">${iconMarkup}</span><span class="truncate">${escapeHtml(label)}</span>`
+      + (withStatus
+        ? `<span class="codex-plus-sidebar-nav-status" data-status="${codexPlusBackendStatus.status || "checking"}" aria-hidden="true"></span>`
+        : "");
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      onActivate();
+    }, true);
+    wrapper.appendChild(button);
+    return wrapper;
   }
 
   function installCodexPlusSidebarNavigation() {
@@ -4808,7 +4844,7 @@
       navigation.dataset.codexPlusSidebarNavigationListener = "true";
       navigation.addEventListener("click", (event) => {
         const target = event.target instanceof Element ? event.target : event.target?.parentElement;
-        if (target?.closest(`#${codexPlusSidebarNavId}`)) return;
+        if (target?.closest("[data-codex-plus-sidebar-nav]")) return;
         if (target?.closest("button, a")) closeCodexPlusPageAfterNativeNavigation();
       }, true);
     }
@@ -4816,28 +4852,15 @@
     const parent = insertionButton?.parentElement || navigation;
     if (!wrapper || wrapper.parentElement !== parent || !codexPlusNavEntryReusable(wrapper)) {
       wrapper?.remove();
-      wrapper = document.createElement("div");
-      wrapper.id = codexPlusSidebarNavId;
-      wrapper.__codexPlusGeneration = codexPlusBackendGeneration;
-      wrapper.dataset.codexPlusSidebarNav = "true";
-      const button = (insertionButton || document.createElement("button")).cloneNode(true);
-      if (!(button instanceof HTMLElement)) return;
-      if (!button.className) button.className = "h-token-nav-row w-full flex items-center gap-2 px-3 py-2 text-sm";
-      button.type = "button";
-      button.removeAttribute("data-state");
-      button.removeAttribute("data-sidebar-destination");
-      button.removeAttribute("aria-current");
-      button.removeAttribute("disabled");
-      button.removeAttribute("aria-disabled");
-      button.setAttribute("aria-label", "codex-max");
-      button.textContent = "";
-      button.innerHTML = `<span class="codex-plus-sidebar-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg></span><span class="truncate">codex-max</span><span class="codex-plus-sidebar-nav-status" data-status="${codexPlusBackendStatus.status || "checking"}" aria-hidden="true"></span>`;
-      button.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        openCodexPlusPage();
-      }, true);
-      wrapper.appendChild(button);
+      wrapper = createCodexPlusSidebarNavRow({
+        id: codexPlusSidebarNavId,
+        template: insertionButton,
+        label: "codex-max",
+        iconMarkup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg>',
+        withStatus: true,
+        onActivate: () => openCodexPlusPage(),
+      });
+      if (!wrapper) return;
       if (insertionButton?.nextSibling) {
         parent.insertBefore(wrapper, insertionButton.nextSibling);
       } else {
@@ -7159,6 +7182,8 @@
     }
     removeCodexPlusRailNavigation();
     installCodexPlusSidebarNavigation();
+    // 没有图标栏时拓展入口跟在侧栏的 codex-max 行后面，同样每轮补。
+    refreshCodexPlusRailNavigation();
   }
   // 会话行与会话身份、原生 host 客户端、会话 ID 角标、后端桥接与滚动位置恢复。
   // 原先和插件市场补丁挤在同一个分片；插件解锁删除后只保留这些共用运行时。
@@ -13334,10 +13359,14 @@
    *
    * 与内置的三个入口并列插在 primary 锚点之后。内置项由
    * installCodexPlusRailNavigation 负责，这里只补第三方项，靠 id 幂等。
+   *
+   * 没有图标栏的外壳（旧版，以及 26.1215 起的新版）里，入口改成侧栏的行，
+   * 排在 codex-max 那一行后面；否则拓展页面注册了却没有任何地方能点开。
    */
   function refreshCodexPlusRailNavigation() {
     const rail = document.querySelector(codexPlusRailSelector);
-    if (!rail) return false;
+    const sidebarRow = rail ? null : document.getElementById(codexPlusSidebarNavId);
+    if (!rail && !sidebarRow) return false;
     const entries = codexPlusExtensionItems(codexPlusRegistry.navEntries);
     // 注意值域：属性里存的是注册表 id，所以这里也必须用注册表 id 比对。
     // 若拿元素 id（codex-plus-ext-rail-xxx）去比，两边永远不等，每次刷新都会把
@@ -13349,12 +13378,12 @@
       if (!liveIds.has(node.getAttribute(codexPlusExtensionRailAttribute) || "")) node.remove();
     });
     if (!entries.length) return false;
-    const anchor = codexPlusRailPrimaryAnchor(rail);
+    const anchor = rail ? codexPlusRailPrimaryAnchor(rail) : sidebarRow;
     const host = anchor?.parentElement || rail;
-    const template = codexPlusRailTemplateButton(rail);
+    const template = rail ? codexPlusRailTemplateButton(rail) : sidebarRow.querySelector("button");
     let cursor = anchor;
     // 内置几项先占位，第三方从它们之后开始排（按图标栏上的顺序列）。
-    [codexPlusRailNavId].forEach((id) => {
+    if (rail) [codexPlusRailNavId].forEach((id) => {
       const node = document.getElementById(id);
       if (node) cursor = node;
     });
@@ -13363,7 +13392,7 @@
       let wrapper = document.getElementById(elementId);
       if (!wrapper || wrapper.parentElement !== host || !codexPlusNavEntryReusable(wrapper)) {
         wrapper?.remove();
-        wrapper = createCodexPlusRailButton({
+        wrapper = (rail ? createCodexPlusRailButton : createCodexPlusSidebarNavRow)({
           id: elementId,
           template,
           label: entry.label || entry.id,

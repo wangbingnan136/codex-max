@@ -9,4 +9,6 @@
     }
     removeCodexPlusRailNavigation();
     installCodexPlusSidebarNavigation();
+    // 没有图标栏时拓展入口跟在侧栏的 codex-max 行后面，同样每轮补。
+    refreshCodexPlusRailNavigation();
   }

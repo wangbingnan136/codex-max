@@ -160,12 +160,20 @@
   function createConnectionDirectory(loadServices) {
     const subscribers = new Set();
     const hosts = new Map();
+    const saved = new Map();
+    const removed = new Set();
+    let fetchVersion = 0;
     let session = null;
     let ready = false;
     let version = 0;
     const snapshot = () => ({
       ready, version,
-      hosts: Object.fromEntries([...hosts].map(([id, host]) => [id, { ...host }])),
+      hosts: Object.fromEntries([...new Map([...saved, ...hosts])]
+        .filter(([id]) => !removed.has(id))
+        .map(([id, host]) => {
+          const probeStatus = saved.get(id)?.probeStatus;
+          return [id, probeStatus ? { ...host, probeStatus } : { ...host }];
+        })),
     });
     const notify = (event) => {
       version++;
@@ -177,11 +185,44 @@
         window.dispatchEvent?.(new CustomEvent("codex-plus:connections-changed"));
       }
     };
+    const forget = (ids) => {
+      let changed = false;
+      for (const id of ids || []) {
+        if (!isCodexSshRemoteHostId(id) || removed.has(id)) continue;
+        removed.add(id);
+        saved.delete(id);
+        changed = true;
+      }
+      if (changed && ready) notify({ type: "catalog" });
+    };
+    const setSaved = (items, replace = true) => {
+      fetchVersion++;
+      if (replace) saved.clear();
+      for (const item of items) {
+        const id = item?.hostId;
+        if (isCodexSshRemoteHostId(id) && !removed.has(id)) {
+          saved.set(id, { displayName: item.displayName || id, autoConnect: false, state: null, failures: 0, localOnly: true, probeStatus: item.status || null });
+        }
+      }
+      if (ready) notify({ type: "catalog" });
+    };
+    const refreshSaved = async () => {
+      if (typeof postJson !== "function") return;
+      const current = ++fetchVersion;
+      try {
+        const data = await postJson("/servers", { action: "catalog" });
+        if (current !== fetchVersion || data?.status !== "ok" || !Array.isArray(data.hosts)) return;
+        forget(data.pendingRemovedServers);
+        setSaved(data.hosts);
+      } catch { /* 旧宿主不支持时继续使用原生目录。 */ }
+    };
     const release = (token) => {
       if (session !== token) return;
       session = null;
       ready = false;
       hosts.clear();
+      saved.clear();
+      fetchVersion++;
       for (const ticket of token.subs.splice(0)) {
         try { ticket?.[Symbol.dispose]?.(); } catch {}
       }
@@ -190,6 +231,8 @@
     async function start() {
       if (session || !subscribers.size) return;
       const token = session = { subs: [], retry: 0, services: null };
+      if (typeof codexPlusBackendSettings !== "undefined") forget(codexPlusBackendSettings.pendingRemovedServers);
+      void refreshSaved();
       const failed = (error) => {
         if (session !== token || token.failed) return;
         token.failed = true;
@@ -271,9 +314,13 @@
       }
     }
     return {
-      subscribe, snapshot, first,
+      subscribe, snapshot, first, forget, setSaved, refreshSaved,
+      remember(item) {
+        removed.delete(item.hostId);
+        setSaved([item], false);
+      },
       services(id) {
-        if (!session?.services || session.failed || !hosts.has(id)) throw Error("SSH 主机已失效");
+        if (!session?.services || session.failed || removed.has(id) || !hosts.has(id)) throw Error("SSH 主机已失效");
         return session.services;
       },
       report(counts) {

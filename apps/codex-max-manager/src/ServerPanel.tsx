@@ -27,7 +27,7 @@ type ServerHost = {
   source: string;
   sshCommand: string;
   hidden: boolean;
-  /** online / offline / needPassword */
+  /** online / offline / needPassword / missingConfig */
   status: string;
   stats: RemoteStats | null;
   error: string;
@@ -64,6 +64,7 @@ function usage(used: number | null, total: number | null) {
 }
 
 function statusLabel(status: string) {
+  if (status === "missingConfig") return t("缺少配置");
   if (status === "online") return t("在线");
   if (status === "needPassword") return t("需要密码");
   return t("离线");
@@ -71,7 +72,7 @@ function statusLabel(status: string) {
 
 function statusTone(status: string): "ok" | "warn" | "neutral" {
   if (status === "online") return "ok";
-  if (status === "needPassword") return "warn";
+  if (status === "needPassword" || status === "missingConfig") return "warn";
   return "neutral";
 }
 
@@ -163,18 +164,21 @@ export function ServerPanel() {
       const preview = await invoke<CommandResult<{ hosts?: RemovalPlan[]; codexRunning?: boolean }>>("preview_server_removal", { hostIds });
       if (preview.status !== "ok") throw new Error(t(preview.message));
       const plans = preview.hosts ?? [];
+      if (plans.length !== hostIds.length || plans.some((plan, i) => plan.hostId !== hostIds[i])) {
+        throw new Error(t("清理清单不完整，请重试"));
+      }
       const detail = plans.map((plan) => {
         const heading = `「${plan.displayName || plan.alias || plan.hostId}」${plan.alias && plan.alias !== plan.displayName ? `（${plan.alias}）` : ""}`;
         return [heading, ...plan.items.map((item) => `  · ${item.label}：${item.path}`)].join("\n");
       }).join("\n\n");
-      const pending = preview.codexRunning || plans.some((plan) => plan.items.some((item) => item.pending));
+      const pending = plans.some((plan) => plan.items.some((item) => item.pending));
       const accepted = await appConfirm(tf(
-        "将删除 {0} 台服务器及其本机痕迹，文件全部移入废纸篓（不会永久删除）：\n\n{1}{2}",
-        [plans.length, detail, pending ? "\n\nCodex 正在运行：Codex 保存的连接会在它关闭/重启后移除。" : ""],
+        "清除 {0} 台服务器的连接记录及对应的 SSH 配置，保留密钥、项目和会话。\n\n{1}{2}",
+        [plans.length, detail, pending ? "\n\n" + t("请完全退出 Codex，下次通过 codex-max 启动时清除连接记录。") : ""],
       ), { title: t("确认删除服务器"), confirmText: t("删除"), danger: true });
       if (!accepted) return;
       setRemoving(true);
-      const response = await invoke<CommandResult<{ results?: RemovalResult[] }>>("delete_servers", { hostIds });
+      const response = await invoke<CommandResult<{ results?: RemovalResult[] }>>("delete_servers", { hostIds, confirmedPlans: plans });
       if (mounted.current) {
         setRemovalNotice({ ok: response.status === "ok", message: t(response.message), results: response.results ?? [] });
         setSelectedHosts((current) => current.filter((id) => !hostIds.includes(id)));
@@ -221,6 +225,7 @@ export function ServerPanel() {
         { label: t("主机"), value: all.length || "—", hint: hiddenCount ? tf("已隐藏 {0} 台", [hiddenCount]) : undefined },
         { label: t("在线"), value: count("online"), tone: "ok" },
         { label: t("离线"), value: count("offline") },
+        { label: t("缺少配置"), value: count("missingConfig") },
         { label: t("需要密码"), value: count("needPassword"), tone: count("needPassword") ? "warn" : undefined },
       ]} />
 
@@ -275,7 +280,7 @@ export function ServerPanel() {
               <Button onClick={() => void toggleHidden(host)} size="sm" variant="ghost">
                 {host.hidden ? <Eye /> : <EyeOff />}{host.hidden ? t("显示") : t("隐藏")}
               </Button>
-              <Button onClick={() => setSyncHost(host)} size="sm" variant="ghost">
+              <Button disabled={host.status === "missingConfig"} onClick={() => setSyncHost(host)} size="sm" variant="ghost">
                 <Upload />{t("同步 Skill")}
               </Button>
               <Button aria-label={tf("删除 {0}", [host.displayName || host.alias || host.hostId])} disabled={removing} onClick={() => void removeHosts([host.hostId])} size="sm" variant="ghost">
@@ -285,7 +290,7 @@ export function ServerPanel() {
           )) : null}
         </CxCard>
       </CxSection>
-      <p className="tp-foot">{t("主机清单来自 Codex 保存的 SSH 连接。状态在打开页面和点「刷新」时并行查询，不会后台轮询。删除服务器时，本机文件只会移入废纸篓。")}</p>
+      <p className="tp-foot">{t("清单包含 Codex 记录和本机 SSH 配置。缺少配置的主机跳过探测。清除前会备份到废纸篓。")}</p>
     </div>
   );
 }

@@ -25,7 +25,7 @@ const MEM_MARKER: &str = "__CMX_MEM__";
 const GPU_MARKER: &str = "__CMX_GPU__";
 const DISK_MARKER: &str = "__CMX_DISK__";
 
-/// Codex 全局状态里的连接条目。字段名来自 `.codex-global-state.json`。
+/// Codex 全局状态里的连接条目，SQLite 和旧版 JSON 共用相同字段。
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteConnection {
@@ -95,27 +95,44 @@ pub(crate) struct SshTarget {
     pub(crate) identity: Option<String>,
 }
 
-/// 读 `<CODEX_HOME>/.codex-global-state.json` 里的 `codex-managed-remote-connections`。
-/// 文件不存在时视为没有连接；已损坏的条目跳过，不影响其它主机。
+pub(crate) const STATE_DB: &str = ".codex-global-state.sqlite";
+pub(crate) const CONNECTIONS_KEY: &str = "codex-managed-remote-connections";
+
+/// SQLite 中的空数组也代表有效目录。仅在没有迁移该键时才读取旧文件，避免复活已删除的连接。
 pub fn read_remote_connections(codex_home: &Path) -> Result<Vec<RemoteConnection>> {
-    let path = codex_home.join(".codex-global-state.json");
-    let contents = match fs::read_to_string(&path) {
-        Ok(contents) => contents,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error).with_context(|| format!("读取 {} 失败", path.display())),
+    use rusqlite::{Connection, OpenFlags, OptionalExtension};
+    let path = codex_home.join(STATE_DB);
+    let raw: Option<String> = if path.try_exists()? {
+        let db = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        db.query_row(
+            "SELECT value FROM settings WHERE scope='global' AND key=?1",
+            [CONNECTIONS_KEY],
+            |r| r.get(0),
+        )
+        .optional()
+        .context("读取 Codex SQLite 连接目录失败")?
+    } else {
+        None
     };
-    let value: serde_json::Value = serde_json::from_str(&contents)
-        .with_context(|| format!("{} 不是有效 JSON", path.display()))?;
-    let Some(items) = value
-        .get("codex-managed-remote-connections")
-        .and_then(serde_json::Value::as_array)
-    else {
-        return Ok(Vec::new());
+    let items = if let Some(text) = raw {
+        serde_json::from_str::<Vec<serde_json::Value>>(&text)
+            .context("Codex SQLite 连接目录格式异常")?
+    } else {
+        let path = codex_home.join(".codex-global-state.json");
+        if !path.try_exists()? {
+            return Ok(Vec::new());
+        }
+        let mut state: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)
+            .with_context(|| format!("{} 不是有效 JSON", path.display()))?;
+        let Some(items) = state.get_mut(CONNECTIONS_KEY).and_then(serde_json::Value::as_array_mut) else {
+            return Ok(Vec::new());
+        };
+        std::mem::take(items)
     };
-    Ok(items
-        .iter()
-        .filter_map(|item| serde_json::from_value::<RemoteConnection>(item.clone()).ok())
-        .filter(|conn| !conn.host_id.trim().is_empty())
+    let mut seen = HashSet::new();
+    Ok(items.into_iter()
+        .filter_map(|item| serde_json::from_value::<RemoteConnection>(item).ok())
+        .filter(|conn| !conn.host_id.trim().is_empty() && seen.insert(conn.host_id.clone()))
         .collect())
 }
 

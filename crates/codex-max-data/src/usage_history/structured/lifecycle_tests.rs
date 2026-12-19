@@ -435,3 +435,24 @@ fn history_query_exposes_legacy_days_only_when_requested() {
     assert_eq!(response["enabled"], false);
     assert!(response.get("legacyDays").is_none());
 }
+
+#[test]
+fn dashboard_is_opt_in_and_never_bypasses_permissions_or_filtered_queries() {
+    let _serial = SERIAL.lock().unwrap();
+    let (_root, home, settings, _) = fixture();
+    let mut request = json!({"period":"week","tokenSnapshot":true,"dashboard":true});
+    let options = Query::parse(&request, Local::now().date_naive()).unwrap();
+    let compact = settled_request(&home, &settings, &options, &request);
+    assert!(compact.get("sessionIds").is_none());
+    request["includeSessionCursors"] = json!(true);
+    let filtered = Query::parse(&request, Local::now().date_naive()).unwrap();
+    let full = settled_request(&home, &settings, &filtered, &request);
+    assert!(full["sessionCursors"].is_array());
+    assert_eq!(compact["days"], full["days"]);
+    fs::write(&settings, r#"{"usageHistoryEnabled":false}"#).unwrap();
+    request.as_object_mut().unwrap().remove("includeSessionCursors");
+    let disabled = query_with_settings(&home, &options, &request, settings);
+    assert_eq!(disabled["status"], "unavailable");
+    assert!(disabled.get("days").is_none());
+    clear(&home);
+}

@@ -232,11 +232,16 @@ fn fingerprint(script: &std::path::Path, config: &Value) -> String {
 async fn spawn(
     manager: &UserScriptManager,
     (extension, script, config): (String, PathBuf, Value),
+    fingerprint: String,
 ) -> anyhow::Result<Backend> {
-    let fingerprint = fingerprint(&script, &config);
-    let node = crate::extension_node::require_node()?;
     let data = data_dir(manager, &extension);
-    std::fs::create_dir_all(&data).with_context(|| format!("无法创建拓展数据目录 {}", data.display()))?;
+    let (node, data) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        let node = crate::extension_node::require_node()?;
+        std::fs::create_dir_all(&data)
+            .with_context(|| format!("无法创建拓展数据目录 {}", data.display()))?;
+        Ok((node, data))
+    })
+    .await??;
     let mut command = tokio::process::Command::new(node);
     let runner = crate::extension_node::with_host_client(RUNNER);
     command
@@ -560,7 +565,9 @@ pub fn invalidate_scan_cache() {
 pub async fn call_service(manager: &UserScriptManager, params: &Value) -> anyhow::Result<Value> {
     let name = params.get("name").and_then(Value::as_str).context("缺少服务名")?;
     let method = params.get("method").and_then(Value::as_str).filter(|method| !method.is_empty()).context("缺少服务方法名")?;
-    let (_, key) = backend_services(manager)?
+    let scanner = manager.clone();
+    let (_, key) = tokio::task::spawn_blocking(move || backend_services(&scanner))
+        .await??
         .into_iter()
         .find(|(service, _)| service == name)
         .with_context(|| format!("没有拓展提供服务 {name}（需要在 codexpp.json 的 backend.provides 里声明）"))?;
@@ -634,7 +641,7 @@ async fn ensure_started(
         };
         if starter {
             let _guard = StartingGuard { key: key.to_string(), notify };
-            let backend = spawn(manager, declared).await?;
+            let backend = spawn(manager, declared, wanted.to_owned()).await?;
             let mut backends = BACKENDS.lock().await;
             ensure_runtime_accepting_backends(runtime_id)?;
             backends.insert(key.to_string(), backend);
@@ -663,42 +670,31 @@ pub async fn call(
     timeout: Duration,
     instance: Option<&str>,
 ) -> anyhow::Result<Value> {
-    // 跨进程更新的急救状态必须优先于短期扫描缓存。
-    let config = manager.load_config();
-    let declared = if config.skipped_session || !config.enabled {
-        Err(anyhow::anyhow!("本次启动已跳过拓展或拓展已关闭"))
-    } else {
-        declared_backend(manager, key)
-    };
-    call_declared(manager, key, method, params, timeout, instance, declared).await
-}
-
-
-
-
-
-async fn call_declared(
-    manager: &UserScriptManager,
-    key: &str,
-    method: &str,
-    params: Value,
-    timeout: Duration,
-    instance: Option<&str>,
-    declared: anyhow::Result<(String, PathBuf, Value)>,
-) -> anyhow::Result<Value> {
+    // 会话使用单线程运行时。读取清单、脚本元数据和配置时让桥接继续收发，
+    // 后台进程的启动、停止和订阅仍归原来的会话管理。
+    let scanner = manager.clone();
+    let script_key = key.to_owned();
+    let declared = tokio::task::spawn_blocking(move || {
+        // 跨进程更新的急救状态必须优先于短期扫描缓存。
+        let config = scanner.load_config();
+        anyhow::ensure!(!config.skipped_session && config.enabled, "本次启动已跳过拓展或拓展已关闭");
+        let declared = declared_backend(&scanner, &script_key)?;
+        let wanted = fingerprint(&declared.1, &declared.2);
+        anyhow::Ok((declared, wanted))
+    })
+    .await?;
     ensure_runtime_accepting_backends(tokio::runtime::Handle::current().id())?;
     if method.is_empty() || method.len() > 128 {
         anyhow::bail!("方法名无效");
     }
     // 拓展已停用就停掉还在跑的后台。
-    let declared = match declared {
+    let (declared, wanted) = match declared {
         Ok(declared) => declared,
         Err(error) => {
             BACKENDS.lock().await.remove(&slot(manager, key));
             return Err(error);
         }
     };
-    let wanted = fingerprint(&declared.1, &declared.2);
     ensure_started(manager, key, declared, &wanted).await?;
     let key = &slot(manager, key);
     let (stdin, request, receiver) = {

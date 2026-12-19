@@ -2194,8 +2194,17 @@ struct Index {
     legacy_signatures: HashMap<String, Option<([u8; 32], bool)>>,
 }
 
+struct DashboardSummary {
+    from: Option<NaiveDate>,
+    to: Option<NaiveDate>,
+    result: Value,
+}
+
 #[derive(Default)]
 struct Snapshot {
+    // One compact result per immutable snapshot. Dates are part of the key
+    // because a local day can roll over between two reads of the same snapshot.
+    dashboard: Mutex<Option<DashboardSummary>>,
     token_reader: bool,
     token_snapshot_error: Option<String>,
     supplier_evidence: Value,
@@ -2233,6 +2242,7 @@ struct Cache {
     snapshot: Arc<Snapshot>,
     active: bool,
     refreshed: Option<Instant>,
+    retry_count_cache: bool,
     touched: Instant,
     worker: Option<std::thread::JoinHandle<()>>,
 }
@@ -2430,6 +2440,15 @@ fn query_with_settings(home: &Path, options: &Query, request: &Value, settings: 
         Ok(result) => result,
         Err(error) => return error,
     };
+    // The dashboard never consumes session lists, receipts or activity.
+    // Other consumers (including filtered requests) retain the full contract.
+    if use_token_snapshot && request["dashboard"] == true
+        && request.as_object().is_some_and(|fields| fields.keys().all(|key| {
+            matches!(key.as_str(), "period" | "tokenSnapshot" | "dashboard")
+        }))
+    {
+        return snapshot.dashboard_response(options, processing);
+    }
     let mut response = snapshot.response_page(
         options,
         processing,
@@ -2550,6 +2569,7 @@ fn cached_snapshot(
             snapshot: Arc::new(Snapshot::default()),
             active: false,
             refreshed: None,
+            retry_count_cache: false,
             touched: Instant::now(),
             worker: None,
         }));
@@ -2601,6 +2621,12 @@ fn cached_snapshot(
                     let mut has_more = false;
                     if let Ok(snapshot) = snapshot {
                         has_more = snapshot.bytes_read > 0 && snapshot.indexed < snapshot.files;
+                        // Concurrent evidence writes can leave a finished scan without
+                        // usable counts. Permit one demand-driven retry, never a busy loop.
+                        let retry = use_token_snapshot && !has_more && snapshot.ready
+                            && !snapshot.count_cache_available && !state.retry_count_cache;
+                        state.retry_count_cache = retry;
+                        has_more |= retry;
                         state.snapshot = Arc::new(snapshot);
                     }
                     state.index = Some(index);
@@ -2700,6 +2726,34 @@ fn discover(home: &Path, cold_start: bool, errors: &mut usize) -> Vec<PathBuf> {
     }
     files.sort_unstable();
     files.into_iter().map(|(_, _, path)| path).collect()
+}
+
+/// Same session, timestamp, turn and cumulative input/output counts can still
+/// disagree about cache or reasoning. Index all alternatives by event position.
+fn competing_counts(events: &[UsageEvent]) -> HashMap<usize, Arc<[usize]>> {
+    let mut first = HashMap::with_capacity(events.len());
+    let mut groups = HashMap::<usize, Vec<usize>>::new();
+    for (position, event) in events.iter().enumerate() {
+        let key = (
+            event.session.as_str(),
+            event.timestamp.as_str(),
+            event.turn.as_str(),
+            event.total.input_tokens,
+            event.total.output_tokens,
+        );
+        let original = *first.entry(key).or_insert(position);
+        if original != position {
+            groups.entry(original).or_insert_with(|| vec![original]).push(position);
+        }
+    }
+    let mut result = HashMap::new();
+    for positions in groups.into_values() {
+        let shared: Arc<[usize]> = positions.into();
+        for &pos in shared.iter() {
+            result.insert(pos, Arc::clone(&shared));
+        }
+    }
+    result
 }
 
 impl Index {
@@ -3070,7 +3124,9 @@ impl Index {
             }
         }
         // 原有事件 ID 保持不变；仅给有明确不同轮次的碰撞分配独立身份。
-        let mut turns = HashMap::<[u8; 32], (bool, HashSet<String>, i64)>::new();
+        // A family only needs to distinguish one turn from several. Borrow the first
+        // nonempty turn instead of allocating a set and copying every turn ID.
+        let mut turns = HashMap::<[u8; 32], (bool, Option<&str>, bool, i64)>::new();
         for event in self
             .files
             .values()
@@ -3079,25 +3135,27 @@ impl Index {
         {
             let family = turns
                 .entry(event.original_id)
-                .or_insert_with(|| (event.inherited, HashSet::new(), 0));
+                .or_insert((event.inherited, None, false, 0));
             if !family.0 && event.inherited {
                 continue;
             }
             if family.0 && !event.inherited {
                 family.0 = false;
-                family.1.clear();
+                family.1 = None;
+                family.2 = false;
             }
             if !event.turn.is_empty() {
-                family.1.insert(event.turn.clone());
+                let first = family.1.get_or_insert(event.turn.as_str());
+                family.2 |= *first != event.turn;
             }
-            family.2 = family.2.max(
+            family.3 = family.3.max(
                 DateTime::parse_from_rfc3339(&event.timestamp)
                     .map_or(0, |time| time.timestamp_millis()),
             );
         }
         let observed_collisions: HashMap<_, _> = turns
             .into_iter()
-            .filter_map(|(id, (_, turns, at))| (turns.len() > 1).then_some((id, at)))
+            .filter_map(|(id, (_, _, multiple, at))| multiple.then_some((id, at)))
             .collect();
         let collision_identity_available = match self
             .provider_cache
@@ -3291,22 +3349,9 @@ impl Index {
                 }
             }
         }
-        let mut count_evidence = HashMap::new();
-        let mut conflicting_evidence = Vec::new();
-        let mut alternate_totals = HashMap::<_, Vec<Tokens>>::new();
-        for event in &snapshot.events {
-            alternate_totals
-                .entry((
-                    event.session.clone(),
-                    event.timestamp.clone(),
-                    event.turn.clone(),
-                    event.total.input_tokens,
-                    event.total.output_tokens,
-                ))
-                .or_default()
-                .push(event.total);
-        }
-        let mut preceding_totals = Vec::with_capacity(snapshot.events.len());
+        // Most timestamps have a single observation. Keep positions only for
+        // ambiguous counts, including later evidence for an earlier baseline.
+        let alternate_totals = competing_counts(&snapshot.events);
         let mut previous_baselines = Vec::with_capacity(snapshot.events.len());
         let merge_delta = |event: &mut UsageEvent, other: Tokens, temporary: bool| {
             if event.delta.same_counts(other) && event.delta.cached_known == other.cached_known {
@@ -3331,7 +3376,6 @@ impl Index {
                 event.delta.reasoning_output_tokens = None;
             }
         };
-        seen.clear();
         // 模型仅取解析时已有的上下文或精确补证；会话摘要及其他事件不能证明连续性。
         for (position, event) in snapshot.events.iter_mut().enumerate() {
             event.provider =
@@ -3365,35 +3409,27 @@ impl Index {
             // 竞争基线会影响本流下一次增量；其他分段插入不能解除这种不确定性。
             if !unresolved[position] {
                 for &before in &predecessors[position] {
-                    if let Some(Some(totals)) = preceding_totals.get(before) {
-                        for &total in *totals {
-                            merge_delta(
-                                event,
-                                event.session_delta(Some(total)),
-                                predecessors[position].len() > 1,
-                            );
-                        }
+                    if before >= position {
+                        continue;
+                    }
+                    let candidates = alternate_totals
+                        .get(&before)
+                        .map(|positions| positions.as_ref())
+                        .unwrap_or(std::slice::from_ref(&before));
+                    for &candidate in candidates {
+                        merge_delta(
+                            event,
+                            event.session_delta(Some(ordered_totals[candidate])),
+                            predecessors[position].len() > 1,
+                        );
                     }
                 }
             }
-            // 缓存/推理分量也可能被补全或修正，不能让它们掩盖相同累计输入输出的竞争记录。
-            let evidence_key = (
-                event.session.clone(),
-                event.timestamp.clone(),
-                event.turn.clone(),
-                event.total.input_tokens,
-                event.total.output_tokens,
-            );
-            preceding_totals.push(alternate_totals.get(&evidence_key));
-            if let Some(first) = count_evidence.insert(evidence_key, position) {
-                conflicting_evidence.push(first);
-                conflicting_evidence.push(position);
-            }
-            seen.insert(event.id, position);
         }
-        for position in conflicting_evidence {
+        for &position in alternate_totals.keys() {
             snapshot.events[position].count_uncertain = true;
         }
+        drop(alternate_totals);
         // 使用同一个会话基线比较所有同优先级副本，不能用首次出现的文件决定计数。
         for (path, state) in self
             .files
@@ -3513,6 +3549,8 @@ impl Index {
                 }
             }
         }
+        // End the merge workspace before building provider and request evidence.
+        drop((components, predecessors, prefixes, ordered_totals, previous_baselines, external_baselines));
         let scan_complete = snapshot.errors == 0 && snapshot.issues == 0;
         let count_cache_has_room = self.native_evidence.observe_count_conflicts(
             &mut snapshot.events,
@@ -3526,6 +3564,7 @@ impl Index {
         snapshot.count_cache_available = cache_available && count_cache_has_room;
         snapshot.unobserved_count_conflicts =
             self.native_evidence.unobserved_count_conflicts(&seen);
+        drop(seen);
         snapshot.events.retain(|event| {
             event.delta.total_tokens > 0
                 || event.count_uncertain
@@ -5050,21 +5089,22 @@ impl Snapshot {
             ),
             (Sha256, ClassificationEvidence),
         >::new();
-        let mut ordered_events: Vec<_> = self.events.iter().collect();
+        // Filter before sorting and cloning. Only explicit millisecond bounds
+        // require parsing timestamps. Keep the digest order of the selected rows.
+        let mut ordered_events: Vec<_> = self.events.iter().filter(|event| {
+            !event.count_uncertain && !event.count_incomplete && event.delta.total_tokens > 0
+                && query.from.is_none_or(|from| event.date >= from)
+                && query.to.is_none_or(|to| event.date <= to)
+                && sessions.is_none_or(|ids| ids.contains(&event.session))
+                && bounds.is_none_or(|(start, end)| {
+                    let at = DateTime::parse_from_rfc3339(&event.timestamp)
+                        .map(|time| time.timestamp_millis())
+                        .unwrap_or(0);
+                    start <= at && at < end
+                })
+        }).collect();
         ordered_events.sort_unstable_by_key(|event| event.id);
         for event in ordered_events {
-            if event.count_uncertain || event.count_incomplete || event.delta.total_tokens == 0 {
-                continue;
-            }
-            if sessions.is_some_and(|ids| !ids.contains(&event.session)) {
-                continue;
-            }
-            let at = DateTime::parse_from_rfc3339(&event.timestamp)
-                .map(|time| time.timestamp_millis())
-                .unwrap_or(0);
-            if bounds.is_some_and(|(start, end)| start >= end || at < start || at >= end) {
-                continue;
-            }
             let record = Record {
                 session_id: event.session.clone(),
                 turn_id: event.turn.clone(),
@@ -5179,6 +5219,61 @@ impl Snapshot {
             .collect()
     }
 
+    fn dashboard_response(&self, query: &Query, processing: bool) -> Value {
+        let mut cache = self.dashboard.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(cached) = cache.as_ref()
+            && (cached.from, cached.to) == (query.from, query.to)
+        {
+            let mut result = cached.result.clone();
+            result["scan"]["processing"] = json!(processing);
+            return result;
+        }
+        let mut result = self.summary_fields(processing);
+        result["days"] = Value::Array(self.usage_days(query, None, None));
+        result["tokenReader"] = json!(if self.token_reader { "sqlite" } else { "legacy" });
+        if let Some(error) = &self.token_snapshot_error {
+            result["tokenSnapshotError"] = json!(error);
+        }
+        // Unlimited history may be large and is seldom requested twice.
+        if query.from.is_some() {
+            *cache = Some(DashboardSummary {
+                from: query.from,
+                to: query.to,
+                result: result.clone(),
+            });
+        }
+        result
+    }
+
+    fn summary_fields(&self, processing: bool) -> Value {
+        let uncertain_count_events = self
+            .events
+            .iter()
+            .filter(|event| event.count_uncertain || event.count_incomplete)
+            .count()
+            + self.unobserved_count_conflicts;
+        let complete = self.ready
+            && self.errors == 0
+            && self.issues == 0
+            && self.count_cache_available
+            && uncertain_count_events == 0;
+        json!({"status":if complete {"ok"} else {"partial"},"complete":complete,
+            "updatedAt":self.updated_at,"source":"structured-local-rollout",
+            "accountingVersion":2,"providerNames":self.provider_names,
+            "scan":{"discoveredFiles":self.files,"indexedFiles":self.indexed,
+                "ready":self.ready,
+                "compressedFiles":self.compressed,"pendingFiles":self.files.saturating_sub(self.indexed),
+                "ignoredFiles":self.ignored,
+                "errors":self.errors,"malformedRecords":self.issues,"processing":processing,
+                "contextConflicts":self.events.iter().filter(|event| event.context_conflicts.any()).count(),
+                 "uncertainCountEvents":uncertain_count_events,
+                 "unobservedCountConflicts":self.unobserved_count_conflicts,
+                 "countCacheAvailable":self.count_cache_available,
+                "bytesRead":self.bytes_read,"elapsedMs":self.elapsed_ms,
+                "sessions":self.sessions.len(),"retentionDays":RETENTION_DAYS},
+        })
+    }
+
     fn response_page(
         &self,
         query: &Query,
@@ -5217,21 +5312,9 @@ impl Snapshot {
             "call":tool.call.payload,"output":tool.output})
             })
             .collect();
-        let uncertain_count_events = self
-            .events
-            .iter()
-            .filter(|event| event.count_uncertain || event.count_incomplete)
-            .count()
-            + self.unobserved_count_conflicts;
-        let complete = self.ready
-            && self.errors == 0
-            && self.issues == 0
-            && self.count_cache_available
-            && uncertain_count_events == 0;
-        let mut response = json!({"status":if complete {"ok"} else {"partial"},"complete":complete,
-            "updatedAt":self.updated_at,"source":"structured-local-rollout","days":day_rows,
-            "accountingVersion":2,"rangeApplied":bounds.is_some(),
-            "sessionInfo":self.session_info,"providerNames":self.provider_names,
+        let mut response = self.summary_fields(processing);
+        let details = json!({
+            "sessionInfo":self.session_info,
             "providerRecovery":self.provider_recovery,
             "providerEvidence":self.provider_evidence,
             "supplierEvidence":self.supplier_evidence,
@@ -5239,18 +5322,12 @@ impl Snapshot {
             "activityRecords":tools,"activityTruncated":self.activity_truncated,
             "activityPagination":{"page":activity_page,"pages":selected_tools.len().div_ceil(page_size).max(1),
                 "total":selected_tools.len(),"unchanged":unchanged},
-            "scan":{"discoveredFiles":self.files,"indexedFiles":self.indexed,
-                "ready":self.ready,
-                "compressedFiles":self.compressed,"pendingFiles":self.files.saturating_sub(self.indexed),
-                "ignoredFiles":self.ignored,
-                "errors":self.errors,"malformedRecords":self.issues,"processing":processing,
-                "contextConflicts":self.events.iter().filter(|event| event.context_conflicts.any()).count(),
-                 "uncertainCountEvents":uncertain_count_events,
-                 "unobservedCountConflicts":self.unobserved_count_conflicts,
-                 "countCacheAvailable":self.count_cache_available,
-                "bytesRead":self.bytes_read,"elapsedMs":self.elapsed_ms,
-                "sessions":self.sessions.len(),"retentionDays":RETENTION_DAYS},
-            "activityComplete":complete && !self.activity_truncated});
+            "activityComplete":response["complete"] == true && !self.activity_truncated});
+        response["rangeApplied"] = json!(bounds.is_some());
+        response["days"] = Value::Array(day_rows);
+        if let Value::Object(fields) = details {
+            response.as_object_mut().unwrap().extend(fields);
+        }
         if query.include_session_cursors {
             response["sessionCursors"] = json!(
                 self.cursors

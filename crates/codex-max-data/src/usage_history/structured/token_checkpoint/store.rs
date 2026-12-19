@@ -255,8 +255,8 @@ impl Store {
     pub(super) fn checkpoint(&self, source: &[u8]) -> Result<Option<(i64, FileState)>> {
         let row: Option<(i64, u64, u64, Vec<u8>)> = self
             .db
+            .prepare_cached("SELECT revision, offset, generation, checkpoint FROM token_sources WHERE source = ?1")?
             .query_row(
-                "SELECT revision, offset, generation, checkpoint FROM token_sources WHERE source = ?1",
                 [source],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
@@ -276,7 +276,7 @@ impl Store {
     }
 
     fn read_observations(&self, source: &[u8], from: Option<&str>) -> Result<Vec<UsageEvent>> {
-        let mut stmt = self.db.prepare(
+        let mut stmt = self.db.prepare_cached(
             "SELECT o.event_id, s.session, o.payload, o.original_id, o.position FROM token_observations o
              JOIN token_sources t ON t.id = o.source_id
              JOIN token_sessions s ON s.id = o.session_id
@@ -304,10 +304,11 @@ impl Store {
             return Ok(None);
         };
         let day = cutoff.to_string();
-        let count: usize = self.db.query_row(
+        let count: usize = self.db.prepare_cached(
             "SELECT COUNT(*) FROM token_observations o
              JOIN token_sources t ON t.id = o.source_id
              WHERE t.source = ?1 AND o.day >= ?2",
+        )?.query_row(
             params![source, day],
             |row| row.get(0),
         )?;
@@ -318,11 +319,12 @@ impl Store {
         // 逐日跨越保留边界时，持久观察的旧累计水位仍参与分段前缀解析。
         let expired: Option<Vec<u8>> = self
             .db
-            .query_row(
+            .prepare_cached(
                 "SELECT o.payload FROM token_observations o
                  JOIN token_sources t ON t.id = o.source_id
                  WHERE t.source = ?1 AND o.day < ?2 AND o.rollout_ordinal IS NOT NULL
                  ORDER BY o.rollout_ordinal DESC, o.position DESC LIMIT 1",
+            )?.query_row(
                 params![source, day],
                 |row| row.get(0),
             )

@@ -3002,3 +3002,31 @@ mod runtime_status_tests {
         assert_eq!(selected.id, "main");
     }
 }
+
+#[cfg(test)]
+#[tokio::test(flavor = "current_thread")]
+async fn blocked_extension_config_does_not_hold_the_bridge_event_loop() {
+    let tmp = tempfile::tempdir().unwrap();
+    let manager = UserScriptManager::new(tmp.path().join("b"), tmp.path().join("u"), tmp.path().join("c"));
+    let lock = manager.config_lock.clone();
+    let (release, wait) = std::sync::mpsc::channel();
+    let (ready, held) = tokio::sync::oneshot::channel();
+    let thread = std::thread::spawn(move || {
+        let _guard = lock.lock().unwrap();
+        ready.send(()).unwrap();
+        wait.recv_timeout(std::time::Duration::from_secs(3)).is_ok()
+    });
+    held.await.unwrap();
+    let request = crate::extension_backend::call(
+        &manager, "installed:missing", "list", serde_json::Value::Null,
+        std::time::Duration::from_secs(1), None,
+    );
+    tokio::pin!(request);
+    tokio::select! {
+        biased;
+        _ = &mut request => panic!("blocked request completed before lock release"),
+        _ = tokio::task::yield_now() => release.send(()).unwrap(),
+    }
+    assert!(thread.join().unwrap());
+    assert!(request.await.is_err());
+}

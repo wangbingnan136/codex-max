@@ -1529,6 +1529,8 @@ impl LaunchHooks for DefaultLaunchHooks {
             let mut bridge_health_failures = 0u8;
             let mut bridge_reinject_backoff = BridgeReinjectBackoff::default();
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+            // 唤醒或上轮探测超时后只检查当前状态，不补发过期的探测。
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
                     biased;

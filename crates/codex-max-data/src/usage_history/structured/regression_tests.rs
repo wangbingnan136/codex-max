@@ -4665,3 +4665,48 @@ fn legacy_child_evidence_rejects_direct_conflicts_and_bad_direct_signatures() {
         assert_eq!(snapshot.events[0].delta, original.delta);
     }
 }
+
+#[test]
+fn competing_positions_preserve_all_cache_variants_and_skip_unique_rows() {
+    let mut fixture = Fixture::new();
+    fixture.write_segment(
+        "rollout-competing.jsonl",
+        vec![fixture.context(500, "model-a"), fixture.usage(1_000, 1)],
+    );
+    let event = fixture.snapshot().events.remove(0);
+    let mut events = vec![event; 5];
+    events[1].turn.push_str("-other");
+    events[2].total.cached_input_tokens += 1;
+    events[3].total.output_tokens += 1;
+    events[4].total.reasoning_output_tokens = None;
+    let alternatives = competing_counts(&events);
+    assert_eq!(alternatives.len(), 3);
+    for i in [0, 2, 4] {
+        assert_eq!(alternatives[&i].as_ref(), &[0, 2, 4]);
+        assert!(Arc::ptr_eq(&alternatives[&0], &alternatives[&i]));
+    }
+}
+
+#[test]
+fn dashboard_keeps_daily_breakdowns_and_updates_processing_without_session_details() {
+    let mut fixture = Fixture::new();
+    fixture.write_segment(
+        "rollout-dashboard.jsonl",
+        vec![fixture.context(500, "model-a"), fixture.usage(1_000, 1)],
+    );
+    let snapshot = fixture.snapshot();
+    let date = snapshot.events[0].date;
+    let week = Query::parse(&json!({"period":"week"}), date).unwrap();
+    let next = Query::parse(&json!({"period":"today"}), date + Days::days(1)).unwrap();
+    let full = snapshot.response_page(&week, false, 1, None, None);
+    assert!(!full["days"].as_array().unwrap().is_empty());
+    let compact = snapshot.dashboard_response(&week, false);
+    for key in ["days", "status", "scan", "complete", "providerNames", "updatedAt"] {
+        assert_eq!(compact[key], full[key], "{key}");
+    }
+    assert!(compact.get("sessionInfo").is_none());
+    assert!(compact.get("sessionAliases").is_none());
+    assert_eq!(snapshot.dashboard_response(&week, true)["scan"]["processing"], true);
+    assert_eq!(snapshot.dashboard_response(&next, false)["days"], json!([]));
+    assert_eq!(snapshot.dashboard_response(&week, false), compact);
+}

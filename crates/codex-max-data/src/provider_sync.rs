@@ -7002,7 +7002,7 @@ mod safe_database_backup_tests {
         let home = temp.path().join("home");
         let root = home.join("backups_state/provider-sync");
         fs::create_dir_all(&root).unwrap();
-        fs::set_permissions(&root, fs::Permissions::from_mode(0)).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o000)).unwrap();
         let denied = fs::read_dir(&root).is_err();
         let pending = pending_recovery_journal(&home);
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();

@@ -117,3 +117,57 @@ it("the sidebar path refreshes extension entries and treats them as its own rows
   // 选中底色等样式对没有 id 的拓展行同样生效。
   assert.match(source, /:is\(#\$\{codexPlusSidebarNavId\}, \[data-codex-plus-sidebar-nav\]\) button\[data-active="true"\]/);
 });
+
+it("recovers a missing registered row without scheduling another scan for moves, replacements or disposal", () => {
+  const id = "ext:navEntry:usage";
+  const navEntries = new Map([[id, {}]]);
+  const row = {
+    id: "codex-plus-ext-rail-ext_navEntry_usage", nodeType: 1, isConnected: false,
+    getAttribute: (name: string) => name === "data-codex-plus-ext-rail" ? id : null,
+  };
+  let replacement: object | null = null;
+  const scan = new Function(
+    "document", "codexPlusRegistry", "codexPlusExtensionRailAttribute",
+    "isVirtualizedTurnMutation", "isChatContentMutation", "isExtensionUiNode",
+    `${functionSource("shouldScheduleScan")}\nreturn shouldScheduleScan;`,
+  )(
+    { getElementById: () => replacement }, { navEntries }, "data-codex-plus-ext-rail",
+    () => false, () => false, (node: unknown) => node === row,
+  );
+  const removed = [{ type: "childList", target: { nodeType: 1, isConnected: true }, addedNodes: [], removedNodes: [row] }];
+  assert.equal(scan(removed), true, "a native redraw dropped the only entry");
+  row.isConnected = true;
+  assert.equal(scan(removed), false, "already reinserted");
+  row.isConnected = false;
+  replacement = {};
+  assert.equal(scan(removed), false, "another row already replaced it");
+  replacement = null;
+  navEntries.clear();
+  assert.equal(scan(removed), false, "the extension has unregistered");
+});
+
+it("resyncs the open extension after rebuilding its sidebar row, without selecting settings", () => {
+  const pageId = "ext:page:usage";
+  const calls: unknown[] = [];
+  const parent = {};
+  const row = { parentElement: parent, querySelector: () => null };
+  const nav = { dataset: { codexPlusSidebarNavigationListener: "true" }, querySelectorAll: () => [{ parentElement: parent, querySelector: () => true }] };
+  const overlay = { dataset: { codexPlusExtensionPage: pageId } };
+  const document = {
+    querySelector: (s: string) => s.startsWith("aside.") ? nav : s === ".overlay" ? overlay : null,
+    querySelectorAll: () => [],
+    getElementById: () => row,
+  };
+  const install = new Function(
+    "document", "selectors", "codexPlusMenuId", "codexPlusSidebarNavId", "codexPlusPageClass",
+    "codexPlusNavEntryReusable", "installCodexPlusRailNavigation", "removeCodexPlusRailNavigation",
+    "refreshCodexPlusRailNavigation", "setCodexPlusSidebarNavActive", "setCodexPlusExtensionNavActive",
+    `${functionSource("codexPlusActiveEntry")}\n${functionSource("installCodexPlusSidebarNavigation")}
+     ${functionSource("installCodexPlusNavigationEntries")}\nreturn installCodexPlusNavigationEntries;`,
+  )(
+    document, {}, "menu", "sidebar", "overlay", () => true, () => false, () => {},
+    () => calls.push("refresh"), () => calls.push("settings"), (id: string) => calls.push(id),
+  );
+  install();
+  assert.deepEqual(calls, ["refresh", pageId]);
+});

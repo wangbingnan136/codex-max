@@ -28,7 +28,7 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页与用户脚本状态",
-      "lines": 2225
+      "lines": 2223
     },
     {
       "name": "46-service-settings.js",
@@ -43,7 +43,7 @@
     {
       "name": "50-navigation.js",
       "description": "导航入口安装、rail 按钮、页面布局与选中态同步",
-      "lines": 14
+      "lines": 22
     },
     {
       "name": "60-session-runtime.js",
@@ -123,7 +123,7 @@
     {
       "name": "98-scan-schedule.js",
       "description": "扫描相关性判定与调度，启动重试",
-      "lines": 213
+      "lines": 222
     },
     {
       "name": "99-startup.js",

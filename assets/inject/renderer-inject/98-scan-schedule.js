@@ -40,7 +40,7 @@
       selectors.legacyAppHeader,
       selectors.archiveNav,
       selectors.pluginNavButton,
-      'aside.app-shell-left-panel nav[role="navigation"]',
+      'aside.app-shell-left-panel nav:not([data-app-navigation-rail])',
       'nav[data-app-navigation-rail]',
       // 审批卡片出现时补上拓展的 approval 插槽。
       "[data-codex-approval-surface]",
@@ -107,7 +107,16 @@
       // 于是「写入 → 观察到自己的写入 → 200ms 后再 scan → 再写入」形成自喂循环，
       // 空闲时也每秒全量扫描五次，macOS 上足以吃满一个核（issue #1960）。
       // 一次变更如果只动了我们自己的 UI，就不该再排一次 scan。
-      if (changedElements.length && changedElements.every(isExtensionUiNode)) return false;
+      if (changedElements.length && changedElements.every(isExtensionUiNode)) {
+        // 原生侧栏有时只移除拓展行。仅在入口仍注册且确实缺失时补扫，忽略移动、替换和注销。
+        if (!target?.isConnected) return false;
+        for (const node of mutation.removedNodes) {
+          if (node.nodeType !== 1 || node.isConnected) continue;
+          const entryId = node.getAttribute?.(codexPlusExtensionRailAttribute);
+          if (entryId && codexPlusRegistry.navEntries.has(entryId) && !document.getElementById(node.id)) return true;
+        }
+        return false;
+      }
       if (target?.nodeType === 1 && nodeSelfOrAncestorMatchesScanRelevance(target)) return true;
       return changedElements.some((node) => isScanRelevantNode(node));
     });

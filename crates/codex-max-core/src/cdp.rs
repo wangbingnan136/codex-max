@@ -200,12 +200,36 @@ fn decode_probe_chunked_body(body: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+// The watchdog reads both endpoints on every tick. Building a client loads the
+// OS trust store even for loopback HTTP. Share the transport, never the answers.
+async fn cdp_http_client() -> anyhow::Result<&'static reqwest::Client> {
+    static CLIENT: tokio::sync::OnceCell<reqwest::Client> = tokio::sync::OnceCell::const_new();
+    CLIENT
+        .get_or_try_init(|| async {
+            tokio::task::spawn_blocking(|| {
+                reqwest::Client::builder()
+                    .no_proxy()
+                    .timeout(CDP_HTTP_TIMEOUT)
+                    .redirect(reqwest::redirect::Policy::none())
+                    .build()
+                    .context("failed to build CDP HTTP client")
+            })
+            .await?
+        })
+        .await
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn concurrent_cdp_probes_reuse_one_transport() {
+    let (a, b) = tokio::join!(cdp_http_client(), cdp_http_client());
+    let a = a.unwrap();
+    assert!(std::ptr::eq(a, b.unwrap()));
+    assert!(std::ptr::eq(a, cdp_http_client().await.unwrap()));
+}
+
 pub async fn list_targets(debug_port: u16) -> anyhow::Result<Vec<CdpTarget>> {
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .timeout(CDP_HTTP_TIMEOUT)
-        .build()
-        .context("failed to build CDP HTTP client")?;
+    let client = cdp_http_client().await?;
 
     let urls = [
         format!("http://127.0.0.1:{debug_port}/json"),
@@ -213,7 +237,7 @@ pub async fn list_targets(debug_port: u16) -> anyhow::Result<Vec<CdpTarget>> {
     ];
     let mut errors = Vec::new();
     for url in urls {
-        match query_targets_url(&client, &url, debug_port).await {
+        match query_targets_url(client, &url, debug_port).await {
             Ok(targets) => return Ok(targets),
             Err(error) => errors.push(format!("{url}: {error:#}")),
         }
@@ -226,11 +250,7 @@ pub async fn list_targets(debug_port: u16) -> anyhow::Result<Vec<CdpTarget>> {
 }
 
 pub async fn browser_identity(debug_port: u16) -> anyhow::Result<CdpBrowserIdentity> {
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .timeout(CDP_HTTP_TIMEOUT)
-        .build()
-        .context("failed to build CDP HTTP client")?;
+    let client = cdp_http_client().await?;
     let urls = [
         format!("http://127.0.0.1:{debug_port}/json/version"),
         format!("http://[::1]:{debug_port}/json/version"),

@@ -56,3 +56,7 @@ codegen-units = 1
 incremental = false
 strip = "symbols"
 panic = "unwind"
+
+# Rebuilding and folding the local usage index is CPU-bound on long histories.
+[profile.release.package.codex-max-data]
+opt-level = 3

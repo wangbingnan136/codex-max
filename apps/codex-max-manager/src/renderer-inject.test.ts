@@ -298,7 +298,7 @@ describe("session row action buttons", () => {
     getAttribute(name: string) { return this.attributes.get(name) ?? null; }
     hasAttribute(name: string) { return this.attributes.has(name); }
     removeAttribute(name: string) { this.attributes.delete(name); }
-    appendChild(child: FakeElement) { child.parentElement = this; this.children.push(child); return child; }
+    appendChild(child: FakeElement) { child.remove(); child.parentElement = this; this.children.push(child); return child; }
     remove() {
       if (!this.parentElement) return;
       this.parentElement.children = this.parentElement.children.filter((child) => child !== this);
@@ -354,7 +354,7 @@ describe("session row action buttons", () => {
       "codexPlusRegistry", "codexPlusExtensionItems", "appendCodexPlusExtensionRowActions", "syncActionGroupLayout",
       "runCodexPlusExtensionCallback", "releaseDeleteFocus", "actionTooltipClass",
       `${source.split(/^  function tryAttachButton\(/m)[0]}
-       return { attachButton, trashIconSvg };`,
+       return { attachButton, trashIconSvg, toggleSessionMoreMenu, closeSessionMoreMenus };`,
     )(
       document, { setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 0 }, FakeElement,
       () => settings, { enhancementsEnabled: true },
@@ -398,6 +398,23 @@ describe("session row action buttons", () => {
     assert.ok(exportOnly.row.querySelector(".more-button"));
     const menu = exportOnly.body.querySelector(".more-menu");
     assert.deepEqual(menu?.children.map((item: { textContent: string }) => item.textContent), ["⇩导出"]);
+  });
+
+  it("keeps closed menus in a hidden pool and mounts a menu under body only while it is open", async () => {
+    const api = await runtime({ sessionDelete: false, markdownExport: true });
+    api.attachButton(api.row);
+    const menu = api.body.querySelector(".more-menu")!;
+    const pool = menu.parentElement!;
+    assert.notEqual(pool, api.body, "a closed menu directly under body is restyled on every DOM change in the Codex page");
+    assert.equal(pool.parentElement, api.body);
+    assert.equal(pool.getAttribute("style"), "display:none");
+    api.row.classList = { toggle: () => {}, remove: () => {} };
+    api.toggleSessionMoreMenu(api.row, api.row.querySelector(".more-button")!, menu);
+    assert.equal(menu.hidden, false);
+    assert.equal(menu.parentElement, api.body, "an open menu is mounted under body");
+    api.closeSessionMoreMenus();
+    assert.equal(menu.hidden, true);
+    assert.equal(menu.parentElement, pool, "closing returns it to the pool");
   });
 
   it("adds and removes the more button as extension row actions register and dispose", async () => {

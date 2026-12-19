@@ -36,7 +36,8 @@
       ".composer-footer",
       "[data-codex-composer-root]",
       "[data-composer-footer-responsive]",
-      selectors.appHeader,
+      // 透明标题栏的文本频繁变化，只在标题栏或导航按钮挂载时补扫。
+      selectors.legacyAppHeader,
       selectors.archiveNav,
       selectors.pluginNavButton,
       'aside.app-shell-left-panel nav[role="navigation"]',
@@ -61,7 +62,9 @@
   function isScanRelevantNode(node) {
     if (node.nodeType !== 1) return false;
     if (isExtensionUiNode(node)) return false;
-    return nodeSelfOrAncestorMatchesScanRelevance(node) || !!node.querySelector?.(scanRelevantSelector()) || nodeLooksLikeCodexUserBubble(node);
+    const titlebar = "[data-app-shell-titlebar], [data-app-shell-titlebar] button";
+    return nodeSelfOrAncestorMatchesScanRelevance(node) || !!node.matches?.(titlebar)
+      || !!node.querySelector?.(`${scanRelevantSelector()}, ${titlebar}`) || nodeLooksLikeCodexUserBubble(node);
   }
 
   function isChatContentMutation(mutation) {

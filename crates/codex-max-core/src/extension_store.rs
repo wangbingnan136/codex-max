@@ -116,6 +116,16 @@ fn check_id(id: &str) -> Result<()> {
     Ok(())
 }
 
+struct StoreLock(fs::File);
+
+impl Drop for StoreLock {
+    fn drop(&mut self) {
+        // 并发启动的子进程在 exec 前可能仍持有同一文件描述。显式解锁，
+        // 让下一次操作无需等待最后一个副本关闭。锁文件保留供所有进程复用。
+        let _ = fs2::FileExt::unlock(&self.0);
+    }
+}
+
 impl UserScriptManager {
     fn root(&self) -> &Path {
         self.user_dir.parent().unwrap_or(&self.user_dir)
@@ -138,7 +148,7 @@ impl UserScriptManager {
     }
 
     // 跨进程保护下载后的切换。绝不在等待页面回复时持有用户配置锁。
-    fn store_lock(&self) -> Result<fs::File> {
+    fn store_lock(&self) -> Result<StoreLock> {
         let store = self.store_dir();
         mkdir(&store)?;
         let lock = fs::OpenOptions::new()
@@ -147,7 +157,7 @@ impl UserScriptManager {
             .write(true)
             .open(store.join("operation.lock"))?;
         fs2::FileExt::try_lock_exclusive(&lock).context("另一项拓展操作正在进行，请稍后重试")?;
-        Ok(lock)
+        Ok(StoreLock(lock))
     }
 
     // 续做中断的卸载：只认带操作记录且目录内容哈希匹配的目录，未知来源目录原样保留。
@@ -1405,9 +1415,24 @@ pub(super) fn settle_updates(manager: &UserScriptManager, inventory: &Value) -> 
         if !backup.exists() {
             continue;
         }
+        let Some(version) = row["runtimeVersion"].as_str() else {
+            continue;
+        };
+        if row["package"]["version"] != version || row["package"]["id"] != id {
+            continue;
+        }
         let Ok(_lock) = manager.store_lock() else {
             continue;
         };
+        // 读清单到拿锁之间，另一个窗口可能切换了候选包或已经完成回滚。
+        let current = manager.installed_dir().join(id);
+        if !backup.is_dir() || !current.is_dir() {
+            continue;
+        }
+        let current_manifest = manifest(&current)?;
+        if current_manifest["id"] != id || current_manifest["version"] != version {
+            continue;
+        }
         match row["status"].as_str() {
             Some("loaded") => {
                 fs::remove_dir_all(backup)?;
@@ -1597,6 +1622,29 @@ pub async fn install(
 #[cfg(test)]
 mod switch_recovery_tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn store_lock_releases_even_if_a_descriptor_is_still_open() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let manager = UserScriptManager::new(
+            root.join("builtin"),
+            root.join("user"),
+            root.join("user_scripts.json"),
+        );
+        let operation = manager.store_lock()?;
+        // 模拟另一线程启动子进程时，fork 与 exec 之间仍持有同一个文件描述的副本。
+        let inherited = operation.0.try_clone()?;
+        assert!(manager.store_lock().is_err());
+        drop(operation);
+        let next = manager.store_lock()?;
+        drop(inherited);
+        assert!(manager.store_lock().is_err());
+        drop(next);
+        manager.store_lock()?;
+        Ok(())
+    }
 
     #[test]
     fn interrupted_update_verifies_the_backup_before_re_enabling_it() -> Result<()> {

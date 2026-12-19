@@ -3258,6 +3258,19 @@ describe("拓展运行时内核", () => {
     await assert.rejects(k.sessionsCall("delete", { id: "x" }), /没有方法 delete/);
   });
 
+  it("startTurn options cannot bypass text normalization or replace the target thread", async () => {
+    const source = await readFile(new URL("../../../assets/inject/renderer-inject/91-extension-runtime.js", import.meta.url), "utf8");
+    const service = new Function("codexPlusAppServerClient",
+      source.slice(source.indexOf("  const codexPlusSessionMethods ="), source.indexOf("  let codexPlusManagerAtom"))
+      + source.slice(source.indexOf("  function codexPlusSessionItem("), source.indexOf("  function installCodexPlusBuiltinServices("))
+      + "\nreturn codexPlusSessionsService();",
+    )(async () => ({ sendRequest: async (_method: string, params: unknown) => ({ turn: params }) }));
+    const turn = await service.startTurn("target", "继续", {
+      input: [{ type: "text", text: "overridden" }], threadId: "other", model: "test",
+    });
+    assert.deepEqual(turn, { threadId: "target", input: [{ type: "text", text: "继续", text_elements: [] }], model: "test" });
+  });
+
   it("ctx.locale：按命名空间登记词条，按语言链回退到 en、common、key，包内 locale 自动登记", async () => {
     const k = await kernel({ manifest: { id: "greeter", locales: { en: { meta: { title: "Greeter" }, hi: "Hello {name}" }, fr: { hi: "Bonjour {name}" } } } });
     const ctx = k.create(() => {});

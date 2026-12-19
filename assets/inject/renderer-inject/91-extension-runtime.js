@@ -398,7 +398,7 @@
       case "startTurn": {
         const input = codexPlusTurnInput(params.input);
         if (!Array.isArray(input) || !input.length) throw new Error("startTurn 需要输入文字");
-        return (await client.sendRequest(method, { threadId: String(params.id), input, ...(params.options || {}) }))?.turn ?? null;
+        return (await client.sendRequest(method, { ...(params.options || {}), threadId: String(params.id), input }))?.turn ?? null;
       }
       case "interrupt": {
         // 没给 turnId 时取会话里正在跑的那一轮（dsh 的 agent.cancel 只知道会话）。

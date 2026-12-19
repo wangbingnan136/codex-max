@@ -551,9 +551,12 @@ it("refreshes UI slots once per frame instead of forcing layout inside observers
   const source = slots.slice(slots.indexOf("  let codexPlusUiSlotsFrame = 0;"), slots.indexOf("  /**\n   * 补齐新露出"));
   const frames: Array<() => void> = [];
   let refreshes = 0;
-  const schedule = new Function("requestAnimationFrame", "refreshCodexPlusUiSlots",
+  const doc = { hidden: false };
+  const win = { __codexSessionDeleteScanPending: false };
+  let current = true;
+  const schedule = new Function("document", "window", "codexPlusInjectionStillCurrent", "requestAnimationFrame", "refreshCodexPlusUiSlots",
     `${source}\nreturn scheduleCodexPlusUiSlotsRefresh;`,
-  )((fn: () => void) => frames.push(fn), () => { refreshes += 1; });
+  )(doc, win, () => current, (fn: () => void) => frames.push(fn), () => { refreshes += 1; });
   schedule();
   schedule();
   assert.equal(refreshes, 0, "不能在观察器或扫描里当场量布局");
@@ -562,6 +565,15 @@ it("refreshes UI slots once per frame instead of forcing layout inside observers
   assert.equal(refreshes, 1);
   schedule();
   assert.equal(frames.length, 2, "上一帧跑完后可以再排");
+  doc.hidden = true;
+  frames[1]();
+  assert.equal(refreshes, 1);
+  assert.equal(win.__codexSessionDeleteScanPending, true);
+  doc.hidden = false;
+  schedule();
+  current = false;
+  frames[2]();
+  assert.equal(refreshes, 1, "重新注入后不能运行旧回调");
   const view = await readFile(
     new URL("../../../assets/inject/renderer-inject/95-usage-and-scan.js", import.meta.url), "utf8",
   );

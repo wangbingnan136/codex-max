@@ -666,6 +666,11 @@
     if (codexPlusUiSlotsFrame) return;
     codexPlusUiSlotsFrame = requestAnimationFrame(() => {
       codexPlusUiSlotsFrame = 0;
+      if (!codexPlusInjectionStillCurrent()) return;
+      if (document.hidden) {
+        window.__codexSessionDeleteScanPending = true;
+        return;
+      }
       refreshCodexPlusUiSlots();
     });
   }

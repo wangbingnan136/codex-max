@@ -9085,25 +9085,20 @@
     return row.querySelector(`.${actionGroupClass}`);
   }
 
-  function nativeActionButtonsFromRow(row) {
-    return [...row.querySelectorAll('button,[role="button"],a')]
-      .filter((node) => !node.closest(`.${actionGroupClass}`))
-      .filter((node) => {
-        const rect = node.getBoundingClientRect();
-        if (rect.width < 12 || rect.height < 12) return false;
-        const label = [
-          node.getAttribute("aria-label"),
-          node.getAttribute("title"),
-          node.dataset?.state,
-          node.textContent,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        if (/(pin|archive|置顶|归档)/i.test(label)) return true;
-        const rowRect = row.getBoundingClientRect();
-        return rect.left > rowRect.left + rowRect.width * 0.68;
-      });
+  function leftmostNativeAction(row, rowRect) {
+    let first = null;
+    for (const button of row.querySelectorAll('button,[role="button"],a')) {
+      if (button.closest(`.${actionGroupClass}`)) continue;
+      const rect = button.getBoundingClientRect();
+      if (rect.width < 12 || rect.height < 12 || (first && rect.left >= first.rect.left)) continue;
+      if (rect.left <= rowRect.left + rowRect.width * 0.68) {
+        const label = [button.getAttribute("aria-label"), button.getAttribute("title"),
+          button.dataset?.state, button.textContent].filter(Boolean).join(" ");
+        if (!/(pin|archive|置顶|归档)/i.test(label)) continue;
+      }
+      first = { button, rect };
+    }
+    return first;
   }
 
   function syncActionGroupLayout(row, group) {
@@ -9117,13 +9112,11 @@
       row && group && (force || group.dataset.codexActionLayoutStable !== "true"))
       .map(({ row, group }) => {
         const rowRect = row.getBoundingClientRect();
-        const nativeButtons = nativeActionButtonsFromRow(row);
-        const native = nativeButtons.map(button => ({ button, rect: button.getBoundingClientRect() }))
-          .filter(({ rect }) => rect.width > 0 && rect.height > 0)
-          .sort((a, b) => a.rect.left - b.rect.left)[0];
+        const native = leftmostNativeAction(row, rowRect);
         const right = native ? Math.max(28, Math.round(rowRect.right - native.rect.left + 8)) : 28;
         const titleLeft = row.querySelector(selectors.threadTitle)?.getBoundingClientRect().left || rowRect.left + 40;
-        const renderScale = row.offsetWidth > 0 ? rowRect.width / row.offsetWidth : 1;
+        const width = row.offsetWidth;
+        const renderScale = width > 0 ? rowRect.width / width : 1;
         return { row, group, native, right, effectiveRight: right, titleLeft, renderScale,
           groupWidth: Math.ceil(group.getBoundingClientRect().width || 96) };
       });
@@ -14294,13 +14287,17 @@
   let codexPlusMessageObserverTargets = [];
   let codexPlusMessageRefreshTimer = 0;
 
+  // The composer has its own observer. Streaming text only invalidates thread anchors.
+  const threadUiSlots = new Set(["thread.top", "thread.bottom", "turn.after", "approval", "activity.after"]);
+  const composerUiSlots = new Set(["composer.above", "composer.below", "composer.left", "composer.right", "composer.model", "home.above"]);
+
   function scheduleCodexPlusMessageSlotsRefresh() {
     if (codexPlusMessageRefreshTimer) return;
     codexPlusMessageRefreshTimer = setTimeout(() => {
       codexPlusMessageRefreshTimer = 0;
       refreshCodexPlusMessageSlots();
       // 对话区里的界面插槽（每轮末尾、对话顶部 / 底部）也跟着对话内容走：切会话、新一轮出现时补上。
-      if (codexPlusHasThreadUiSlots()) scheduleCodexPlusUiSlotsRefresh();
+      if (codexPlusHasThreadUiSlots()) scheduleCodexPlusUiSlotsRefresh(threadUiSlots);
     }, codexPlusMessageSlotRefreshDelayMs);
   }
 
@@ -14327,7 +14324,7 @@
 
   /** 有没有挂在对话区里的界面插槽：它们和消息插槽共用对话区的观察器。 */
   function codexPlusHasThreadUiSlots() {
-    return codexPlusExtensionItems(codexPlusRegistry.slots).some((item) => ["thread.top", "thread.bottom", "turn.after", "composer.above", "approval", "activity.after"].includes(item.slot));
+    return codexPlusExtensionItems(codexPlusRegistry.slots).some((item) => threadUiSlots.has(item.slot));
   }
 
   function refreshCodexPlusMessageSlots() {
@@ -14562,8 +14559,14 @@
     return projectLabels;
   }
 
-  function codexPlusUiSlotAnchors(slot) {
-    const visible = (selector) => [...document.querySelectorAll(selector)].filter((node) => visibleElement(node) && !isExtensionUiNode(node));
+  function codexPlusUiSlotAnchors(slot, measurements = new Map()) {
+    const visible = (selector) => {
+      if (!measurements.has(selector)) {
+        measurements.set(selector, [...document.querySelectorAll(selector)]
+          .filter((node) => !isExtensionUiNode(node) && visibleElement(node)));
+      }
+      return measurements.get(selector);
+    };
     switch (slot) {
       // place：start（最前）、end（最后），或一个兄弟节点（放在它前面）。
       case "composer.above":
@@ -14749,21 +14752,27 @@
   }
 
   let codexPlusUiSlotsFrame = 0;
+  // null means a full refresh. A later narrow request must never downgrade it.
+  let pendingUiSlots = new Set();
 
   /**
    * 找锚点要量可见性（读布局）。在观察器微任务或扫描定时器里直接量，流式输出时每次都会强制整页重排；
    * 排到下一帧绘制前统一做，和浏览器本来就要做的排版合并，同一帧内多次请求只跑一次。
    */
-  function scheduleCodexPlusUiSlotsRefresh() {
+  function scheduleCodexPlusUiSlotsRefresh(scope = null) {
+    if (!scope) pendingUiSlots = null;
+    else if (pendingUiSlots) for (const slot of scope) pendingUiSlots.add(slot);
     if (codexPlusUiSlotsFrame) return;
     codexPlusUiSlotsFrame = requestAnimationFrame(() => {
       codexPlusUiSlotsFrame = 0;
+      const requested = pendingUiSlots;
+      pendingUiSlots = new Set();
       if (!codexPlusInjectionStillCurrent()) return;
       if (document.hidden) {
         window.__codexSessionDeleteScanPending = true;
         return;
       }
-      refreshCodexPlusUiSlots();
+      refreshCodexPlusUiSlots(requested);
     });
   }
 
@@ -14773,8 +14782,7 @@
    */
   function syncComposerUiSlotsInMutations(mutations) {
     if (!mutations?.length || document.hidden) return;
-    if (!codexPlusExtensionItems(codexPlusRegistry.slots).some((item) =>
-      item.slot === "composer.model" || item.slot.startsWith("composer.") || item.slot === "home.above")) {
+    if (!codexPlusExtensionItems(codexPlusRegistry.slots).some((item) => composerUiSlots.has(item.slot))) {
       return;
     }
     const touchesComposer = mutations.some((mutation) => {
@@ -14793,12 +14801,12 @@
         && (!!node.matches?.("[data-codex-composer-root], [data-composer-footer-responsive]")
           || !!node.querySelector?.("[data-codex-composer-root], [data-composer-footer-responsive]")));
     });
-    if (touchesComposer) scheduleCodexPlusUiSlotsRefresh();
+    if (touchesComposer) scheduleCodexPlusUiSlotsRefresh(composerUiSlots);
   }
 
   let codexPlusUiSlotsRendered = false;
 
-  function refreshCodexPlusUiSlots() {
+  function refreshCodexPlusUiSlots(scope = null) {
     for (const [node, item] of [...codexPlusUiSlotCleanups]) {
       if (!node.isConnected || codexPlusRegistry.slots.get(item.id) !== item) codexPlusRunSlotCleanup(node);
     }
@@ -14815,9 +14823,17 @@
     }
     codexPlusUiSlotsRendered = true;
     installCodexPlusSlotStyle();
+    // Read all anchor geometry before rendering any item. Share measurements
+    // only within this pass so tab switches and reused rows stay observable.
+    const measurements = new Map();
+    const work = [];
     for (const slot of codexPlusUiSlotNames) {
+      if (scope && !scope.has(slot)) continue;
       const slotItems = items.filter((item) => item.slot === slot);
-      const anchors = slotItems.length ? codexPlusUiSlotAnchors(slot) : [];
+      const anchors = slotItems.length ? codexPlusUiSlotAnchors(slot, measurements) : [];
+      work.push({ slot, slotItems, anchors });
+    }
+    for (const { slot, slotItems, anchors } of work) {
       const parents = new Set(anchors.map((anchor) => anchor.parent));
       document.querySelectorAll(`[data-codex-plus-ui-slot="${slot}"]`).forEach((host) => {
         if (parents.has(host.parentElement)) return;
@@ -14917,7 +14933,7 @@
     };
     handle.refresh = () => {
       codexPlusUiSlotVersions.set(id, (codexPlusUiSlotVersions.get(id) || 0) + 1);
-      refreshCodexPlusUiSlots();
+      refreshCodexPlusUiSlots(new Set([definition.slot]));
     };
     return handle;
   }

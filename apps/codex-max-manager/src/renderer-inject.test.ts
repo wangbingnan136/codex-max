@@ -551,29 +551,39 @@ it("refreshes UI slots once per frame instead of forcing layout inside observers
   const source = slots.slice(slots.indexOf("  let codexPlusUiSlotsFrame = 0;"), slots.indexOf("  /**\n   * 补齐新露出"));
   const frames: Array<() => void> = [];
   let refreshes = 0;
+  const scopes: Array<Set<string> | null> = [];
   const doc = { hidden: false };
   const win = { __codexSessionDeleteScanPending: false };
   let current = true;
   const schedule = new Function("document", "window", "codexPlusInjectionStillCurrent", "requestAnimationFrame", "refreshCodexPlusUiSlots",
     `${source}\nreturn scheduleCodexPlusUiSlotsRefresh;`,
-  )(doc, win, () => current, (fn: () => void) => frames.push(fn), () => { refreshes += 1; });
-  schedule();
-  schedule();
+  )(doc, win, () => current, (fn: () => void) => frames.push(fn), (scope: Set<string> | null) => {
+    refreshes += 1;
+    scopes.push(scope);
+  });
+  schedule(new Set(["composer.model"]));
+  schedule(new Set(["thread.bottom"]));
   assert.equal(refreshes, 0, "不能在观察器或扫描里当场量布局");
   assert.equal(frames.length, 1, "同一帧内的多次请求合并成一次");
   frames[0]();
   assert.equal(refreshes, 1);
+  assert.deepEqual([...(scopes[0] || [])], ["composer.model", "thread.bottom"]);
+  schedule(new Set(["composer.above"]));
   schedule();
+  schedule(new Set(["thread.top"]));
   assert.equal(frames.length, 2, "上一帧跑完后可以再排");
-  doc.hidden = true;
   frames[1]();
-  assert.equal(refreshes, 1);
+  assert.equal(scopes[1], null, "同帧完整更新不能被降级");
+  schedule();
+  doc.hidden = true;
+  frames[2]();
+  assert.equal(refreshes, 2);
   assert.equal(win.__codexSessionDeleteScanPending, true);
   doc.hidden = false;
   schedule();
   current = false;
-  frames[2]();
-  assert.equal(refreshes, 1, "重新注入后不能运行旧回调");
+  frames[3]();
+  assert.equal(refreshes, 2, "重新注入后不能运行旧回调");
   const view = await readFile(
     new URL("../../../assets/inject/renderer-inject/95-usage-and-scan.js", import.meta.url), "utf8",
   );
@@ -2821,6 +2831,7 @@ describe("拓展运行时内核", () => {
       body.root = true;
       let anchor = body.appendChild(new SlotNode());
       let registry = { slots: new Map<string, any>() };
+      const measured: string[] = [];
       const window: Record<string, any> = {};
       const timers = new Map<number, () => void>();
       const failures: unknown[] = [];
@@ -2845,6 +2856,7 @@ describe("拓展运行时内核", () => {
               refresh: refreshCodexPlusUiSlots, register: codexPlusRegisterExtensionSlot,
               prune: pruneRemovedCodexPlusUiSlots, cleanups: codexPlusUiSlotCleanups,
               cleanup: codexPlusRunSlotCleanup,
+              watchesThread: codexPlusHasThreadUiSlots,
               scheduleMessage: scheduleCodexPlusMessageSlotsRefresh,
               setObserver: (observer) => { codexPlusMessageObserver = observer; },
             };`,
@@ -2861,7 +2873,10 @@ describe("拓展运行时内核", () => {
             return () => { if (items.get(id) === item) items.delete(id); };
           },
           () => "user:slot-test", () => "slot", () => loaded.refresh(),
-          (slot: string) => slot === "composer.below" && anchor.isConnected ? [{ parent: anchor, place: "end" }] : [],
+          (slot: string) => {
+            measured.push(slot);
+            return slot === "composer.below" && anchor.isConnected ? [{ parent: anchor, place: "end" }] : [];
+          },
           (callback: () => void) => { const id = ++timerId; timers.set(id, callback); return id; },
           (id: number) => timers.delete(id),
         );
@@ -2872,6 +2887,7 @@ describe("拓展运行时内核", () => {
       return {
         get api() { return api; },
         get registry() { return registry; },
+        measured,
         load,
         body,
         get anchor() { return anchor; },
@@ -2882,6 +2898,20 @@ describe("拓展运行时内核", () => {
         document,
       };
     }
+
+    it("仅刷新指定插槽，输入区不因流式文字重测，仍可增删对话区订阅", async () => {
+      const h = await slotRuntime();
+      h.api.register({ slot: "composer.above", render() {} }, { id: "above" });
+      const below = h.api.register({ slot: "composer.below", render() {} }, { id: "below" });
+      assert.equal(h.api.watchesThread(), false);
+      const thread = h.api.register({ slot: "turn.after", render() {} }, { id: "turn" });
+      assert.equal(h.api.watchesThread(), true);
+      h.measured.length = 0;
+      below.refresh();
+      assert.deepEqual(h.measured, ["composer.below"]);
+      thread();
+      assert.equal(h.api.watchesThread(), false);
+    });
 
     it("父树脱离后清理一次，已清理 DOM 再插回会重新渲染", async () => {
       const h = await slotRuntime();

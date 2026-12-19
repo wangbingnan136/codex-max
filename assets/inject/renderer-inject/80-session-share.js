@@ -415,25 +415,20 @@
     return row.querySelector(`.${actionGroupClass}`);
   }
 
-  function nativeActionButtonsFromRow(row) {
-    return [...row.querySelectorAll('button,[role="button"],a')]
-      .filter((node) => !node.closest(`.${actionGroupClass}`))
-      .filter((node) => {
-        const rect = node.getBoundingClientRect();
-        if (rect.width < 12 || rect.height < 12) return false;
-        const label = [
-          node.getAttribute("aria-label"),
-          node.getAttribute("title"),
-          node.dataset?.state,
-          node.textContent,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        if (/(pin|archive|置顶|归档)/i.test(label)) return true;
-        const rowRect = row.getBoundingClientRect();
-        return rect.left > rowRect.left + rowRect.width * 0.68;
-      });
+  function leftmostNativeAction(row, rowRect) {
+    let first = null;
+    for (const button of row.querySelectorAll('button,[role="button"],a')) {
+      if (button.closest(`.${actionGroupClass}`)) continue;
+      const rect = button.getBoundingClientRect();
+      if (rect.width < 12 || rect.height < 12 || (first && rect.left >= first.rect.left)) continue;
+      if (rect.left <= rowRect.left + rowRect.width * 0.68) {
+        const label = [button.getAttribute("aria-label"), button.getAttribute("title"),
+          button.dataset?.state, button.textContent].filter(Boolean).join(" ");
+        if (!/(pin|archive|置顶|归档)/i.test(label)) continue;
+      }
+      first = { button, rect };
+    }
+    return first;
   }
 
   function syncActionGroupLayout(row, group) {
@@ -447,13 +442,11 @@
       row && group && (force || group.dataset.codexActionLayoutStable !== "true"))
       .map(({ row, group }) => {
         const rowRect = row.getBoundingClientRect();
-        const nativeButtons = nativeActionButtonsFromRow(row);
-        const native = nativeButtons.map(button => ({ button, rect: button.getBoundingClientRect() }))
-          .filter(({ rect }) => rect.width > 0 && rect.height > 0)
-          .sort((a, b) => a.rect.left - b.rect.left)[0];
+        const native = leftmostNativeAction(row, rowRect);
         const right = native ? Math.max(28, Math.round(rowRect.right - native.rect.left + 8)) : 28;
         const titleLeft = row.querySelector(selectors.threadTitle)?.getBoundingClientRect().left || rowRect.left + 40;
-        const renderScale = row.offsetWidth > 0 ? rowRect.width / row.offsetWidth : 1;
+        const width = row.offsetWidth;
+        const renderScale = width > 0 ? rowRect.width / width : 1;
         return { row, group, native, right, effectiveRight: right, titleLeft, renderScale,
           groupWidth: Math.ceil(group.getBoundingClientRect().width || 96) };
       });

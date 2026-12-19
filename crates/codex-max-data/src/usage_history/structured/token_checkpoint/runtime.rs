@@ -26,7 +26,7 @@ struct Cursor {
 impl Cursor {
     fn restore(store: &Store, path: PathBuf) -> Result<Self> {
         let saved = store.checkpoint(path.as_os_str().as_encoded_bytes())?;
-        let (revision, state) = saved
+        let (revision, mut state) = saved
             .map(|(revision, state)| (Some(revision), state))
             .unwrap_or_default();
         let committed = revision.map(|_| {
@@ -37,6 +37,18 @@ impl Cursor {
                 state.resume_pending,
             )
         });
+        // Reproject only pre-upgrade forks. A new generation replaces the old
+        // observation rows atomically after the source has been read successfully.
+        let boundary = &state.history_boundary;
+        if !boundary.replay_checked && boundary.parent.is_some()
+            && (boundary.start.is_some() || boundary.copied_before.is_some())
+        {
+            state = FileState {
+                source_generation: state.source_generation.checked_add(1)
+                    .ok_or_else(|| anyhow::anyhow!("usage source generation overflow"))?,
+                ..FileState::default()
+            };
+        }
         Ok(Self {
             path,
             revision,

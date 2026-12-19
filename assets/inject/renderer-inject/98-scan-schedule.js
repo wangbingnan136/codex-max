@@ -148,8 +148,8 @@
     // 隐藏页面和已排队的扫描也要回收已脱离的菜单、插槽，不能等下次可见扫描。
     const sessionActionsNeedScan = pruneRemovedSessionActions(mutations);
     const slotsNeedScan = pruneRemovedCodexPlusUiSlots(mutations);
-    if (!document.hidden && slotsNeedScan && typeof refreshCodexPlusUiSlots === "function") {
-      refreshCodexPlusUiSlots();
+    if (!document.hidden && slotsNeedScan && typeof scheduleCodexPlusUiSlotsRefresh === "function") {
+      scheduleCodexPlusUiSlotsRefresh();
     }
     window.__codexSessionDeleteLastMutations = mutations;
     if (window.__codexSessionDeleteScanPending) return;

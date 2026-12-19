@@ -544,6 +544,44 @@ it("keeps background-resume scan scheduling bounded and independent of retired f
   assert.doesNotMatch(scan, /requestAnimationFrame/);
 });
 
+it("refreshes UI slots once per frame instead of forcing layout inside observers and light scans", async () => {
+  const slots = await readFile(
+    new URL("../../../assets/inject/renderer-inject/92-extension-slots.js", import.meta.url), "utf8",
+  );
+  const source = slots.slice(slots.indexOf("  let codexPlusUiSlotsFrame = 0;"), slots.indexOf("  /**\n   * 补齐新露出"));
+  const frames: Array<() => void> = [];
+  let refreshes = 0;
+  const doc = { hidden: false };
+  const win = { __codexSessionDeleteScanPending: false };
+  let current = true;
+  const schedule = new Function("document", "window", "codexPlusInjectionStillCurrent", "requestAnimationFrame", "refreshCodexPlusUiSlots",
+    `${source}\nreturn scheduleCodexPlusUiSlotsRefresh;`,
+  )(doc, win, () => current, (fn: () => void) => frames.push(fn), () => { refreshes += 1; });
+  schedule();
+  schedule();
+  assert.equal(refreshes, 0, "不能在观察器或扫描里当场量布局");
+  assert.equal(frames.length, 1, "同一帧内的多次请求合并成一次");
+  frames[0]();
+  assert.equal(refreshes, 1);
+  schedule();
+  assert.equal(frames.length, 2, "上一帧跑完后可以再排");
+  doc.hidden = true;
+  frames[1]();
+  assert.equal(refreshes, 1);
+  assert.equal(win.__codexSessionDeleteScanPending, true);
+  doc.hidden = false;
+  schedule();
+  current = false;
+  frames[2]();
+  assert.equal(refreshes, 1, "重新注入后不能运行旧回调");
+  const view = await readFile(
+    new URL("../../../assets/inject/renderer-inject/95-usage-and-scan.js", import.meta.url), "utf8",
+  );
+  const light = view.match(/^  function scanLightweight\(\) \{[^]*?^  \}/m)?.[0] || "";
+  assert.match(light, /scheduleCodexPlusUiSlotsRefresh\(\)/);
+  assert.doesNotMatch(light, /refreshCodexPlusUiSlots\(\)/);
+});
+
 describe("app-server client capture locating", () => {
   const marker = "AppServerRequestClient is missing a message dispatcher";
   // 与 Codex 26.10xx 的产物同形：类在 app-initial 里，sendRequest 首句就是 marker。

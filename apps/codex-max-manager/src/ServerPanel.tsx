@@ -164,18 +164,21 @@ export function ServerPanel() {
       const preview = await invoke<CommandResult<{ hosts?: RemovalPlan[]; codexRunning?: boolean }>>("preview_server_removal", { hostIds });
       if (preview.status !== "ok") throw new Error(t(preview.message));
       const plans = preview.hosts ?? [];
+      if (plans.length !== hostIds.length || plans.some((plan, i) => plan.hostId !== hostIds[i])) {
+        throw new Error(t("清理清单不完整，请重试"));
+      }
       const detail = plans.map((plan) => {
         const heading = `「${plan.displayName || plan.alias || plan.hostId}」${plan.alias && plan.alias !== plan.displayName ? `（${plan.alias}）` : ""}`;
         return [heading, ...plan.items.map((item) => `  · ${item.label}：${item.path}`)].join("\n");
       }).join("\n\n");
-      const pending = preview.codexRunning || plans.some((plan) => plan.items.some((item) => item.pending));
+      const pending = plans.some((plan) => plan.items.some((item) => item.pending));
       const accepted = await appConfirm(tf(
         "清除 {0} 台服务器的连接记录及对应的 SSH 配置，保留密钥、项目和会话。\n\n{1}{2}",
-        [plans.length, detail, pending ? "\n\n请完全退出 Codex，下次通过 codex-max 启动时清除连接记录。" : ""],
+        [plans.length, detail, pending ? "\n\n" + t("请完全退出 Codex，下次通过 codex-max 启动时清除连接记录。") : ""],
       ), { title: t("确认删除服务器"), confirmText: t("删除"), danger: true });
       if (!accepted) return;
       setRemoving(true);
-      const response = await invoke<CommandResult<{ results?: RemovalResult[] }>>("delete_servers", { hostIds });
+      const response = await invoke<CommandResult<{ results?: RemovalResult[] }>>("delete_servers", { hostIds, confirmedPlans: plans });
       if (mounted.current) {
         setRemovalNotice({ ok: response.status === "ok", message: t(response.message), results: response.results ?? [] });
         setSelectedHosts((current) => current.filter((id) => !hostIds.includes(id)));

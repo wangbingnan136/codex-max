@@ -102,6 +102,7 @@ test("删除服务器采用乐观秒响应：后台尚未返回时即关窗移�
   await pending;
 
   assert.deepEqual(calls.map((c) => c.payload.action), ["delete"]);
+  assert.deepEqual(calls[0].payload.confirmedPlans, [{ hostId: A }, { hostId: B }]);
   assert.deepEqual(ctx.state.hosts.map((h: any) => h.hostId), [B]);
   assert.equal(ctx.state.deletingIds.size, 0);
 });

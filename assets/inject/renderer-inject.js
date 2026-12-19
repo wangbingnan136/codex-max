@@ -6128,7 +6128,7 @@
     let results = [];
     let error = "";
     try {
-      const response = await postJson("/servers", { action: "delete", hostIds: targetIds, fullCleanup: !!modal.fullCleanup });
+      const response = await postJson("/servers", { action: "delete", hostIds: targetIds, fullCleanup: !!modal.fullCleanup, confirmedPlans: modal.plans });
       results = Array.isArray(response?.results) ? response.results : [];
       if (response?.status !== "ok") error = response?.message || "清理失败";
     } catch (err) {

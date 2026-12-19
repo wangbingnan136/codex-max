@@ -49,8 +49,8 @@ pub async fn preview_server_removal(host_ids: Vec<String>) -> CommandResult<Valu
 }
 
 #[tauri::command]
-pub async fn delete_servers(host_ids: Vec<String>) -> CommandResult<Value> {
-    match server_workbench::bridge_route(json!({"action":"delete", "hostIds":host_ids})).await {
+pub async fn delete_servers(host_ids: Vec<String>, confirmed_plans: Value) -> CommandResult<Value> {
+    match server_workbench::bridge_route(json!({"action":"delete", "hostIds":host_ids, "confirmedPlans":confirmed_plans})).await {
         Ok(data) => {
             let message = data["message"].as_str().unwrap_or_default();
             let payload = json!({"results":data["results"]});

@@ -590,36 +590,48 @@ pub(crate) fn bootout_launch_agent(plist: &Path) {
     let _ = plist;
 }
 
-/// 执行扫描到的清理：配置文件先备份再原子写入，其余文件移入废纸篓。
-pub fn execute_alias_removal(
+// 预览与执行使用同一份候选规则，公钥也要单独列出并检查是否仍被其他主机引用。
+fn identity_files_to_move(rewrite: &SshConfigRewrite, home: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for key in removable_identity_paths(rewrite, home) {
+        let public = PathBuf::from(format!("{}.pub", key.display()));
+        for path in [key, public] {
+            if path.is_file()
+                && !files.contains(&path)
+                && !identity_file_still_referenced(&rewrite.updated, &path.to_string_lossy(), home)
+            {
+                files.push(path);
+            }
+        }
+    }
+    files
+}
+
+/// 以批次开始前的预览为上限。删除前一个别名后才变成独占的密钥也不能追加进来。
+fn execute_alias_removal(
     context: &RemovalContext,
     artifacts: &AliasArtifacts,
-) -> Result<Vec<String>> {
-    let mut moved = Vec::new();
+    plan: &HostRemovalPlan,
+    moved: &mut Vec<String>,
+) -> Result<()> {
+    let listed = |path: &Path| plan.items.iter().any(|item| Path::new(&item.path) == path);
     if let Some(rewrite) = &artifacts.ssh_config {
         if rewrite.removed_host_blocks > 0 || rewrite.removed_host_tokens > 0 {
+            if !listed(&artifacts.ssh_config_path) {
+                bail!("SSH 配置已变化，请重新预览");
+            }
             copy_to_trash(&artifacts.ssh_config_path, &context.trash_dir)?;
             crate::settings::atomic_write(&artifacts.ssh_config_path, rewrite.updated.as_bytes())?;
             moved.push(artifacts.ssh_config_path.to_string_lossy().into_owned());
         }
-        for path in removable_identity_paths(rewrite, &context.home) {
-            for candidate in [
-                path.clone(),
-                PathBuf::from(format!("{}.pub", path.display())),
-            ] {
-                if candidate.is_file()
-                    && !identity_file_still_referenced(&rewrite.updated, &candidate.to_string_lossy(), &context.home)
-                {
-                    moved.push(
-                        move_to_trash(&candidate, &context.trash_dir)?
-                            .to_string_lossy()
-                            .into_owned(),
-                    );
-                }
+        for path in identity_files_to_move(rewrite, &context.home) {
+            if listed(&path) {
+                moved.push(move_to_trash(&path, &context.trash_dir)?.to_string_lossy().into_owned());
             }
         }
     }
     if artifacts.known_hosts_removed > 0
+        && listed(&artifacts.known_hosts_path)
         && let Some(updated) = &artifacts.known_hosts_updated
     {
         copy_to_trash(&artifacts.known_hosts_path, &context.trash_dir)?;
@@ -627,6 +639,7 @@ pub fn execute_alias_removal(
         moved.push(artifacts.known_hosts_path.to_string_lossy().into_owned());
     }
     for plist in &artifacts.launch_agents {
+        if !listed(plist) { continue; }
         bootout_launch_agent(plist);
         moved.push(
             move_to_trash(plist, &context.trash_dir)?
@@ -635,7 +648,7 @@ pub fn execute_alias_removal(
         );
     }
     for path in artifacts.ssh_files.iter().chain(artifacts.backups.iter()) {
-        if path.exists() {
+        if path.exists() && listed(path) {
             moved.push(
                 move_to_trash(path, &context.trash_dir)?
                     .to_string_lossy()
@@ -643,7 +656,7 @@ pub fn execute_alias_removal(
             );
         }
     }
-    Ok(moved)
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -735,7 +748,7 @@ pub fn plan_host_removal(
                     pending: false,
                 });
             }
-            for path in removable_identity_paths(rewrite, &context.home) {
+            for path in identity_files_to_move(rewrite, &context.home) {
                 items.push(RemovalItem {
                     label: "不再被其他 Host 引用的密钥".to_string(),
                     path: path.to_string_lossy().into_owned(),
@@ -768,6 +781,7 @@ pub fn plan_host_removal(
             });
         }
     }
+    items.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.label.cmp(&b.label)));
     Ok(HostRemovalPlan {
         host_id: connection.host_id.clone(),
         alias: alias.to_string(),
@@ -780,16 +794,21 @@ pub fn plan_host_removal(
 pub fn execute_host_removal(
     context: &RemovalContext,
     connection: &RemoteConnection,
-    codex_running: bool,
+    plan: &HostRemovalPlan,
+    remove_state_now: bool,
     full_cleanup: bool,
-) -> Result<Vec<String>> {
+    moved: &mut Vec<String>,
+) -> Result<()> {
     let alias = connection.alias.as_deref().unwrap_or_default().trim();
-    let mut moved = Vec::new();
+    if plan.host_id != connection.host_id || plan.alias != alias {
+        bail!("SSH 主机已变化，请重新预览");
+    }
     if !alias.is_empty() {
         let artifacts = removal_artifacts(context, connection, full_cleanup)?;
-        moved.extend(execute_alias_removal(context, &artifacts)?);
+        execute_alias_removal(context, &artifacts, plan, moved)?;
     }
-    if !codex_running {
+    // 仅在 SSH config 里的主机没有 Codex 记录，不能读写无关的旧 JSON 或数据库。
+    if remove_state_now {
         let removed = apply_connection_removals(
             &context.codex_home,
             std::slice::from_ref(&connection.host_id),
@@ -799,7 +818,7 @@ pub fn execute_host_removal(
             moved.extend(state_paths(context).map(|path| path.to_string_lossy().into_owned()));
         }
     }
-    Ok(moved)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1111,7 +1130,9 @@ Host other
             let keep = format!("Host=stay\n  HostName second.example\n  {reference}\n");
             fs::write(&config, format!("Host gone # work server\n  IdentityFile ~/.ssh/shared\n{keep}")).unwrap();
             let plan = scan_alias_artifacts(&ctx, "gone", None, None).unwrap();
-            execute_alias_removal(&ctx, &plan).unwrap();
+            let conn = RemoteConnection { alias: Some("gone".into()), ..Default::default() };
+            let preview = plan_host_removal(&ctx, &conn, false, true).unwrap();
+            execute_alias_removal(&ctx, &plan, &preview, &mut Vec::new()).unwrap();
             assert_eq!(fs::read_to_string(config).unwrap(), keep);
             assert_eq!(fs::read_to_string(key).unwrap(), "test placeholder");
         }
@@ -1192,7 +1213,7 @@ mod catalog_tests {
         assert!(plan_host_removal(&context, conn, true, true).unwrap().items.iter()
             .any(|it| it.path == key.to_string_lossy()));
         assert!(!context.trash_dir.exists());
-        execute_host_removal(&context, conn, true, false).unwrap();
+        execute_host_removal(&context, conn, &plan, false, false, &mut Vec::new()).unwrap();
         let config = fs::read_to_string(&cfg).unwrap();
         assert!(!config.contains("old.invalid"));
         assert!(config.contains("Host other") && config.contains("Port 2200") && config.contains("Host old-2"));

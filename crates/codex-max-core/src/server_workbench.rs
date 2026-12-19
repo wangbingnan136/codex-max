@@ -3489,6 +3489,24 @@ fn find_merged_hosts(host_ids: &[String]) -> Result<Vec<MergedConnection>> {
         .collect()
 }
 
+fn removal_plans(
+    context: &RemovalContext,
+    hosts: &[MergedConnection],
+    codex_running: bool,
+    full_cleanup: bool,
+) -> Result<Vec<server_removal::HostRemovalPlan>> {
+    hosts.iter().map(|item| {
+        let mut plan = server_removal::plan_host_removal(
+            context, &item.connection, codex_running, full_cleanup,
+        )?;
+        if !item.in_codex_state {
+            plan.items.retain(|it| !it.path.ends_with(".codex-global-state.json")
+                && !it.path.ends_with(server_panel::STATE_DB));
+        }
+        Ok(plan)
+    }).collect()
+}
+
 fn string_list(payload: &Value, key: &str) -> Vec<String> {
     payload
         .get(key)
@@ -3808,19 +3826,7 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
                 let codex_running = !crate::watcher::find_codex_processes().is_empty();
                 let context = RemovalContext::for_current_user()?;
                 let merged = find_merged_hosts(&host_ids)?;
-                let mut plans = Vec::with_capacity(merged.len());
-                for item in &merged {
-                    let mut plan = server_removal::plan_host_removal(
-                        &context,
-                        &item.connection,
-                        codex_running,
-                        full_cleanup,
-                    )?;
-                    if !item.in_codex_state {
-                        plan.items.retain(|it| !it.path.ends_with(".codex-global-state.json") && !it.path.ends_with(server_panel::STATE_DB));
-                    }
-                    plans.push(plan);
-                }
+                let plans = removal_plans(&context, &merged, codex_running, full_cleanup)?;
                 Ok(json!({ "hosts": plans, "codexRunning": codex_running }))
             })
             .await??;
@@ -3840,29 +3846,17 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
                 let codex_running = !crate::watcher::find_codex_processes().is_empty();
                 let context = RemovalContext::for_current_user()?;
                 let merged = find_merged_hosts(&host_ids)?;
-                // 多台删除时先并行 bootout 所有主机的隧道 LaunchAgent，避免串行等 launchctl 拖慢整体清理。
-                if full_cleanup && merged.len() > 1 {
-                    let plists: Vec<PathBuf> = merged
-                        .iter()
-                        .filter_map(|item| item.connection.alias.as_deref().map(str::trim).filter(|v| !v.is_empty()))
-                        .flat_map(|alias| {
-                            server_removal::scan_alias_artifacts(&context, alias, None, None)
-                                .map(|a| a.launch_agents)
-                                .unwrap_or_default()
-                        })
-                        .collect();
-                    if !plists.is_empty() {
-                        std::thread::scope(|scope| {
-                            for plist in &plists {
-                                scope.spawn(move || server_removal::bootout_launch_agent(plist));
-                            }
-                        });
-                    }
+                // 整批预检完成后再动文件。兼容旧调用方，带预览回执的界面必须逐项匹配。
+                let plans = removal_plans(&context, &merged, codex_running, full_cleanup)?;
+                if let Some(confirmed) = payload.get("confirmedPlans")
+                    && confirmed != &serde_json::to_value(&plans)?
+                {
+                    bail!("清理范围已变化，请重新预览后确认");
                 }
                 let store = SettingsStore::default();
                 let mut settings = store.load()?;
                 let mut results = Vec::with_capacity(merged.len());
-                for item in &merged {
+                for (item, plan) in merged.iter().zip(&plans) {
                     let conn = &item.connection;
                     let display_name = conn
                         .display_name
@@ -3873,8 +3867,12 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
                         .unwrap_or(&conn.host_id)
                         .to_string();
                     let defer_global = codex_running && item.in_codex_state;
-                    match server_removal::execute_host_removal(&context, conn, defer_global, full_cleanup) {
-                        Ok(removed) => {
+                    let mut removed = Vec::new();
+                    match server_removal::execute_host_removal(
+                        &context, conn, plan, item.in_codex_state && !codex_running,
+                        full_cleanup, &mut removed,
+                    ) {
+                        Ok(()) => {
                             settings.hidden_servers.retain(|id| id != &conn.host_id);
                             if defer_global
                                 && !settings.pending_removed_servers.contains(&conn.host_id)
@@ -3898,8 +3896,10 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
                             "hostId": conn.host_id,
                             "displayName": display_name,
                             "ok": false,
-                            "message": error.to_string(),
-                            "removed": []
+                            "message": if removed.is_empty() { error.to_string() } else {
+                                format!("已部分清理，备份位于 {}。{}", context.trash_dir.display(), error)
+                            },
+                            "removed": removed
                         })),
                     }
                 }

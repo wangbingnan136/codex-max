@@ -5,6 +5,12 @@
 
 // Plain strings: t("中文") -> EN_PLAIN["中文"].
 export const EN_PLAIN: Record<string, string> = {
+  "缺少配置": "Missing configuration",
+  "清理清单不完整，请重试": "The removal preview is incomplete. Please try again.",
+  "请完全退出 Codex，下次通过 codex-max 启动时清除连接记录。": "Quit Codex completely. The saved connections will be cleared the next time you start Codex through codex-max.",
+  "清单包含 Codex 记录和本机 SSH 配置。缺少配置的主机跳过探测。清除前会备份到废纸篓。": "This list includes saved Codex connections and local SSH entries. Hosts with missing configuration are skipped during checks. Backups go to the Trash before removal.",
+  "清理范围已变化，请重新预览后确认": "The removal list has changed. Review it again before confirming.",
+  "已清除所选 SSH 记录。": "Selected SSH records cleared.",
   "会话信息和侧栏显示。": "Conversation details and sidebar display.",
   "官方拓展目录": "Official catalog",
   "本地 ZIP": "Local ZIP",
@@ -1527,6 +1533,7 @@ export const EN_PLAIN: Record<string, string> = {
 
 // Interpolated strings: tf("前缀 {0}", [x]) -> EN_TEMPLATE["前缀 {0}"] with {0} filled.
 export const EN_TEMPLATE: Record<string, string> = {
+  "清除 {0} 台服务器的连接记录及对应的 SSH 配置，保留密钥、项目和会话。\n\n{1}{2}": "Remove saved connections and SSH configuration for {0} hosts. Keys, projects and conversations will be kept.\n\n{1}{2}",
   "已安装 v{0}": "Installed v{0}",
   "目录版本 v{0}": "Catalog version v{0}",
   "确认安装「{0}」": "Confirm installation of {0}",

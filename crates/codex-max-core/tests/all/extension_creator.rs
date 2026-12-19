@@ -593,7 +593,7 @@ async fn extension_declared_tools_are_listed_and_callable() {
                 {"name": "history", "description": "查会话", "script": "tools/history.mjs"}
             ],
             "files": [
-                {"path": "tools/add.mjs", "content": "export default ({ a, b }, { extension, tool }) => `${extension}/${tool}: ${a + b}`;"},
+                {"path": "tools/add.mjs", "content": "export default ({ a, b }, { extension, tool, threadId }) => `${extension}/${tool}: ${a + b} @${threadId ?? '-'}`;"},
                 {"path": "tools/rich.mjs", "content": "export default async () => ({ content: [{ type: 'text', text: '第一段' }, { type: 'text', text: '第二段' }] });"},
                 {"path": "tools/boom.mjs", "content": "export default () => { throw new Error('坏工具'); };"},
                 {"path": "tools/history.mjs", "content": "export default async (args, { sessionQuery }) => sessionQuery.readTitle('no-such-session-0000').then((title) => 'OK:' + title, (error) => 'ERR:' + error.message);"}
@@ -616,7 +616,10 @@ async fn extension_declared_tools_are_listed_and_callable() {
 
     let response = handle_request(&creator, json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "calc__add", "arguments": {"a": 2, "b": 3}}})).await.unwrap();
     assert_eq!(response["result"]["isError"], false);
-    assert_eq!(response["result"]["content"][0]["text"], "calc/add: 5");
+    assert_eq!(response["result"]["content"][0]["text"], "calc/add: 5 @-", "没有 _meta 时 threadId 为 null");
+    let thread = "019d0000-0000-7000-8000-000000000001";
+    let scoped = handle_request(&creator, json!({"jsonrpc": "2.0", "id": 14, "method": "tools/call", "params": {"name": "calc__add", "arguments": {"a": 1, "b": 1}, "_meta": {"threadId": thread}}})).await.unwrap();
+    assert_eq!(scoped["result"]["content"][0]["text"], format!("calc/add: 2 @{thread}"), "工具脚本拿到调用它的会话");
     let rich = handle_request(&creator, json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "calc__rich", "arguments": {}}})).await.unwrap();
     assert_eq!(rich["result"]["content"][1]["text"], "第二段");
     let (error, message) = call(&creator, "calc__boom", json!({})).await;

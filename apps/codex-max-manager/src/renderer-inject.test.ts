@@ -2366,7 +2366,7 @@ describe("拓展运行时内核", () => {
     const api = new Function(
       "window", "runCodexPlusExtensionCallback", "codexPlusMarkExtensionFailure", "codexPlusCurrentExtensionScriptKey",
       "codexPlusRegisterExtensionItem", "codexPlusRegisterExtensionPage", "codexPlusRegisterExtensionSidePanel", "codexPlusRegisterExtensionSlot", "codexPlusRegistry", "codexPlusExtensionCall", "showToast", "localStorage", "document", "codexSessionContextService",
-      `${source}\nreturn { create: codexPlusCreateExtension, waterfall: codexPlusRunWaterfall, emit: codexPlusEmitExtensionEvent, instances: codexPlusExtensionInstances, bridge: installCodexExtensionEventBridge, requestMiddleware: codexPlusApplyExtensionRequestMiddleware, services: codexPlusServices, installBuiltins: installCodexPlusBuiltinServices, sessionItem: codexPlusSessionItem, sessionsCall: codexPlusSessionsCall };`,
+      `${source}\nreturn { create: codexPlusCreateExtension, waterfall: codexPlusRunWaterfall, emit: codexPlusEmitExtensionEvent, instances: codexPlusExtensionInstances, bridge: installCodexExtensionEventBridge, requestMiddleware: codexPlusApplyExtensionRequestMiddleware, services: codexPlusServices, installBuiltins: installCodexPlusBuiltinServices, sessionItem: codexPlusSessionItem, turnInput: codexPlusTurnInput, sessionsCall: codexPlusSessionsCall };`,
     )(
       window,
       (key: string, label: string, callback: () => unknown) => {
@@ -2402,7 +2402,7 @@ describe("拓展运行时内核", () => {
     ) as { create: (...args: any[]) => any; waterfall: (name: string, value: unknown) => any; emit: (event: string, args: unknown[]) => void; instances: Set<unknown>;
       bridge: (dispatcher: unknown) => boolean; requestMiddleware: (method: string, params: unknown) => any;
       services: Map<string, { value: unknown; owner: string }>; installBuiltins: () => void;
-      sessionItem: (entry: unknown) => any; sessionsCall: (name: string, params?: unknown) => Promise<unknown> };
+      sessionItem: (entry: unknown) => any; turnInput: (input: unknown) => any; sessionsCall: (name: string, params?: unknown) => Promise<unknown> };
     return { ...api, window, cleanups, failures, registered, calls, toasts, timers, store };
   }
 
@@ -3250,6 +3250,11 @@ describe("拓展运行时内核", () => {
     assert.deepEqual(k.sessionItem({ role: "system", text: "x" }).role, "user", "未知角色按用户消息处理");
     const raw = { type: "function_call_output", call_id: "c1", output: "ok" };
     assert.equal(k.sessionItem(raw), raw, "已经是 ResponseItem 的原样保留");
+    // Codex 渲染用户消息时直接读 text_elements.length，缺了整个会话一打开就崩。
+    assert.deepEqual(k.turnInput("继续"), [{ type: "text", text: "继续", text_elements: [] }]);
+    const image = { type: "image", url: "data:," };
+    const kept = { type: "text", text: "a", text_elements: [{ byteRange: { start: 0, end: 1 } }] };
+    assert.deepEqual(k.turnInput([{ type: "text", text: "b" }, image, kept]), [{ type: "text", text: "b", text_elements: [] }, image, kept]);
     await assert.rejects(k.sessionsCall("delete", { id: "x" }), /没有方法 delete/);
   });
 

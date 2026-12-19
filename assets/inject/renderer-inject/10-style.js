@@ -1099,6 +1099,44 @@
       .codex-plus-settings[data-codex-plus-settings-paged="true"]:has(> .codex-plus-settings-group[data-codex-plus-settings-group="connections"][data-active="true"]) {
         max-width: 1120px;
       }
+      /* 已选的功能页使用整个右栏。通过导航状态定位，流式输出时不向上查找页面内容。 */
+      .${codexPlusPageClass} .codex-plus-modal-content[data-codex-plus-active-tab="home"] .codex-plus-modal-body[data-codex-plus-feature-view] {
+        padding: 0;
+        min-width: 0;
+        scrollbar-gutter: auto;
+      }
+      [data-codex-plus-feature-view] > .codex-plus-settings { max-width: none; }
+      [data-codex-plus-feature-view="task-board"] > .codex-plus-settings,
+      [data-codex-plus-feature="task-board"], [data-codex-plus-feature-mount="task-board"] {
+        min-width: 0;
+        min-height: 0;
+        height: 100%;
+      }
+      /* 任务面板自带分类栏。内嵌后不再占用原生侧栏的宽度，窄窗口将详情排到列表下方。 */
+      .${codexPlusPageClass} [data-codex-plus-feature-mount="task-board"] [data-codex-task-shell] [data-codex-task-sidebar] {
+        width: 196px !important;
+        flex-basis: 196px !important;
+      }
+      @container codex-plus-settings (max-width: 820px) {
+        .${codexPlusPageClass} [data-codex-plus-feature-mount="task-board"] [data-codex-task-shell] [data-codex-task-sidebar] {
+          width: 52px !important;
+          flex-basis: 52px !important;
+        }
+      }
+      @container codex-plus-settings (max-width: 659px) {
+        [data-codex-plus-feature-mount="task-board"] [data-codex-task-shell] > :first-child {
+          display: grid;
+          grid-template-columns: 52px minmax(0, 1fr);
+          grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+        }
+        [data-codex-plus-feature-mount="task-board"] [data-codex-task-sidebar] { grid-row: 1 / 3; }
+        [data-codex-plus-feature-mount="task-board"] [data-codex-task-sidebar] + section { min-width: 0; }
+        [data-codex-plus-feature-mount="task-board"] [data-codex-task-detail] {
+          min-width: 0;
+          width: 100%;
+          border-top: 1px solid var(--codex-plus-border);
+        }
+      }
       .codex-plus-settings > .codex-plus-modal-header {
         width: 100%;
         box-sizing: border-box;

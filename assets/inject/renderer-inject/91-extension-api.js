@@ -390,6 +390,21 @@
       pageId,
       order: Math.max(1000, Number.isFinite(options.order) ? Number(options.order) : 0),
     };
+    // 两个已发布的独立页面只登记在 codex-max → 功能。普通拓展和显式隐藏的页面沿用原契约。
+    // 使用包和页面的稳定 ID，避免按本地化标题匹配或让同名脚本占用入口。
+    if (options.nav !== false && scriptKey === `installed:${options.id}`
+        && (options.id === "usage-dashboard" || options.id === "task-board")) {
+      const key = options.id;
+      entry.scriptKey = scriptKey;
+      codexPlusRegistry.featurePages.set(key, entry);
+      refreshCodexPlusSettingsNav();
+      return () => {
+        if (codexPlusRegistry.featurePages.get(key) !== entry) return;
+        codexPlusRegistry.featurePages.delete(key);
+        disposePage();
+        refreshCodexPlusSettingsNav();
+      };
+    }
     const navId = `${scriptKey}:navEntry:${pageId}`;
     let disposeNav = null;
     try {

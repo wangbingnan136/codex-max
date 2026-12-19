@@ -161,6 +161,7 @@
   const codexPlusRegistry = {
     rowActions: new Map(),
     navEntries: new Map(),
+    featurePages: new Map(),
     pages: new Map(),
     menuItems: new Map(),
     composerActions: new Map(),
@@ -1475,6 +1476,44 @@
       /* 远程连接双栏控制台需要横向空间，切到该分组时才放宽栏宽，不影响其它设置页。 */
       .codex-plus-settings[data-codex-plus-settings-paged="true"]:has(> .codex-plus-settings-group[data-codex-plus-settings-group="connections"][data-active="true"]) {
         max-width: 1120px;
+      }
+      /* 已选的功能页使用整个右栏。通过导航状态定位，流式输出时不向上查找页面内容。 */
+      .${codexPlusPageClass} .codex-plus-modal-content[data-codex-plus-active-tab="home"] .codex-plus-modal-body[data-codex-plus-feature-view] {
+        padding: 0;
+        min-width: 0;
+        scrollbar-gutter: auto;
+      }
+      [data-codex-plus-feature-view] > .codex-plus-settings { max-width: none; }
+      [data-codex-plus-feature-view="task-board"] > .codex-plus-settings,
+      [data-codex-plus-feature="task-board"], [data-codex-plus-feature-mount="task-board"] {
+        min-width: 0;
+        min-height: 0;
+        height: 100%;
+      }
+      /* 任务面板自带分类栏。内嵌后不再占用原生侧栏的宽度，窄窗口将详情排到列表下方。 */
+      .${codexPlusPageClass} [data-codex-plus-feature-mount="task-board"] [data-codex-task-shell] [data-codex-task-sidebar] {
+        width: 196px !important;
+        flex-basis: 196px !important;
+      }
+      @container codex-plus-settings (max-width: 820px) {
+        .${codexPlusPageClass} [data-codex-plus-feature-mount="task-board"] [data-codex-task-shell] [data-codex-task-sidebar] {
+          width: 52px !important;
+          flex-basis: 52px !important;
+        }
+      }
+      @container codex-plus-settings (max-width: 659px) {
+        [data-codex-plus-feature-mount="task-board"] [data-codex-task-shell] > :first-child {
+          display: grid;
+          grid-template-columns: 52px minmax(0, 1fr);
+          grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+        }
+        [data-codex-plus-feature-mount="task-board"] [data-codex-task-sidebar] { grid-row: 1 / 3; }
+        [data-codex-plus-feature-mount="task-board"] [data-codex-task-sidebar] + section { min-width: 0; }
+        [data-codex-plus-feature-mount="task-board"] [data-codex-task-detail] {
+          min-width: 0;
+          width: 100%;
+          border-top: 1px solid var(--codex-plus-border);
+        }
       }
       .codex-plus-settings > .codex-plus-modal-header {
         width: 100%;
@@ -4204,8 +4243,57 @@
     return codexPlusSettingsNavSections[id] || "功能";
   }
 
-  function renderCodexPlusSettingsNavItems(root = document) {
+  // 只在打开/更新设置导航时同步两个空挂载点。清单异步抵达时保留已挂载的页面及其草稿。
+  function syncCodexPlusFeatureGroups(root) {
+    const pages = codexPlusRegistry.featurePages;
+    if (!pages) return;
+    const panel = root.querySelector('[data-codex-plus-panel="home"]');
+    if (!panel) return;
+    for (const key of ["usage-dashboard", "task-board"]) {
+      const entry = pages.get(key);
+      let group = panel.querySelector(`[data-codex-plus-feature="${key}"]`);
+      if (group && group.__codexPlusFeature !== entry) {
+        unmountCodexPlusSettingsSections(group);
+        group.remove();
+        if (!entry && codexPlusSettingsActiveGroup === "feature:" + key) codexPlusSettingsActiveGroup = "";
+        group = null;
+      }
+      if (!entry) continue;
+      if (!group) {
+        group = document.createElement("div");
+        group.className = "codex-plus-settings-group";
+        group.dataset.codexPlusFeature = key;
+        group.dataset.codexPlusSettingsGroup = "feature:" + key;
+        group.dataset.codexPlusSettingsLabel = entry.label;
+        group.__codexPlusFeature = entry;
+        const mount = document.createElement("div");
+        mount.dataset.codexPlusSettingsSectionMount = entry.pageId;
+        mount.dataset.codexPlusFeatureMount = key;
+        markCodexPlusExtensionNode(mount, entry.scriptKey);
+        group.appendChild(mount);
+        panel.appendChild(group);
+      }
+    }
+  }
+
+  // 调整按钮顺序时不搬动已挂载的页面，否则标题编辑框会失焦并提前提交草稿。
+  function codexPlusOrderedSettingsNavGroups(root) {
+    syncCodexPlusFeatureGroups(root);
     const groups = codexPlusSettingsGroupNodes(root);
+    if (!codexPlusRegistry.featurePages?.size) return groups;
+    const features = groups.filter(node => node.__codexPlusFeature);
+    const rest = groups.filter(node => !node.__codexPlusFeature);
+    const remote = rest.findIndex(node => node.dataset.codexPlusSettingsGroup === "connections");
+    const fallback = rest.findIndex(node => ["拓展", "其他"].includes(codexPlusSettingsNavSection(node.dataset.codexPlusSettingsGroup)));
+    const index = remote >= 0 ? remote + 1 : fallback >= 0 ? fallback : rest.length;
+    features.sort((a, b) => a.dataset.codexPlusFeature === b.dataset.codexPlusFeature ? 0
+      : a.dataset.codexPlusFeature === "usage-dashboard" ? -1 : 1);
+    rest.splice(index, 0, ...features);
+    return rest;
+  }
+
+  function renderCodexPlusSettingsNavItems(root = document) {
+    const groups = codexPlusOrderedSettingsNavGroups(root);
     const active = codexPlusResolvedSettingsGroup(groups);
     let section = "";
     return groups.map((node) => {
@@ -4213,13 +4301,16 @@
       const label = node.getAttribute("data-codex-plus-settings-label") || id;
       const current = id === active;
       const nextSection = codexPlusSettingsNavSection(id);
+      const icon = node.__codexPlusFeature
+        ? codexPlusExtensionIconMarkup(node.__codexPlusFeature)
+        : codexPlusSettingsGroupIcon(node.getAttribute("data-codex-plus-settings-icon") || id);
       const title = nextSection !== section
         ? `
       <div class="codex-plus-page-nav-section-title" role="presentation">${escapeHtml(nextSection)}</div>`
         : "";
       section = nextSection;
       return `${title}
-      <button type="button" class="codex-plus-page-nav-item" data-codex-plus-settings-nav="${escapeHtml(id)}" data-active="${String(current)}"${current ? ' aria-current="page"' : ""}><span class="codex-plus-page-nav-item-icon" aria-hidden="true">${codexPlusSettingsGroupIcon(node.getAttribute("data-codex-plus-settings-icon") || id)}</span><span class="codex-plus-page-nav-item-name">${escapeHtml(label)}</span></button>`;
+      <button type="button" class="codex-plus-page-nav-item" data-codex-plus-settings-nav="${escapeHtml(id)}" data-active="${String(current)}"${current ? ' aria-current="page"' : ""}><span class="codex-plus-page-nav-item-icon" aria-hidden="true">${icon}</span><span class="codex-plus-page-nav-item-name">${escapeHtml(label)}</span></button>`;
     }).join("");
   }
 
@@ -4250,12 +4341,21 @@
       if (current) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
+    const body = root.querySelector('[data-codex-plus-panel="home"]')?.closest(".codex-plus-modal-body");
+    if (body) {
+      const feature = active.startsWith("feature:") ? active.slice(8) : "";
+      if (feature && body.dataset.codexPlusFeatureView !== feature) body.dataset.codexPlusFeatureView = feature;
+      if (!feature && body.dataset.codexPlusFeatureView) body.removeAttribute("data-codex-plus-feature-view");
+    }
     syncCodexPlusSettingsSectionMounts(root);
   }
 
   function selectCodexPlusSettingsGroup(id) {
     codexPlusSettingsActiveGroup = String(id || "");
-    try { window.localStorage.setItem(codexPlusSettingsGroupStorageKey, codexPlusSettingsActiveGroup); } catch {}
+    // 大页面只在本次点击时挂载，重开设置不自动启动历史读取或任务轮询。
+    if (!codexPlusSettingsActiveGroup.startsWith("feature:")) {
+      try { window.localStorage.setItem(codexPlusSettingsGroupStorageKey, codexPlusSettingsActiveGroup); } catch {}
+    }
     syncCodexPlusSettingsGroups();
     // 换一组从顶上看起。
     const body = document.querySelector('[data-codex-plus-panel="home"]')?.closest(".codex-plus-modal-body");
@@ -4297,9 +4397,13 @@
   }
 
   function mountCodexPlusSettingsSection(mount) {
-    mount.__codexPlusSectionMounted = true;
-    const item = codexPlusRegistry.settingsSections.get(mount.getAttribute("data-codex-plus-settings-section-mount"));
+    const isFeature = mount.hasAttribute("data-codex-plus-feature-mount");
+    const registry = isFeature ? codexPlusRegistry.pages : codexPlusRegistry.settingsSections;
+    const item = registry.get(mount.getAttribute("data-codex-plus-settings-section-mount"));
     if (!item) return;
+    mount.__codexPlusSectionMounted = true;
+    mount.__codexPlusSectionOwner = item.scriptKey;
+    if (isFeature) mount.__codexPlusSectionCleanup = item.onCleanup;
     const outcome = runCodexPlusExtensionCallback(item.scriptKey, "settingsSection.render", () =>
       item.render({ container: mount, close: () => {
         if (mount.isConnected && mount.__codexPlusSectionMounted) closeCodexPlusPage();
@@ -4316,21 +4420,24 @@
     mount.__codexPlusSectionCleanup = null;
     mount.__codexPlusSectionMounted = false;
     if (typeof cleanup === "function") {
-      const item = codexPlusRegistry.settingsSections.get(mount.getAttribute("data-codex-plus-settings-section-mount"));
-      runCodexPlusExtensionCallback(item?.scriptKey || "", "settingsSection.cleanup", cleanup);
+      runCodexPlusExtensionCallback(mount.__codexPlusSectionOwner || "", "settingsSection.cleanup", cleanup);
     }
     mount.replaceChildren();
   }
 
   /** 分页时只画当前选中的那组；不分页（弹窗）时每组都显示，全都画。 */
   function syncCodexPlusSettingsSectionMounts(root = document) {
+    const pending = [];
     root.querySelectorAll("[data-codex-plus-settings-section-mount]").forEach((mount) => {
       const group = mount.closest("[data-codex-plus-settings-group]");
       const paged = !!mount.closest('[data-codex-plus-settings-paged="true"]');
-      const visible = !paged || group?.getAttribute("data-active") === "true";
-      if (visible && !mount.__codexPlusSectionMounted) mountCodexPlusSettingsSection(mount);
+      const visible = paged ? group?.getAttribute("data-active") === "true"
+        : !mount.hasAttribute("data-codex-plus-feature-mount");
+      if (visible && !mount.__codexPlusSectionMounted) pending.push(mount);
       else if (!visible && mount.__codexPlusSectionMounted) unmountCodexPlusSettingsSection(mount);
     });
+    // 页面顺序与按钮顺序可以不同，切换时先停止旧轮询再挂新页。
+    for (const mount of pending) mountCodexPlusSettingsSection(mount);
   }
 
   /** 关页前把画着的分区都收掉，让拓展的清理函数有机会跑。 */
@@ -4596,6 +4703,7 @@
     document.querySelectorAll(".codex-plus-modal-overlay").forEach((node) => node.remove());
     document.querySelectorAll(`.${codexPlusPageClass}, [data-codex-plus-dialog="true"]`).forEach((node) => node.remove());
     const overlay = document.createElement("div");
+    if (codexPlusSettingsActiveGroup.startsWith("feature:")) codexPlusSettingsActiveGroup = "";
     overlay.className = pageMode ? codexPlusPageClass : "codex-plus-modal-overlay";
     overlay.dataset.codexPlusPage = String(pageMode);
     applyCodexPlusTheme(overlay);
@@ -10544,6 +10652,21 @@
       pageId,
       order: Math.max(1000, Number.isFinite(options.order) ? Number(options.order) : 0),
     };
+    // 两个已发布的独立页面只登记在 codex-max → 功能。普通拓展和显式隐藏的页面沿用原契约。
+    // 使用包和页面的稳定 ID，避免按本地化标题匹配或让同名脚本占用入口。
+    if (options.nav !== false && scriptKey === `installed:${options.id}`
+        && (options.id === "usage-dashboard" || options.id === "task-board")) {
+      const key = options.id;
+      entry.scriptKey = scriptKey;
+      codexPlusRegistry.featurePages.set(key, entry);
+      refreshCodexPlusSettingsNav();
+      return () => {
+        if (codexPlusRegistry.featurePages.get(key) !== entry) return;
+        codexPlusRegistry.featurePages.delete(key);
+        disposePage();
+        refreshCodexPlusSettingsNav();
+      };
+    }
     const navId = `${scriptKey}:navEntry:${pageId}`;
     let disposeNav = null;
     try {

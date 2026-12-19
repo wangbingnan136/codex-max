@@ -33,11 +33,11 @@ These 20 entries are based on the [v1.3.3 extension catalog](https://github.com/
 | Workflow | How `codex-max` helps |
 | --- | --- |
 | **Watch cache warmth &amp; speed live** | An under-composer **Usage Statusline** shows decoding speed (`tok/s`), TTFT, cache hit rate, context window usage, and per-turn token counts, with a live prompt-cache countdown and one-click compaction while the cache is still warm. |
-| **See where tokens actually go** | A local **Usage Dashboard** in the left rail (opt-in local history permission) breaks down input, output, and cached tokens by date, provider, and model, complete with daily heatmaps, recent request latencies, built-in official model rates, editable custom pricing, and explicit price-coverage ratios. [Details](docs/usage-and-plugin-panels.md) |
+| **See where tokens actually go** | The **Usage Dashboard** under **codex-max → Features** (opt-in local history permission) breaks down input, output, and cached tokens by date, provider, and model, complete with daily heatmaps, recent request latencies, built-in official model rates, editable custom pricing, and explicit price-coverage ratios. [Details](docs/usage-and-plugin-panels.md) |
 | **Keep desktop memory in check** | An under-composer **Memory Guard** pill tracks Codex memory and CPU against configurable thresholds, opens a per-process ranking, reclaims JS heap or deep-reloads the renderer, and highlights SSH tunnel helpers or orphaned processes. |
 | **Use installed plugins beside chat** | A native-styled **Plugins** card in the right-hand new-tab strip lists official plugins, custom marketplace plugins, and `codex-max` extensions. Picking a skill appends its reference to your draft without clobbering what you already typed. |
 | **Pick up the next follow-up fast** | **Follow-up Suggestions** display 3 to 5 contextual draft chips above the composer after a reply finishes. Clicking inserts text into your draft so you can edit before sending; disabling removes prompt injection immediately. |
-| **Keep long sessions recoverable** | Optional extensions for **Markdown export**, **session delete with undo**, **save side-chat as a regular thread**, **scroll position restore**, **capacity error auto-retry**, a left-rail **Task Board**, and experimental **local turn rewind**. [Turn rewind](docs/turn-rewind.md) |
+| **Keep long sessions recoverable** | Optional extensions for **Markdown export**, **session delete with undo**, **save side-chat as a regular thread**, **scroll position restore**, **capacity error auto-retry**, a **Task Board** under **codex-max → Features**, and experimental **local turn rewind**. [Turn rewind](docs/turn-rewind.md) |
 | **Monitor SSH GPU servers** | Inspect online status, GPU, RAM, and disk usage for Codex SSH hosts in the manager, sync selected local Skills one-way to remote machines, and, with the optional **SSH Connection Guard** extension, pause auto-reconnect once consecutive failures reach a threshold (3 by default, adjustable from 1 to 20). The **Remote connections** console in Codex settings adds and edits servers, runs layered diagnostics and opens a terminal in one click, and the optional sidebar environment switcher filters chats by local or a specific server. [Connection guard](docs/ssh-connection-guard.md) |
 | **Customize themes &amp; wallpapers** | Choose from 4 dual-mode themes (**Aurora**, **Vesper**, **Kanagawa**, **Everforest**) that follow light/dark appearance, or upload a local wallpaper for automatic accent extraction, opacity, and blur tuning. |
 
@@ -107,7 +107,7 @@ Debian / Ubuntu `.deb` packages (`amd64` and `arm64`) and an Arch Linux `.pkg.ta
 
 Click **Start Codex** in the `codex-max` manager (if Codex is already running standalone, let any active turn finish before clicking restart-and-attach):
 
-- **Enable Usage Dashboard**: Open `codex-max` settings in the left sidebar, grant **Local usage history** under extension permissions, then open **Usage**.
+- **Enable Usage Dashboard**: Open `codex-max` settings in the left sidebar, grant **Local usage history** under extension permissions, then open **Features → Usage analytics**. Task Board appears in the same group when enabled.
 - **Open Plugin Sidebar**: Open a new right-hand tab in Codex and click the **Plugins** card alongside Files, Terminal, and Changes.
 - **Upgrading from dev `2.9.7`**: If you previously used a local development build versioned `2.9.7`, install `0.2.6` manually once. Future releases will appear in the in-app updater.
 

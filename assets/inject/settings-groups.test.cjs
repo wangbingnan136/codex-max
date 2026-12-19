@@ -194,3 +194,84 @@ test("左栏按区插小标题（照原生的「个人 / 集成 / 编码」）�
     .map((m) => m[1] ? `#${m[1]}` : m[2]);
   assert.deepEqual(sequence, ["#通用", "core", "plugins", "#拓展", `ext-section:${section.id}`, "ext-menu", "#其他", "tools"]);
 });
+
+function featureHarness() {
+  const h = harness();
+  const ctx = h.context;
+  const api = fs.readFileSync(require.resolve("./renderer-inject/91-extension-api.js"), "utf8");
+  const registry = fs.readFileSync(require.resolve("./renderer-inject/01-registry.js"), "utf8");
+  const take = (src, name) => src.match(new RegExp("^  function " + name + "\\([^]*?^  \\}", "m"))[0];
+  const regs = ctx.codexPlusRegistry;
+  Object.assign(regs, { pages: new Map(), navEntries: new Map(), featurePages: new Map() });
+  let globalRefreshes = 0;
+  ctx.codexPlusRefreshExtensionHosts = () => { globalRefreshes++; };
+  ctx.codexPlusCurrentExtensionScriptKey = options => options.scriptKey;
+  ctx.codexPlusExtensionPerScriptLimit = 16;
+  ctx.codexPlusExtensionGlobalLimit = 64;
+  ctx.codexPlusRegistryDiagnostics = () => {};
+  ctx.markCodexPlusExtensionNode = (node, key) => node.setAttribute("data-codex-plus-ext", key);
+  ctx.codexPlusExtensionIconMarkup = () => "<svg></svg>";
+  ctx.document.createElement = () => {
+    const node = new FakeElement();
+    node.appendChild = child => node.append(child);
+    node.remove = () => { node.parent.children.splice(node.parent.children.indexOf(node), 1); node.parent = null; };
+    return node;
+  };
+  h.panel.appendChild = node => h.panel.append(node);
+  const remote = group("connections", "远程连接");
+  remote.parent = h.panel;
+  h.panel.children.splice(2, 0, remote);
+  vm.runInContext(take(registry, "registerCodexPlusExtension") + "\n" + take(api, "codexPlusRegisterExtensionPage"), ctx);
+  ctx.refreshCodexPlusSettingsNav = () => { h.renderNav(); ctx.syncCodexPlusSettingsGroups(); };
+  const calls = [];
+  const register = (id, options = {}) => ctx.codexPlusRegisterExtensionPage({
+    title: id, render() { calls.push("open " + id); }, onCleanup() { calls.push("stop " + id); },
+  }, { scriptKey: "installed:" + id, id, ...options });
+  return { ...h, calls, register, regs, globalRefreshes: () => globalRefreshes };
+}
+
+test("功能页排在远程连接之后，按需挂载，重复同步不重复启动，切走与停用及时清理", () => {
+  const h = featureHarness();
+  const removeTasks = h.register("task-board");
+  const removeUsage = h.register("usage-dashboard", { navLabel: "Usage analytics" });
+  assert.equal(h.regs.navEntries.size, 0);
+  assert.equal(h.globalRefreshes(), 0);
+  assert.deepEqual(h.calls, []);
+  const html = h.renderNav();
+  assert.deepEqual([...html.matchAll(/data-codex-plus-settings-nav="([^"]+)"/g)].map(m => m[1]),
+    ["core", "plugins", "connections", "feature:usage-dashboard", "feature:task-board", "tools"]);
+  assert.equal((html.match(/>功能<\/div>/g) || []).length, 1);
+  assert.match(html, /Usage analytics/);
+  h.context.selectCodexPlusSettingsGroup("feature:usage-dashboard");
+  for (let i = 0; i < 50; i++) h.context.refreshCodexPlusSettingsNav();
+  assert.deepEqual(h.calls, ["open usage-dashboard"]);
+  const mounted = h.panel.children.slice();
+  const replacement = group("connections", "远程连接");
+  h.panel.children[2] = replacement;
+  h.context.refreshCodexPlusSettingsNav();
+  assert.equal(h.panel.children.at(-1), mounted.at(-1), "导航重排不能移动已挂载的编辑区");
+  assert.equal(h.storage.has("codex-plus-settings-group"), false);
+  h.context.selectCodexPlusSettingsGroup("feature:task-board");
+  assert.deepEqual(h.calls, ["open usage-dashboard", "stop usage-dashboard", "open task-board"]);
+  removeUsage();
+  assert.equal(h.calls.length, 3);
+  removeTasks();
+  assert.equal(h.calls.at(-1), "stop task-board");
+  assert.deepEqual(h.activeGroups(), ["core"]);
+  assert.equal(h.regs.pages.size, 0);
+  assert.equal(h.regs.featurePages.size, 0);
+});
+
+test("同名第三方页面和 nav:false 保持原有入口规则", () => {
+  const h = featureHarness();
+  const other = h.register("task-board", { scriptKey: "installed:another-package" });
+  const hidden = h.register("usage-dashboard", { nav: false });
+  assert.equal(h.regs.navEntries.size, 1);
+  assert.equal(h.regs.pages.size, 2);
+  assert.equal(h.regs.featurePages.size, 0);
+  assert.doesNotMatch(h.renderNav(), /feature:(task-board|usage-dashboard)/);
+  other();
+  hidden();
+  assert.equal(h.regs.pages.size, 0);
+  assert.equal(h.regs.navEntries.size, 0);
+});

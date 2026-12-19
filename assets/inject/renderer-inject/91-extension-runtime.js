@@ -856,7 +856,7 @@
     ];
     try {
       const current = window.__codexPlusExtensionEventBridge;
-      if (current?.dispatcher === dispatcher) return true;
+      if (current?.dispatcher === dispatcher && current.emit === codexPlusEmitExtensionEvent) return true;
       try {
         current?.unsubscribe?.();
       } catch {}
@@ -874,6 +874,7 @@
       });
       window.__codexPlusExtensionEventBridge = {
         dispatcher,
+        emit: codexPlusEmitExtensionEvent,
         unsubscribe: () => unsubscribers.forEach((unsubscribe) => {
           try {
             if (typeof unsubscribe === "function") unsubscribe();

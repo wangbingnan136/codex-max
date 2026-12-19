@@ -3,7 +3,7 @@
     {
       "name": "00-prelude.js",
       "description": "IIFE 开头、环境守卫、平台探测与常量",
-      "lines": 142
+      "lines": 143
     },
     {
       "name": "01-registry.js",
@@ -18,12 +18,12 @@
     {
       "name": "20-menu.js",
       "description": "codex-max 菜单、Codex 资源模块定位、原生设置读写与服务层级判定",
-      "lines": 521
+      "lines": 612
     },
     {
       "name": "30-service-tier.js",
       "description": "请求桥接（拓展 codex/request 中间件入口）、原生调度器定位与后端设置读取",
-      "lines": 233
+      "lines": 247
     },
     {
       "name": "40-backend-settings.js",
@@ -53,7 +53,7 @@
     {
       "name": "60-app-server-runtime.js",
       "description": "app-server 请求补丁（拓展 codex/exchange 中间件）与模型目录运行时",
-      "lines": 719
+      "lines": 731
     },
     {
       "name": "80-session-share.js",
@@ -83,7 +83,7 @@
     {
       "name": "91-extension-runtime.js",
       "description": "拓展运行时内核 codexPlus.extension：实例寿命、自动撤销、事件总线与 waterfall 中间件",
-      "lines": 1657
+      "lines": 1658
     },
     {
       "name": "91-extension-rpc.js",

@@ -127,12 +127,23 @@
   // 而且每轮都发一条相同的诊断。首次失败仍上报以便定位，之后噤声，连续失败够多次就停掉这一层。
   function installCodexServiceTierDispatcherPatch() {
     if (window.__codexServiceTierRequestOverrideInstalled === codexServiceTierRequestOverrideVersion) return;
-    if (serviceTierDispatcherPatchDisabled) return;
+    if (serviceTierDispatcherPatchDisabled && (typeof codexRequestCacheReadyForProbe !== "function"
+        || !codexRequestCacheReadyForProbe("dispatcher"))) return;
     // 上一轮没跑完就不要再起一轮：loadDispatcher() 会依次试四个前缀，
     // 没有这道去重时 scan 的频率就直接变成并发全量扫描的频率。
     if (serviceTierDispatcherPatchPromise) return;
     const loadDispatcher = async () => {
       const errors = [];
+      if (typeof codexLoadedRequestModules === "function") {
+        const { dispatchers } = await codexLoadedRequestModules();
+        for (const module of dispatchers) {
+          try {
+            const dispatcher = codexServiceTierDispatcherFromModule(module);
+            if (codexServiceTierDispatcherPatchable(dispatcher)) return { dispatcher, assetPrefix: "rspack" };
+          } catch {}
+        }
+      }
+      if (serviceTierDispatcherPatchDisabled) return null;
       // 26.1016 起 dispatcher 类定义并导出在 app-shared-*，app-initial-* 只导入不再导出，
       // setting-storage-* / vscode-api-* 也已不存在；缺这个前缀整层请求改写都装不上（#2657）。
       for (const assetPrefix of ["setting-storage-", "vscode-api-", "app-initial-", "app-shared-"]) {
@@ -149,7 +160,10 @@
     };
     const patch = async () => {
       try {
-        const { dispatcher, assetPrefix } = await loadDispatcher();
+        const result = await loadDispatcher();
+        if (!result) return;
+        const { dispatcher, assetPrefix } = result;
+        if (typeof codexPlusInjectionStillCurrent === "function" && !codexPlusInjectionStillCurrent()) return;
         // 拓展的会话事件（ctx.on("session/event" / "agent/status" …)）订阅同一个分发器；幂等，分发器不变时不重复订阅。
         if (typeof installCodexExtensionEventBridge === "function") installCodexExtensionEventBridge(dispatcher);
         if (!codexServiceTierDispatcherPatchable(dispatcher)) {

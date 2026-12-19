@@ -554,8 +554,9 @@ describe("app-server client capture locating", () => {
     const source = await readFile(
       new URL("../../../assets/inject/renderer-inject/60-app-server-runtime.js", import.meta.url), "utf8",
     );
-    const section = source.slice(source.indexOf("  // issue #2177"),
-      source.indexOf("    function installCodexAppServerClientPrototypePatch()"));
+    const end = source.indexOf("  function codexAppServerClientWanted(");
+    assert.ok(end > 0, "missing client capture section boundary");
+    const section = source.slice(source.indexOf("  // issue #2177"), end);
     assert.ok(section.includes("async function installCodexAppServerClientCapture()"));
     const visible: string[] = [];
     const fetched: string[] = [];

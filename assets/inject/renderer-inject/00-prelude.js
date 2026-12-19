@@ -48,8 +48,9 @@
   let codexPlusVersion = window.__CODEX_PLUS_VERSION__ || "unknown";
   const codexPlusBuild = window.__CODEX_PLUS_BUILD__ || "unknown";
   const codexPlusSettingsKey = "codexPlusSettings";
-  const codexServiceTierRequestOverrideVersion = "10";
-  const codexAppServerModelRequestPatchVersion = "51";
+  // 重连后中间件表也换了，不能复用上一代闭包。重新包装时始终从原方法开始。
+  const codexServiceTierRequestOverrideVersion = `11:${codexPlusRuntimeGeneration}`;
+  const codexAppServerModelRequestPatchVersion = `52:${codexPlusRuntimeGeneration}`;
   const codexAppServerClientCaptureMarker = "AppServerRequestClient is missing a message dispatcher";
   const codexAppServerClientCaptureAnchor = "async sendRequest(";
   ["__codexPlusHtmlCenteredThreadWidth", "__codexPlusViewportCenteredThreadWidth", "__codexPlusBoundedThreadCenter"].forEach((key) => {

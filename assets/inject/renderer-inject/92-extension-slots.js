@@ -208,7 +208,7 @@
       codexPlusMessageRefreshTimer = 0;
       refreshCodexPlusMessageSlots();
       // 对话区里的界面插槽（每轮末尾、对话顶部 / 底部）也跟着对话内容走：切会话、新一轮出现时补上。
-      if (codexPlusHasThreadUiSlots()) refreshCodexPlusUiSlots();
+      if (codexPlusHasThreadUiSlots()) scheduleCodexPlusUiSlotsRefresh();
     }, codexPlusMessageSlotRefreshDelayMs);
   }
 
@@ -656,8 +656,22 @@
     return false;
   }
 
+  let codexPlusUiSlotsFrame = 0;
+
   /**
-   * 在观察器微任务内同步补齐新露出或被重绘冲掉的输入区插槽（首帧绘制前到位，消除 200ms 闪烁）：
+   * 找锚点要量可见性（读布局）。在观察器微任务或扫描定时器里直接量，流式输出时每次都会强制整页重排；
+   * 排到下一帧绘制前统一做，和浏览器本来就要做的排版合并，同一帧内多次请求只跑一次。
+   */
+  function scheduleCodexPlusUiSlotsRefresh() {
+    if (codexPlusUiSlotsFrame) return;
+    codexPlusUiSlotsFrame = requestAnimationFrame(() => {
+      codexPlusUiSlotsFrame = 0;
+      refreshCodexPlusUiSlots();
+    });
+  }
+
+  /**
+   * 补齐新露出或被重绘冲掉的输入区插槽，排在下一帧绘制前（仍在首帧前到位，消除 200ms 闪烁）：
    * 覆盖切新对话标签页（外层容器摘掉 display:none）与发送/停止切换时 React 替换底栏整行两类场景。
    */
   function syncComposerUiSlotsInMutations(mutations) {
@@ -682,7 +696,7 @@
         && (!!node.matches?.("[data-codex-composer-root], [data-composer-footer-responsive]")
           || !!node.querySelector?.("[data-codex-composer-root], [data-composer-footer-responsive]")));
     });
-    if (touchesComposer) refreshCodexPlusUiSlots();
+    if (touchesComposer) scheduleCodexPlusUiSlotsRefresh();
   }
 
   let codexPlusUiSlotsRendered = false;

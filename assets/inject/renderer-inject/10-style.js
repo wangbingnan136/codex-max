@@ -325,11 +325,12 @@
       .codex-plus-backend-indicator[data-status="failed"] { background: var(--codex-plus-danger); }
       .codex-plus-backend-indicator[data-status="checking"] { background: var(--codex-plus-warning); }
       .codex-plus-backend-indicator[data-status="degraded"] { background: var(--codex-plus-warning); }
-      #${codexPlusSidebarNavId} {
+      /* 拓展页面在侧栏里的行没有这个 id，靠属性认；:is() 保住原来 id 级别的优先级。 */
+      :is(#${codexPlusSidebarNavId}, [data-codex-plus-sidebar-nav]) {
         position: relative;
         flex: 0 0 auto;
       }
-      #${codexPlusSidebarNavId} .codex-plus-sidebar-nav-icon {
+      :is(#${codexPlusSidebarNavId}, [data-codex-plus-sidebar-nav]) .codex-plus-sidebar-nav-icon {
         width: 20px;
         height: 20px;
         flex: 0 0 20px;
@@ -337,7 +338,7 @@
         align-items: center;
         justify-content: center;
       }
-      #${codexPlusSidebarNavId} .codex-plus-sidebar-nav-icon svg {
+      :is(#${codexPlusSidebarNavId}, [data-codex-plus-sidebar-nav]) .codex-plus-sidebar-nav-icon svg {
         width: 19px;
         height: 19px;
         display: block;
@@ -356,7 +357,7 @@
       }
       #${codexPlusSidebarNavId} .codex-plus-sidebar-nav-status[data-status="failed"] { background: #ef4444; }
       #${codexPlusSidebarNavId} .codex-plus-sidebar-nav-status[data-status="checking"] { background: #fbbf24; }
-      #${codexPlusSidebarNavId} button[data-active="true"] {
+      :is(#${codexPlusSidebarNavId}, [data-codex-plus-sidebar-nav]) button[data-active="true"] {
         background: var(--codex-plus-bg-selected);
         color: var(--codex-plus-text);
       }

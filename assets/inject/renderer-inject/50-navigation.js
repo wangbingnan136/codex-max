@@ -9,4 +9,14 @@
     }
     removeCodexPlusRailNavigation();
     installCodexPlusSidebarNavigation();
+    // 没有图标栏时拓展入口跟在侧栏的 codex-max 行后面，同样每轮补。
+    refreshCodexPlusRailNavigation();
+    // 等入口补齐再恢复选中态，避免扫描时把拓展页面当成设置页。
+    const overlay = document.querySelector(`.${codexPlusPageClass}`);
+    const pageId = overlay?.dataset.codexPlusExtensionPage;
+    if (pageId) {
+      if (!document.querySelector('[data-codex-plus-ext-rail-active="true"]')) setCodexPlusExtensionNavActive(pageId);
+    } else {
+      setCodexPlusSidebarNavActive(!!overlay);
+    }
   }

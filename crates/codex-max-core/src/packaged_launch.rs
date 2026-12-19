@@ -1705,20 +1705,24 @@ mod tests {
 
     #[test]
     fn wrapper_script_uses_available_port_from_the_known_pool() {
-        // 请求的端口被真实占用（且不是 Codex CDP 端点）时，退回候选池里的可用端口。
-        let busy = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let busy_port = busy.local_addr().unwrap().port();
-        let free_port = crate::ports::find_available_loopback_port();
-        assert_ne!(busy_port, free_port);
-
-        let script = build_wrapper_script(
+        // 真实端口在探测首选端口期间可能被并行测试占用。用确定的探测结果验证
+        // 候选池和脚本参数，真实占用由 prepared_wrapper_receipt_matches_reselected_script_port 覆盖。
+        let free_port = 9302;
+        let selected = select_debug_port_with(
+            9229,
+            &[9301, free_port],
+            |port| port == free_port,
+            |_| false,
+            || panic!("有可用的候选端口时不应向系统申请新端口"),
+        )
+        .unwrap();
+        let script = build_wrapper_script_for_port(
             Path::new("/state"),
             Path::new("/app/ChatGPT.exe"),
             Path::new("/codex"),
             Path::new("/sqlite"),
             Path::new("/user-data"),
-            busy_port,
-            &[free_port],
+            selected,
         )
         .unwrap();
 

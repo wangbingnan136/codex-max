@@ -13,7 +13,7 @@
     {
       "name": "10-style.js",
       "description": "样式注入、默认设置、后端设置映射与持久化",
-      "lines": 1816
+      "lines": 1817
     },
     {
       "name": "20-menu.js",
@@ -28,7 +28,7 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页与用户脚本状态",
-      "lines": 2203
+      "lines": 2223
     },
     {
       "name": "46-service-settings.js",
@@ -43,7 +43,7 @@
     {
       "name": "50-navigation.js",
       "description": "导航入口安装、rail 按钮、页面布局与选中态同步",
-      "lines": 12
+      "lines": 22
     },
     {
       "name": "60-session-runtime.js",
@@ -93,7 +93,7 @@
     {
       "name": "92-extension-host.js",
       "description": "拓展宿主：把注册中心里的第三方项渲染成 DOM",
-      "lines": 581
+      "lines": 585
     },
     {
       "name": "92-extension-slots.js",
@@ -123,7 +123,7 @@
     {
       "name": "98-scan-schedule.js",
       "description": "扫描相关性判定与调度，启动重试",
-      "lines": 213
+      "lines": 222
     },
     {
       "name": "99-startup.js",

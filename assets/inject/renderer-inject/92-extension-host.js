@@ -166,10 +166,14 @@
    *
    * 与内置的三个入口并列插在 primary 锚点之后。内置项由
    * installCodexPlusRailNavigation 负责，这里只补第三方项，靠 id 幂等。
+   *
+   * 没有图标栏的外壳（旧版，以及 26.1215 起的新版）里，入口改成侧栏的行，
+   * 排在 codex-max 那一行后面；否则拓展页面注册了却没有任何地方能点开。
    */
   function refreshCodexPlusRailNavigation() {
     const rail = document.querySelector(codexPlusRailSelector);
-    if (!rail) return false;
+    const sidebarRow = rail ? null : document.getElementById(codexPlusSidebarNavId);
+    if (!rail && !sidebarRow) return false;
     const entries = codexPlusExtensionItems(codexPlusRegistry.navEntries);
     // 注意值域：属性里存的是注册表 id，所以这里也必须用注册表 id 比对。
     // 若拿元素 id（codex-plus-ext-rail-xxx）去比，两边永远不等，每次刷新都会把
@@ -181,12 +185,12 @@
       if (!liveIds.has(node.getAttribute(codexPlusExtensionRailAttribute) || "")) node.remove();
     });
     if (!entries.length) return false;
-    const anchor = codexPlusRailPrimaryAnchor(rail);
+    const anchor = rail ? codexPlusRailPrimaryAnchor(rail) : sidebarRow;
     const host = anchor?.parentElement || rail;
-    const template = codexPlusRailTemplateButton(rail);
+    const template = rail ? codexPlusRailTemplateButton(rail) : sidebarRow.querySelector("button");
     let cursor = anchor;
     // 内置几项先占位，第三方从它们之后开始排（按图标栏上的顺序列）。
-    [codexPlusRailNavId].forEach((id) => {
+    if (rail) [codexPlusRailNavId].forEach((id) => {
       const node = document.getElementById(id);
       if (node) cursor = node;
     });
@@ -195,7 +199,7 @@
       let wrapper = document.getElementById(elementId);
       if (!wrapper || wrapper.parentElement !== host || !codexPlusNavEntryReusable(wrapper)) {
         wrapper?.remove();
-        wrapper = createCodexPlusRailButton({
+        wrapper = (rail ? createCodexPlusRailButton : createCodexPlusSidebarNavRow)({
           id: elementId,
           template,
           label: entry.label || entry.id,

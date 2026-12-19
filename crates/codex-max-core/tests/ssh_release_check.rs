@@ -73,8 +73,10 @@ fn removal_child() {
                 .unwrap()
                 .iter()
                 .flat_map(|h| h["items"].as_array().unwrap())
-                .any(|i| i["path"] == path.to_str().unwrap()),
-            exclusive
+                // IdentityFile 来自 OpenSSH，Windows 上可能同时包含两种分隔符。
+                .any(|i| std::path::Path::new(i["path"].as_str().unwrap()) == path.as_path()),
+            exclusive,
+            "expected path {path:?} in preview {plans} for {mode}"
         );
     }
     if mode == "drift" {

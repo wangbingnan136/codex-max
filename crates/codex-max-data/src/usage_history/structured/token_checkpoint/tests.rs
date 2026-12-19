@@ -62,11 +62,11 @@ fn unknown_snapshot_version_is_not_modified() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("token.sqlite");
     let db = Connection::open(&path).unwrap();
-    db.pragma_update(None, "user_version", 3).unwrap();
+    db.pragma_update(None, "user_version", 99).unwrap();
     drop(db);
     let before = fs::read(&path).unwrap();
     let error = store::Store::open(&path).err().unwrap();
-    assert_eq!(error.to_string(), "unsupported Token snapshot version 3");
+    assert_eq!(error.to_string(), "unsupported Token snapshot version 99");
     assert_eq!(fs::read(&path).unwrap(), before);
 }
 
@@ -82,7 +82,7 @@ fn unknown_wal_version_does_not_checkpoint_unmerged_data_on_open() {
     db.execute_batch(
         "CREATE TABLE future (entry TEXT);
          INSERT INTO future VALUES ('uncheckpointed');
-         PRAGMA user_version = 3;",
+         PRAGMA user_version = 99;",
     )
     .unwrap();
     drop(db);
@@ -91,7 +91,7 @@ fn unknown_wal_version_does_not_checkpoint_unmerged_data_on_open() {
     let wal_before = fs::read(&wal).unwrap();
     assert!(wal_before.len() > 32);
     let error = store::Store::open(&path).err().unwrap();
-    assert_eq!(error.to_string(), "unsupported Token snapshot version 3");
+    assert_eq!(error.to_string(), "unsupported Token snapshot version 99");
     assert_eq!(fs::read(&path).unwrap(), main_before);
     assert_eq!(fs::read(&wal).unwrap(), wal_before);
 }
@@ -219,7 +219,7 @@ fn v1_migration_preserves_source_positions_and_token_columns() {
             .db
             .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
             .unwrap(),
-        2
+        3
     );
     let (restored_revision, checkpoint) = store.checkpoint(b"rollout").unwrap().unwrap();
     assert_eq!(restored_revision, revision);
@@ -1176,4 +1176,194 @@ fn bounded_batches_commit_beyond_the_in_memory_observation_limit() {
         })
         .unwrap();
     assert_eq!(count, MAX_EVENTS + 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_device_number_that_changes_across_a_reboot_does_not_reread_the_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fs::canonicalize(dir.path()).unwrap().join("rollout.jsonl");
+    fs::write(&path, source_rows().concat()).unwrap();
+    let cutoff = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+    let mut state = FileState::default();
+    assert!(
+        state
+            .read_with_budget(&path, cutoff, &mut Budget::new(std::iter::empty()))
+            .unwrap()
+    );
+    let current = state.stamp.unwrap();
+    let (device, inode) = current.2.unwrap();
+
+    let mut rebooted = round_trip(&state);
+    rebooted.stamp = Some((current.0, current.1, Some((device + 4, inode))));
+    assert!(
+        rebooted
+            .read_with_budget(&path, cutoff, &mut Budget::new(std::iter::empty()))
+            .unwrap()
+    );
+    assert_eq!(rebooted.bytes_read, 0);
+    assert_eq!(rebooted.source_generation, state.source_generation);
+    assert_eq!(rebooted.offset, state.offset);
+    assert_eq!(rebooted.stamp, Some(current));
+
+    // 重启前后文件又写了新内容：只读新增的部分，不从头再来。
+    let appended = &source_rows()[8];
+    let mut file = OpenOptions::new().append(true).open(&path).unwrap();
+    file.write_all(appended).unwrap();
+    drop(file);
+    let mut grown = round_trip(&state);
+    grown.stamp = Some((current.0, current.1, Some((device + 4, inode))));
+    assert!(
+        grown
+            .read_with_budget(&path, cutoff, &mut Budget::new(std::iter::empty()))
+            .unwrap()
+    );
+    assert_eq!(grown.bytes_read, appended.len() as u64);
+    assert_eq!(grown.source_generation, state.source_generation);
+    let current = grown.stamp.unwrap();
+
+    // 文件编号变了才是真的换了文件。
+    let mut replaced = round_trip(&state);
+    replaced.stamp = Some((current.0, current.1, Some((device, inode + 1))));
+    assert!(
+        replaced
+            .read_with_budget(&path, cutoff, &mut Budget::new(std::iter::empty()))
+            .unwrap()
+    );
+    assert!(replaced.bytes_read > 0);
+    assert_eq!(replaced.source_generation, state.source_generation + 1);
+}
+
+const FORK: &str = "00000000-0000-4000-8000-000000000012";
+
+/// 原对话两次请求；分叉对话抄了这两条，分叉之后自己又请求一次。
+fn parent_and_fork_rows(date: NaiveDate) -> (Vec<u8>, Vec<u8>) {
+    let at = |minute: u32| format!("{date}T12:{minute:02}:00Z");
+    let usage =
+        |n: u64| json!({"input_tokens":100*n,"cached_input_tokens":20*n,"output_tokens":10*n});
+    let count = |minute, ordinal: u64, n| {
+        json!({"type":"event_msg","timestamp":at(minute),"ordinal":ordinal,
+            "payload":{"type":"token_count","info":{
+                "total_token_usage":usage(n),"last_token_usage":usage(1)}}})
+    };
+    let turn = |minute, ordinal: u64, id: &str| {
+        json!({"type":"turn_context","timestamp":at(minute),"ordinal":ordinal,
+            "payload":{"model":"model-a","turn_id":id}})
+    };
+    let text = |rows: Vec<Value>| {
+        rows.into_iter()
+            .map(|row| format!("{row}\n"))
+            .collect::<String>()
+            .into_bytes()
+    };
+    let history = || vec![turn(1, 1, "first"), count(2, 2, 1), count(4, 3, 2)];
+    let mut parent = vec![json!({"type":"session_meta","timestamp":at(0),"ordinal":0,
+        "payload":{"id":SESSION,"model_provider":"custom","timestamp":at(0)}})];
+    parent.extend(history());
+    // 分叉文件的头保留原对话的行时间，分叉时间写在头的内容里。
+    let mut fork = vec![json!({"type":"session_meta","timestamp":at(0),"ordinal":0,
+        "payload":{"id":FORK,"forked_from_id":SESSION,"model_provider":"custom","timestamp":at(30)}})];
+    fork.extend(history());
+    fork.extend([turn(31, 4, "forked"), count(32, 5, 3)]);
+    (text(parent), text(fork))
+}
+
+#[test]
+fn a_user_fork_does_not_count_the_history_copied_from_its_parent() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(dir.path()).unwrap();
+    let sessions = root.join("sessions");
+    fs::create_dir(&sessions).unwrap();
+    let settings = root.join("settings.json");
+    let log = root.join("request-log.jsonl");
+    fs::write(
+        &settings,
+        r#"{"usageHistoryEnabled":true,"relayProfiles":[]}"#,
+    )
+    .unwrap();
+    fs::write(&log, "").unwrap();
+    let today = Local::now().date_naive();
+    let (parent, fork) = parent_and_fork_rows(today.pred_opt().unwrap());
+    fs::write(sessions.join("rollout-parent.jsonl"), parent).unwrap();
+    fs::write(sessions.join("rollout-fork.jsonl"), fork).unwrap();
+
+    let mut index = Index {
+        settings_path: Some(settings),
+        storage_dir: Some(root.join("evidence")),
+        ..Index::default()
+    };
+    let snapshot = index.update_with_request_log(&root, &log);
+    let query = Query::parse(&json!({"period":"all"}), today).unwrap();
+    let response = snapshot.response_page(&query, false, 1, None, None);
+    assert_eq!(response["scan"]["malformedRecords"], 0);
+    assert_eq!(response["scan"]["uncertainCountEvents"], 0);
+    // 原对话 2 条 + 分叉后的 1 条；抄来的 2 条不再算一遍。
+    assert_eq!(response["days"][0]["recordCount"], 3);
+    assert_eq!(response["days"][0]["usage"]["inputTokens"], 300);
+    assert_eq!(response["days"][0]["usage"]["cachedInputTokens"], 60);
+    assert_eq!(response["days"][0]["usage"]["outputTokens"], 30);
+    let own: Vec<_> = snapshot
+        .events
+        .iter()
+        .filter(|event| event.session == FORK)
+        .collect();
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0].delta.input_tokens, 100);
+    assert!(own[0].has_file_baseline);
+}
+
+#[test]
+fn v2_migration_drops_user_fork_sources_so_they_are_reread() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(dir.path()).unwrap();
+    let cutoff = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+    let (parent, fork) = parent_and_fork_rows(NaiveDate::from_ymd_opt(2026, 1, 2).unwrap());
+    let subagent = String::from_utf8(parent.clone()).unwrap().replace(
+        r#""model_provider":"custom""#,
+        &format!(
+            r#""model_provider":"custom","source":{{"subagent":{{}}}},"parent_thread_id":"{FORK}""#
+        ),
+    );
+    let read = |name: &str, content: &[u8]| {
+        let path = root.join(name);
+        fs::write(&path, content).unwrap();
+        let mut state = FileState::default();
+        assert!(
+            state
+                .read_with_budget(&path, cutoff, &mut Budget::new(std::iter::empty()))
+                .unwrap()
+        );
+        state
+    };
+    let plain = read("rollout-plain.jsonl", &parent);
+    let fork = read("rollout-fork.jsonl", &fork);
+    let subagent = read("rollout-subagent.jsonl", subagent.as_bytes());
+    assert_eq!(subagent.role, "subagent");
+    assert!(subagent.history_boundary.parent.is_some());
+
+    let db = root.join("tokens.sqlite3");
+    let mut store = store::Store::open(&db).unwrap();
+    store.save(b"plain", None, &plain).unwrap();
+    store.save(b"fork", None, &fork).unwrap();
+    store.save(b"subagent", None, &subagent).unwrap();
+    store.db.pragma_update(None, "user_version", 2).unwrap();
+    drop(store);
+
+    let store = store::Store::open(&db).unwrap();
+    assert_eq!(
+        store
+            .db
+            .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+            .unwrap(),
+        3
+    );
+    assert!(store.checkpoint(b"fork").unwrap().is_none());
+    assert!(store.observations(b"fork").unwrap().is_empty());
+    assert!(store.observations(b"plain").unwrap() == plain.events);
+    assert!(store.observations(b"subagent").unwrap() == subagent.events);
+    let sessions: i64 = store
+        .db
+        .query_row("SELECT COUNT(*) FROM token_sessions", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(sessions, 1);
 }

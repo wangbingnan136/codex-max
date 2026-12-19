@@ -52,6 +52,8 @@ struct Observation {
     provider_source: Option<String>,
     role: String,
     inherited: bool,
+    #[serde(default)]
+    replayed: bool,
     legacy_identity: Option<Box<LegacyIdentity>>,
     context_conflicts: ContextConflicts,
 }
@@ -83,6 +85,7 @@ impl Observation {
             provider_source: event.provider_source.clone(),
             role: event.role.clone(),
             inherited: event.inherited,
+            replayed: event.replayed,
             legacy_identity: event.legacy_identity.clone(),
             context_conflicts: event.context_conflicts,
         }
@@ -123,6 +126,7 @@ impl Observation {
             provider_source: self.provider_source,
             role: self.role,
             inherited: self.inherited,
+            replayed: self.replayed,
             legacy_identity: self.legacy_identity,
             context_conflicts: self.context_conflicts,
         })

@@ -12,6 +12,26 @@ const extract = (source, name) => {
   return match[0];
 };
 // Frozen upstream per-row layout; shallow PR checkouts need no private Git history.
+function nativeActionButtonsFromRow(row) {
+    return [...row.querySelectorAll('button,[role="button"],a')]
+      .filter((node) => !node.closest(`.${actionGroupClass}`))
+      .filter((node) => {
+        const rect = node.getBoundingClientRect();
+        if (rect.width < 12 || rect.height < 12) return false;
+        const label = [
+          node.getAttribute("aria-label"),
+          node.getAttribute("title"),
+          node.dataset?.state,
+          node.textContent,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (/(pin|archive|置顶|归档)/i.test(label)) return true;
+        const rowRect = row.getBoundingClientRect();
+        return rect.left > rowRect.left + rowRect.width * 0.68;
+      });
+  }
 function syncActionGroupLayout(row, group) {
   if (!row || !group) return;
   if (group.dataset.codexActionLayoutStable === "true") return;
@@ -56,12 +76,12 @@ function syncActionGroupsLayout() {
   sessionRows().forEach(row => syncActionGroupLayout(row, actionGroupFromRow(row)));
 }
 const serialize = fn => fn.toString().split(String.fromCharCode(10)).map(line => "  " + line).join(String.fromCharCode(10));
-const baseline = [extract(candidate, "actionGroupFromRow"), extract(candidate, "nativeActionButtonsFromRow"),
+const baseline = [extract(candidate, "actionGroupFromRow"), serialize(nativeActionButtonsFromRow),
   serialize(syncActionGroupLayout), serialize(syncActionGroupsLayout)].join(String.fromCharCode(10));
 const install = source => `const actionGroupClass='codex-session-actions';
   const selectors={threadTitle:'.title'};
   const sessionRows=()=>Array.from(document.querySelectorAll('.row'));
-  ${['actionGroupFromRow','nativeActionButtonsFromRow','syncActionGroupLayout','syncActionGroupsLayout'].map(n=>extract(source,n)).join('\n')}
+  ${['actionGroupFromRow',source.includes('function leftmostNativeAction(') ? 'leftmostNativeAction' : 'nativeActionButtonsFromRow','syncActionGroupLayout','syncActionGroupsLayout'].map(n=>extract(source,n)).join('\n')}
   ${source.includes('function syncActionGroupLayouts(') ? extract(source,'syncActionGroupLayouts') : ''}
   window.layoutAll=()=>{
     ${source.includes('function syncActionGroupLayouts(') ? 'syncActionGroupsLayout(true);' : "sessionRows().forEach(row=>delete actionGroupFromRow(row).dataset.codexActionLayoutStable);syncActionGroupsLayout();"}

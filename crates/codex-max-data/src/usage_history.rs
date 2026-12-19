@@ -361,6 +361,14 @@ pub(crate) struct UsageHistoryBoundary {
     // 用户分叉的对话：头里只有分叉时间，没有历史边界的序号。
     #[serde(default)]
     copied_before: Option<i64>,
+    // Older paginated rollouts rewrote event timestamps when replaying a prefix.
+    // Keep the evidence across checkpoints, including a turn split over two scans.
+    #[serde(default)]
+    header_at: Option<i64>,
+    #[serde(default)]
+    replay_turn: Option<String>,
+    #[serde(default)]
+    replay_checked: bool,
 }
 
 impl UsageHistoryBoundary {
@@ -381,6 +389,9 @@ impl UsageHistoryBoundary {
             parent,
             start,
             copied_before,
+            header_at: None,
+            replay_turn: None,
+            replay_checked: true,
         }
     }
 

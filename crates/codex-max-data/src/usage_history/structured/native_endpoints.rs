@@ -528,6 +528,51 @@ impl Cache {
         Ok((written, !guarded))
     }
 
+    /// Reclassify only an exact, previously observed conflict for a proven
+    /// replay. Never clear missing IDs, stronger evidence or concurrent writes.
+    pub(super) fn retire_replayed_counts(
+        &mut self,
+        storage: &Path,
+        replays: &[([u8; 32], bool)],
+    ) -> anyhow::Result<()> {
+        let mut replacements = Vec::new();
+        for &(id, inherited) in replays {
+            let Some(proof) = self.verified.get(&id) else { continue };
+            let expected = if inherited { 1 } else { 2 };
+            if proof.version != 3 || proof.count_conflict != expected
+                || self.persisted.get(&id) != Some(&fingerprint(proof))
+            {
+                continue;
+            }
+            let mut resolved = proof.clone();
+            resolved.count_conflict = 0;
+            resolved.count_basis = 1;
+            replacements.push((id, proof, resolved));
+        }
+        if replacements.is_empty() {
+            return Ok(());
+        }
+        let mut db = open_count_cache(storage)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut saved = Vec::new();
+        for (id, old, resolved) in replacements {
+            let n = tx.execute(
+                "UPDATE native_attributions SET data=?1 WHERE id=?2 AND at=?3 AND data=?4",
+                params![serde_json::to_string(&resolved)?, id.as_slice(), old.at,
+                    serde_json::to_string(old)?],
+            )?;
+            if n == 1 {
+                saved.push((id, resolved));
+            }
+        }
+        tx.commit()?;
+        for (id, resolved) in saved {
+            self.persisted.insert(id, fingerprint(&resolved));
+            self.verified.insert(id, resolved);
+        }
+        Ok(())
+    }
+
     pub(super) fn observe_count_conflicts(
         &mut self,
         events: &mut [UsageEvent],
@@ -1032,6 +1077,37 @@ impl Cache {
 mod tests {
     use super::*;
 
+    #[test]
+    fn replay_repair_requires_matching_origin_and_unchanged_persisted_evidence() {
+        let root = tempfile::tempdir().unwrap();
+        let now = Local::now();
+        let cutoff = now.date_naive() - Days::days(1);
+        let mut storage = provider_cache::ProviderCache::default();
+        storage.open(root.path(), cutoff).unwrap();
+        let mut events = vec![];
+        for i in 1..=4 {
+            let mut event = metered_event([i; 32], "s", "turn", now);
+            event.count_uncertain = true;
+            event.inherited = i == 1;
+            events.push(event);
+        }
+        let mut cache = Cache::default();
+        assert!(cache.observe_count_conflicts(&mut events, true));
+        cache.save_bounded(root.path(), cutoff, &events).unwrap();
+        let db = open_count_cache(root.path()).unwrap();
+        // Concurrent writer replaced the third record after this reader loaded it.
+        db.execute("UPDATE native_attributions SET data=data || ' ' WHERE id=?1",
+            [[3u8; 32].as_slice()]).unwrap();
+        cache.retire_replayed_counts(root.path(), &[
+            ([1; 32], true), ([2; 32], true), ([3; 32], false),
+        ]).unwrap();
+        let loaded = storage.load_native(cutoff).unwrap();
+        assert_eq!(loaded[&[1; 32]].count_conflict, 0);
+        for i in 2..=4 {
+            assert_eq!(loaded[&[i; 32]].count_conflict, 2);
+        }
+    }
+
     fn metered_event(id: [u8; 32], session: &str, turn: &str, now: DateTime<Local>) -> UsageEvent {
         UsageEvent {
             native_response_id: None,
@@ -1055,6 +1131,7 @@ mod tests {
             provider_source: None,
             role: "main".into(),
             inherited: false,
+            replayed: false,
             legacy_identity: None,
             context_conflicts: ContextConflicts::default(),
         }
@@ -1325,6 +1402,7 @@ mod tests {
             provider_source: None,
             role: "main".into(),
             inherited: false,
+            replayed: false,
             legacy_identity: None,
             context_conflicts: ContextConflicts::default(),
         };
@@ -1605,6 +1683,7 @@ mod tests {
             provider_source: None,
             role: "main".into(),
             inherited: false,
+            replayed: false,
             legacy_identity: None,
             context_conflicts: ContextConflicts::default(),
         };
@@ -1675,6 +1754,7 @@ mod tests {
             provider_source: None,
             role: "main".into(),
             inherited: false,
+            replayed: false,
             legacy_identity: None,
             context_conflicts: ContextConflicts::default(),
         };
@@ -1779,6 +1859,7 @@ mod tests {
             provider_source: None,
             role: "main".into(),
             inherited: false,
+            replayed: false,
             legacy_identity: None,
             context_conflicts: ContextConflicts::default(),
         };
@@ -1848,6 +1929,7 @@ mod tests {
             provider_source: None,
             role: "main".into(),
             inherited: true,
+            replayed: false,
             legacy_identity: None,
             context_conflicts: ContextConflicts::default(),
         };
@@ -1894,6 +1976,7 @@ mod tests {
             provider_source: None,
             role: "main".into(),
             inherited: false,
+            replayed: false,
             legacy_identity: None,
             context_conflicts: ContextConflicts::default(),
         };
@@ -1935,6 +2018,7 @@ mod tests {
             provider_source: None,
             role: "main".into(),
             inherited: false,
+            replayed: false,
             legacy_identity: None,
             context_conflicts: ContextConflicts::default(),
         };
@@ -2017,6 +2101,7 @@ mod tests {
             provider_source: None,
             role: "main".into(),
             inherited: false,
+            replayed: false,
             legacy_identity: None,
             context_conflicts: ContextConflicts::default(),
         };
@@ -2076,6 +2161,7 @@ mod tests {
             provider_source: None,
             role: "main".into(),
             inherited: false,
+            replayed: false,
             legacy_identity: None,
             context_conflicts: ContextConflicts::default(),
         };
@@ -2155,6 +2241,7 @@ mod tests {
             provider_source: None,
             role: "main".into(),
             inherited: false,
+            replayed: false,
             legacy_identity: None,
             context_conflicts: ContextConflicts::default(),
         };

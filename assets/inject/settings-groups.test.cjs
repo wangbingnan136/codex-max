@@ -215,24 +215,12 @@ function featureHarness() {
     const node = new FakeElement();
     node.appendChild = child => node.append(child);
     node.remove = () => { node.parent.children.splice(node.parent.children.indexOf(node), 1); node.parent = null; };
-    Object.defineProperties(node, {
-      nextElementSibling: { get() { return this.parent?.children[this.parent.children.indexOf(this) + 1] ?? null; } },
-      parentElement: { get() { return this.parent; } },
-    });
     return node;
   };
-  h.panel.insertBefore = (node, before) => {
-    if (node.parent) node.remove();
-    node.parent = h.panel;
-    h.panel.children.splice(before ? h.panel.children.indexOf(before) : h.panel.children.length, 0, node);
-  };
+  h.panel.appendChild = node => h.panel.append(node);
   const remote = group("connections", "远程连接");
-  h.panel.insertBefore(remote, h.panel.children[2]);
-  Object.defineProperty(remote, "nextElementSibling", { get() { return h.panel.children[h.panel.children.indexOf(this) + 1]; } });
-  const select = h.panel.querySelector.bind(h.panel);
-  h.panel.querySelector = selector => selector.includes(",")
-    ? h.panel.children.find(child => selector.split(", ").some(part => child.matches(part))) || null
-    : select(selector);
+  remote.parent = h.panel;
+  h.panel.children.splice(2, 0, remote);
   vm.runInContext(take(registry, "registerCodexPlusExtension") + "\n" + take(api, "codexPlusRegisterExtensionPage"), ctx);
   ctx.refreshCodexPlusSettingsNav = () => { h.renderNav(); ctx.syncCodexPlusSettingsGroups(); };
   const calls = [];
@@ -257,6 +245,11 @@ test("功能页排在远程连接之后，按需挂载，重复同步不重复�
   h.context.selectCodexPlusSettingsGroup("feature:usage-dashboard");
   for (let i = 0; i < 50; i++) h.context.refreshCodexPlusSettingsNav();
   assert.deepEqual(h.calls, ["open usage-dashboard"]);
+  const mounted = h.panel.children.slice();
+  const replacement = group("connections", "远程连接");
+  h.panel.children[2] = replacement;
+  h.context.refreshCodexPlusSettingsNav();
+  assert.equal(h.panel.children.at(-1), mounted.at(-1), "导航重排不能移动已挂载的编辑区");
   assert.equal(h.storage.has("codex-plus-settings-group"), false);
   h.context.selectCodexPlusSettingsGroup("feature:task-board");
   assert.deepEqual(h.calls, ["open usage-dashboard", "stop usage-dashboard", "open task-board"]);

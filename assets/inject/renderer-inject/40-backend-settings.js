@@ -1157,8 +1157,6 @@
     if (!pages) return;
     const panel = root.querySelector('[data-codex-plus-panel="home"]');
     if (!panel) return;
-    let anchor = panel.querySelector('[data-codex-plus-settings-group="connections"]');
-    const fallback = () => panel.querySelector('[data-codex-plus-feature], [data-codex-plus-settings-group="ext-permissions"], [data-codex-plus-settings-extension], [data-codex-plus-settings-group="ext-menu"], [data-codex-plus-settings-tools]');
     for (const key of ["usage-dashboard", "task-board"]) {
       const entry = pages.get(key);
       let group = panel.querySelector(`[data-codex-plus-feature="${key}"]`);
@@ -1181,18 +1179,29 @@
         mount.dataset.codexPlusFeatureMount = key;
         markCodexPlusExtensionNode(mount, entry.scriptKey);
         group.appendChild(mount);
+        panel.appendChild(group);
       }
-      const before = anchor ? anchor.nextElementSibling : fallback();
-      if (before !== group && (group.parentElement !== panel || group.nextElementSibling !== before)) {
-        panel.insertBefore(group, before);
-      }
-      anchor = group;
     }
   }
 
-  function renderCodexPlusSettingsNavItems(root = document) {
+  // 调整按钮顺序时不搬动已挂载的页面，否则标题编辑框会失焦并提前提交草稿。
+  function codexPlusOrderedSettingsNavGroups(root) {
     syncCodexPlusFeatureGroups(root);
     const groups = codexPlusSettingsGroupNodes(root);
+    if (!codexPlusRegistry.featurePages?.size) return groups;
+    const features = groups.filter(node => node.__codexPlusFeature);
+    const rest = groups.filter(node => !node.__codexPlusFeature);
+    const remote = rest.findIndex(node => node.dataset.codexPlusSettingsGroup === "connections");
+    const fallback = rest.findIndex(node => ["拓展", "其他"].includes(codexPlusSettingsNavSection(node.dataset.codexPlusSettingsGroup)));
+    const index = remote >= 0 ? remote + 1 : fallback >= 0 ? fallback : rest.length;
+    features.sort((a, b) => a.dataset.codexPlusFeature === b.dataset.codexPlusFeature ? 0
+      : a.dataset.codexPlusFeature === "usage-dashboard" ? -1 : 1);
+    rest.splice(index, 0, ...features);
+    return rest;
+  }
+
+  function renderCodexPlusSettingsNavItems(root = document) {
+    const groups = codexPlusOrderedSettingsNavGroups(root);
     const active = codexPlusResolvedSettingsGroup(groups);
     let section = "";
     return groups.map((node) => {
@@ -1326,14 +1335,17 @@
 
   /** 分页时只画当前选中的那组；不分页（弹窗）时每组都显示，全都画。 */
   function syncCodexPlusSettingsSectionMounts(root = document) {
+    const pending = [];
     root.querySelectorAll("[data-codex-plus-settings-section-mount]").forEach((mount) => {
       const group = mount.closest("[data-codex-plus-settings-group]");
       const paged = !!mount.closest('[data-codex-plus-settings-paged="true"]');
       const visible = paged ? group?.getAttribute("data-active") === "true"
         : !mount.hasAttribute("data-codex-plus-feature-mount");
-      if (visible && !mount.__codexPlusSectionMounted) mountCodexPlusSettingsSection(mount);
+      if (visible && !mount.__codexPlusSectionMounted) pending.push(mount);
       else if (!visible && mount.__codexPlusSectionMounted) unmountCodexPlusSettingsSection(mount);
     });
+    // 页面顺序与按钮顺序可以不同，切换时先停止旧轮询再挂新页。
+    for (const mount of pending) mountCodexPlusSettingsSection(mount);
   }
 
   /** 关页前把画着的分区都收掉，让拓展的清理函数有机会跑。 */
@@ -1573,7 +1585,7 @@
     let rendered = false;
     document.querySelectorAll('[data-codex-plus-panel="home"]').forEach((panel) => {
       // 顺序：清单分组 → 拓展分区 → 拓展设置 → 工具与关于。清单分组插在后三者里最靠前的那个前面。
-      const anchor = panel.querySelector('[data-codex-plus-feature], [data-codex-plus-settings-extension], [data-codex-plus-settings-group="ext-menu"], [data-codex-plus-settings-tools]');
+      const anchor = panel.querySelector('[data-codex-plus-settings-extension], [data-codex-plus-settings-group="ext-menu"], [data-codex-plus-settings-tools]');
       if (!anchor) return;
       const retryFocused = !!document.activeElement?.closest?.("[data-codex-plus-settings-catalog-retry]");
       panel.querySelectorAll("[data-codex-plus-settings-catalog]").forEach((node) => node.remove());

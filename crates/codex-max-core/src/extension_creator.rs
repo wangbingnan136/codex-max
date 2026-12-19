@@ -817,7 +817,7 @@ async fn call_tool(creator: &ExtensionCreator, name: &str, arguments: Value, met
             result["conversation"] = conversation;
             Ok(result)
         }
-        name if name.contains("__") => call_extension_tool(creator, name, arguments).await,
+        name if name.contains("__") => call_extension_tool(creator, name, arguments, meta).await,
         "codexpp_extension_inspect" => {
             let arguments: InspectArguments =
                 serde_json::from_value(arguments).context("codexpp_extension_inspect 参数无效")?;
@@ -940,7 +940,7 @@ lines.on("line", async (line) => {
     const fn = typeof module.default === "function" ? module.default : module[input.tool];
     if (typeof fn !== "function") throw new Error(`${input.script} 没有默认导出函数`);
     const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`超时（${input.timeoutMs / 1000} 秒）`)), input.timeoutMs); });
-    const result = await Promise.race([Promise.resolve(fn(input.args ?? {}, { extension: input.extension, tool: input.tool, config: input.config ?? {}, sessionQuery, sessions, service, llm, ui })), timeout]);
+    const result = await Promise.race([Promise.resolve(fn(input.args ?? {}, { extension: input.extension, tool: input.tool, config: input.config ?? {}, threadId: input.threadId ?? null, sessionQuery, sessions, service, llm, ui })), timeout]);
     write({ final: { result: result === undefined ? null : result } });
   } catch (error) {
     write({ final: { error: String(error?.stack || error?.message || error) } });
@@ -953,7 +953,7 @@ lines.on("line", async (line) => {
 
 /// 执行一个拓展工具。结果约定：字符串 → 文本；`{ content: [...] }` → 原样作为 MCP 内容块；
 /// 其它值 → JSON 文本。脚本抛错 → isError。
-async fn call_extension_tool(creator: &ExtensionCreator, name: &str, arguments: Value) -> anyhow::Result<Value> {
+async fn call_extension_tool(creator: &ExtensionCreator, name: &str, arguments: Value, meta: &Value) -> anyhow::Result<Value> {
     let (id, tool) = creator
         .manager
         .enabled_extension_tools()?
@@ -968,6 +968,8 @@ async fn call_extension_tool(creator: &ExtensionCreator, name: &str, arguments: 
         "tool": tool.name,
         "timeoutMs": tool.timeout_secs * 1000,
         "config": tool.config,
+        // 调用它的 Codex 会话；拿不到（旧版 Codex、非会话调用）时为 null，工具照常执行。
+        "threadId": context::thread_id(meta).ok().flatten(),
     });
     let output = crate::extension_node::run_runner_with_host(
         &node,

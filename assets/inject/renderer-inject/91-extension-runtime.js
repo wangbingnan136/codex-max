@@ -372,6 +372,14 @@
     return { type: "message", role, content: [{ type: role === "assistant" ? "output_text" : "input_text", text: String(entry?.text ?? "") }] };
   }
 
+  /** startTurn / steer 的输入：文字条目补齐 text_elements。Codex 渲染用户消息时直接读 text_elements.length，缺了整个会话一打开就崩。 */
+  function codexPlusTurnInput(input) {
+    const items = typeof input === "string" ? [{ type: "text", text: input }] : input;
+    return Array.isArray(items)
+      ? items.map((item) => (item?.type === "text" && !Array.isArray(item.text_elements) ? { ...item, text_elements: [] } : item))
+      : items;
+  }
+
   /** 按方法名调用会话写入；params 形状见 codexPlusSessionsService。也给 codex-max 进程经 CDP 调（后台、工具）。 */
   async function codexPlusSessionsCall(name, params = {}) {
     const method = codexPlusSessionMethods[name];
@@ -388,9 +396,9 @@
         return { appended: items.length };
       }
       case "startTurn": {
-        const input = typeof params.input === "string" ? [{ type: "text", text: params.input }] : params.input;
+        const input = codexPlusTurnInput(params.input);
         if (!Array.isArray(input) || !input.length) throw new Error("startTurn 需要输入文字");
-        return (await client.sendRequest(method, { threadId: String(params.id), input, ...(params.options || {}) }))?.turn ?? null;
+        return (await client.sendRequest(method, { ...(params.options || {}), threadId: String(params.id), input }))?.turn ?? null;
       }
       case "interrupt": {
         // 没给 turnId 时取会话里正在跑的那一轮（dsh 的 agent.cancel 只知道会话）。
@@ -419,7 +427,7 @@
         return client.sendRequest(method, { threadId: String(params.id), name: String(params.name).trim() });
       case "steer": {
         // 会话正忙时往当前这一轮插话。
-        const input = typeof params.input === "string" ? [{ type: "text", text: params.input }] : params.input;
+        const input = codexPlusTurnInput(params.input);
         if (!Array.isArray(input) || !input.length) throw new Error("steer 需要输入文字");
         return client.sendRequest(method, { threadId: String(params.id), input, ...(params.turnId ? { expectedTurnId: String(params.turnId) } : {}) });
       }

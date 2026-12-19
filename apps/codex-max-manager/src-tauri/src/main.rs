@@ -1,6 +1,9 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 fn main() {
+    if let Some(code) = codex_max_core::server_workbench::askpass_exit_code() {
+        std::process::exit(code);
+    }
     let args: Vec<_> = std::env::args_os().collect();
     // MCP 是独立 stdio 进程，必须在 GUI、单实例锁和启动日志之前处理。
     // 旧版卸载器在删除主程序前调用：codex-max 已不再改写 Codex 的供应商配置，无需清理，直接退出。

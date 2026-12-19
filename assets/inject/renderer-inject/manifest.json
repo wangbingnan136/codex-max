@@ -13,7 +13,7 @@
     {
       "name": "10-style.js",
       "description": "样式注入、默认设置、后端设置映射与持久化",
-      "lines": 1855
+      "lines": 1856
     },
     {
       "name": "20-menu.js",
@@ -38,7 +38,7 @@
     {
       "name": "46-remote-connections-page.js",
       "description": "codex-max 设置页的「远程连接」双栏控制台：SSH 主机筛选、资源监控、Skill 同步、四步分层诊断、增改与安全删除",
-      "lines": 1856
+      "lines": 1917
     },
     {
       "name": "50-navigation.js",

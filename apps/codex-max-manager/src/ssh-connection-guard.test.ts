@@ -8,23 +8,116 @@ const B = "remote-ssh-codex-managed:beta";
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 const host = (id: string, autoConnect = true) => ({ hostId: id, displayName: id, autoConnect });
 
-function sshFormFixture(parseCommand: (raw: string) => Promise<any>) {
+function sshFormFixture(
+  parseCommand: (raw: string) => Promise<any>,
+  upsert = (_: any): any => ({ status: "failed", message: "测试停在提交边界" }),
+) {
   const wb = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
   const saved: any[] = [];
-  const ctx = new Function("document", "postJson", wb + "\nreturn { state: codexPlusSshState, open: codexPlusSshOpenUpsertModal, input: handleCodexPlusRemoteConnectionsInput, submit: codexPlusSshSubmitUpsert };")(
-    { querySelectorAll: () => [] },
+  const added: unknown[] = [];
+  const ctx = new Function("document", "escapeHtml", "codexHostServices", "postJson", `${wb}
+    return { state: codexPlusSshState, open: codexPlusSshOpenUpsertModal,
+      input: handleCodexPlusRemoteConnectionsInput, submit: codexPlusSshSubmitUpsert,
+      render: renderCodexPlusSshModal, close: closeCodexPlusRemoteConnectionsModal };
+  `)(
+    { querySelectorAll: () => [] }, String,
+    async () => ({ sshConnections: { add: (value: unknown) => added.push(value) } }),
     async (path: string, payload: any) => {
       assert.equal(path, "/servers");
-      if (payload.action === "parseCommand") return parseCommand(payload.raw);
+      if (payload.action === "parseCommand") {
+        assert.deepEqual(Object.keys(payload).sort(), ["action", "raw"]);
+        return parseCommand(payload.raw);
+      }
       assert.equal(payload.action, "upsert");
       saved.push(payload);
-      return { status: "failed", message: "测试停在提交边界" };
+      return upsert(payload);
     },
   );
   ctx.open(null);
-  const input = (value: string, field = "raw") => ctx.input({ value, getAttribute: () => field });
-  return { ...ctx, saved, input };
+  const input = (value: string, field = "raw", checked = false) => ctx.input({ value, checked, getAttribute: () => field });
+  return { ...ctx, saved, input, added };
 }
+
+test("新增和编辑都能输入 SSH 密码，密码不进入 HTML、快速解析或下次编辑", async () => {
+  const parsed = { alias: "alpha", hostname: "alpha.example", user: "u", port: 2222, identity: "" };
+  const f = sshFormFixture(async () => ({ status: "ok", parsed }));
+  const secret = "  demo<&' 密码  ";
+  for (const host of [null, parsed]) {
+    f.open(host);
+    assert.match(f.render(), /<input type="password"[^>]*data-codex-ssh-form-field="password"/);
+    assert.equal(f.state.modal.password, "");
+    f.input("ssh -p 2222 u@alpha.example");
+    f.input(secret, "password");
+    await flush();
+    assert.ok(!f.render().includes(secret));
+    await f.submit();
+    assert.equal(f.saved.at(-1).password, secret);
+    assert.equal(f.saved.at(-1).installKey, false);
+    assert.equal(f.state.modal.password, "");
+    f.input(secret, "password");
+    const old = f.state.modal;
+    f.close();
+    assert.equal(old.password, "");
+    assert.equal(f.state.modal, null);
+  }
+});
+
+test("只有主动勾选才用密码配置公钥，改目标后清除已填密码和指纹确认", async () => {
+  const f = sshFormFixture(async () => ({}));
+  f.open({alias:"alpha", hostname:"alpha.example"});
+  f.input("first", "password");
+  f.state.modal.trustFingerprint = "SHA256:old";
+  f.input("beta.example", "hostname");
+  assert.equal(f.state.modal.password, "");
+  assert.ok(!f.state.modal.trustFingerprint);
+  f.input("second", "password");
+  f.input("", "installKey", true);
+  await f.submit();
+  assert.equal(f.saved[0].installKey, true);
+  assert.equal(f.saved[0].password, "second");
+});
+
+test("确认指纹后才继续登录，单次密码验证通过不触发自动重连", async () => {
+  const parsed = { alias: "alpha", hostname: "alpha.example", user: "u", port: 2222, identity: "" };
+  for (const installKey of [false, true]) {
+    const f = sshFormFixture(async () => ({ status: "ok", parsed }), (request) => {
+      if (!request.trustFingerprint) return { status: "confirmHost", fingerprint: "SHA256:fixture" };
+      return { status: "ok", host: { ...parsed, hostId: A, status: "online" } };
+    });
+    f.input("ssh -p 2222 u@alpha.example");
+    f.input("one time", "password");
+    f.input("", "installKey", installKey);
+    await f.submit();
+    assert.match(f.render(), /信任此指纹并保存/);
+    assert.equal(f.saved.length, 1);
+    assert.equal(f.added.length, 0);
+    await f.submit();
+    await flush();
+    assert.equal(f.saved[1].trustFingerprint, "SHA256:fixture");
+    assert.equal(f.saved[1].password, "one time");
+    assert.equal(f.state.modal, null);
+    assert.ok(!JSON.stringify(f.state.hosts).includes("one time"));
+    assert.equal(f.added.length, installKey ? 1 : 0);
+  }
+});
+
+test("勾选公钥后缺少密码不能误提交，关闭后迟到的指纹不能恢复密码", async () => {
+  let complete!: (value: unknown) => void;
+  const f = sshFormFixture(async () => ({}), () => new Promise(resolve => { complete = resolve; }));
+  f.open({ alias: "alpha", hostname: "alpha.example" });
+  f.input("", "installKey", true);
+  await f.submit();
+  assert.equal(f.saved.length, 0);
+  assert.match(f.state.modal.error, /登录密码/);
+  f.input("one time", "password");
+  const pending = f.submit();
+  f.close();
+  f.open(null);
+  complete({ status: "confirmHost", fingerprint: "SHA256:old" });
+  await pending;
+  assert.equal(f.state.modal.password, "");
+  assert.equal(f.state.modal.trustFingerprint, "");
+});
 
 test("粘贴 SSH 命令后立即保存，提交后端解析出的账号、端口和密钥", async () => {
   const command = "ssh -i~/key -lubuntu -o Port=2222 demo.example";

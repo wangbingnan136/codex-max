@@ -14,12 +14,21 @@
 
 当前原生适配按本机 ChatGPT/Codex 26.1201.41126 的运行时代码与只读事件核验：`remoteConnections.catalog.subscribe`、`appServerLifecycle.subscribeConnectionState`、`remoteConnections.getState` 和设置页同款 `setAutoConnect`。没有修改官方安装文件、数据库或认证信息。
 
-验证：
+## 在远程连接里使用密码
+
+在「远程连接 → 添加服务器」或「编辑」中，先粘贴 SSH 命令，再把密码填入单独的「SSH 登录密码」框。已有主机显示「需要密码」时，也可以点「输入 SSH 密码」。请勿把密码粘贴到命令栏。
+
+- 留空继续使用原来的密钥配置。填写后，宿主通过系统 OpenSSH 直连目标，用密码登录一次。首次连接要核对服务器指纹。指纹变化或密码不正确时，不会覆盖原有 SSH 配置。
+- 密码不会写入配置、复制的命令或主机列表。只用密码登录时，本次可查看硬件状态，之后刷新可能需要重新输入密码。跳板机和多因素验证请使用已配置好的 SSH 密钥。
+- 需要 Codex 自动连接时，可以主动勾选添加公钥。可填写已有的无口令私钥路径，留空会在本机 ~/.ssh 下新建专用密钥。宿主只向远端 ~/.ssh/authorized_keys 追加公钥，再检查免密连接。清除本机连接记录不会撤销远端公钥。
+
+## 验证
 
 ```text
 node --test apps/codex-max-manager/src/ssh-connection-guard.test.ts
 (cd ../codex-max-extensions && node --test tests/ssh-connection-guard.test.ts tests/sidebar-env-filter.test.ts)
 node scripts/assemble-renderer-inject.mjs --check
+cargo test -p codex-max-core --test ssh_password
 ```
 
 测试覆盖真实状态序列、重复错误去重、每主机隔离、成功清零、手动恢复、异步竞态、关闭失败、订阅回收及总开关。跨窗口互斥使用浏览器原生 Web Locks，不以 DOM 文案或原生重试计数推测失败次数。

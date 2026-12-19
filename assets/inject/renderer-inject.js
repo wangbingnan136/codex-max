@@ -48,8 +48,9 @@
   let codexPlusVersion = window.__CODEX_PLUS_VERSION__ || "unknown";
   const codexPlusBuild = window.__CODEX_PLUS_BUILD__ || "unknown";
   const codexPlusSettingsKey = "codexPlusSettings";
-  const codexServiceTierRequestOverrideVersion = "10";
-  const codexAppServerModelRequestPatchVersion = "51";
+  // 重连后中间件表也换了，不能复用上一代闭包。重新包装时始终从原方法开始。
+  const codexServiceTierRequestOverrideVersion = `11:${codexPlusRuntimeGeneration}`;
+  const codexAppServerModelRequestPatchVersion = `52:${codexPlusRuntimeGeneration}`;
   const codexAppServerClientCaptureMarker = "AppServerRequestClient is missing a message dispatcher";
   const codexAppServerClientCaptureAnchor = "async sendRequest(";
   ["__codexPlusHtmlCenteredThreadWidth", "__codexPlusViewportCenteredThreadWidth", "__codexPlusBoundedThreadCenter"].forEach((key) => {
@@ -2343,6 +2344,91 @@
     }
   }
 
+  // 26.1215 的 Rspack 入口只导出 __webpack_require__，分发器和客户端藏在已加载模块中。
+  // 两条路径共享一次查找。只读当前应用的模块缓存，不执行工厂，也不遍历无关模块的导出。
+  let codexRequestRuntimePromise = null;
+  let codexRequestRuntime = null;
+  const codexRequestProbeState = new Map();
+  // 旧资源查找达到上限后，只探测新出现的入口或缓存。相同缓存低频重查，等待 scope 就绪。
+  function codexRequestCacheReadyForProbe(kind) {
+    const cache = codexRequestRuntime?.c;
+    const count = document.scripts?.length || 0;
+    const previous = codexRequestProbeState.get(kind);
+    const now = Date.now();
+    if (previous && cache === previous.cache && count === previous.count && now < previous.next) return false;
+    codexRequestProbeState.set(kind, { cache, count, next: now + 3000 });
+    return !!cache || count > 0;
+  }
+
+  const codexCheckedRequestFactories = new WeakSet();
+  const codexRequestModules = { dispatchers: [], clients: [] };
+
+  async function loadCodexRequestRuntime() {
+    const entries = Array.from(document.scripts || []).filter(({ type, src }) =>
+      type === "module" && /^app:\/\/-\/assets\/\d+\.[a-f\d]+\.js$/.test(src));
+    for (const { src } of entries.reverse()) {
+      try {
+        const runtime = (await import(src)).__webpack_require__;
+        if (runtime?.m && runtime.c) return runtime;
+      } catch {}
+    }
+    return null;
+  }
+
+  async function codexLoadedRequestModules() {
+    if (!codexRequestRuntimePromise) {
+      codexRequestRuntimePromise = loadCodexRequestRuntime().then((runtime) => {
+        codexRequestRuntime = runtime;
+        if (!runtime) codexRequestRuntimePromise = null; // 入口也可能尚未挂载
+        return runtime;
+      });
+    }
+    const runtime = await codexRequestRuntimePromise;
+    if (!runtime) return codexRequestModules;
+    for (const key of Object.keys(runtime.c)) {
+      const factory = runtime.m[key];
+      if (typeof factory !== "function" || codexCheckedRequestFactories.has(factory)) continue;
+      try {
+        const source = Function.prototype.toString.call(factory);
+        const isClient = source.includes(codexAppServerClientCaptureMarker);
+        const isDispatcher = source.includes("mcp-request-delivery") && source.includes("dispatchMessage(")
+          && source.includes("subscribe(");
+        if (isClient || isDispatcher) {
+          const module = runtime.c[key]?.exports;
+          if (!module) continue;
+          if (isDispatcher) codexRequestModules.dispatchers.push(module);
+          if (isClient) codexRequestModules.clients.push(module);
+        }
+        codexCheckedRequestFactories.add(factory);
+      } catch {}
+    }
+    return codexRequestModules;
+  }
+
+  function codexScopedRequestClient(modules) {
+    if (!modules.length) return null;
+    const scope = codexPlusFindAppScope();
+    if (!scope?.scope) return null;
+    for (const module of modules) {
+      for (const key of Object.keys(module)) {
+        try {
+          const atom = module[key];
+          if (atom?.kind !== "signal-family" || atom.scope !== scope.scope) continue;
+          // 仅用 local 定位真实的类。所有主机共用该类，不缓存 scope 或绑定到 local 的方法。
+          const client = scope.get(atom, "local");
+          if (client?.hostId !== "local" || client.disposed === true) continue;
+          const proto = Object.getPrototypeOf(client);
+          if (!proto || proto === Object.prototype || proto.constructor?.prototype !== proto
+              || !Function.prototype.toString.call(proto.constructor).includes(codexAppServerClientCaptureMarker)
+              || typeof proto.sendRequest !== "function" || typeof proto.createRequest !== "function"
+              || Object.hasOwn(client, "sendRequest") || Object.hasOwn(client, "createRequest")) continue;
+          return client;
+        } catch {}
+      }
+    }
+    return null;
+  }
+
   function appServerFallbackAssetUrls() {
     const urls = codexAppAssetCandidateUrls();
     const preferred = urls.filter((url) => {
@@ -2415,7 +2501,13 @@
     return { modules, sources };
   }
 
-  async function loadAppServerRequestCandidates() {
+  async function loadAppServerRequestCandidates(cacheOnly = false) {
+    const { clients } = await codexLoadedRequestModules();
+    const scoped = codexScopedRequestClient(clients);
+    if (scoped) {
+      return { modules: clients, candidates: [scoped], sources: ["rspack"], discovery: "signal-family" };
+    }
+    if (cacheOnly) return { modules: [], candidates: [], sources: [], discovery: "rspack" };
     const { modules, sources } = await loadAppServerRequestModules();
     const candidates = [];
     const seen = new Set();
@@ -2841,12 +2933,23 @@
   // 而且每轮都发一条相同的诊断。首次失败仍上报以便定位，之后噤声，连续失败够多次就停掉这一层。
   function installCodexServiceTierDispatcherPatch() {
     if (window.__codexServiceTierRequestOverrideInstalled === codexServiceTierRequestOverrideVersion) return;
-    if (serviceTierDispatcherPatchDisabled) return;
+    if (serviceTierDispatcherPatchDisabled && (typeof codexRequestCacheReadyForProbe !== "function"
+        || !codexRequestCacheReadyForProbe("dispatcher"))) return;
     // 上一轮没跑完就不要再起一轮：loadDispatcher() 会依次试四个前缀，
     // 没有这道去重时 scan 的频率就直接变成并发全量扫描的频率。
     if (serviceTierDispatcherPatchPromise) return;
     const loadDispatcher = async () => {
       const errors = [];
+      if (typeof codexLoadedRequestModules === "function") {
+        const { dispatchers } = await codexLoadedRequestModules();
+        for (const module of dispatchers) {
+          try {
+            const dispatcher = codexServiceTierDispatcherFromModule(module);
+            if (codexServiceTierDispatcherPatchable(dispatcher)) return { dispatcher, assetPrefix: "rspack" };
+          } catch {}
+        }
+      }
+      if (serviceTierDispatcherPatchDisabled) return null;
       // 26.1016 起 dispatcher 类定义并导出在 app-shared-*，app-initial-* 只导入不再导出，
       // setting-storage-* / vscode-api-* 也已不存在；缺这个前缀整层请求改写都装不上（#2657）。
       for (const assetPrefix of ["setting-storage-", "vscode-api-", "app-initial-", "app-shared-"]) {
@@ -2863,7 +2966,10 @@
     };
     const patch = async () => {
       try {
-        const { dispatcher, assetPrefix } = await loadDispatcher();
+        const result = await loadDispatcher();
+        if (!result) return;
+        const { dispatcher, assetPrefix } = result;
+        if (typeof codexPlusInjectionStillCurrent === "function" && !codexPlusInjectionStillCurrent()) return;
         // 拓展的会话事件（ctx.on("session/event" / "agent/status" …)）订阅同一个分发器；幂等，分发器不变时不重复订阅。
         if (typeof installCodexExtensionEventBridge === "function") installCodexExtensionEventBridge(dispatcher);
         if (!codexServiceTierDispatcherPatchable(dispatcher)) {
@@ -8086,9 +8192,9 @@
     const originalSendRequest = (client.__codexPlusModelOriginalSendRequest || client.sendRequest).bind(client);
     client.__codexPlusModelOriginalSendRequest = originalSendRequest;
     client.__codexPlusThreadModels = client.__codexPlusThreadModels || new Map();
-    client.sendRequest = async function codexPlusModelPatchedSendRequest(method, params, options) {
+    client.sendRequest = async function codexPlusModelPatchedSendRequest(method, params, ...rest) {
       const result = await sendAppServerRequestThroughExchange(client, method, params,
-        () => originalSendRequest(method, params, options));
+        () => originalSendRequest(method, params, ...rest));
       const threadState = codexThreadModelRequestState(String(method || ""), params, result);
       if (threadState.threadId && threadState.model
           && ["thread/start", "thread/resume", "turn/start"].includes(threadState.requestMethod)) {
@@ -8257,39 +8363,40 @@
     }
   }
 
-    function installCodexAppServerClientPrototypePatch() {
-    if (window.__codexPlusAppServerClientPrototypePatchInstalled === codexAppServerModelRequestPatchVersion) return true;
-    const wanted = codexPlusNativeUsers.size > 0
+  function codexAppServerClientWanted() {
+    return codexPlusNativeUsers.size > 0
+      || (typeof codexPlusExtensionInterceptors !== "undefined" && codexPlusExtensionInterceptors.has("codex/exchange"))
       || (typeof codexPlusExtensionWantsRequestMiddleware === "function" && codexPlusExtensionWantsRequestMiddleware());
-    if (!wanted) return false;
-    const klass = window.__codexPlusAppServerClientClass;
+  }
+
+  let codexReadOnlyClientPrototype = null;
+  function installCodexAppServerClientPrototypePatch(klass = window.__codexPlusAppServerClientClass) {
     if (!klass || typeof klass !== "function" || !klass.prototype) return false;
     const proto = klass.prototype;
-    if (proto.__codexPlusModelRequestPatch === codexAppServerModelRequestPatchVersion) {
-      window.__codexPlusAppServerClientPrototypePatchInstalled = codexAppServerModelRequestPatchVersion;
-      return true;
-    }
+    if (proto === codexReadOnlyClientPrototype) return false;
+    if (proto.__codexPlusModelRequestPatch === codexAppServerModelRequestPatchVersion) return true;
+    if (!codexAppServerClientWanted()) return false;
     try {
       const descriptor = Object.getOwnPropertyDescriptor(proto, "sendRequest");
-      if (!descriptor || descriptor.writable === false) {
+      if (!descriptor?.writable || !Object.isExtensible(proto)
+          || (typeof proto.createRequest === "function" && !Object.getOwnPropertyDescriptor(proto, "createRequest")?.writable)) {
+        codexReadOnlyClientPrototype = proto;
         sendCodexPlusDiagnostic("app_server_client_prototype_patch_skipped", {});
-        window.__codexPlusAppServerClientPrototypePatchInstalled = codexAppServerModelRequestPatchVersion;
         return false;
       }
     } catch {
-      window.__codexPlusAppServerClientPrototypePatchInstalled = codexAppServerModelRequestPatchVersion;
       return false;
     }
     const originalSendRequest = proto.__codexPlusModelOriginalSendRequest || proto.sendRequest;
     proto.__codexPlusModelOriginalSendRequest = originalSendRequest;
     proto.__codexPlusThreadModels = proto.__codexPlusThreadModels || new Map();
-    proto.sendRequest = async function codexPlusModelPatchedSendRequest(method, params, options) {
+    proto.sendRequest = async function codexPlusModelPatchedSendRequest(method, params, ...rest) {
       const client = this;
       registerNativeHostClient(client);
       // 拓展的 codex/request 中间件不在这里跑：新版 Codex 的部分请求（如 turn/start）绕过 sendRequest，
       // 直接 enqueueRequest → createRequest，所以统一挂在下面的 createRequest 上，每个请求只经过一次。
       const result = await sendAppServerRequestThroughExchange(client, method, params,
-        () => originalSendRequest.call(client, method, params, options));
+        () => originalSendRequest.call(client, method, params, ...rest));
       const threadState = codexThreadModelRequestState(String(method || ""), params, result);
       if (threadState.threadId && threadState.model
           && ["thread/start", "thread/resume", "turn/start"].includes(threadState.requestMethod)) {
@@ -8350,11 +8457,13 @@
 
   function installAppServerModelRequestPatch() {
     if (window.__codexPlusAppServerModelRequestPatchInstalled === codexAppServerModelRequestPatchVersion) return;
-    if (appServerModelRequestPatchDisabled) return;
+    if (appServerModelRequestPatchDisabled && (typeof codexRequestCacheReadyForProbe !== "function"
+        || !codexRequestCacheReadyForProbe("client"))) return;
     if (appServerModelRequestPatchPromise) return;
     const patch = async () => {
       try {
-        const { modules, candidates, sources, discovery } = await loadAppServerRequestCandidates();
+        const { modules, candidates, sources, discovery } = await loadAppServerRequestCandidates(appServerModelRequestPatchDisabled);
+        if (typeof codexPlusInjectionStillCurrent === "function" && !codexPlusInjectionStillCurrent()) return;
         if (modules.length === 0) {
           noteAppServerModelRequestPatchMiss("model_app_server_request_patch_skipped", {
             reason: "app_server_request_assets_missing",
@@ -8363,7 +8472,15 @@
         }
         let patchedCount = 0;
         for (const candidate of candidates) {
-          if (patchAppServerModelRequestClient(candidate)) patchedCount += 1;
+          if (discovery === "signal-family") {
+            // 新版的类没有单独导出。只包原型，不能再包实例，否则 exchange 会跑两次。
+            const klass = Object.getPrototypeOf(candidate).constructor;
+            if (installCodexAppServerClientPrototypePatch(klass)) {
+              window.__codexPlusAppServerClientClass = klass;
+              registerNativeHostClient(candidate);
+              patchedCount += 1;
+            }
+          } else if (patchAppServerModelRequestClient(candidate)) patchedCount += 1;
         }
         if (patchedCount > 0) {
           appServerModelRequestPatchMissCount = 0;
@@ -8397,19 +8514,20 @@
   }
 
   function ensureCodexAppServerRuntimeInstalls() {
-    const extensionWantsRequests = typeof codexPlusExtensionWantsRequestMiddleware === "function"
-      && codexPlusExtensionWantsRequestMiddleware();
-    const wantsClientCapture = codexPlusNativeUsers.size > 0 || extensionWantsRequests;
-    if (wantsClientCapture) {
-      installAppServerModelRequestPatch();
+    if (appServerModelRequestPatchPromise || !codexAppServerClientWanted()) return;
+    if (window.__codexPlusAppServerClientClass
+        && window.__codexPlusAppServerModelRequestPatchInstalled === codexAppServerModelRequestPatchVersion) return;
+    installAppServerModelRequestPatch();
+    // 先让已加载的模块提供真实客户端，拿不到时才启动原有的按需捕获。
+    const captureIfMissing = () => {
+      if (!codexPlusInjectionStillCurrent() || window.__codexPlusAppServerClientClass || !codexAppServerClientWanted()) return;
       void installCodexAppServerClientCapture().catch(() => {});
-    }
-    // native 拓展和请求中间件共用启动器捕获的按需路径（每页一次）。
-    if (wantsClientCapture
-        && !window.__codexPlusAppServerClientClass && !window.__codexPlusExtensionRequestCaptureAsked) {
+      if (window.__codexPlusExtensionRequestCaptureAsked) return;
       window.__codexPlusExtensionRequestCaptureAsked = true;
       void postJson("/extensions/request-capture", {}).catch(() => {});
-    }
+    };
+    if (appServerModelRequestPatchPromise) void appServerModelRequestPatchPromise.then(captureIfMissing);
+    else captureIfMissing();
   }
 
   function threadIdVariants(sessionId) {
@@ -11501,7 +11619,7 @@
     ];
     try {
       const current = window.__codexPlusExtensionEventBridge;
-      if (current?.dispatcher === dispatcher) return true;
+      if (current?.dispatcher === dispatcher && current.emit === codexPlusEmitExtensionEvent) return true;
       try {
         current?.unsubscribe?.();
       } catch {}
@@ -11519,6 +11637,7 @@
       });
       window.__codexPlusExtensionEventBridge = {
         dispatcher,
+        emit: codexPlusEmitExtensionEvent,
         unsubscribe: () => unsubscribers.forEach((unsubscribe) => {
           try {
             if (typeof unsubscribe === "function") unsubscribe();

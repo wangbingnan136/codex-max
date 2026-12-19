@@ -150,6 +150,91 @@
     }
   }
 
+  // 26.1215 的 Rspack 入口只导出 __webpack_require__，分发器和客户端藏在已加载模块中。
+  // 两条路径共享一次查找。只读当前应用的模块缓存，不执行工厂，也不遍历无关模块的导出。
+  let codexRequestRuntimePromise = null;
+  let codexRequestRuntime = null;
+  const codexRequestProbeState = new Map();
+  // 旧资源查找达到上限后，只探测新出现的入口或缓存。相同缓存低频重查，等待 scope 就绪。
+  function codexRequestCacheReadyForProbe(kind) {
+    const cache = codexRequestRuntime?.c;
+    const count = document.scripts?.length || 0;
+    const previous = codexRequestProbeState.get(kind);
+    const now = Date.now();
+    if (previous && cache === previous.cache && count === previous.count && now < previous.next) return false;
+    codexRequestProbeState.set(kind, { cache, count, next: now + 3000 });
+    return !!cache || count > 0;
+  }
+
+  const codexCheckedRequestFactories = new WeakSet();
+  const codexRequestModules = { dispatchers: [], clients: [] };
+
+  async function loadCodexRequestRuntime() {
+    const entries = Array.from(document.scripts || []).filter(({ type, src }) =>
+      type === "module" && /^app:\/\/-\/assets\/\d+\.[a-f\d]+\.js$/.test(src));
+    for (const { src } of entries.reverse()) {
+      try {
+        const runtime = (await import(src)).__webpack_require__;
+        if (runtime?.m && runtime.c) return runtime;
+      } catch {}
+    }
+    return null;
+  }
+
+  async function codexLoadedRequestModules() {
+    if (!codexRequestRuntimePromise) {
+      codexRequestRuntimePromise = loadCodexRequestRuntime().then((runtime) => {
+        codexRequestRuntime = runtime;
+        if (!runtime) codexRequestRuntimePromise = null; // 入口也可能尚未挂载
+        return runtime;
+      });
+    }
+    const runtime = await codexRequestRuntimePromise;
+    if (!runtime) return codexRequestModules;
+    for (const key of Object.keys(runtime.c)) {
+      const factory = runtime.m[key];
+      if (typeof factory !== "function" || codexCheckedRequestFactories.has(factory)) continue;
+      try {
+        const source = Function.prototype.toString.call(factory);
+        const isClient = source.includes(codexAppServerClientCaptureMarker);
+        const isDispatcher = source.includes("mcp-request-delivery") && source.includes("dispatchMessage(")
+          && source.includes("subscribe(");
+        if (isClient || isDispatcher) {
+          const module = runtime.c[key]?.exports;
+          if (!module) continue;
+          if (isDispatcher) codexRequestModules.dispatchers.push(module);
+          if (isClient) codexRequestModules.clients.push(module);
+        }
+        codexCheckedRequestFactories.add(factory);
+      } catch {}
+    }
+    return codexRequestModules;
+  }
+
+  function codexScopedRequestClient(modules) {
+    if (!modules.length) return null;
+    const scope = codexPlusFindAppScope();
+    if (!scope?.scope) return null;
+    for (const module of modules) {
+      for (const key of Object.keys(module)) {
+        try {
+          const atom = module[key];
+          if (atom?.kind !== "signal-family" || atom.scope !== scope.scope) continue;
+          // 仅用 local 定位真实的类。所有主机共用该类，不缓存 scope 或绑定到 local 的方法。
+          const client = scope.get(atom, "local");
+          if (client?.hostId !== "local" || client.disposed === true) continue;
+          const proto = Object.getPrototypeOf(client);
+          if (!proto || proto === Object.prototype || proto.constructor?.prototype !== proto
+              || !Function.prototype.toString.call(proto.constructor).includes(codexAppServerClientCaptureMarker)
+              || typeof proto.sendRequest !== "function" || typeof proto.createRequest !== "function"
+              || Object.hasOwn(client, "sendRequest") || Object.hasOwn(client, "createRequest")) continue;
+          return client;
+        } catch {}
+      }
+    }
+    return null;
+  }
+
   function appServerFallbackAssetUrls() {
     const urls = codexAppAssetCandidateUrls();
     const preferred = urls.filter((url) => {
@@ -222,7 +307,13 @@
     return { modules, sources };
   }
 
-  async function loadAppServerRequestCandidates() {
+  async function loadAppServerRequestCandidates(cacheOnly = false) {
+    const { clients } = await codexLoadedRequestModules();
+    const scoped = codexScopedRequestClient(clients);
+    if (scoped) {
+      return { modules: clients, candidates: [scoped], sources: ["rspack"], discovery: "signal-family" };
+    }
+    if (cacheOnly) return { modules: [], candidates: [], sources: [], discovery: "rspack" };
     const { modules, sources } = await loadAppServerRequestModules();
     const candidates = [];
     const seen = new Set();

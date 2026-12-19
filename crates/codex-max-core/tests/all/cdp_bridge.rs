@@ -830,7 +830,9 @@ fn injection_script_leaves_new_threads_to_the_codex_app() {
     assert!(!script.contains("hotkey-window-projectless-default-enabled"));
     assert!(script.contains("installCodexServiceTierDispatcherPatch"));
     assert!(script.contains("installAppServerModelRequestPatch"));
-    assert!(script.contains("originalSendRequest(method, params, options)"));
+    // 26.1215 的第四个参数携带取消信号，实例与原型两条路径都要原样转发。
+    assert!(script.contains("originalSendRequest(method, params, ...rest)"));
+    assert!(script.contains("originalSendRequest.call(client, method, params, ...rest)"));
 }
 
 #[test]

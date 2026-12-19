@@ -1,5 +1,33 @@
 # 更新日志
 
+## 0.2.6 - 2026-12-19
+
+### 侧栏和拓展
+
+- **找回拓展入口。** 在没有独立图标栏的 Codex 中，拓展页面会列在侧栏的 codex-max 下方。侧栏重绘后会补回缺失的入口，并保留当前页面的选中状态。
+- **修复拓展发起对话后无法打开会话的问题。** 新消息和中途插话会补齐文字标记。拓展工具可以识别发起调用的会话。
+- **兼容新版 Codex 的请求和重连。** 请求模块加载较晚时也能被识别。重连时替换旧的事件订阅，保留请求的取消信号。输入区和消息区的多次刷新会合并到同一帧处理。
+
+### 用量统计和 SSH
+
+- **修正分叉会话的用量重复统计。** 分叉前复制的记录不再重复计入新会话。历史用量和估算费用可能下降，实际账单不受影响。若原会话已删除，复制的历史也不计入分叉会话。macOS 重启后，磁盘编号变化不再单独触发全量重读。
+- **统一 SSH 主机清单。** 管理器和远程连接页同时列出 Codex 保存的主机与本机 SSH 配置。没有配置和地址的记录会跳过探测。
+- **清理前可逐项预览。** 默认保留密钥、项目、会话和远端文件。额外清理需另行勾选并确认，批量清理时保留共用密钥。Codex 运行期间排队的连接记录将在下次通过 codex-max 启动时清除。备份放在用户目录下的 `~/.Trash`。
+
+### 安装与升级
+
+在管理器中点击「检查更新」，也可下载对应系统的安装包并核对 `SHA256SUMS.txt`。macOS 通用 DMG 采用 ad-hoc 本地签名，**未经 Apple 公证**。[安装说明](https://github.com/wangbingnan136/codex-max/blob/v0.2.6/README.md#macos)
+
+### English
+
+- **Sidebar navigation.** On Codex builds without an icon rail, extension pages appear below codex-max in the sidebar. Missing entries return after a redraw and the current page stays selected.
+- **Extension conversations.** Text sent by extensions now carries the metadata Codex needs to reopen a conversation. Extension tools can identify the calling thread.
+- **Compatibility and rendering.** The host detects late-loading request modules, replaces stale subscriptions on reconnect and preserves cancellation signals. Composer and message slot refreshes are grouped by frame.
+- **Usage estimates.** Forks no longer count copied history twice. Totals may decrease, especially if the original conversation has been deleted. This affects estimates only. A device number change alone no longer forces a full reread after a macOS restart.
+- **SSH management.** Both views include saved connections and local SSH entries. Hosts without configuration or an address are skipped during checks. Review the preview before removing records. Keys, projects, sessions and remote files are kept by default. Extra cleanup requires a separate choice and keeps shared keys during batch removal. Pending records are cleared the next time Codex starts through codex-max. Backups go to `~/.Trash`.
+
+Use **Check for updates** in the manager or verify your download against `SHA256SUMS.txt`. The universal macOS DMG is ad-hoc signed and **has not been notarized by Apple**. [Installation guide](https://github.com/wangbingnan136/codex-max/blob/v0.2.6/README_EN.md#macos)
+
 ## 0.2.5 - 2026-12-18
 
 ### 会话和页面导航

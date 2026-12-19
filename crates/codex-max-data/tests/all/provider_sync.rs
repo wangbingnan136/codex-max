@@ -1736,7 +1736,7 @@ fn provider_sync_skips_rollout_unreadable_after_planning() {
 
     let result = run_provider_sync_with_target_and_progress(Some(&home), None, |event| {
         if !blocked && event.phase == ProviderSyncProgressPhase::Planning {
-            fs::set_permissions(&rollout, fs::Permissions::from_mode(0)).unwrap();
+            fs::set_permissions(&rollout, fs::Permissions::from_mode(0o000)).unwrap();
             read_denied = fs::File::open(&rollout).is_err();
             blocked = true;
         }

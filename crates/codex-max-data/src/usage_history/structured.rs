@@ -1797,6 +1797,7 @@ struct UsageEvent {
     provider_source: Option<String>,
     role: String,
     inherited: bool,
+    replayed: bool,
     legacy_identity: Option<Box<LegacyIdentity>>,
     context_conflicts: ContextConflicts,
 }
@@ -3232,6 +3233,7 @@ impl Index {
                     if previous.inherited && !event.inherited {
                         *previous = event.clone();
                     } else if previous.inherited == event.inherited {
+                        previous.replayed &= event.replayed;
                         previous.count_uncertain |= event.count_uncertain;
                         previous.total.cached_known &= event.total.cached_known;
                         previous.delta.cached_known &= event.delta.cached_known;
@@ -3552,6 +3554,23 @@ impl Index {
         // End the merge workspace before building provider and request evidence.
         drop((components, predecessors, prefixes, ordered_totals, previous_baselines, external_baselines));
         let scan_complete = snapshot.errors == 0 && snapshot.issues == 0;
+        // Do this only after delta calculation: the first new turn can depend on
+        // the copied cumulative total. An original always outranks a replay.
+        let mut replays = Vec::new();
+        snapshot.events.retain(|event| {
+            if !event.replayed {
+                return true;
+            }
+            if !event.count_incomplete && !event.count_pending {
+                replays.push((event.id, event.inherited));
+            }
+            false
+        });
+        if scan_complete && collision_identity_available && cache_available && !replays.is_empty() {
+            cache_available &= self.native_evidence.retire_replayed_counts(
+                self.storage_dir.as_deref().unwrap_or(home), &replays,
+            ).is_ok();
+        }
         let count_cache_has_room = self.native_evidence.observe_count_conflicts(
             &mut snapshot.events,
             scan_complete && collision_identity_available,
@@ -4432,6 +4451,9 @@ impl FileState {
                 self.role = role.into();
             }
             self.history_boundary = super::UsageHistoryBoundary::from_meta(&payload, &self.session);
+            self.history_boundary.header_at = envelope.timestamp
+                .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+                .map(|at| at.timestamp_millis());
             self.continuation = payload["history_base"]["end_ordinal_exclusive"]
                 .as_u64()
                 .is_some_and(|ordinal| ordinal > 0);
@@ -4549,11 +4571,21 @@ impl FileState {
             }
         }
         if matches!(event_type, "task_started" | "turn_started") {
+            // started_at has seconds precision. A turn in the same second as the
+            // fork may be new, so only accept an earlier *whole* second.
+            self.history_boundary.replay_turn = None;
             if let Some(turn) = payload["turn_id"].as_str() {
                 if inherited {
                     self.inherited_context(ordinal.unwrap()).turn = turn.to_owned();
                 } else {
                     self.turn = turn.to_owned();
+                    if !turn.is_empty() && turn.len() <= 128
+                        && let Some(fork) = self.history_boundary.copied_before
+                        && let Some(start) = payload["started_at"].as_i64()
+                        && start > 0 && start < fork.div_euclid(1000)
+                    {
+                        self.history_boundary.replay_turn = Some(turn.to_owned());
+                    }
                 }
             }
         }
@@ -4647,6 +4679,14 @@ impl FileState {
             digest.finalize().into()
         };
         let id = id_for(&owner);
+        // Subagent copies have a physical ordinal boundary. An inherited count
+        // stamped at the new file header cannot be a new request. Keep it in the
+        // causal chain as a baseline, but do not bill this synthetic timestamp.
+        let replayed = if inherited {
+            self.history_boundary.header_at == Some(time.timestamp_millis())
+        } else {
+            self.history_boundary.replay_turn.as_deref() == Some(turn.as_str())
+        };
         let legacy_identity =
             self.legacy_header
                 .as_ref()
@@ -4720,6 +4760,7 @@ impl FileState {
             provider_source: None,
             role,
             inherited,
+            replayed,
             legacy_identity,
             context_conflicts: ContextConflicts {
                 model: model_unavailable,

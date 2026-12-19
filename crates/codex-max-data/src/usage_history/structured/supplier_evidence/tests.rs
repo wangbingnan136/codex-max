@@ -28,6 +28,7 @@ fn event(number: u8) -> UsageEvent {
         provider_source: None,
         role: "main".into(),
         inherited: false,
+        replayed: false,
         legacy_identity: None,
         context_conflicts: ContextConflicts::default(),
     }

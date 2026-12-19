@@ -58,7 +58,7 @@
     {
       "name": "80-session-share.js",
       "description": "会话运行时工具：提示条与撤销、删除确认框、已删会话行隐藏、行操作布局",
-      "lines": 487
+      "lines": 480
     },
     {
       "name": "82-boot-shell-recovery.js",
@@ -98,7 +98,7 @@
     {
       "name": "92-extension-slots.js",
       "description": "拓展消息插槽（操作按钮、装饰）与右侧面板",
-      "lines": 831
+      "lines": 854
     },
     {
       "name": "92-extension-extras.js",

@@ -4710,3 +4710,58 @@ fn dashboard_keeps_daily_breakdowns_and_updates_processing_without_session_detai
     assert_eq!(snapshot.dashboard_response(&next, false)["days"], json!([]));
     assert_eq!(snapshot.dashboard_response(&week, false), compact);
 }
+
+#[test]
+fn replayed_fork_turn_keeps_baseline_and_same_second_new_turn_after_restart() {
+    const CHILD: &str = "00000000-0000-4000-8000-000000000021";
+    for sqlite in [false, true] {
+        let mut fixture = Fixture::new();
+        fixture.index.use_token_snapshot = sqlite;
+        let split = fixture.start + 5_000;
+        let header = json!({"type":"session_meta", "timestamp":fixture.at(5_100),"payload":{
+            "id":CHILD, "forked_from_id":SESSION, "timestamp":fixture.at(5_000)}});
+        let turn = |id: &str, start| json!({"type":"event_msg","timestamp":fixture.at(5_101),
+            "payload":{"type":"task_started","turn_id":id,"started_at":start}});
+        let copied = fixture.usage(5_102, 1);
+        let fresh = fixture.usage(5_500, 2);
+        let path = fixture.home.join("sessions/rollout-restamped.jsonl");
+        let text = [header, turn("historical", split / 1000 - 10), copied.clone(), copied,
+            turn("new", split / 1000), fresh]
+            .into_iter().map(|row| format!("{row}\n")).collect::<String>();
+        fs::write(&path, text).unwrap();
+        for pass in 0..2 {
+            if pass == 1 {
+                reopen_index(&mut fixture);
+                fixture.index.use_token_snapshot = sqlite;
+            }
+            let snapshot = fixture.snapshot();
+            assert_eq!(snapshot.events.len(), 1);
+            let event = &snapshot.events[0];
+            assert_eq!(event.turn, "new");
+            assert_eq!(event.delta.input_tokens, 100);
+            assert_eq!(event.delta.output_tokens, 10);
+            assert_eq!(snapshot_response(&snapshot)["scan"]["uncertainCountEvents"], 0);
+        }
+    }
+}
+
+#[test]
+fn inherited_header_replay_stops_at_ordinal_and_does_not_hide_original_timestamps() {
+    let mut fixture = Fixture::new();
+    let header = json!({"type":"session_meta","ordinal":0,"timestamp":fixture.at(1000),
+        "payload":{"id":"00000000-0000-4000-8000-000000000022","forked_from_id":SESSION,
+        "subagent_history_start_ordinal":4,"source":{"subagent":{}}}});
+    let mut rows = vec![header];
+    for (ordinal, time, total) in [(1, 800, 1), (2, 1000, 2), (3, 1000, 2), (4, 1000, 3)] {
+        let mut row = fixture.usage(time, total);
+        row["ordinal"] = json!(ordinal);
+        rows.push(row);
+    }
+    let text = rows.into_iter().map(|row| format!("{row}\n")).collect::<String>();
+    fs::write(fixture.home.join("sessions/rollout-child.jsonl"), text).unwrap();
+    let snap = fixture.snapshot();
+    assert_eq!(snap.events.len(), 2);
+    assert!(snap.events.iter().any(|event| event.inherited && event.total.input_tokens == 100));
+    assert!(snap.events.iter().any(|event| !event.inherited && event.total.input_tokens == 300));
+    assert!(snap.events.iter().all(|event| event.delta.input_tokens == 100));
+}

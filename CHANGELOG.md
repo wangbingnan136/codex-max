@@ -1,5 +1,27 @@
 # 更新日志
 
+## 0.2.7 - 2026-12-19
+
+### 性能和用量统计
+
+- **减少后台 CPU 占用。** 连接检查复用本机客户端。读取拓展清单和准备后台进程时，界面仍能收发其他请求。
+- **减少输入和回复时的布局计算。** 单个拓展刷新时只检查对应位置。输入区和对话区分开更新，同一帧先统一测量再绘制，侧栏按钮也会复用测量结果。
+- **加快用量查询。** 按日期筛选后再排序，减少索引合并期间的内存占用。用量统计拓展 1.0.3 可按需读取精简汇总，兼容旧版拓展的完整查询。
+- **修复旧会话复制历史的重复计数。** 部分旧版 Codex 在分叉或创建子任务时会重写历史时间。现在结合回合开始时间和历史边界识别副本，保留累计基准，不重复计费。升级后首次查询会重新核对受影响的索引，历史估算可能下降。不会改写会话文件或实际账单，无法核实的记录仍单独标明。
+
+### 安装与升级
+
+在管理器中点击「检查更新」，也可下载对应系统的安装包并核对 `SHA256SUMS.txt`。macOS 通用 DMG 采用 ad-hoc 本地签名，**未经 Apple 公证**。[安装说明](https://github.com/wangbingnan136/codex-max/blob/v0.2.7/README.md#macos)
+
+### English
+
+- **Lower background CPU use.** Health checks share a local client. Reading extension manifests and preparing backend processes runs off the bridge thread.
+- **Less layout work.** Composer and conversation updates are scheduled separately. Slot measurements are batched before rendering, and sidebar buttons reuse measurements.
+- **Faster usage queries.** Date filtering happens before sorting and the index uses less temporary memory. Usage Dashboard 1.0.3 can request compact summaries. Older extensions retain the full response.
+- **Corrected history accounting.** Some older Codex versions rewrote timestamps when copying history into forks or subagents. The first query rechecks affected indexes. Replayed events remain available as cumulative baselines without adding duplicate charges. Local estimates may decrease. This leaves conversation files and actual bills unchanged. Unverified records remain flagged.
+
+Use **Check for updates** in the manager or verify your download against `SHA256SUMS.txt`. The universal macOS DMG is ad-hoc signed and **has not been notarized by Apple**. [Installation guide](https://github.com/wangbingnan136/codex-max/blob/v0.2.7/README_EN.md#macos)
+
 ## 0.2.6 - 2026-12-19
 
 ### 侧栏和拓展

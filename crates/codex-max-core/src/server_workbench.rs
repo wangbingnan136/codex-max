@@ -21,6 +21,10 @@ use crate::server_removal::{self, RemovalContext};
 use crate::settings::SettingsStore;
 use crate::ssh_config::{directive, host_tokens, rewrite_host_line};
 
+mod ssh_password;
+pub use ssh_password::askpass_exit_code;
+use ssh_password::{Login, SaveRequest};
+
 const DIAGNOSE_TIMEOUT: Duration = Duration::from_secs(18);
 const CODEX_REPAIR_TIMEOUT: Duration = Duration::from_secs(300);
 const REPAIR_IO_TIMEOUT: Duration = Duration::from_secs(30);
@@ -291,26 +295,15 @@ pub fn list_merged_connections(
         if !alias.is_empty() {
             seen_aliases.insert(alias.to_string());
         }
-        let hostname = conn
-            .hostname
-            .as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_string)
-            .or_else(|| entry.and_then(|e| e.hostname.clone()))
-            .unwrap_or_else(|| alias.to_string());
-        let user = entry
-            .and_then(|e| e.user.clone())
-            .unwrap_or_default();
-        let port = conn.ssh_port.or_else(|| entry.and_then(|e| e.port));
-        let identity = conn
-            .identity
-            .as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_string)
-            .or_else(|| entry.and_then(|e| e.identity_file.clone()))
-            .unwrap_or_default();
+        // 与 resolve_ssh_target 保持一致。命中本机别名时，不能把原生目录缓存的旧地址、
+        // 端口或密钥回填到编辑框，否则密码直连可能发往已被替换的主机。
+        let (hostname, port, identity) = match entry {
+            Some(e) => (e.hostname.as_deref(), e.port, e.identity_file.as_deref()),
+            None => (conn.hostname.as_deref(), conn.ssh_port, conn.identity.as_deref()),
+        };
+        let hostname = hostname.map(str::trim).filter(|v| !v.is_empty()).unwrap_or(alias).to_string();
+        let user = entry.and_then(|e| e.user.clone()).unwrap_or_default();
+        let identity = identity.unwrap_or_default().trim().to_string();
         let remote_forwards = entry
             .map(|e| e.remote_forwards.clone())
             .unwrap_or_default();
@@ -568,9 +561,7 @@ fn format_host_block(
     if !user.is_empty() {
         lines.push(format!("  User {user}"));
     }
-    if let Some(port) = port
-        && port != 22
-    {
+    if let Some(port) = port {
         lines.push(format!("  Port {port}"));
     }
     if !identity.is_empty() {
@@ -677,7 +668,6 @@ pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Res
                 }
                 if dkw.eq_ignore_ascii_case("port") {
                     if let Some(p) = port
-                        && p != 22
                         && !wrote_port
                     {
                         block.push(format!("  Port {p}\n"));
@@ -708,7 +698,6 @@ pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Res
             block.push(format!("  User {user}\n"));
         }
         if let Some(p) = port
-            && p != 22
             && !wrote_port
         {
             block.push(format!("  Port {p}\n"));
@@ -3583,11 +3572,15 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
             Ok(json!({ "status": "ok", "parsed": parsed }))
         }
         "upsert" => {
-            let req: SshHostUpsertRequest = serde_json::from_value(payload)
-                .context("服务器配置参数无效")?;
-            let saved_alias = req.alias.trim().to_string();
-            let test_after_save = req.test_after_save;
-            let (config_path, host_view) = tokio::task::spawn_blocking(move || -> Result<_> {
+            let mut save: SaveRequest = serde_json::from_value(payload)
+                .map_err(|_| anyhow::anyhow!("服务器配置参数无效"))?;
+            tokio::task::spawn_blocking(move || -> Result<Value> {
+                let login = save.login()?;
+                if let Login::Confirm(fingerprint) = login {
+                    return Ok(json!({"status":"confirmHost", "fingerprint":fingerprint}));
+                }
+                let SaveRequest { host: req, install_key, .. } = save;
+                let saved_alias = req.alias.trim().to_string();
                 let path = upsert_ssh_config_host(&req)?;
                 // 同名主机被明确重新添加时，不能让先前排队的删除覆盖这次新增。
                 server_removal::clear_pending_removals(&[format!("remote-ssh-discovered:{saved_alias}")])?;
@@ -3603,13 +3596,26 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
                         item.connection.alias.as_deref() == Some(saved_alias.as_str())
                             || item.connection.host_id == format!("remote-ssh-discovered:{saved_alias}")
                     });
-                let view = merged.map(|item| {
-                    if test_after_save {
+                let view = merged.and_then(|item| {
+                    if req.test_after_save && matches!(login, Login::UseConfig) {
                         probe_merged_views(std::slice::from_ref(&item), &aliases, &hidden)
                             .into_iter()
                             .next()
                     } else {
                         let conn = &item.connection;
+                        let (status, stats, error) = match login {
+                            Login::Password(stats) => (server_panel::STATUS_ONLINE, stats, String::new()),
+                            // 没勾硬件探测也要确认免密可用，但不读取资源。
+                            Login::UseConfig if install_key => {
+                                let cmd = server_panel::ssh_command(conn, &aliases, "true");
+                                if server_panel::run_with_timeout(cmd, DIAGNOSE_TIMEOUT).is_ok_and(|run| run.success) {
+                                    (server_panel::STATUS_ONLINE, None, String::new())
+                                } else {
+                                    (server_panel::STATUS_NEED_PASSWORD, None, "公钥已添加，免密登录未通过".to_string())
+                                }
+                            }
+                            _ => (server_panel::STATUS_OFFLINE, None, "尚未探测，可点击「刷新此主机」检查连通性".to_string()),
+                        };
                         Some(ServerHostView {
                             host_id: conn.host_id.clone(),
                             alias: conn.alias.clone().unwrap_or_default(),
@@ -3622,9 +3628,9 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
                             source: conn.source.clone().unwrap_or_default(),
                             ssh_command: server_panel::ssh_preview(conn, &aliases),
                             hidden: hidden.contains(&conn.host_id),
-                            status: server_panel::STATUS_OFFLINE.to_string(),
-                            stats: None,
-                            error: "尚未探测，可点击「刷新此主机」检查连通性".to_string(),
+                            status: status.to_string(),
+                            stats,
+                            error,
                             user: item.user,
                             hostname: item.hostname,
                             port: item.port,
@@ -3635,16 +3641,14 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
                             latency_ms: None,
                         })
                     }
-                }).flatten();
-                Ok((path, view))
-            })
-            .await??;
-            Ok(json!({
-                "status": "ok",
-                "message": "已保存到 ~/.ssh/config。",
-                "configPath": config_path.to_string_lossy(),
-                "host": host_view
-            }))
+                });
+                Ok(json!({
+                    "status": "ok",
+                    "message": "已保存到 ~/.ssh/config。",
+                    "configPath": path.to_string_lossy(),
+                    "host": view
+                }))
+            }).await?
         }
         "diagnose" => {
             let host_id = payload
@@ -3977,6 +3981,39 @@ Host dev-hk
         assert_eq!(entries[0].remote_forwards, vec!["18890 127.0.0.1:18890"]);
         assert_eq!(entries[1].alias, "dev-hk");
         assert_eq!(entries[1].port, None);
+    }
+
+    #[test]
+    fn editing_an_alias_uses_ssh_config_instead_of_stale_codex_fields() {
+        let home = tempfile::tempdir().unwrap();
+        let native = json!({"codex-managed-remote-connections":[{
+            "hostId":"remote-ssh-discovered:gpu", "alias":"gpu",
+            "hostname":"old.example", "sshPort":2222, "identity":"old-key"
+        }]});
+        fs::write(home.path().join(".codex-global-state.json"), native.to_string()).unwrap();
+        let entries = parse_ssh_config_entries("Host gpu\n  HostName current.example\n  User deploy\n");
+        let items = list_merged_connections(home.path(), &entries, &HashSet::new()).unwrap();
+        assert_eq!(items.len(), 1);
+        assert!(items[0].in_codex_state);
+        assert_eq!(items[0].hostname, "current.example");
+        assert_eq!(items[0].user, "deploy");
+        assert_eq!(items[0].port, None);
+        assert_eq!(items[0].identity, "");
+        let native_only = list_merged_connections(home.path(), &[], &HashSet::new()).unwrap();
+        assert_eq!(native_only[0].hostname, "old.example");
+        assert_eq!(native_only[0].port, Some(2222));
+        assert_eq!(native_only[0].identity, "old-key");
+    }
+
+    #[test]
+    fn explicit_default_port_survives_later_wildcard_defaults() {
+        let req = SshHostUpsertRequest {
+            alias: "gpu".into(), hostname: "example.com".into(),
+            original_alias: Some("gpu".into()), port: Some(22), ..Default::default()
+        };
+        let updated = upsert_ssh_config_text("Host gpu\n  Port 2200\nHost *\n  Port 2222\n", &req).unwrap();
+        assert_eq!(parse_ssh_config_entries(&updated)[0].port, Some(22));
+        assert!(updated.ends_with("Host *\n  Port 2222\n"));
     }
 
     #[test]

@@ -38,7 +38,7 @@ These 20 entries are based on the [v1.3.3 extension catalog](https://github.com/
 | **Use installed plugins beside chat** | A native-styled **Plugins** card in the right-hand new-tab strip lists official plugins, custom marketplace plugins, and `codex-max` extensions. Picking a skill appends its reference to your draft without clobbering what you already typed. |
 | **Pick up the next follow-up fast** | **Follow-up Suggestions** display 3 to 5 contextual draft chips above the composer after a reply finishes. Clicking inserts text into your draft so you can edit before sending; disabling removes prompt injection immediately. |
 | **Keep long sessions recoverable** | Optional extensions for **Markdown export**, **session delete with undo**, **save side-chat as a regular thread**, **scroll position restore**, **capacity error auto-retry**, a **Task Board** under **codex-max → Features**, and experimental **local turn rewind**. [Turn rewind](docs/turn-rewind.md) |
-| **Monitor SSH GPU servers** | Inspect online status, GPU, RAM, and disk usage for Codex SSH hosts in the manager, sync selected local Skills one-way to remote machines, and, with the optional **SSH Connection Guard** extension, pause auto-reconnect once consecutive failures reach a threshold (3 by default, adjustable from 1 to 20). The **Remote connections** console in Codex settings adds and edits servers, runs layered diagnostics and opens a terminal in one click, and the optional sidebar environment switcher filters chats by local or a specific server. [Connection guard](docs/ssh-connection-guard.md) |
+| **Monitor SSH GPU servers** | Inspect online status, GPU, RAM, and disk usage for Codex SSH hosts in the manager, sync selected local Skills one-way to remote machines, and, with the optional **SSH Connection Guard** extension, pause auto-reconnect once consecutive failures reach a threshold (3 by default, adjustable from 1 to 20). The **Remote connections** console supports one-time password login over a direct SSH connection. Verify the host fingerprint and optionally add a public key for automatic connections. Run diagnostics or open a terminal from the same page. [Connection guard](docs/ssh-connection-guard.md) |
 | **Customize themes &amp; wallpapers** | Choose from 4 dual-mode themes (**Aurora**, **Vesper**, **Kanagawa**, **Everforest**) that follow light/dark appearance, or upload a local wallpaper for automatic accent extraction, opacity, and blur tuning. |
 
 ## Screenshots (Demo Data)
@@ -91,7 +91,7 @@ Download the package for your platform from [GitHub Releases](https://github.com
 #### macOS
 
 1. Download `codex-max-<version>-macos-universal.dmg` (universal binary for both Intel and Apple Silicon), open the disk image, and drag **codex-max.app** into **Applications**.
-2. Launch **codex-max** from **Applications**. Because `v0.2.7` is ad-hoc signed and not yet notarized by Apple, macOS may show an unverified-developer alert on first launch. Dismiss that dialog first.
+2. Launch **codex-max** from **Applications**. Because `v0.2.8` is ad-hoc signed and not yet notarized by Apple, macOS may show an unverified-developer alert on first launch. Dismiss that dialog first.
 3. After verifying the download came from this repository's Releases page, open **System Settings -> Privacy &amp; Security**, scroll to the `codex-max` notice, click **Open Anyway**, and confirm **Open**. Subsequent launches open directly. [Apple Support](https://support.apple.com/en-us/102445)
 
 #### Windows
@@ -109,7 +109,7 @@ Click **Start Codex** in the `codex-max` manager (if Codex is already running st
 
 - **Enable Usage Dashboard**: Open `codex-max` settings in the left sidebar, grant **Local usage history** under extension permissions, then open **Features → Usage analytics**. Task Board appears in the same group when enabled.
 - **Open Plugin Sidebar**: Open a new right-hand tab in Codex and click the **Plugins** card alongside Files, Terminal, and Changes.
-- **Upgrading from dev `2.9.7`**: If you previously used a local development build versioned `2.9.7`, install `0.2.7` manually once. Future releases will appear in the in-app updater.
+- **Upgrading from dev `2.9.7`**: If you previously used a local development build versioned `2.9.7`, install `0.2.8` manually once. Future releases will appear in the in-app updater.
 
 ## Build and Test from Source
 
@@ -121,7 +121,7 @@ npm run check --prefix apps/codex-max-manager
 npm test --prefix apps/codex-max-manager
 npm run vite:build --prefix apps/codex-max-manager
 node scripts/assemble-renderer-inject.mjs --check
-node scripts/release-meta.mjs check v0.2.7
+node scripts/release-meta.mjs check v0.2.8
 cargo test --locked --workspace --exclude codex-max-data
 cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager

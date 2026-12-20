@@ -1,5 +1,29 @@
 # 更新日志
 
+## 0.2.8 - 2026-12-20
+
+### SSH 单次密码登录
+
+- **可以直接用密码查看服务器状态。** 在「远程连接」添加或编辑服务器，或点击「输入 SSH 密码」。第一次连接时，请向服务商核对主机指纹。密码只用于本次直连，不会写入配置或主机列表。留空继续使用原有 SSH 配置。
+- **按需开启免密登录。** 只有主动勾选才会向服务器添加公钥。可以指定已有密钥，或留空新建专用密钥。保存前会单独验证这把密钥。验证失败时保留原配置，已添加的远端公钥需要单独撤销。
+- **避免连错服务器。** 编辑本机 SSH 别名时优先显示当前配置。切换目标会清除密码、指纹确认和添加公钥的勾选。首次连接提示会列出用户名、地址和端口。
+
+单次密码登录仅支持 OpenSSH 直连。使用跳板机或多因素验证时，请沿用已有的 SSH 配置。[使用说明](https://github.com/wangbingnan136/codex-max/blob/v0.2.8/docs/ssh-connection-guard.md#在远程连接里使用密码)
+
+### 安装与升级
+
+在管理器点击「检查更新」，或下载对应系统的安装包并核对 `SHA256SUMS.txt`。macOS 通用 DMG 采用 ad-hoc 本地签名，**未经 Apple 公证**。[安装说明](https://github.com/wangbingnan136/codex-max/blob/v0.2.8/README.md#macos)
+
+### English
+
+- **Sign in once with an SSH password.** Add or edit a server in Remote connections, or use the password prompt on an existing host. Verify the fingerprint with your provider on first use. The password is used for this connection only and stays out of the saved configuration and host list.
+- **Opt in to key-based access.** Select an existing key or generate a dedicated one. The app checks that specific key before saving. If verification fails, your existing SSH configuration stays intact. Any public key added on the server must be revoked separately.
+- **Check the destination before connecting.** Local SSH aliases use the current configuration. Changing the target clears the password, fingerprint confirmation and permission to add a key. The first connection prompt includes the username, address and port.
+
+One-time password login requires a direct OpenSSH connection. Keep using your existing SSH configuration for jump hosts and multi-factor authentication.
+
+Use **Check for updates** in the manager or verify your download against `SHA256SUMS.txt`. The universal macOS DMG is ad-hoc signed and **has not been notarized by Apple**. [Installation guide](https://github.com/wangbingnan136/codex-max/blob/v0.2.8/README_EN.md#macos)
+
 ## 0.2.7 - 2026-12-19
 
 ### 性能和用量统计

@@ -1731,7 +1731,9 @@
         border-top: 1px solid var(--codex-plus-border-subtle);
       }
       .codex-plus-ssh-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--codex-plus-text-secondary); }
-      .codex-plus-ssh-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .codex-plus-ssh-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 10px; }
+      .codex-plus-ssh-form-note { margin: -6px 0 0 24px; font-size: 12px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-modal > .codex-plus-ssh-banner { margin: 0 18px 12px; overflow-wrap: anywhere; }
       .codex-plus-ssh-checkbox-line { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; }
       .codex-plus-ssh-plan-card {
         border: 1px solid var(--codex-plus-border-subtle);
@@ -1745,7 +1747,6 @@
       @container codex-plus-settings (max-width: 760px) {
         .codex-plus-ssh-split { grid-template-columns: 1fr; }
         .codex-plus-ssh-master { border-right: 0; border-bottom: 1px solid var(--codex-plus-border-subtle); }
-        .codex-plus-ssh-form-grid { grid-template-columns: 1fr; }
       }
 
       /* 原生下拉的弹出层不跟主题：深色下选项是浅色字配白底，没选中的项几乎看不见。

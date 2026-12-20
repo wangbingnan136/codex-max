@@ -1259,6 +1259,9 @@
   }
 
   function selectCodexPlusSettingsGroup(id) {
+    if (id !== "connections" && typeof closeCodexPlusRemoteConnectionsModal === "function") {
+      closeCodexPlusRemoteConnectionsModal();
+    }
     codexPlusSettingsActiveGroup = String(id || "");
     // 大页面只在本次点击时挂载，重开设置不自动启动历史读取或任务轮询。
     if (!codexPlusSettingsActiveGroup.startsWith("feature:")) {
@@ -1671,6 +1674,7 @@
     closeButton?.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
+      if (typeof closeCodexPlusRemoteConnectionsModal === "function") closeCodexPlusRemoteConnectionsModal();
       overlay.remove();
       if (pageMode) setCodexPlusSidebarNavActive(false);
     }, true);

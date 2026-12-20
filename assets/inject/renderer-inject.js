@@ -2109,7 +2109,9 @@
         border-top: 1px solid var(--codex-plus-border-subtle);
       }
       .codex-plus-ssh-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--codex-plus-text-secondary); }
-      .codex-plus-ssh-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .codex-plus-ssh-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 10px; }
+      .codex-plus-ssh-form-note { margin: -6px 0 0 24px; font-size: 12px; color: var(--codex-plus-text-secondary); }
+      .codex-plus-ssh-modal > .codex-plus-ssh-banner { margin: 0 18px 12px; overflow-wrap: anywhere; }
       .codex-plus-ssh-checkbox-line { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; }
       .codex-plus-ssh-plan-card {
         border: 1px solid var(--codex-plus-border-subtle);
@@ -2123,7 +2125,6 @@
       @container codex-plus-settings (max-width: 760px) {
         .codex-plus-ssh-split { grid-template-columns: 1fr; }
         .codex-plus-ssh-master { border-right: 0; border-bottom: 1px solid var(--codex-plus-border-subtle); }
-        .codex-plus-ssh-form-grid { grid-template-columns: 1fr; }
       }
 
       /* 原生下拉的弹出层不跟主题：深色下选项是浅色字配白底，没选中的项几乎看不见。
@@ -4351,6 +4352,9 @@
   }
 
   function selectCodexPlusSettingsGroup(id) {
+    if (id !== "connections" && typeof closeCodexPlusRemoteConnectionsModal === "function") {
+      closeCodexPlusRemoteConnectionsModal();
+    }
     codexPlusSettingsActiveGroup = String(id || "");
     // 大页面只在本次点击时挂载，重开设置不自动启动历史读取或任务轮询。
     if (!codexPlusSettingsActiveGroup.startsWith("feature:")) {
@@ -4763,6 +4767,7 @@
     closeButton?.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
+      if (typeof closeCodexPlusRemoteConnectionsModal === "function") closeCodexPlusRemoteConnectionsModal();
       overlay.remove();
       if (pageMode) setCodexPlusSidebarNavActive(false);
     }, true);
@@ -5576,11 +5581,12 @@
       refreshCodexPlusRemoteConnectionsView();
       return;
     }
-    const before = { ...modal };
+    const fields = ["alias", "hostname", "user", "port", "identity"];
+    const before = Object.fromEntries(fields.map(field => [field, modal[field]]));
     const request = postJson("/servers", { action: "parseCommand", raw }).then((response) => {
       if (codexPlusSshState.modal !== modal || modal.parsing !== request) return;
       if (response?.status !== "ok" || !response.parsed) throw new Error(response?.message || "SSH 命令解析失败");
-      for (const field of ["alias", "hostname", "user", "port", "identity"]) {
+      for (const field of fields) {
         if (modal[field] === before[field]) modal[field] = String(response.parsed[field] ?? "");
       }
     }).catch((error) => {
@@ -6390,9 +6396,12 @@
       raw: "",
       alias: host?.alias || "",
       hostname: host?.status === "missingConfig" ? "" : host?.hostname || "",
-      user: host?.user || "root",
+      user: host ? host.user || "" : "root",
       port: host?.port ? String(host.port) : "22",
       identity: host?.identity || "",
+      password: "",
+      installKey: false,
+      trustFingerprint: "",
       testAfterSave: true,
       busy: false,
       error: "",
@@ -6420,6 +6429,13 @@
       refreshCodexPlusRemoteConnectionsView();
       return;
     }
+    const password = modal.password;
+    if (modal.installKey && !password) {
+      modal.error = "请填写 SSH 登录密码，或取消勾选配置免密登录";
+      refreshCodexPlusRemoteConnectionsView();
+      return;
+    }
+    modal.password = "";
     modal.busy = true;
     modal.error = "";
     refreshCodexPlusRemoteConnectionsView();
@@ -6432,17 +6448,30 @@
         user,
         port: portNum,
         identity,
+        ...(password ? { password, installKey: modal.installKey, trustFingerprint: modal.trustFingerprint } : {}),
         testAfterSave: !!modal.testAfterSave,
       });
+      if (codexPlusSshState.modal !== modal) return;
+      if (result?.status === "confirmHost" && result.fingerprint) {
+        modal.busy = false;
+        modal.password = password;
+        modal.trustFingerprint = result.fingerprint;
+        refreshCodexPlusRemoteConnectionsView();
+        return;
+      }
       if (result?.status !== "ok") throw new Error(result?.message || "保存失败");
       const originalAlias = modal.originalAlias;
       const wasEditing = !!modal.editing;
       codexPlusSshState.modal = null;
-      codexPlusSshToast(wasEditing ? `已更新「${alias}」配置` : `已添加「${alias}」到 ~/.ssh/config`);
+      const passwordOnly = !!password && !modal.installKey;
+      const keyFailed = modal.installKey && result.host?.status !== "online";
+      if (passwordOnly) codexPlusSshToast("密码验证成功，已保存配置。下次自动连接需要免密登录。");
+      else if (keyFailed) codexPlusSshToast("配置已保存，但免密登录未通过，请检查服务器的公钥设置。", true);
+      else codexPlusSshToast(wasEditing ? `已更新「${alias}」配置` : `已添加「${alias}」到 ~/.ssh/config`);
       // 通知 Codex 原生 SSH 列表刷新；新增且已连通的主机直接接入自动连接，连通后会自动在「项目」里显示远程项目。
       if (typeof codexHostServices === "function") {
         void codexHostServices().then((services) => {
-          if (!wasEditing && result.host?.status === "online" && typeof services?.sshConnections?.add === "function") {
+          if (!passwordOnly && !wasEditing && result.host?.status === "online" && typeof services?.sshConnections?.add === "function") {
             return services.sshConnections.add({ sshAlias: alias, autoConnect: true, waitForMetadata: true });
           }
           return services?.sshConnections?.refresh?.();
@@ -6457,7 +6486,9 @@
         await codexPlusSshLoadAll();
       }
     } catch (error) {
+      if (codexPlusSshState.modal !== modal) return;
       modal.busy = false;
+      modal.trustFingerprint = "";
       modal.error = error?.message || String(error);
       refreshCodexPlusRemoteConnectionsView();
     }
@@ -6527,12 +6558,13 @@
       <div class="codex-plus-ssh-banner" data-tone="${statusInfo.tone}">
         <div class="codex-plus-ssh-banner-text">${escapeHtml(host.error || `当前状态：${statusInfo.label}`)}</div>
         <div class="codex-plus-ssh-banner-actions">
+          ${host.status === "needPassword" && host.alias ? `<button type="button" class="codex-plus-action-button" data-codex-ssh-open-edit="${escapeHtml(host.hostId)}">输入 SSH 密码</button>` : ""}
           ${native && native.autoConnect === false ? `<button type="button" class="codex-plus-action-button" data-codex-ssh-toggle-auto="${escapeHtml(host.hostId)}">重新开启自动连接</button>` : ""}
           <button type="button" class="codex-plus-action-button" data-codex-ssh-tab="diagnose">去四步排障</button>
         </div>
       </div>` : "";
 
-    let metricsHtml = `<div class="codex-plus-ssh-muted-box">服务器当前不可达或尚未免密，暂未采集 GPU / 内存 / 磁盘数据。</div>`;
+    let metricsHtml = `<div class="codex-plus-ssh-muted-box">${host.status === "online" ? "登录成功，本次未采集硬件状态。" : "服务器当前不可达或尚未免密，暂未采集 GPU / 内存 / 磁盘数据。"}</div>`;
     if (stats) {
       const gpuCards = (stats.gpus || []).map((g, idx) => {
         const vp = codexPlusSshPct(g.memoryUsedMib, g.memoryTotalMib);
@@ -6721,13 +6753,16 @@
     const modal = codexPlusSshState.modal;
     if (!modal) return "";
     if (modal.kind === "upsert") {
+      const hostname = modal.hostname.trim();
+      const address = hostname.includes(":") && !hostname.startsWith("[") ? `[${hostname}]` : hostname;
+      const destination = `${modal.user.trim() || "本机用户名"}@${address}:${Number(modal.port) || 22}`;
       return `
         <div class="codex-plus-ssh-modal-backdrop" data-codex-plus-ssh-modal="true" data-codex-ssh-modal-close-backdrop="true">
           <div class="codex-plus-ssh-modal" role="dialog" aria-modal="true" aria-label="${modal.editing ? "编辑 SSH 服务器" : "添加 SSH 服务器"}">
             <div class="codex-plus-ssh-modal-head">
               <div>
                 <h3>${modal.editing ? "编辑 SSH 服务器" : "添加 SSH 服务器"}</h3>
-                <p>直接粘贴云平台给的 ssh 命令，自动拆出主机、端口和用户名；原 ~/.ssh/config 会先备份到废纸篓。</p>
+                <p>粘贴 SSH 命令可自动填表。保存前会将原 ~/.ssh/config 备份到废纸篓。</p>
               </div>
               <button type="button" class="codex-plus-action-button" data-codex-ssh-modal-close="true">关闭</button>
             </div>
@@ -6743,7 +6778,7 @@
                 </label>
                 <label class="codex-plus-ssh-field">
                   <span>用户名（User）</span>
-                  <input type="text" class="codex-plus-ssh-input" data-codex-ssh-form-field="user" value="${escapeHtml(modal.user)}" placeholder="root" />
+                  <input type="text" class="codex-plus-ssh-input" data-codex-ssh-form-field="user" value="${escapeHtml(modal.user)}" placeholder="密码直连留空使用本机用户名" />
                 </label>
                 <label class="codex-plus-ssh-field">
                   <span>服务器地址（HostName）</span>
@@ -6754,19 +6789,31 @@
                   <input type="number" min="1" max="65535" class="codex-plus-ssh-input is-mono" data-codex-ssh-form-field="port" value="${escapeHtml(modal.port)}" />
                 </label>
               </div>
-              <label class="codex-plus-ssh-field">
-                <span>密钥文件路径（IdentityFile，留空则用默认密钥）</span>
-                <input type="text" class="codex-plus-ssh-input is-mono" data-codex-ssh-form-field="identity" value="${escapeHtml(modal.identity)}" placeholder="~/.ssh/id_ed25519" />
+              <div class="codex-plus-ssh-form-grid">
+                <label class="codex-plus-ssh-field">
+                  <span>SSH 登录密码（可选）</span>
+                  <input type="password" class="codex-plus-ssh-input" data-codex-ssh-form-field="password" autocomplete="off" spellcheck="false" placeholder="仅本次登录使用，不保存" />
+                </label>
+                <label class="codex-plus-ssh-field">
+                  <span>密钥文件路径（可选）</span>
+                  <input type="text" class="codex-plus-ssh-input is-mono" data-codex-ssh-form-field="identity" value="${escapeHtml(modal.identity)}" placeholder="~/.ssh/id_ed25519" />
+                </label>
+              </div>
+              <label class="codex-plus-ssh-checkbox-line">
+                <input type="checkbox" class="codex-plus-ssh-check" data-codex-ssh-form-field="installKey"${modal.installKey ? " checked" : ""} />
+                <span>用密码登录并将公钥添加到服务器，供 Codex 自动连接</span>
               </label>
+              ${modal.installKey ? `<p class="codex-plus-ssh-form-note">留空会新建专用密钥，也可填写已有私钥的绝对路径或 ~/ 路径。只上传公钥，删除本机连接不会撤销它。</p>` : ""}
               <label class="codex-plus-ssh-checkbox-line">
                 <input type="checkbox" class="codex-plus-ssh-check" data-codex-ssh-form-field="testAfterSave"${modal.testAfterSave ? " checked" : ""} />
-                <span>保存后立即探测连通性与硬件状态</span>
+                <span>登录后探测服务器硬件状态</span>
               </label>
-              ${modal.error ? `<div class="codex-plus-ssh-banner" data-tone="warn"><div class="codex-plus-ssh-banner-text">${escapeHtml(modal.error)}</div></div>` : ""}
             </div>
+            ${modal.trustFingerprint ? `<div role="alert" class="codex-plus-ssh-banner" data-tone="warn"><div class="codex-plus-ssh-banner-text">首次连接 ${escapeHtml(destination)}，请向服务商核对主机指纹，确认一致后再继续。<br><code>${escapeHtml(modal.trustFingerprint)}</code></div></div>` : ""}
+            ${modal.error ? `<div role="alert" class="codex-plus-ssh-banner" data-tone="warn"><div class="codex-plus-ssh-banner-text">${escapeHtml(modal.error)}</div></div>` : ""}
             <div class="codex-plus-ssh-modal-foot">
               <button type="button" class="codex-plus-action-button" data-codex-ssh-modal-close="true"${modal.busy ? " disabled" : ""}>取消</button>
-              <button type="button" class="codex-plus-ssh-primary-btn" data-codex-ssh-upsert-submit="true"${modal.busy ? " disabled" : ""}>${modal.busy ? "保存并探测中…" : modal.editing ? "保存修改" : "保存并添加"}</button>
+              <button type="button" class="codex-plus-ssh-primary-btn" data-codex-ssh-upsert-submit="true"${modal.busy ? " disabled" : ""}>${modal.busy ? "正在连接并保存…" : modal.trustFingerprint ? "信任此指纹并保存" : modal.editing ? "保存修改" : "保存并添加"}</button>
             </div>
           </div>
         </div>`;
@@ -7069,6 +7116,13 @@
       // 替换 innerHTML 期间暂时锁住最小高度，避免外层滚动容器瞬间塌陷把 scrollTop 钳回顶部。
       if (prevHeight > 0 && node.style) node.style.minHeight = `${prevHeight}px`;
       node.innerHTML = renderCodexPlusRemoteConnectionsWorkbenchInner();
+      // 异步解析或刷新会重建表单。只恢复输入框的属性值，不能把密码拼进 HTML。
+      const form = codexPlusSshState.modal;
+      if (form?.kind === "upsert") {
+        const input = node.querySelector?.('[data-codex-ssh-form-field="password"]');
+        if (input && form.password) input.value = form.password;
+        if (form.busy) node.querySelectorAll("[data-codex-ssh-form-field], [data-codex-ssh-modal-close]").forEach(el => { el.disabled = true; });
+      }
 
       const nextList = node.querySelector?.(".codex-plus-ssh-host-list");
       if (nextList && listScrollTop !== null) nextList.scrollTop = listScrollTop;
@@ -7122,6 +7176,7 @@
 
   function closeCodexPlusRemoteConnectionsModal() {
     if (!codexPlusSshState.modal) return;
+    if (codexPlusSshState.modal.kind === "upsert") codexPlusSshState.modal.password = "";
     codexPlusSshState.modal = null;
     refreshCodexPlusRemoteConnectionsView();
   }
@@ -7134,12 +7189,26 @@
     }
     const field = target?.getAttribute?.("data-codex-ssh-form-field");
     if (field && codexPlusSshState.modal?.kind === "upsert") {
-      if (field === "testAfterSave") {
-        codexPlusSshState.modal.testAfterSave = !!target.checked;
+      const modal = codexPlusSshState.modal;
+      if (modal.busy) return true;
+      if (field === "testAfterSave" || field === "installKey") {
+        modal[field] = !!target.checked;
+        if (field === "installKey") refreshCodexPlusRemoteConnectionsView();
         return true;
       }
-      codexPlusSshState.modal[field] = target.value;
-      if (field === "raw") parseCodexSshCommand(codexPlusSshState.modal);
+      const changedTarget = ["raw", "alias", "hostname", "port", "user"].includes(field)
+        && modal[field] !== target.value && (modal.password || modal.trustFingerprint || modal.installKey);
+      const changedKey = field === "identity" && modal[field] !== target.value && modal.installKey;
+      if (changedTarget) {
+        modal.password = "";
+        modal.trustFingerprint = "";
+      }
+      if (changedTarget || changedKey) modal.installKey = false;
+      modal[field] = target.value;
+      const clearedPassword = field === "password" && !modal.password && modal.trustFingerprint;
+      if (clearedPassword) modal.trustFingerprint = "";
+      if (changedTarget || changedKey || clearedPassword) refreshCodexPlusRemoteConnectionsView();
+      if (field === "raw") parseCodexSshCommand(modal);
       return true;
     }
     return false;
@@ -7205,7 +7274,8 @@
       return true;
     }
     if (target?.matches?.("[data-codex-ssh-modal-close-backdrop]") || target?.closest?.("[data-codex-ssh-modal-close]")) {
-      closeCodexPlusRemoteConnectionsModal();
+      const modal = codexPlusSshState.modal;
+      if (modal?.kind !== "upsert" || !modal.busy) closeCodexPlusRemoteConnectionsModal();
       return true;
     }
     if (target?.closest?.("[data-codex-ssh-refresh]")) {

@@ -295,26 +295,15 @@ pub fn list_merged_connections(
         if !alias.is_empty() {
             seen_aliases.insert(alias.to_string());
         }
-        let hostname = conn
-            .hostname
-            .as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_string)
-            .or_else(|| entry.and_then(|e| e.hostname.clone()))
-            .unwrap_or_else(|| alias.to_string());
-        let user = entry
-            .and_then(|e| e.user.clone())
-            .unwrap_or_default();
-        let port = conn.ssh_port.or_else(|| entry.and_then(|e| e.port));
-        let identity = conn
-            .identity
-            .as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_string)
-            .or_else(|| entry.and_then(|e| e.identity_file.clone()))
-            .unwrap_or_default();
+        // 与 resolve_ssh_target 保持一致。命中本机别名时，不能把原生目录缓存的旧地址、
+        // 端口或密钥回填到编辑框，否则密码直连可能发往已被替换的主机。
+        let (hostname, port, identity) = match entry {
+            Some(e) => (e.hostname.as_deref(), e.port, e.identity_file.as_deref()),
+            None => (conn.hostname.as_deref(), conn.ssh_port, conn.identity.as_deref()),
+        };
+        let hostname = hostname.map(str::trim).filter(|v| !v.is_empty()).unwrap_or(alias).to_string();
+        let user = entry.and_then(|e| e.user.clone()).unwrap_or_default();
+        let identity = identity.unwrap_or_default().trim().to_string();
         let remote_forwards = entry
             .map(|e| e.remote_forwards.clone())
             .unwrap_or_default();
@@ -572,9 +561,7 @@ fn format_host_block(
     if !user.is_empty() {
         lines.push(format!("  User {user}"));
     }
-    if let Some(port) = port
-        && port != 22
-    {
+    if let Some(port) = port {
         lines.push(format!("  Port {port}"));
     }
     if !identity.is_empty() {
@@ -681,7 +668,6 @@ pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Res
                 }
                 if dkw.eq_ignore_ascii_case("port") {
                     if let Some(p) = port
-                        && p != 22
                         && !wrote_port
                     {
                         block.push(format!("  Port {p}\n"));
@@ -712,7 +698,6 @@ pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Res
             block.push(format!("  User {user}\n"));
         }
         if let Some(p) = port
-            && p != 22
             && !wrote_port
         {
             block.push(format!("  Port {p}\n"));
@@ -3996,6 +3981,39 @@ Host dev-hk
         assert_eq!(entries[0].remote_forwards, vec!["18890 127.0.0.1:18890"]);
         assert_eq!(entries[1].alias, "dev-hk");
         assert_eq!(entries[1].port, None);
+    }
+
+    #[test]
+    fn editing_an_alias_uses_ssh_config_instead_of_stale_codex_fields() {
+        let home = tempfile::tempdir().unwrap();
+        let native = json!({"codex-managed-remote-connections":[{
+            "hostId":"remote-ssh-discovered:gpu", "alias":"gpu",
+            "hostname":"old.example", "sshPort":2222, "identity":"old-key"
+        }]});
+        fs::write(home.path().join(".codex-global-state.json"), native.to_string()).unwrap();
+        let entries = parse_ssh_config_entries("Host gpu\n  HostName current.example\n  User deploy\n");
+        let items = list_merged_connections(home.path(), &entries, &HashSet::new()).unwrap();
+        assert_eq!(items.len(), 1);
+        assert!(items[0].in_codex_state);
+        assert_eq!(items[0].hostname, "current.example");
+        assert_eq!(items[0].user, "deploy");
+        assert_eq!(items[0].port, None);
+        assert_eq!(items[0].identity, "");
+        let native_only = list_merged_connections(home.path(), &[], &HashSet::new()).unwrap();
+        assert_eq!(native_only[0].hostname, "old.example");
+        assert_eq!(native_only[0].port, Some(2222));
+        assert_eq!(native_only[0].identity, "old-key");
+    }
+
+    #[test]
+    fn explicit_default_port_survives_later_wildcard_defaults() {
+        let req = SshHostUpsertRequest {
+            alias: "gpu".into(), hostname: "example.com".into(),
+            original_alias: Some("gpu".into()), port: Some(22), ..Default::default()
+        };
+        let updated = upsert_ssh_config_text("Host gpu\n  Port 2200\nHost *\n  Port 2222\n", &req).unwrap();
+        assert_eq!(parse_ssh_config_entries(&updated)[0].port, Some(22));
+        assert!(updated.ends_with("Host *\n  Port 2222\n"));
     }
 
     #[test]

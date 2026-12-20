@@ -77,6 +77,32 @@ test("只有主动勾选才用密码配置公钥，改目标后清除已填密�
   assert.equal(f.saved[0].password, "second");
 });
 
+test("切换目标不沿用添加公钥的授权，编辑未指定用户的主机不擅自改用 root", async () => {
+  const f = sshFormFixture(async () => ({}));
+  f.open({ alias: "alpha", hostname: "alpha.example", user: "" });
+  assert.equal(f.state.modal.user, "");
+  for (const [field, value] of [["hostname", "beta.example"], ["port", "2222"], ["user", "bob"]]) {
+    f.input("", "installKey", true);
+    f.input(value, field);
+    assert.equal(f.state.modal.installKey, false);
+  }
+});
+
+test("换密钥后需重新勾选添加公钥，指纹提示列出用户名与非标准端口", async () => {
+  const f = sshFormFixture(async () => ({}), () => ({ status: "confirmHost", fingerprint: "SHA256:fixture" }));
+  f.open({ alias: "alpha", hostname: "alpha.example", user: "u", port: 2222 });
+  f.input("one time", "password");
+  f.input("", "installKey", true);
+  await f.submit();
+  assert.match(f.render(), /首次连接 u@alpha\.example:2222/);
+  f.input("~/.ssh/other", "identity");
+  assert.equal(f.state.modal.installKey, false);
+  assert.equal(f.state.modal.trustFingerprint, "SHA256:fixture");
+  f.input("new", "alias");
+  assert.equal(f.state.modal.password, "");
+  assert.equal(f.state.modal.trustFingerprint, "");
+});
+
 test("确认指纹后才继续登录，单次密码验证通过不触发自动重连", async () => {
   const parsed = { alias: "alpha", hostname: "alpha.example", user: "u", port: 2222, identity: "" };
   for (const installKey of [false, true]) {

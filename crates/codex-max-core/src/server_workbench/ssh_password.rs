@@ -7,7 +7,7 @@ use serde::Deserialize;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use uuid::Uuid;
@@ -104,49 +104,19 @@ impl SaveRequest {
             bail!("请单独填写 SSH 服务器地址和用户名");
         }
         fs::create_dir_all(ssh_dir)?;
-        let mut command = Command::new("ssh");
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(crate::windows_create_no_window());
-        }
-        command
-            .args([
-                "-F",
-                "none",
-                "-T",
-                "-o",
-                "StrictHostKeyChecking=ask",
-                "-o",
-                "PreferredAuthentications=password",
-                "-o",
-                "NumberOfPasswordPrompts=1",
-                "-o",
-                "ConnectTimeout=7",
-                "-o",
-                "FingerprintHash=sha256",
-                "-o",
-            ])
-            .arg(format!(
-                "UserKnownHostsFile=\"{}\"",
-                ssh_dir.join("known_hosts").display()
-            ))
-            .arg("-p")
-            .arg(self.host.port.unwrap_or(22).to_string());
-        if !self.host.user.trim().is_empty() {
-            command.arg("-l").arg(self.host.user.trim());
-        }
-        command.arg("--").arg(hostname).stdin(Stdio::null());
-        let mut new_key = None;
-        if self.install_key {
-            let (script, generated) = key_install_command(ssh_dir, &self.host.identity)?;
-            command.arg(script);
-            new_key = generated;
-        } else if self.host.test_after_save {
-            command.arg(server_panel::stats_script());
+        let mut command = self.direct_command(ssh_dir, None);
+        let install = if self.install_key {
+            let install = key_install_command(ssh_dir, &self.host.identity)?;
+            command.arg(&install.script);
+            Some(install)
         } else {
-            command.arg("true");
-        }
+            command.arg(if self.host.test_after_save {
+                server_panel::stats_script()
+            } else {
+                "true"
+            });
+            None
+        };
         let (run, sent, confirm) = self.run_with_askpass(command)?;
         if let Some(fingerprint) = confirm {
             return Ok(Login::Confirm(fingerprint));
@@ -173,12 +143,21 @@ impl SaveRequest {
             }
             bail!("SSH 密码登录失败，请检查地址、端口及服务器是否支持直连密码登录");
         }
-        if self.install_key {
-            if let Some(dir) = new_key {
+        if let Some(install) = install {
+            // 远端可能已写入公钥。即使校验失败也保留配对的私钥，但不能覆盖原配置。
+            if let Some(dir) = install.generated {
                 let path = dir.keep();
                 self.host.identity = format!(
                     "~/.ssh/{}/id_ed25519",
                     path.file_name().unwrap().to_string_lossy()
+                );
+            }
+            let mut verify = self.direct_command(ssh_dir, Some(&install.path));
+            verify.arg("true");
+            if !run_with_timeout(verify, TIMEOUT).is_ok_and(|run| run.success) {
+                bail!(
+                    "服务器可能已添加公钥，但指定密钥免密验证未通过。原配置未修改，私钥保留在 {}。",
+                    self.host.identity
                 );
             }
             return Ok(Login::UseConfig);
@@ -187,6 +166,65 @@ impl SaveRequest {
         let stats = (self.host.test_after_save && output.contains("__CMX_MEM__"))
             .then(|| server_panel::parse_remote_stats(&output));
         Ok(Login::Password(stats))
+    }
+
+    // 两次认证都直连同一个目标。不能让 SSH 配置、连接复用或代理中的其他密钥代替本次密钥。
+    fn direct_command(&self, ssh_dir: &Path, key: Option<&Path>) -> Command {
+        let mut command = Command::new("ssh");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(crate::windows_create_no_window());
+        }
+        command
+            .stdin(Stdio::null())
+            .args([
+                "-F",
+                "none",
+                "-T",
+                "-o",
+                "ConnectTimeout=7",
+                "-o",
+                "FingerprintHash=sha256",
+            ])
+            .arg("-o")
+            .arg(format!(
+                "UserKnownHostsFile=\"{}\"",
+                ssh_dir.join("known_hosts").display()
+            ))
+            .arg("-p")
+            .arg(self.host.port.unwrap_or(22).to_string());
+        if !self.host.user.trim().is_empty() {
+            command.arg("-l").arg(self.host.user.trim());
+        }
+        if let Some(key) = key {
+            command
+                .args([
+                    "-o",
+                    "StrictHostKeyChecking=yes",
+                    "-o",
+                    "BatchMode=yes",
+                    "-o",
+                    "PreferredAuthentications=publickey",
+                    "-o",
+                    "IdentitiesOnly=yes",
+                    "-o",
+                    "IdentityAgent=none",
+                    "-i",
+                ])
+                .arg(key);
+        } else {
+            command.args([
+                "-o",
+                "StrictHostKeyChecking=ask",
+                "-o",
+                "PreferredAuthentications=password",
+                "-o",
+                "NumberOfPasswordPrompts=1",
+            ]);
+        }
+        command.arg("--").arg(self.host.hostname.trim());
+        command
     }
 
     fn run_with_askpass(
@@ -259,10 +297,13 @@ fn keygen_command() -> Command {
     command
 }
 
-fn key_install_command(
-    ssh_dir: &Path,
-    identity: &str,
-) -> Result<(String, Option<tempfile::TempDir>)> {
+struct KeyInstall {
+    script: String,
+    path: PathBuf,
+    generated: Option<tempfile::TempDir>,
+}
+
+fn key_install_command(ssh_dir: &Path, identity: &str) -> Result<KeyInstall> {
     let mut generated = None;
     let path = if identity.trim().is_empty() {
         let dir = tempfile::Builder::new()
@@ -281,7 +322,11 @@ fn key_install_command(
     } else if let Some(tail) = identity.trim().strip_prefix("~/") {
         ssh_dir.parent().context("找不到用户目录")?.join(tail)
     } else {
-        std::path::PathBuf::from(identity.trim())
+        let path = PathBuf::from(identity.trim());
+        if !path.is_absolute() {
+            bail!("添加公钥时请使用绝对路径或以 ~/ 开头的私钥路径");
+        }
+        path
     };
     // 只从本机私钥导出公钥，绝不上传用户指定文件的原文。
     let mut keygen = keygen_command();
@@ -307,5 +352,9 @@ if ! grep -qF "$key" .ssh/authorized_keys; then
   printf '\n%s\n' "$key" >> .ssh/authorized_keys
 fi"#
     );
-    Ok((script, generated))
+    Ok(KeyInstall {
+        script,
+        path,
+        generated,
+    })
 }

@@ -851,7 +851,7 @@
       raw: "",
       alias: host?.alias || "",
       hostname: host?.status === "missingConfig" ? "" : host?.hostname || "",
-      user: host?.user || "root",
+      user: host ? host.user || "" : "root",
       port: host?.port ? String(host.port) : "22",
       identity: host?.identity || "",
       password: "",
@@ -1208,6 +1208,9 @@
     const modal = codexPlusSshState.modal;
     if (!modal) return "";
     if (modal.kind === "upsert") {
+      const hostname = modal.hostname.trim();
+      const address = hostname.includes(":") && !hostname.startsWith("[") ? `[${hostname}]` : hostname;
+      const destination = `${modal.user.trim() || "本机用户名"}@${address}:${Number(modal.port) || 22}`;
       return `
         <div class="codex-plus-ssh-modal-backdrop" data-codex-plus-ssh-modal="true" data-codex-ssh-modal-close-backdrop="true">
           <div class="codex-plus-ssh-modal" role="dialog" aria-modal="true" aria-label="${modal.editing ? "编辑 SSH 服务器" : "添加 SSH 服务器"}">
@@ -1230,7 +1233,7 @@
                 </label>
                 <label class="codex-plus-ssh-field">
                   <span>用户名（User）</span>
-                  <input type="text" class="codex-plus-ssh-input" data-codex-ssh-form-field="user" value="${escapeHtml(modal.user)}" placeholder="root" />
+                  <input type="text" class="codex-plus-ssh-input" data-codex-ssh-form-field="user" value="${escapeHtml(modal.user)}" placeholder="密码直连留空使用本机用户名" />
                 </label>
                 <label class="codex-plus-ssh-field">
                   <span>服务器地址（HostName）</span>
@@ -1255,13 +1258,13 @@
                 <input type="checkbox" class="codex-plus-ssh-check" data-codex-ssh-form-field="installKey"${modal.installKey ? " checked" : ""} />
                 <span>用密码登录并将公钥添加到服务器，供 Codex 自动连接</span>
               </label>
-              ${modal.installKey ? `<p class="codex-plus-ssh-form-note">密钥路径留空时，本机会新建专用密钥。服务器只接收公钥。</p>` : ""}
+              ${modal.installKey ? `<p class="codex-plus-ssh-form-note">留空会新建专用密钥，也可填写已有私钥的绝对路径或 ~/ 路径。只上传公钥，删除本机连接不会撤销它。</p>` : ""}
               <label class="codex-plus-ssh-checkbox-line">
                 <input type="checkbox" class="codex-plus-ssh-check" data-codex-ssh-form-field="testAfterSave"${modal.testAfterSave ? " checked" : ""} />
                 <span>登录后探测服务器硬件状态</span>
               </label>
             </div>
-            ${modal.trustFingerprint ? `<div role="alert" class="codex-plus-ssh-banner" data-tone="warn"><div class="codex-plus-ssh-banner-text">首次连接 ${escapeHtml(modal.hostname)}，请向服务商核对主机指纹，确认一致后再继续。<br><code>${escapeHtml(modal.trustFingerprint)}</code></div></div>` : ""}
+            ${modal.trustFingerprint ? `<div role="alert" class="codex-plus-ssh-banner" data-tone="warn"><div class="codex-plus-ssh-banner-text">首次连接 ${escapeHtml(destination)}，请向服务商核对主机指纹，确认一致后再继续。<br><code>${escapeHtml(modal.trustFingerprint)}</code></div></div>` : ""}
             ${modal.error ? `<div role="alert" class="codex-plus-ssh-banner" data-tone="warn"><div class="codex-plus-ssh-banner-text">${escapeHtml(modal.error)}</div></div>` : ""}
             <div class="codex-plus-ssh-modal-foot">
               <button type="button" class="codex-plus-action-button" data-codex-ssh-modal-close="true"${modal.busy ? " disabled" : ""}>取消</button>
@@ -1648,17 +1651,18 @@
         if (field === "installKey") refreshCodexPlusRemoteConnectionsView();
         return true;
       }
-      const changedTarget = ["raw", "hostname", "port", "user"].includes(field)
-        && modal[field] !== target.value && (modal.password || modal.trustFingerprint);
+      const changedTarget = ["raw", "alias", "hostname", "port", "user"].includes(field)
+        && modal[field] !== target.value && (modal.password || modal.trustFingerprint || modal.installKey);
+      const changedKey = field === "identity" && modal[field] !== target.value && modal.installKey;
       if (changedTarget) {
         modal.password = "";
         modal.trustFingerprint = "";
-        modal.installKey = false;
       }
+      if (changedTarget || changedKey) modal.installKey = false;
       modal[field] = target.value;
       const clearedPassword = field === "password" && !modal.password && modal.trustFingerprint;
       if (clearedPassword) modal.trustFingerprint = "";
-      if (changedTarget || clearedPassword) refreshCodexPlusRemoteConnectionsView();
+      if (changedTarget || changedKey || clearedPassword) refreshCodexPlusRemoteConnectionsView();
       if (field === "raw") parseCodexSshCommand(modal);
       return true;
     }

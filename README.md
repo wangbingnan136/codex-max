@@ -128,6 +128,8 @@ cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager
 ```
 
+`main` 只接受「测试结果」通过的提交，不能直接推送，请开 PR 合并。只改 `docs/` 或 `*.md` 的 PR 不跑编译和测试。
+
 本地预览项目主页可直接打开 `site/index.html`，或运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory site`。编写自定义拓展请参阅[拓展仓的插件开发标准](https://github.com/wangbingnan136/codex-max-extensions#插件开发标准)。
 
 ## 开源致谢与许可

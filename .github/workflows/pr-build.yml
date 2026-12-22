@@ -433,15 +433,24 @@ jobs:
           path: dist/linux/*.deb
           if-no-files-found: error
 
-  # main 的必过检查只认这一项。必须用 always()：被跳过的任务算通过，前面失败时它也不能被跳过。
+  # main 的必过检查只认这一项。必须用 always()：GitHub 把被跳过的任务算作通过。
+  # 只认明确的 success：失败、取消、意外跳过都不放行。
   result:
     name: 测试结果
     needs: [changes, windows-artifacts, macos-dmg, linux-deb]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: 有任务失败或被取消时不放行
-        run: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+      - name: 各平台都成功，或只改了文档，才放行
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq 'map_values(.result)' <<<"$NEEDS"
+          jq -e '
+            .changes.result == "success" and (
+              .changes.outputs.code == "false" or
+              (del(.changes) | all(.result == "success"))
+            )' <<<"$NEEDS"
 
   # Arch Linux pacman 包：仅在手动触发（workflow_dispatch）时运行，用于验证打包脚本与依赖。
   linux-pacman:

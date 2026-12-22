@@ -1,10 +1,8 @@
 name: PR build artifacts
 
 on:
+  # PR 不能用 paths-ignore：整个流程不启动时，必过检查会一直等待，只改文档的 PR 就合不了。
   pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
   push:
     branches: [main]
     paths-ignore:
@@ -27,7 +25,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: 判断是否只改了文档
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          code=true
+          if [ -n "$PR" ]; then
+            files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')"
+            grep -qvE '^docs/|\.md$' <<<"$files" || code=false
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   windows-artifacts:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Windows artifacts (${{ matrix.windows_arch }})
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -199,6 +219,8 @@ jobs:
           if-no-files-found: error
 
   macos-dmg:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # PR / 推送 main 只做 cargo check：Windows、Linux 编不到 macOS 专属代码（录屏、objc 等），
     # 这里是唯一的编译检查。双架构通用包（ad-hoc 签名）只在手动触发时打，发版走 release-assets.yml。
     name: macOS DMG (universal)
@@ -290,6 +312,8 @@ jobs:
           if-no-files-found: error
 
   linux-deb:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Linux DEB (Ubuntu 24.04, amd64)
     runs-on: ubuntu-24.04
     steps:
@@ -408,6 +432,16 @@ jobs:
           name: codex-max-linux-amd64-deb
           path: dist/linux/*.deb
           if-no-files-found: error
+
+  # main 的必过检查只认这一项。必须用 always()：被跳过的任务算通过，前面失败时它也不能被跳过。
+  result:
+    name: 测试结果
+    needs: [changes, windows-artifacts, macos-dmg, linux-deb]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: 有任务失败或被取消时不放行
+        run: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
 
   # Arch Linux pacman 包：仅在手动触发（workflow_dispatch）时运行，用于验证打包脚本与依赖。
   linux-pacman:

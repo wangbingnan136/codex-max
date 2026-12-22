@@ -24,6 +24,17 @@
     return result;
   }
 
+  /** 只读原生正文，不把其他拓展加在消息里的按钮和提示当成回复。 */
+  function codexPlusNativeMessageText(node) {
+    if (!node || node.hasAttribute?.("data-codex-plus-ext")) return "";
+    if (!node.querySelector?.("[data-codex-plus-ext]")) return node.textContent || "";
+    let text = "";
+    for (const child of node.childNodes) {
+      if (child.nodeType === 1 || child.nodeType === 3) text += codexPlusNativeMessageText(child);
+    }
+    return text;
+  }
+
   /** 交给拓展的消息信息。每次现取，不要缓存：同一条消息的文字在流式输出时会变。 */
   function codexPlusMessageInfo(role, node) {
     const unitKey = (node.closest("[data-content-search-unit-key]") || node).getAttribute("data-content-search-unit-key") || "";
@@ -38,7 +49,7 @@
       id: (role === "assistant" && node.getAttribute("data-response-annotation-target")) || unitKey,
       turnId: unitKey.split(":")[0] || "",
       conversationId,
-      text: String(body?.textContent || "").trim(),
+      text: codexPlusNativeMessageText(body).trim(),
       element: node,
     };
   }
@@ -210,6 +221,11 @@
     if (codexPlusMessageRefreshTimer) return;
     codexPlusMessageRefreshTimer = setTimeout(() => {
       codexPlusMessageRefreshTimer = 0;
+      if (!codexPlusInjectionStillCurrent()) {
+        codexPlusMessageObserver?.disconnect();
+        codexPlusMessageObserverTargets = [];
+        return;
+      }
       refreshCodexPlusMessageSlots();
       // 对话区里的界面插槽（每轮末尾、对话顶部 / 底部）也跟着对话内容走：切会话、新一轮出现时补上。
       if (codexPlusHasThreadUiSlots()) scheduleCodexPlusUiSlotsRefresh(threadUiSlots);

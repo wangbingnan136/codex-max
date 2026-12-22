@@ -1,5 +1,34 @@
 # 更新日志
 
+## 0.2.9 - 2026-12-23
+
+### SSH 模型同步
+
+- 「远程连接 → 四步体检」现在还会比较上下文窗口、自动压缩线、工具输出上限、推理强度和说话风格。**点击「一键修复」会让这五项跟随本机，本机未设置的项会从远端顶层配置移除。** 不同步审批和沙箱策略。
+- 本机模型列表读取中断、远端活动配置有冲突或检测到对话忙碌时，停止模型同步。无法确认空闲时不自动重启；手动连接的主机不会被改为自动连接。提示未确认生效时，请手动重连后重新体检。
+- 修复 macOS 上 SSH 指纹确认或密码回调稍晚到达就可能登录失败的问题。修复长模型目录被截断，以及精简 Linux 容器缺少 `ss` 和 `netstat` 时误报端口未监听的问题。
+
+### 会话和界面
+
+- 修复插件安装或卸载已经结束，紧接着操作却仍提示「另一个窗口正在更新插件配置」的问题。
+- 适配新版 Codex 创建成功后仍沿用临时编号的侧栏行。删除远端会话只请求对应主机；超时会提示结果未确认，不会改删本机。同编号的远端副本不再随本机行一起隐藏。
+- 设置清单读取被桥接重连打断时自动重试。减少鼠标在普通页面移动时的整页查询，防止旧消息观察器干扰新页面，并避免把拓展按钮文字当成消息正文。管理器在加载界面前就应用已选主题。
+
+### 安装与升级
+
+在管理器点击「检查更新」，或下载对应系统的安装包并核对 `SHA256SUMS.txt`。macOS 通用 DMG 采用 ad-hoc 本地签名，**未经 Apple 公证**。[安装说明](https://github.com/wangbingnan136/codex-max/blob/v0.2.9/README.md#macos)
+
+### English
+
+- **SSH model sync:** Diagnostics compare the context window, auto-compaction threshold, tool output limit, reasoning effort and personality. **One-click repair removes these top-level overrides on the server if they are unset locally.** Approval and sandbox policies are not synced.
+- Model sync stops on an interrupted model list, a conflicting active profile or a busy remote conversation. An unknown idle state prevents automatic restarts. Manual connections stay manual. If the result is unconfirmed, reconnect and run diagnostics again.
+- Fixed intermittent SSH sign-in failures on macOS when the fingerprint or password prompt arrives late. Fixed truncated model catalogs and port checks on minimal Linux hosts without `ss` or `netstat`.
+- Release plugin locks immediately after installation or removal so a follow-up operation no longer reports that another window is still busy.
+- Recognize newly created threads that still have temporary sidebar IDs. Remote deletion only targets the matching host. Timeouts are unconfirmed and never fall back to local deletion. Local deletion no longer hides remote copies with the same ID.
+- Retry settings after a bridge reconnect, reduce sidebar lookups on pointer movement, ignore stale message observers and keep extension labels out of message text. Apply the manager theme before the UI loads.
+
+Use **Check for updates** or verify downloads against `SHA256SUMS.txt`. The universal macOS DMG is ad-hoc signed and **not notarized by Apple**. [Installation instructions](https://github.com/wangbingnan136/codex-max/blob/v0.2.9/README_EN.md#macos)
+
 ## 0.2.8 - 2026-12-20
 
 ### SSH 单次密码登录

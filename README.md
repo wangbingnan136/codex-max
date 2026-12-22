@@ -110,7 +110,7 @@
 
 - **开启用量看板**：先安装「用量统计」，再在 Codex 左侧点击 `codex-max` 设置 -> 拓展权限，允许读取「本机用量历史」，再进「功能 → 用量统计」。安装并启用「任务面板」后也能在同一组找到它。
 - **使用右侧插件栏**：在对话右侧打开新标签页，点击与「文件」「终端」并排的「插件」卡片即可检索技能并插入草稿。
-- **旧开发版升级说明**：若本机此前装过版本号标为 `2.9.7` 的早期开发构建，首次切到 `0.2.8` 请手动下载覆盖安装，后续新版本即可通过应用内检查更新正常提示。
+- **旧开发版升级说明**：若本机此前装过版本号标为 `2.9.7` 的早期开发构建，首次切到 `0.2.9` 请手动下载覆盖安装，后续新版本即可通过应用内检查更新正常提示。
 
 ## 从源码构建与测试
 
@@ -122,7 +122,7 @@ npm run check --prefix apps/codex-max-manager
 npm test --prefix apps/codex-max-manager
 npm run vite:build --prefix apps/codex-max-manager
 node scripts/assemble-renderer-inject.mjs --check
-node scripts/release-meta.mjs check v0.2.8
+node scripts/release-meta.mjs check v0.2.9
 cargo test --locked --workspace --exclude codex-max-data
 cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager

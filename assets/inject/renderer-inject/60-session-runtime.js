@@ -49,20 +49,73 @@
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : "";
   }
 
-  function reactConversationIdFromRow(row) {
+  // 26.1215 的行组件在约 20 层包装之上。第 16 层起只认明确绑定的行，遇到列表即停。
+  const sidebarRowFiberMaxDepth = 36;
+
+  function isSidebarListContainerProps(props) {
+    return props && typeof props === "object" && ("data-sidebar-archive-list" in props
+      || "data-sidebar-nav-list" in props || "archiveListId" in props || "orderedItemIds" in props
+      || "displayedRecentKeys" in props || "conversationByKey" in props || Array.isArray(props.keys));
+  }
+
+  function sidebarRowBinding(props, rawId) {
+    let matched = false;
+    for (const key of [props.dataAttributes?.["data-app-action-sidebar-thread-id"], props.sidebarThreadKey, props.threadKey, props.entry?.key]) {
+      if (typeof key !== "string" || !key.trim()) continue;
+      if (key.trim() !== rawId) return "mismatch";
+      matched = true;
+    }
+    return matched ? "matched" : "unscoped";
+  }
+
+  function sidebarRowRecords(row, rawId) {
+    const records = [];
+    const temporary = isClientNewThreadId(rawId);
     const fiberKey = Object.getOwnPropertyNames(row).find((key) => key.startsWith("__reactFiber$"));
     let fiber = fiberKey ? row[fiberKey] : null;
-    for (let fiberDepth = 0; fiber && fiberDepth < 16; fiberDepth += 1, fiber = fiber.return) {
-      for (const props of [fiber.pendingProps, fiber.memoizedProps]) {
-        const directId = normalizedCodexThreadUuid(props?.conversationId);
-        if (directId) return directId;
-        const childId = normalizedCodexThreadUuid(
-          props?.children?.props?.conversationId,
-        );
-        if (childId) return childId;
+    for (let depth = 0; fiber && depth < sidebarRowFiberMaxDepth; depth += 1, fiber = fiber.return) {
+      const { pendingProps, memoizedProps } = fiber;
+      if (isSidebarListContainerProps(memoizedProps) || isSidebarListContainerProps(pendingProps)) break;
+      for (const parent of pendingProps === memoizedProps ? [pendingProps] : [pendingProps, memoizedProps]) {
+        if (!parent || typeof parent !== "object") continue;
+        let bound = false;
+        for (const props of [parent, parent.children?.props]) {
+          if (!props || typeof props !== "object" || isSidebarListContainerProps(props)) continue;
+          const binding = sidebarRowBinding(props, rawId);
+          if (binding === "mismatch") return temporary ? null : records;
+          if (temporary && (props.pending || props.task?.clientThreadId
+              || (props.entry?.pendingThreadStart && !props.entry.conversationId))) return null;
+          bound ||= binding === "matched";
+          if (depth < 16 || bound) records.push(props);
+        }
       }
     }
-    return "";
+    return records;
+  }
+
+  function reactConversationIdFromRow(row, rawId, records, canonicalHrefId) {
+    // 正式链接已出现时不能再关闭草稿；React 尚未就绪时只返回链接编号，不授予删除所需的主机归属。
+    if (!records) return canonicalHrefId;
+    const candidates = new Map();
+    const add = (value) => {
+      const id = normalizedCodexThreadUuid(value);
+      if (id && !candidates.has(id.toLowerCase())) candidates.set(id.toLowerCase(), id);
+    };
+    // 正式行有时仍用 client-new-thread:<clientUuid>；绝不把 clientUuid 当成正式编号。
+    add(row.getAttribute("data-sidebar-archive-thread-id"));
+    add(canonicalHrefId);
+    for (const props of records) {
+      add(props.conversationId);
+      add(props.dataAttributes?.["data-sidebar-archive-thread-id"]);
+      add(props.entry?.conversationId);
+      if (typeof props.href === "string" && sidebarRowBinding(props, rawId) === "matched") {
+        if (/(?:^|[=/])(?:local:)?client-new-thread:/i.test(props.href)) return "";
+        add(props.href.match(/\/([0-9a-f-]{36})(?:[/?#]|$)/i)?.[1]);
+      }
+    }
+    if (candidates.size !== 1) return "";
+    const id = candidates.values().next().value;
+    return rawId.toLowerCase().endsWith(`:${id.toLowerCase()}`) ? "" : id;
   }
 
   function sessionRefFromRow(row) {
@@ -77,8 +130,9 @@
     const hrefIsTemporary = isClientNewThreadId(href)
       || isClientNewThreadId(hrefId)
       || /(?:^|[=/])(?:local:)?client-new-thread:/i.test(href);
+    const records = sidebarRowRecords(row, codexThreadId);
     const sessionId = placeholderThreadId
-      ? canonicalHrefId || (!hrefIsTemporary ? reactConversationIdFromRow(row) : "")
+      ? (hrefIsTemporary ? "" : reactConversationIdFromRow(row, codexThreadId, records, canonicalHrefId))
       : normalizedCodexThreadUuid(codexThreadId)
         || (scopedThread ? scopedThread[2] : "")
         || canonicalHrefId
@@ -88,22 +142,19 @@
     const titleNode = row.querySelector(`${selectors.threadTitle}, .truncate.select-none, .truncate.text-base`);
     const rawTitle = (titleNode?.textContent || (titleNode ? "" : (row.textContent || "Untitled session")));
     const title = (titleNode ? rawTitle : rawTitle.replace(/\s*(导出|删除|移动|移出项目)(\s*(导出|删除|移动|移出项目))*$/g, "")).trim().slice(0, 160);
-    return { session_id: sessionId, title, host_id: sessionHostIdFromRow(row, sessionId, scopedThread?.[1]) };
+    const host = sessionId ? sessionHostEvidenceFromRow(row, sessionId, records).hostId : null;
+    return { session_id: sessionId, title, host_id: host };
   }
 
-  function sessionHostIdFromRow(row, sessionId, scopedHost) {
-    return sessionHostEvidenceFromRow(row, sessionId, scopedHost).hostId;
-  }
-
-  function sessionHostEvidenceFromRow(row, sessionId, scopedHost) {
+  function sessionHostEvidenceFromRow(row, sessionId, records = sidebarRowRecords(row, row.getAttribute("data-app-action-sidebar-thread-id"))) {
     const hosts = new Set();
     let matchingMetadata = 0;
-    let identityConflict = false;
+    let identityConflict = !records;
     const add = (value) => {
       if (typeof value === "string" && value.trim()) hosts.add(value.trim());
     };
     const identity = (value) => {
-      if (typeof value !== "string" || !value.trim()) return null;
+      if (typeof value !== "string" || !value.trim() || isClientNewThreadId(value)) return null;
       const raw = value.trim();
       const scoped = raw.match(/^(.+):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
       const id = normalizedCodexThreadUuid(raw) || scoped?.[2];
@@ -111,12 +162,13 @@
     };
     const canonicalWanted = normalizedCodexThreadUuid(sessionId);
     const wanted = canonicalWanted ? canonicalWanted.toLowerCase() : sessionId || "";
-    const identities = (record) => [record?.conversationId, record?.threadId, record?.id].map(identity).filter(Boolean);
+    const identities = (record) => [record?.conversationId, record?.threadId, record?.id,
+      record?.dataAttributes?.["data-sidebar-archive-thread-id"]].map(identity).filter(Boolean);
     const collect = (record) => {
       if (!record || typeof record !== "object") return;
       const ownIds = identities(record);
       const matched = ownIds.some((candidate) => candidate.id === wanted);
-      const nested = [record.threadSummary, record.thread, record.target].filter((value) => value && typeof value === "object");
+      const nested = [record.threadSummary, record.thread, record.target, record.entry].filter((value) => value && typeof value === "object");
       const allIds = [...ownIds, ...nested.flatMap(identities)];
       if (allIds.some((candidate) => candidate.id === wanted) && allIds.some((candidate) => candidate.id !== wanted)) {
         identityConflict = true;
@@ -125,6 +177,7 @@
       if (matched) {
         matchingMetadata += 1;
         add(record.hostId);
+        add(record.dataAttributes?.["data-app-action-sidebar-thread-host-id"]);
         ownIds.forEach((candidate) => add(candidate.host));
         // 26.930 原生 sidebar 行的 {conversationId,hostId,threadSummary}：
         // hostId ?? threadSummary?.hostId。summary 没有自己的 id 时仍属于这条会话。
@@ -138,16 +191,24 @@
         childIds.forEach((candidate) => add(candidate.host));
       }
     };
-    add(row.getAttribute("data-app-action-sidebar-thread-host-id"));
-    const rowIdentity = identity(row.getAttribute("data-app-action-sidebar-thread-id"));
-    if (rowIdentity?.id === wanted) add(scopedHost || rowIdentity.host);
+    const nativeHost = row.getAttribute("data-app-action-sidebar-thread-host-id");
+    add(nativeHost);
+    const rawId = row.getAttribute("data-app-action-sidebar-thread-id");
+    const rowIdentity = identity(rawId);
+    // 新版 Codex 的行 id 是「类型:编号」，远端对话也写成 local:<uuid>；原生给了主机属性时，local 前缀不说明归属。
+    const rowHost = rowIdentity?.host;
+    if (rowIdentity?.id === wanted && !(nativeHost?.trim() && rowHost === "local")) add(rowHost);
     // 只接受同一条会话的成对身份。原生 locator 为 {hostId,threadId}，
     // sidebarThreadRow 为 {hostId,id}；bare UUID 或不相关祖先的 hostId 都不说明归属。
-    const fiberKey = Object.getOwnPropertyNames(row).find((key) => key.startsWith("__reactFiber$"));
-    let fiber = fiberKey ? row[fiberKey] : null;
-    for (let depth = 0; fiber && depth < 16; depth += 1, fiber = fiber.return) {
-      for (const props of [fiber.pendingProps, fiber.memoizedProps, fiber.pendingProps?.children?.props, fiber.memoizedProps?.children?.props]) {
-        collect(props);
+    for (const props of records || []) collect(props);
+    if (isClientNewThreadId(rawId)) {
+      // React 复用行时属性可能先被清空，旧组件还留着上一条会话；等两边一致后再允许删除。
+      const archive = row.getAttribute("data-sidebar-archive-thread-id");
+      if (archive && !matchingMetadata) identityConflict = true;
+      for (const props of records || []) {
+        const attrs = props.dataAttributes;
+        if ((attrs?.["data-app-action-sidebar-thread-host-id"] && !nativeHost?.trim())
+            || (attrs?.["data-sidebar-archive-thread-id"] && !archive)) identityConflict = true;
       }
     }
     const conflict = identityConflict || hosts.size > 1;
@@ -212,6 +273,10 @@
   async function discoverNativeHostClient(ref) {
     // 原生 DeleteThreadDialog 的实装：getter(scope, hostId).sendRequest("thread/delete", {threadId})。
     // getter 读取 AppScope 的 manager RPC，再 forHost(hostId)。只接受这个已验证的签名。
+    try {
+      const scoped = codexScopedRequestClient((await codexLoadedRequestModules()).clients, ref.host_id);
+      if (scoped) return scoped;
+    } catch { /* 旧版仍可从 app-shared 获取当前主机的客户端 */ }
     const module = await loadOptionalCodexAppModule("app-shared-");
     const values = Object.values(module || {});
     const getters = values.filter((value) => {
@@ -225,7 +290,8 @@
       if (rowRef.session_id !== ref.session_id || rowRef.host_id !== ref.host_id) continue;
       const fiberKey = Object.getOwnPropertyNames(row).find((key) => key.startsWith("__reactFiber$"));
       let fiber = fiberKey ? row[fiberKey] : null;
-      for (let depth = 0; fiber && depth < 16; depth += 1, fiber = fiber.return) {
+      for (let depth = 0; fiber && depth < sidebarRowFiberMaxDepth; depth += 1, fiber = fiber.return) {
+        if (isSidebarListContainerProps(fiber.memoizedProps) || isSidebarListContainerProps(fiber.pendingProps)) break;
         let hook = fiber.memoizedState;
         for (let index = 0; hook && index < 64; index += 1, hook = hook.next) {
           const scope = Array.isArray(hook.memoizedState) ? hook.memoizedState[0] : hook.memoizedState?.current;
@@ -256,17 +322,26 @@
     if (!ref.host_id || ref.host_id === "local" || !normalizedCodexThreadUuid(ref.session_id)) {
       return failed("无法安全确定远端会话归属，未进行本地删除");
     }
+    // 旧代理可能忽略 timeoutMs。客户端查找和请求共用上限，查找超时后不再发出删除。
+    const timeoutMs = 30000;
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("native deletion timeout")), timeoutMs);
+    });
     try {
-      let client = null;
-      try { client = await discoverNativeHostClient(ref); } catch {}
-      client = client || nativeHostClient(ref.host_id);
+      const client = await Promise.race([discoverNativeHostClient(ref).catch(() => null), timeout])
+        || nativeHostClient(ref.host_id);
       if (!client) return failed("当前未找到对应主机的原生删除客户端；请使用 Codex 原生删除，未进行本地回退");
-      const result = await client.sendRequest("thread/delete", { threadId: ref.session_id });
-      if (result?.error || result?.status === "failed") throw new Error("native deletion failed");
+      const result = await Promise.race([
+        client.sendRequest("thread/delete", { threadId: ref.session_id }, { timeoutMs }), timeout,
+      ]);
+      if (result == null || result.error || result.timeout || result.status === "failed") throw new Error("native deletion failed");
       // 原生 thread/deleted 通知由同 host manager 清理缓存；这里不碰本地库或伪造 undo。
       return { status: "server_deleted", session_id: ref.session_id, message: "远端任务及子任务已永久删除，无法撤销", undo_token: null, backup_path: null };
     } catch {
       return failed("远端删除结果未确认，未进行本地回退；请先刷新远端状态再决定是否重试");
+    } finally {
+      clearTimeout(timer);
     }
   }
 

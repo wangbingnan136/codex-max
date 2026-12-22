@@ -751,13 +751,21 @@ async function settingsCatalogRuntime(
 ${slice("  function escapeHtml(value) {", "\n  }\n")}
   }
   let refreshes = 0;
+  const window = {};
+${slice("  let codexPlusBackendStatus =", "  function recordCodexPlusBridgeHealth(")}
+  const codexPlusBackendSettingsLoaded = true;
+  codexPlusBackendSettingsRevision = "same";
   function renderBackendStatus() {}
+${slice("  async function checkBackendStatus()", "  async function openManagerFromCodex()")}
   function refreshCodexPlusBackendToggles() {}
 ${slice("  const codexAmbientSuggestionsSettingKey =", "  /** 只把缓存的状态同步到已渲染的开关上")}
 ${slice("  let codexPlusSettingsCatalog = null;", "  function refreshCodexPlusSettingsCatalogView()")}
   function refreshCodexPlusSettingsCatalogView() { refreshes += 1; }
   return {
     load: loadCodexPlusSettingsCatalog,
+    heartbeat: checkBackendStatus,
+    bridgeFailures: (n) => { codexPlusBridgeFailureCount = n; },
+    reinject: () => { window.__codexPlusBackendGeneration++; },
     loadUsageStorage: loadCodexPlusUsageStorage,
     sections: renderCodexPlusSettingsCatalogSections,
     status: () => codexPlusSettingsCatalogStatus,
@@ -765,6 +773,9 @@ ${slice("  let codexPlusSettingsCatalog = null;", "  function refreshCodexPlusSe
   };`,
   )(postJson, (name: string, detail: unknown) => { diagnostics.push({ name, detail }); }, platform.windows, platform.mac, backendSettings) as {
     load: () => Promise<unknown>;
+    heartbeat: () => Promise<void>;
+    bridgeFailures: (n: number) => void;
+    reinject: () => void;
     loadUsageStorage: (element: unknown) => Promise<void>;
     sections: () => string;
     status: () => { status: string; message: string };
@@ -2211,6 +2222,65 @@ describe("codex-max 设置页按设置项清单生成", () => {
     }
   });
 
+  it("桥接重连只重试一次，并发读取共用同一个清单请求", async () => {
+    const catalog = await readCatalog();
+    const reconnect = { status: "failed", message: "桥接已重新连接" };
+    let calls = 0;
+    const page = await settingsCatalogRuntime(async () => ++calls === 1 ? reconnect : catalog);
+    const pending = page.load();
+    assert.equal(page.load(), pending);
+    await pending;
+    assert.equal(calls, 2);
+    assert.equal(page.status().status, "ok");
+    assert.deepEqual(page.diagnostics, []);
+
+    calls = 0;
+    const interrupted = await settingsCatalogRuntime(async (path) => {
+      if (path === "/backend/status") return { status: "ok", settingsRevision: "same" };
+      calls++;
+      return reconnect;
+    });
+    await interrupted.heartbeat();
+    await interrupted.load();
+    assert.equal(calls, 2);
+    assert.equal(interrupted.status().status, "failed");
+    assert.equal(interrupted.diagnostics.length, 1);
+    await interrupted.heartbeat();
+    await interrupted.load();
+    await interrupted.heartbeat();
+    assert.equal(calls, 3, "连续重连最多再等一次健康心跳");
+    const stale = await settingsCatalogRuntime(async () => { stale.reinject(); return reconnect; });
+    await stale.load();
+    assert.equal(stale.refreshes(), 0, "旧实例不得在重注入后刷新新页面");
+    assert.deepEqual(stale.diagnostics, []);
+  });
+
+  it("仅在桥接恢复后补拉失败清单，HTTP 回落和正常心跳不轮询格式错误", async () => {
+    let calls = 0;
+    let failures = 0;
+    const page = await settingsCatalogRuntime(async (path) => {
+      if (path === "/backend/status") {
+        page.bridgeFailures(failures);
+        return { status: "ok", settingsRevision: "same" };
+      }
+      calls++;
+      return { groups: "broken" };
+    });
+    await page.heartbeat();
+    await page.load();
+    await page.heartbeat();
+    assert.equal(calls, 1);
+    failures = 1;
+    await page.heartbeat();
+    assert.equal(calls, 1);
+    failures = 0;
+    await page.heartbeat();
+    assert.equal(calls, 2);
+    await page.load(); // 等待恢复时发起的那一次请求
+    await page.heartbeat();
+    assert.equal(calls, 2);
+  });
+
   it("读不到清单时给出原因和重试，不退回写死的副本", async () => {
     const catalog = await readCatalog();
     let response: unknown = { status: "failed", message: "Unknown bridge path" };
@@ -2755,6 +2825,22 @@ describe("拓展运行时内核", () => {
     }
   });
 
+  it("消息正文跳过其他拓展注入的文字且不修改消息节点", async () => {
+    const source = await readFile(new URL("../../../assets/inject/renderer-inject/92-extension-slots.js", import.meta.url), "utf8");
+    const message = new Function(source.slice(source.indexOf("  function codexPlusNativeMessageText("),
+      source.indexOf("  function codexPlusMessageSlotHosts(")) + "return codexPlusMessageInfo;")();
+    const children = [
+      { nodeType: 3, textContent: " 正文" },
+      { nodeType: 1, textContent: "拓展按钮", hasAttribute: (key: string) => key === "data-codex-plus-ext" },
+      { nodeType: 8, textContent: "注释" },
+      { nodeType: 1, textContent: "结尾 " },
+    ];
+    const body = { childNodes: children, querySelector: () => children[1], textContent: " 正文拓展按钮结尾 " };
+    const node = { closest: () => null, getAttribute: () => "", querySelector: () => body };
+    for (const role of ["assistant", "user"]) assert.equal(message(role, node).text, "正文结尾");
+    assert.equal(children.length, 4);
+  });
+
   it("插槽节点都带拓展标记，消息观察器排除自己的写入，扫描每轮补齐插槽", async () => {
     const slots = await readFile(new URL("../../../assets/inject/renderer-inject/92-extension-slots.js", import.meta.url), "utf8");
     const scan = await readFile(new URL("../../../assets/inject/renderer-inject/95-usage-and-scan.js", import.meta.url), "utf8");
@@ -2849,7 +2935,9 @@ describe("拓展运行时内核", () => {
           "window", "document", "codexPlusRegistry", "codexPlusExtensionItems", "runCodexPlusExtensionCallback",
           "markCodexPlusExtensionNode", "registerCodexPlusExtension", "codexPlusCurrentExtensionScriptKey",
           "codexPlusExtensionIdSeed", "codexPlusRefreshExtensionHosts", "anchors", "setTimeout", "clearTimeout",
-          `${source}
+          `const generation = window.generation = (window.generation || 0) + 1;
+            const codexPlusInjectionStillCurrent = () => generation === window.generation;
+            ${source}
             codexPlusUiSlotAnchors = (slot) => anchors(slot);
             installCodexPlusSlotStyle = () => {};
             return {
@@ -3038,6 +3126,8 @@ describe("拓展运行时内核", () => {
       assert.equal(cleanups, 0);
       assert.equal(disconnected, 0);
       assert.deepEqual([...h.timers.values()], [pendingMessage]);
+      pendingMessage();
+      assert.equal(disconnected, 1, "旧定时器退出并断开旧消息观察器，不能重绘新页面");
       assert.equal(old.cleanups.size, 1);
       assert.equal(container.isConnected, true);
       assert.equal(container.dataset.slotVersion, "0");

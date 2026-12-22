@@ -597,6 +597,76 @@ test("第 4 步模型同步传入本机实时 model/list、校验远端空闲后
   assert.equal(ctx.state.diagByHost.get(A).data.steps[0].status, "ok");
 });
 
+test("模型同步不提交残页、不打断对话、不把磁盘中间结果当成远端复核成功", async () => {
+  const source = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  let localPage: (cursor?: string) => unknown;
+  let loaded: any = { data: [] };
+  let autoConnect = true, needsDesktopReconnect = true;
+  let writes = 0, toggles = 0, releases = 0, checks = 0;
+  const services = {
+    remoteConnections: {
+      getState: async () => ({ state: "connected" }),
+      setAutoConnect: async () => { toggles++; },
+    },
+    appServerManagers: { open: async (id: string) => ({
+      status: "ready",
+      manager: {
+        [Symbol.dispose]: () => { releases++; },
+        sendRequest: async (method: string, params: any) => {
+          if (method === "thread/loaded/list") return loaded;
+          if (method === "thread/read") return { thread: { status: { type: "active" } } };
+          return id === "local" ? localPage(params.cursor) : { data: [{ id: "one" }] };
+        },
+      },
+    }) },
+  };
+  const ctx = new Function("window", "document", "codexHostServices", "postJson", "showToast", "native", `
+    const codexMaxConnections = { snapshot: native };
+    ${source}
+    return { state: codexPlusSshState, read: codexPlusSshReadLiveModels, repair: codexPlusSshRepairAll };
+  `)({}, { querySelectorAll: () => [] }, async () => services, async (_path: string, payload: any) => {
+    if (payload.action === "diagnose") { checks++; return { status: "failed", message: "复核失败" }; }
+    writes++;
+    return { status: "ok", fixed: true, needsDesktopReconnect, diagnostics: { steps: [{ id: "models", status: "ok" }] } };
+  }, () => {}, () => ({ ready: true, hosts: { [A]: { autoConnect } } }));
+  const repair = async () => {
+    ctx.state.hosts = [host(A)];
+    ctx.state.diagByHost.set(A, { data: { steps: [{ id: "models", status: "warn", fixAction: "models_sync" }] } });
+    await ctx.repair(A);
+    const result = ctx.state.diagByHost.get(A);
+    assert.equal(result.recentlyFixed.has("models"), false);
+    assert.equal(result.data.steps[0].status, "warn");
+    return result.stepErrors.models;
+  };
+  for (const last of [null, {}, { data: [{}] }, { data: [], nextCursor: "loop" }]) {
+    localPage = cursor => cursor ? last : { data: [{ id: "one" }], nextCursor: "loop" };
+    assert.equal(await ctx.read("local"), null);
+    assert.match(await repair(), /完整/);
+  }
+  let pages = 0;
+  localPage = () => ({ data: [{ id: "one" }], nextCursor: String(++pages) });
+  assert.match(await repair(), /完整/);
+  assert.equal(pages, 10);
+  assert.equal(releases, 14, "成功打开的 manager 在失败时也必须释放");
+  localPage = cursor => cursor ? { data: [{ id: "one" }, { id: "two" }] } : { data: [{ id: "one" }], nextCursor: "next" };
+  assert.deepEqual((await ctx.read("local")).map((m: any) => m.id), ["one", "two"]);
+  loaded = { data: ["busy"] };
+  assert.match(await repair(), /正在运行/);
+  assert.equal(writes, 0);
+  loaded = { data: [], nextCursor: "another thread" };
+  assert.match(await repair(), /手动重连/);
+  loaded = { data: [] };
+  autoConnect = false;
+  assert.match(await repair(), /手动重连/);
+  needsDesktopReconnect = false;
+  assert.match(await repair(), /复核失败/);
+  assert.equal(checks, 1);
+  assert.equal(toggles, 0);
+  localPage = () => { ctx.state.hosts = []; return { data: [{ id: "one" }] }; };
+  await repair();
+  assert.equal(writes, 3, "等待本机列表时移除主机，不再提交修复");
+});
+
 function directoryFixture(pending = false) {
   const releases: string[] = [];
   let catalog: Function = () => {}, state: Function = () => {};

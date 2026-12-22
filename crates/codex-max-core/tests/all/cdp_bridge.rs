@@ -441,18 +441,11 @@ fn injection_script_guards_temporary_new_thread_ids_before_delete() {
 
     assert!(script.contains("function isClientNewThreadId(value)"));
     assert!(script.contains("function normalizedCodexThreadUuid(value)"));
-    assert!(script.contains("function reactConversationIdFromRow(row)"));
-    assert!(script.contains("__reactFiber$"));
-    assert!(script.contains("props?.conversationId"));
-    assert!(!script.contains("props?.threadId || props?.sessionId"));
-    assert!(script.contains("|| /(?:^|[=/])(?:local:)?client-new-thread:/i.test(href)"));
-    assert!(script.contains(
-        "? canonicalHrefId || (!hrefIsTemporary ? reactConversationIdFromRow(row) : \"\")"
-    ));
-    // 会话切换后历史容器上的 conversation id 也会变，观察器要跟着重扫（#3126 的阅读位置对齐）。
-    assert!(script.contains(
-        "attributeFilter: [\"data-app-action-sidebar-thread-id\", \"href\", \"data-above-composer-conversation-id\", \"style\"]"
-    ));
+    // 原生行可在不替换节点时改变正式编号或主机；会话切换也要重扫历史容器（#3126）。
+    let observer = script.lines().find(|line| line.contains("attributeFilter: [\"data-app-action-sidebar-thread-id\"")).unwrap();
+    for attr in ["data-app-action-sidebar-thread-host-id", "data-sidebar-archive-thread-id", "href", "data-above-composer-conversation-id", "style"] {
+        assert!(observer.contains(attr), "missing {attr}");
+    }
 
     let cases = run_session_ref_contract_harness();
     assert_eq!(
@@ -592,6 +585,10 @@ function row(scopedId, props, hostId) {{
 const cases = {{
   local: sessionRefFromRow(row(id, {{conversationId:id, hostId:"local"}})),
   scopedLocal: sessionRefFromRow(row("local:"+id)),
+  // 26.1215 起远端行的 id 也以 local: 开头，主机只写在属性里。
+  kindPrefixed: sessionRefFromRow(row("local:"+id, null, "remote-ssh:fixture")),
+  kindPrefixedLocal: sessionRefFromRow(row("local:"+id, null, "local")),
+  attributeConflict: sessionRefFromRow(row("remote-ssh:other:"+id, null, "remote-ssh:fixture")),
   remote: sessionRefFromRow(row(id, {{conversationId:id, hostId:"remote-ssh:fixture"}})),
   scopedRemote: sessionRefFromRow(row("remote-ssh:fixture:"+id)),
   unknown: sessionRefFromRow(row(id)),
@@ -609,17 +606,17 @@ process.stdout.write(JSON.stringify(cases));
         String::from_utf8_lossy(&output.stderr)
     );
     let cases: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    for name in ["local", "scopedLocal", "wrapped", "nativeAttribute"] {
+    for name in ["local", "scopedLocal", "wrapped", "nativeAttribute", "kindPrefixedLocal"] {
         assert_eq!(cases[name]["host_id"], "local");
     }
-    for name in ["remote", "scopedRemote"] {
+    for name in ["remote", "scopedRemote", "kindPrefixed"] {
         assert_eq!(cases[name]["host_id"], "remote-ssh:fixture");
         assert_eq!(
             cases[name]["session_id"],
             "11111111-1111-4111-8111-111111111111"
         );
     }
-    for name in ["unknown", "conflict", "unrelated"] {
+    for name in ["unknown", "conflict", "unrelated", "attributeConflict"] {
         assert!(cases[name]["host_id"].is_null());
     }
 }
@@ -630,6 +627,8 @@ fn remote_delete_uses_only_the_matching_native_host_without_local_fallback() {
     let helpers = &shard[shard.find("  function isClientNewThreadId(value)").unwrap()..shard.find("  if (window.__CODEX_PLUS_TEST_SESSION_REF__)").unwrap()];
     let native = &shard[shard.find("  const codexNativeHostClients =").unwrap()..shard.find("  function codexPlusDiagnosticPayload(").unwrap()];
     let post = &shard[shard.find("  async function postJson(path, payload)").unwrap()..shard.find("  let codexStateApiPromise =").unwrap()];
+    let menu = std::fs::read_to_string("../../assets/inject/renderer-inject/20-menu.js").unwrap();
+    let scoped = &menu[menu.find("  function codexScopedRequestClient(").unwrap()..menu.find("  function appServerFallbackAssetUrls()").unwrap()];
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("native-delete.cjs");
     std::fs::write(&path, format!(r#"
@@ -644,15 +643,20 @@ const id = "11111111-1111-4111-8111-111111111111";
 const localCache = new Set([id]), remoteCache = new Set([id]);
 function sessionRows() {{return rows;}}
 async function loadOptionalCodexAppModule() {{return moduleValue;}}
+let rspackModules = [], rspackScope = null;
+async function codexLoadedRequestModules() {{return {{clients: rspackModules}};}}
+function codexPlusFindAppScope() {{return rspackScope;}}
 function recordCodexPlusBridgeSuccess() {{}}
 function recordCodexPlusBridgeFailure() {{}}
 function sendCodexPlusDiagnostic() {{}}
 window.__codexSessionDeleteBridge = async () => {{bridgeCalls++;return {{status:"local_deleted",undo_token:"local-backup"}};}};
+{scoped}
 {helpers}
 {native}
 {post}
 class NativeClient {{
   constructor(hostId) {{this.hostId=hostId;}}
+  createRequest() {{}}
   async sendRequest(method, params) {{
     if (this.disposed) throw new Error("AppServerRequestClient is missing a message dispatcher");
     nativeCalls.push({{hostId:this.hostId,method,threadId:params.threadId}});
@@ -694,12 +698,39 @@ class NativeClient {{
   const scope={{scope:appScope,get:key=>key===atom?rpc:null}};
   const row={{getAttribute:key=>key==="data-app-action-sidebar-thread-id"?id:key==="data-app-action-sidebar-thread-host-id"?"remote-a":null,querySelector:()=>null,textContent:"Fixture",__reactFiber$fixture:{{pendingProps:{{conversationId:id,hostId:"remote-a"}},memoizedProps:null,return:null,memoizedState:{{memoizedState:{{current:scope}},next:null}}}}}};
   rows=[row];remoteCache.add(id);
+  const loadModules = codexLoadedRequestModules;
+  codexLoadedRequestModules = async () => {{ throw new Error("no rspack"); }};
   const freshSuccess=await postJson("/delete",ref);
+  codexLoadedRequestModules = loadModules;
   const freshSafe=bridgeCalls===1&&selectedHosts[0]==="remote-a"&&localCache.has(id)&&!remoteCache.has(id);
   codexNativeHostClients.clear();wrong=true;remoteCache.add(id);
   const freshWrong=await postJson("/delete",ref);
   const freshWrongSafe=bridgeCalls===1&&remoteCache.has(id)&&nativeCalls.length===3;
-  process.stdout.write(JSON.stringify({{success,isolated,unknown,conflicting,unknownSafe,failure,failureSafe,wrongHost,wrongSafe,missing,missingSafe,localKept,freshSuccess,freshSafe,freshWrong,freshWrongSafe}}));
+  // 新版 Rspack 包没有 app-shared 资源：按主机从 signal-family 取客户端，不需要侧栏行。
+  rows=[];moduleValue={{}};codexNativeHostClients.clear();remoteCache.add(id);
+  const family={{kind:"signal-family",scope:appScope}}, askedHosts=[];
+  rspackModules=[{{n:family}}];
+  rspackScope={{scope:appScope,get:(atom,hostId)=>{{askedHosts.push(hostId);return atom===family?new NativeClient(hostId):null;}}}};
+  const callsBefore=nativeCalls.length;
+  const rspackSuccess=await postJson("/delete",ref);
+  if (askedHosts.join()!=="remote-a"||nativeCalls.length!==callsBefore+1||nativeCalls.at(-1).hostId!=="remote-a"||remoteCache.has(id)||!localCache.has(id)) throw new Error("rspack delete used the wrong host");
+  // 忽略 timeoutMs 的旧代理：超时不得重发、回退本机或报告成功。
+  const schedule = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms) => schedule(fn, ms === 30000 ? 5 : ms);
+  let finish, sent = 0;
+  NativeClient.prototype.sendRequest = async () => null;
+  const empty = await postJson("/delete", ref);
+  if (empty.status !== "failed" || bridgeCalls !== 1) throw new Error("empty reply confirmed deletion");
+  NativeClient.prototype.sendRequest = () => new Promise(resolve => {{ sent++; finish = resolve; }});
+  const unconfirmed = await postJson("/delete", ref);
+  finish({{}});
+  if (unconfirmed.status !== "failed" || !unconfirmed.message.includes("未确认") || sent !== 1 || bridgeCalls !== 1) throw new Error("unsafe timeout");
+  codexLoadedRequestModules = () => new Promise(resolve => {{ finish = resolve; }});
+  const lookup = await postJson("/delete", ref);
+  finish({{clients:rspackModules}});
+  await new Promise(resolve => setImmediate(resolve));
+  if (lookup.status !== "failed" || sent !== 1 || bridgeCalls !== 1) throw new Error("late discovery triggered deletion");
+  process.stdout.write(JSON.stringify({{success,isolated,unknown,conflicting,unknownSafe,failure,failureSafe,wrongHost,wrongSafe,missing,missingSafe,localKept,freshSuccess,freshSafe,rspackSuccess,freshWrong,freshWrongSafe}}));
 }})().catch(error=>{{console.error(error);process.exit(1);}});
 "#)).unwrap();
     let output = Command::new("node").arg(&path).output().unwrap();
@@ -711,7 +742,7 @@ class NativeClient {{
     for name in ["unknown", "conflicting", "failure", "wrongHost", "missing", "freshWrong"] {
         assert_eq!(cases[name]["status"], "failed");
     }
-    for name in ["success", "freshSuccess"] {
+    for name in ["success", "freshSuccess", "rspackSuccess"] {
         assert_eq!(cases[name]["status"], "server_deleted");
         assert!(cases[name]["undo_token"].is_null());
         assert!(cases[name]["backup_path"].is_null());

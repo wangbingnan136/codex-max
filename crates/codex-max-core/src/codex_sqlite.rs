@@ -90,11 +90,12 @@ pub fn codex_logs_db_path_from_home(home: &Path) -> PathBuf {
 }
 
 pub fn codex_sqlite_sidecar_paths(db_path: &Path) -> [PathBuf; 3] {
-    [
-        db_path.to_path_buf(),
-        PathBuf::from(format!("{}-wal", db_path.to_string_lossy())),
-        PathBuf::from(format!("{}-shm", db_path.to_string_lossy())),
-    ]
+    let sidecar = |suffix: &str| {
+        let mut path = db_path.as_os_str().to_owned();
+        path.push(suffix);
+        PathBuf::from(path)
+    };
+    [db_path.to_path_buf(), sidecar("-wal"), sidecar("-shm")]
 }
 
 pub fn relative_to_codex_home(home: &Path, path: &Path) -> PathBuf {
@@ -325,6 +326,19 @@ mod tests {
     use std::sync::Mutex;
 
     static SQLITE_HOME_MUTEX: Mutex<()> = Mutex::new(());
+
+    #[cfg(unix)]
+    #[test]
+    fn sidecar_paths_preserve_non_utf8_directory_bytes() {
+        use std::os::unix::ffi::OsStrExt;
+        use std::path::Path;
+
+        let db = Path::new(std::ffi::OsStr::from_bytes(b"home-\xff/state.sqlite"));
+        let [main, wal, shm] = super::codex_sqlite_sidecar_paths(db);
+        assert_eq!(main, db);
+        assert_eq!(wal.as_os_str().as_bytes(), b"home-\xff/state.sqlite-wal");
+        assert_eq!(shm.as_os_str().as_bytes(), b"home-\xff/state.sqlite-shm");
+    }
 
     fn with_sqlite_home_env<T, F: FnOnce() -> T>(value: Option<&std::path::Path>, action: F) -> T {
         let _guard = SQLITE_HOME_MUTEX.lock().unwrap();

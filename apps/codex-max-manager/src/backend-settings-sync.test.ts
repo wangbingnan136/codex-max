@@ -162,6 +162,72 @@ test("heartbeat reports changed keys for settings changed outside the page", asy
   assert.deepEqual(plain()[0][1].changedKeys, ["codexAppTurnRewind"]);
 });
 
+test("心跳状态未变时不重复写页面，降级、恢复和重建后仍刷新", () => {
+  let writes = 0;
+  const track = <T extends object>(target: T) => new Proxy(target, {
+    set(obj, key, value) { writes++; return Reflect.set(obj, key, value); },
+  });
+  const node = () => track({ dataset: track({ status: "" }), title: "", textContent: "" });
+  const version = node(), label = node(), indicator = node();
+  let sidebar = node();
+  const context = vm.createContext({
+    codexPlusBackendStatus: { status: "ok", version: "1", message: "已连接" },
+    codexPlusBridgeFailureCount: 0, CODEX_PLUS_BRIDGE_FAILURE_THRESHOLD: 3,
+    codexPlusSidebarNavId: "nav", codexPlusVersion: "",
+    document: {
+      querySelectorAll: (s: string) => [s.includes("version") ? version : indicator],
+      querySelector: (s: string) => s.startsWith("#") ? sidebar : label,
+    },
+  });
+  const source = fragment("40-backend-settings.js");
+  vm.runInContext(source.slice(source.indexOf("  function renderBackendStatus()"),
+    source.indexOf("  function withBackendTimeout(")), context);
+  context.renderBackendStatus();
+  assert.equal(version.textContent, "codex-max 1");
+  assert.equal(label.textContent, "已连接");
+  assert.equal(sidebar.dataset.status, "ok");
+  writes = 0;
+  for (let i = 0; i < 12; i++) context.renderBackendStatus();
+  assert.equal(writes, 0);
+  sidebar = node();
+  context.renderBackendStatus();
+  assert.equal(sidebar.dataset.status, "ok");
+  context.codexPlusBridgeFailureCount = 3;
+  context.renderBackendStatus();
+  assert.equal(indicator.dataset.status, "degraded");
+  assert.match(label.textContent, /降级/);
+  context.codexPlusBridgeFailureCount = 0;
+  context.codexPlusBackendStatus.version = "2";
+  context.renderBackendStatus();
+  assert.equal(version.textContent, "codex-max 2");
+  assert.equal(indicator.title, "后端已连接");
+  assert.equal(label.textContent, "已连接");
+});
+
+test("心跳完成或报错后撤销计时器，卡住时两秒超时", async () => {
+  const timers = new Set<() => void>();
+  const context = vm.createContext({
+    setTimeout(fn: () => void, ms: number) {
+      assert.equal(ms, 2000);
+      timers.add(fn);
+      return fn;
+    },
+    clearTimeout: (fn: () => void) => timers.delete(fn),
+  });
+  const source = fragment("40-backend-settings.js");
+  vm.runInContext(source.slice(source.indexOf("  function withBackendTimeout("),
+    source.indexOf("  async function checkBackendStatus()")), context);
+  assert.equal(await context.withBackendTimeout(Promise.resolve("ok")), "ok");
+  assert.equal(timers.size, 0);
+  await assert.rejects(context.withBackendTimeout(Promise.reject(new Error("offline"))), /offline/);
+  assert.equal(timers.size, 0);
+  const stalled = context.withBackendTimeout(new Promise(() => {}));
+  assert.equal(timers.size, 1);
+  for (const fn of timers) fn();
+  assert.equal((await stalled).timeout, true);
+  assert.equal(timers.size, 0);
+});
+
 test("backend heartbeat checks immediately, then at five-second intervals", () => {
   const source = fragment("40-backend-settings.js");
   const window = { __codexPlusBackendGeneration: 2 };

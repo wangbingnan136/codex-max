@@ -325,8 +325,9 @@
 
   function codexPlusSshNormalizeLiveModel(item) {
     if (!item || typeof item !== "object") return null;
-    const id = String(item.id || item.model || item.slug || "").trim();
-    if (!id) return null;
+    const rawId = item.id || item.model || item.slug;
+    if (typeof rawId !== "string" || !rawId.trim()) return null;
+    const id = rawId.trim();
     return {
       id,
       model: String(item.model || id).trim(),
@@ -351,7 +352,7 @@
     };
   }
 
-  async function codexPlusSshReadLiveModels(hostId) {
+  async function codexPlusSshReadLiveModels(hostId, forSync = false) {
     if (!hostId || typeof codexHostServices !== "function") return null;
     let op = null;
     let mgr = null;
@@ -371,24 +372,33 @@
 
       const models = [];
       const seen = new Set();
-      let cursor = undefined;
+      const cursors = new Set();
+      let cursor;
       for (let page = 0; page < 10; page += 1) {
         const params = cursor ? { includeHidden: true, limit: 100, cursor } : { includeHidden: true, limit: 100 };
         const res = await codexPlusSshWithTimeout(mgr.sendRequest("model/list", params), 6000);
-        if (!res) break;
-        const rows = Array.isArray(res.data) ? res.data : (Array.isArray(res.models) ? res.models : []);
+        const rows = res?.data ?? res?.models;
+        if (!Array.isArray(rows) || res.error) throw new Error("incomplete model/list");
         for (const raw of rows) {
           const item = codexPlusSshNormalizeLiveModel(raw);
-          if (item && !seen.has(item.id)) {
+          if (!item) throw new Error("invalid model/list entry");
+          if (!seen.has(item.id)) {
             seen.add(item.id);
             models.push(item);
           }
         }
-        if (!res.nextCursor) break;
         cursor = res.nextCursor;
+        if (cursor == null || cursor === "") {
+          if (!models.length) throw new Error("empty model/list");
+          return models;
+        }
+        if (typeof cursor !== "string" || cursors.has(cursor)) break;
+        cursors.add(cursor);
       }
-      return models;
+      throw new Error("unfinished model/list");
     } catch {
+      // 没有原生接口时可使用磁盘目录；已经开始读取却失败时，不能用半份列表覆盖远端。
+      if (forSync) throw new Error("未读到完整的本机模型列表，已停止同步，请稍后重试");
       return null;
     } finally {
       try { mgr?.[Symbol.dispose]?.(); } catch {}
@@ -418,16 +428,17 @@
         return { connected: true, autoConnect: !!native?.autoConnect, idle: null };
       }
       const loaded = await codexPlusSshWithTimeout(mgr.sendRequest("thread/loaded/list", {}), 5000);
-      if (!loaded || !Array.isArray(loaded.data)) {
+      if (!Array.isArray(loaded?.data) || loaded.nextCursor || loaded.error) {
         return { connected: true, autoConnect: !!native?.autoConnect, idle: null };
       }
       for (const threadId of loaded.data) {
-        if (!threadId) continue;
+        if (typeof threadId !== "string" || !threadId.trim()) return { ...fallback, connected: true };
         const detail = await codexPlusSshWithTimeout(
           mgr.sendRequest("thread/read", { threadId, includeTurns: false }).catch(() => null),
           4000,
         );
         const statusType = detail?.thread?.status?.type || detail?.status?.type || "";
+        if (!statusType || detail?.error) return { ...fallback, connected: true };
         if (statusType !== "idle") {
           return { connected: true, autoConnect: !!native?.autoConnect, idle: false };
         }
@@ -484,7 +495,7 @@
     if (typeof codexHostServices !== "function") return null;
     try {
       const services = await codexHostServices();
-      const canBounce = (idleInfo?.connected || idleInfo?.autoConnect || codexPlusSshNativeInfo(hostId)?.autoConnect)
+      const canBounce = idleInfo?.idle === true && idleInfo.autoConnect
         && typeof services?.remoteConnections?.setAutoConnect === "function";
 
       if (idleInfo?.connected && !needsDesktopReconnect) {
@@ -496,10 +507,11 @@
         }
       }
 
-      if (canBounce && idleInfo?.idle !== false) {
-        await services.remoteConnections.setAutoConnect({ hostId, autoConnect: false }).catch(() => {});
+      if (canBounce && codexPlusSshNativeInfo(hostId)?.autoConnect && !codexPlusSshHostRemoved(hostId)) {
+        await services.remoteConnections.setAutoConnect({ hostId, autoConnect: false });
         await new Promise((r) => setTimeout(r, 900));
-        await services.remoteConnections.setAutoConnect({ hostId, autoConnect: true }).catch(() => {});
+        if (codexPlusSshHostRemoved(hostId)) return null;
+        await services.remoteConnections.setAutoConnect({ hostId, autoConnect: true });
         // 等待 Codex 重新连上远端 app-server（最多 15 秒）
         for (let i = 0; i < 30; i += 1) {
           await new Promise((r) => setTimeout(r, 500));
@@ -512,7 +524,8 @@
         return await codexPlusSshReadLiveModels(hostId);
       }
 
-      return await codexPlusSshReadLiveModels(hostId);
+      // 桌面连接尚未重载时，旧进程返回的同名列表不能证明新设置已经生效。
+      return needsDesktopReconnect ? null : await codexPlusSshReadLiveModels(hostId);
     } catch {
       return null;
     }
@@ -620,9 +633,11 @@
         let idleInfo = null;
         if (isModelsSync) {
           [liveLocalModels, idleInfo] = await Promise.all([
-            codexPlusSshReadLiveModels("local"),
+            codexPlusSshReadLiveModels("local", true),
             codexPlusSshCheckRemoteIdle(hostId),
           ]);
+          if (codexPlusSshHostRemoved(hostId)) return;
+          if (idleInfo.idle === false) throw new Error("远端有正在运行的对话，未同步，请等对话结束后再试");
         }
         const result = await postJson("/servers", {
           action: "repairStep",
@@ -634,12 +649,14 @@
         });
         if (codexPlusSshHostRemoved(hostId)) return;
         if (result?.status !== "ok") throw new Error(result?.message || "后台修复失败");
-        if (result.diagnostics) latestData = result.diagnostics;
+        const verifyLive = isModelsSync && result.fixed && (idleInfo.connected || result.needsDesktopReconnect);
+        // 需要实时复核时保留原警告，不把中间的磁盘检查结果显示为成功。
+        if (result.diagnostics && !verifyLive) latestData = result.diagnostics;
 
         let stepFixed = !!result.fixed;
         let stepMessage = result.message || "已执行修复，但该项仍未通过体检";
 
-        if (isModelsSync && stepFixed) {
+        if (verifyLive) {
           const liveRemoteAfter = await codexPlusSshRefreshRemoteAfterModelSync(
             hostId,
             liveLocalModels,
@@ -647,24 +664,23 @@
             !!result.needsDesktopReconnect,
           );
           if (codexPlusSshHostRemoved(hostId)) return;
-          if (liveRemoteAfter) {
-            const liveLocalAfter = (await codexPlusSshReadLiveModels("local")) || liveLocalModels;
-            const verified = await postJson("/servers", {
-              action: "diagnose",
-              hostId,
-              ...(liveLocalAfter ? { liveLocalModels: liveLocalAfter } : {}),
-              liveRemoteModels: liveRemoteAfter,
-            });
-            if (codexPlusSshHostRemoved(hostId)) return;
-            if (verified?.status === "ok" && verified.diagnostics) {
-              latestData = verified.diagnostics;
-              const verifiedModels = latestData.steps?.find((s) => s.id === "models");
-              stepFixed = verifiedModels?.status === "ok";
-              if (!stepFixed && verifiedModels) {
-                stepMessage = verifiedModels.summary || "远端运行中模型列表仍与本机不一致";
-              }
-            }
+          if (!liveRemoteAfter) throw new Error("已同步配置，尚未确认远端生效；请手动重连后重新体检");
+          const liveLocalAfter = await codexPlusSshReadLiveModels("local") || liveLocalModels;
+          if (codexPlusSshHostRemoved(hostId)) return;
+          const verified = await postJson("/servers", {
+            action: "diagnose",
+            hostId,
+            ...(liveLocalAfter ? { liveLocalModels: liveLocalAfter } : {}),
+            liveRemoteModels: liveRemoteAfter,
+          });
+          if (codexPlusSshHostRemoved(hostId)) return;
+          const verifiedModels = verified?.diagnostics?.steps?.find((s) => s.id === "models");
+          if (verified?.status !== "ok" || !verifiedModels) {
+            throw new Error(verified?.message || "已同步配置，但未能复核远端模型，请重新体检");
           }
+          latestData = verified.diagnostics;
+          stepFixed = verifiedModels.status === "ok";
+          if (!stepFixed) stepMessage = verifiedModels.summary || "远端运行中模型列表仍与本机不一致";
         }
 
         if (stepFixed) {
@@ -1155,7 +1171,7 @@
           <div class="codex-plus-ssh-card-head">
             <div>
               <strong>四步全链路分层体检</strong>
-              <div class="codex-plus-ssh-subnote">逐层检查 SSH 免密、远端 Codex 版本、代理隧道与网关、模型目录一致性；体检只读，点击「一键修复」后按顺序自动修复全部可修复项。</div>
+              <div class="codex-plus-ssh-subnote">逐层检查 SSH 免密、远端 Codex 版本、代理隧道与网关、模型目录和设置。体检只读。「一键修复」会同步本机的上下文窗口、自动压缩线、工具输出上限、推理强度和说话风格；本机未设置的项也会从远端顶层配置移除。</div>
             </div>
             <div class="codex-plus-ssh-inline-actions">
               ${fixableCount > 0 || fixingAll ? `<button type="button" class="codex-plus-ssh-primary-btn" data-codex-ssh-fix-all="${escapeHtml(host.hostId)}"${fixingAll || diag?.loading ? " disabled" : ""}>${fixingAll ? "正在按序修复…" : `一键修复${fixableCount > 1 ? ` (${fixableCount})` : ""}`}</button>` : ""}

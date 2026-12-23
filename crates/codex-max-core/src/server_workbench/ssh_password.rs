@@ -79,6 +79,32 @@ pub fn askpass_exit_code() -> Option<i32> {
     Some(if answer().is_some() { 0 } else { 1 })
 }
 
+fn read_callback(stream: &TcpStream) -> std::io::Result<String> {
+    // macOS 上 accept 的连接继承监听器的非阻塞模式；子进程刚连上时消息可能还没发完。
+    stream.set_nonblocking(false)?;
+    stream.set_read_timeout(Some(Duration::from_millis(500)))?;
+    stream.set_write_timeout(Some(Duration::from_millis(500)))?;
+    let mut request = String::new();
+    stream.take(128).read_to_string(&mut request)?;
+    Ok(request)
+}
+
+#[test]
+fn callback_waits_for_the_complete_prompt_on_a_nonblocking_socket() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (server, _) = listener.accept().unwrap();
+    server.set_nonblocking(true).unwrap();
+    client.write_all(b"fixture:").unwrap();
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(25));
+        client.write_all(b"password").unwrap();
+        client.shutdown(Shutdown::Write).unwrap();
+    });
+    assert_eq!(read_callback(&server).unwrap(), "fixture:password");
+    writer.join().unwrap();
+}
+
 impl SaveRequest {
     pub(super) fn login(&mut self) -> Result<Login> {
         if self.password.is_empty() {
@@ -249,12 +275,9 @@ impl SaveRequest {
             while !ssh.is_finished() {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
-                        stream.set_read_timeout(Some(Duration::from_millis(500)))?;
-                        stream.set_write_timeout(Some(Duration::from_millis(500)))?;
-                        let mut request = String::new();
-                        if (&stream).take(128).read_to_string(&mut request).is_err() {
+                        let Ok(request) = read_callback(&stream) else {
                             continue;
-                        }
+                        };
                         let Some((nonce, kind)) = request.split_once(':') else {
                             continue;
                         };

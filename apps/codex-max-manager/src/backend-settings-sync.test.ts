@@ -57,6 +57,8 @@ test("heartbeat retries settings revisions after failed or overlapping reads", a
     window: { __codexPlusBackendGeneration: 1 },
     codexPlusBackendGeneration: 1, codexPlusBackendCheckInFlight: false,
     codexPlusBackendCheckSeq: 0, codexPlusBackendFailureCount: 0,
+    codexPlusBackendStatus: { status: "ok" }, codexPlusBridgeFailureCount: 0,
+    codexPlusSettingsCatalogStatus: { status: "ok" },
     codexPlusBackendSettingsRevision: "", codexPlusBackendSettingsLoaded: true,
     codexPlusBackendSettings: {}, CODEX_PLUS_BACKEND_FAILURE_THRESHOLD: 3,
     postJson: async () => ({

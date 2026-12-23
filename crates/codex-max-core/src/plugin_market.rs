@@ -581,8 +581,13 @@ pub async fn list_plugins(home: &Path, source: &str, refresh: bool) -> anyhow::R
     }))
 }
 
-struct InstallLock {
-    _file: File,
+struct InstallLock(File);
+
+impl Drop for InstallLock {
+    fn drop(&mut self) {
+        // 并发启动的子进程可能暂时持有句柄副本；操作结束就解锁，不等最后一个副本关闭。
+        let _ = FileExt::unlock(&self.0);
+    }
 }
 
 fn acquire_install_lock(home: &Path) -> anyhow::Result<InstallLock> {
@@ -605,7 +610,7 @@ fn acquire_lock(home: &Path, name: &str, message: &str) -> anyhow::Result<Instal
         .context("无法创建插件安装锁")?;
     file.try_lock_exclusive()
         .with_context(|| message.to_owned())?;
-    Ok(InstallLock { _file: file })
+    Ok(InstallLock(file))
 }
 
 fn set_status(
@@ -3317,6 +3322,25 @@ exit 1
                 & 0o777,
             0o755
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finished_market_operation_unlocks_even_with_an_inherited_descriptor() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = prepare_home(temp.path()).unwrap();
+        for name in ["install.lock", "config.lock"] {
+            let acquire = || acquire_lock(&home, name, "busy");
+            let operation = acquire().unwrap();
+            let inherited = operation.0.try_clone().unwrap();
+            assert!(acquire().is_err());
+            drop(operation);
+            let next = acquire().unwrap();
+            drop(inherited);
+            assert!(acquire().is_err());
+            drop(next);
+            assert!(acquire().is_ok());
+        }
     }
 
     #[test]

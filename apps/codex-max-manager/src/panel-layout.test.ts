@@ -187,7 +187,7 @@ it("floats each rail entry's own sidebar card like the native sidebar peek while
   const listeners = new Map<string, (event: Record<string, unknown>) => void>();
   class Element {}
   const node = <T extends object>(value: T) => Object.setPrototypeOf(value, Element.prototype) as T;
-  const cardItem = node({ closest: () => null });
+  const cardItem = node({ closest: (selector: string) => (selector === ".codex-plus-page-overlay" ? overlay : null) });
   const cardTransitions: string[] = [];
   const card = {
     contains: (target: unknown) => target === cardItem,
@@ -215,10 +215,14 @@ it("floats each rail entry's own sidebar card like the native sidebar peek while
   const shown: string[] = [];
   const snaps: boolean[] = [];
   let nativeOpen = false;
+  let pageLookups = 0;
   const overlay = { dataset: {} as Record<string, string>, querySelector: () => card };
   const document = {
     querySelector: (selector: string) => {
-      if (selector === '.codex-plus-page-overlay[data-codex-plus-sidebar="floating"]') return overlay;
+      if (selector === '.codex-plus-page-overlay[data-codex-plus-sidebar="floating"]') {
+        pageLookups++;
+        return overlay;
+      }
       if (selector === '[data-sidebar-navigation-root][class*="sidebar-popover-background"]' && nativeOpen) return {};
       return null;
     },
@@ -253,6 +257,8 @@ it("floats each rail entry's own sidebar card like the native sidebar peek while
   const move = (target: unknown, clientX = 300) => listeners.get("pointermove")!({ type: "pointermove", target, clientX });
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   assert.equal(listeners.size, 2, "installing again in the same generation keeps the one handler");
+  for (let x = 300; x < 400; x++) move(elsewhere, x);
+  assert.equal(pageLookups, 0, "ordinary pointer motion must not search the whole document for a sidebar");
   move(currentEntry, 26);
   assert.equal(overlay.dataset.codexPlusNavPeek, undefined, "a short delay before it slides out, like the native peek");
   await wait(160);

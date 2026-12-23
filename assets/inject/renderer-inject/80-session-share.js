@@ -231,8 +231,8 @@
    *
    * 删除后只移除当前 DOM 行不够：通知 Codex 重读列表依赖内部模块，新版 Codex 里
    * 已找不到，Codex 内存中的列表仍含这条会话，进设置页再返回时 React 重建侧栏，
-   * 它又会出现，直到重启。这里用一张样式表按原始 thread id 隐藏，React 重建出
-   * 的同 id 行也一并隐藏；不走扫描调度，不会产生自喂扫描。撤销时移除对应规则。
+   * 它又会出现，直到重启。观察器在绘制前核对主机与编号，只给本机对应行打标记。
+   * 撤销时移除标记，不影响其他主机上的同号副本。
    */
   const deletedSessionRowStyleId = "codex-plus-deleted-session-rows";
   const deletedSessionRowIds = window.__codexPlusDeletedSessionRowIds instanceof Set
@@ -259,31 +259,18 @@
       style.setAttribute("data-codex-plus-ext", "deleted-session-rows");
       document.head.appendChild(style);
     }
-    // Codex 的行属性是带前缀的编码值（`local:<thread>`），React 重建时同一会话
-    // 可能换成另一种写法（裸 id / 带前缀 / 带 host 作用域）。只按删除时读到的原值
-    // 精确匹配会漏掉这些变体，行就会重新出现（#2671）。thread uuid 全局唯一，
-    // 用后缀匹配覆盖全部写法；拿不到 uuid 时才退回精确匹配原值。
-    const rules = new Set();
-    for (const id of deletedSessionRowIds) {
-      const uuid = normalizedCodexThreadUuid(id);
-      // uuid 后缀按不区分大小写匹配，属性里大写写法的重建行也能在首帧隐藏（#2791）。
-      if (uuid) rules.add(`[data-app-action-sidebar-thread-id$="${CSS.escape(uuid)}" i]{display:none !important}`);
-      else rules.add(`[data-app-action-sidebar-thread-id="${CSS.escape(id)}"]{display:none !important}`);
-    }
-    // 属性里看不出 uuid 的重建行（临时 client-new-thread id、只在 href / React props
-    // 里带 uuid 等）由扫描打标记后隐藏（#2671）。
-    rules.add(`[${deletedSessionRowMarker}="true"]{display:none !important}`);
-    style.textContent = Array.from(rules).join("\n");
+    // 克隆的远端可能与本机共用 UUID；仅凭属性后缀的 CSS 无法区分主机。
+    style.textContent = `[${deletedSessionRowMarker}="true"]{display:none !important}`;
   }
 
-  /** 本次页面生命周期内已成功删除的会话 uuid 集合。 */
-  function deletedSessionUuids() {
-    const uuids = new Set();
-    for (const id of deletedSessionRowIds) {
-      const uuid = deletedSessionUuid(id);
-      if (uuid) uuids.add(uuid);
+  function markDeletedSessionRow(row) {
+    let hidden = false;
+    if (deletedSessionRowIds.size) {
+      const ref = sessionRefFromRow(row);
+      hidden = ref.host_id === "local" && deletedSessionRowIds.has(deletedSessionUuid(ref.session_id) || ref.session_id);
     }
-    return uuids;
+    if (hidden && row.getAttribute(deletedSessionRowMarker) !== "true") row.setAttribute(deletedSessionRowMarker, "true");
+    else if (!hidden && row.getAttribute(deletedSessionRowMarker) !== null) row.removeAttribute(deletedSessionRowMarker);
   }
 
   /**
@@ -293,18 +280,13 @@
    * 以前靠 refresh-recent-conversations-for-host 让 Codex 重读列表，新版 Codex 已没有
    * 这个请求，于是折叠再展开项目分组时，Codex 按缓存把这条会话重新渲染出来。
    * 样式表只能按行属性匹配，这里再用与删除按钮同一套 sessionRefFromRow 解析行身份
-   * （属性 / href / React props），凡是解析到已删 uuid 的行都打标记隐藏。
+   * （属性 / href / React props），只隐藏已删的本机行。
    * 只在标记状态变化时写属性，React 复用节点给别的会话时会把标记摘掉；
    * 标记属性不在扫描 observer 的 attributeFilter 里，不会引发自喂扫描。
    */
   function filterDeletedSessionRows() {
-    const uuids = deletedSessionUuids();
-    if (!uuids.size && !document.querySelector(`[${deletedSessionRowMarker}]`)) return;
-    for (const row of sessionRows()) {
-      const hidden = uuids.size > 0 && uuids.has(deletedSessionUuid(sessionRefFromRow(row).session_id));
-      if (hidden && row.getAttribute(deletedSessionRowMarker) !== "true") row.setAttribute(deletedSessionRowMarker, "true");
-      else if (!hidden && row.getAttribute(deletedSessionRowMarker) !== null) row.removeAttribute(deletedSessionRowMarker);
-    }
+    if (!deletedSessionRowIds.size && !document.querySelector(`[${deletedSessionRowMarker}]`)) return;
+    for (const row of sessionRows()) markDeletedSessionRow(row);
   }
 
   /**
@@ -320,8 +302,6 @@
    */
   function hideDeletedSessionRowsInMutations(mutations) {
     if (!deletedSessionRowIds.size || !mutations?.length) return;
-    const uuids = deletedSessionUuids();
-    if (!uuids.size) return;
     const rowSelector = selectors.sidebarThread;
     const rows = new Set();
     const collect = (node) => {
@@ -335,11 +315,7 @@
       if (mutation.type === "attributes") collect(mutation.target);
       else mutation.addedNodes?.forEach?.(collect);
     }
-    for (const row of rows) {
-      const hidden = uuids.has(deletedSessionUuid(sessionRefFromRow(row).session_id));
-      if (hidden && row.getAttribute(deletedSessionRowMarker) !== "true") row.setAttribute(deletedSessionRowMarker, "true");
-      else if (!hidden && row.getAttribute(deletedSessionRowMarker) !== null) row.removeAttribute(deletedSessionRowMarker);
-    }
+    for (const row of rows) markDeletedSessionRow(row);
   }
 
   /**
@@ -348,17 +324,14 @@
    * sessionId 是后端确认删除的规范 uuid，行不在了也照样记录。
    */
   function hideDeletedSessionRows(rawThreadId, sessionId = "") {
-    const added = [];
-    for (const id of [rawThreadId, sessionId]) {
-      if (!id || isClientNewThreadId(id) || deletedSessionRowIds.has(id)) continue;
-      deletedSessionRowIds.add(id);
-      added.push(id);
-    }
-    if (added.length) {
-      renderDeletedSessionRowStyle();
-      filterDeletedSessionRows();
-    }
-    return added;
+    const raw = sessionId || rawThreadId;
+    if (!raw || isClientNewThreadId(raw)) return [];
+    const id = deletedSessionUuid(raw) || raw;
+    if (deletedSessionRowIds.has(id)) return [];
+    deletedSessionRowIds.add(id);
+    renderDeletedSessionRowStyle();
+    filterDeletedSessionRows();
+    return [id];
   }
 
   function unhideDeletedSessionRows(rawThreadIds) {

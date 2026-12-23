@@ -211,7 +211,7 @@
     return codexRequestModules;
   }
 
-  function codexScopedRequestClient(modules) {
+  function codexScopedRequestClient(modules, hostId = "local") {
     if (!modules.length) return null;
     const scope = codexPlusFindAppScope();
     if (!scope?.scope) return null;
@@ -220,9 +220,9 @@
         try {
           const atom = module[key];
           if (atom?.kind !== "signal-family" || atom.scope !== scope.scope) continue;
-          // 仅用 local 定位真实的类。所有主机共用该类，不缓存 scope 或绑定到 local 的方法。
-          const client = scope.get(atom, "local");
-          if (client?.hostId !== "local" || client.disposed === true) continue;
+          // 默认用 local 定位真实的类。所有主机共用该类，不缓存 scope 或绑定到某台主机的方法。
+          const client = scope.get(atom, hostId);
+          if (client?.hostId !== hostId || client.disposed === true) continue;
           const proto = Object.getPrototypeOf(client);
           if (!proto || proto === Object.prototype || proto.constructor?.prototype !== proto
               || !Function.prototype.toString.call(proto.constructor).includes(codexAppServerClientCaptureMarker)

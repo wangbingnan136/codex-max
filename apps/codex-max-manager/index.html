@@ -5,7 +5,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
     <title>codex-max</title>
+    <style>
+      html.dark { background: hsl(var(--shell-bg, 250 38% 9.6%)); }
+      html.light { background: hsl(var(--shell-bg, 252 46% 98.4%)); }
+    </style>
     <script>
+      // 在入口分块和语言包加载前应用主题，避免默认底色与首帧相反。
+      (function () {
+        var theme;
+        try { theme = window.localStorage.getItem("codex-plus-theme"); } catch (e) {}
+        if (theme !== "dark" && theme !== "light") {
+          theme = window.matchMedia && !window.matchMedia("(prefers-color-scheme: dark)").matches ? "light" : "dark";
+        }
+        document.documentElement.classList.add(theme);
+      })();
+
       // 启动兜底（#2753）：前端包在模块求值阶段就出错（例如旧版系统 WebKit 不认识某个语法 / API）时，
       // React 根本没机会渲染，窗口只剩深色底像黑屏。这里用普通脚本（不依赖模块和打包产物）接住错误，
       // 若 #app 仍是空的就把原因写出来。界面正常渲染后再出的错不会走到这里（#app 已经有内容）。

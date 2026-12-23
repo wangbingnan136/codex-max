@@ -4,7 +4,7 @@
 //! 补充 `~/.ssh/config` 完整解析与安全增改、SSH 命令解析、四步分层诊断、
 //! 一键拉起系统终端，以及 `/servers` 内部桥接路由分发。
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
@@ -859,9 +859,22 @@ pub fn open_ssh_terminal(conn: &RemoteConnection) -> Result<String> {
     }
 }
 
+// 体检和隧道修复后的复检必须使用同一套端口探测。
+macro_rules! remote_listening_ports {
+    () => { r#"if command -v ss >/dev/null 2>&1; then
+  ss -tln 2>/dev/null | awk 'NR>1{print $4}' || true
+elif command -v netstat >/dev/null 2>&1; then
+  netstat -tln 2>/dev/null | awk 'NR>2{print $4}' || true
+else
+  # AutoDL 等精简容器没有 ss / netstat：直接读内核的监听表（状态 0A，端口是十六进制）。
+  awk '$4=="0A"{sub(/.*:/,"",$2);print $2}' /proc/net/tcp /proc/net/tcp6 2>/dev/null | sort -u | while read -r p; do echo ":$((0x$p))"; done
+fi
+"# };
+}
+
 /// 单次 SSH 只读全链路诊断脚本：一次往返收集远端主机、Codex 版本/进程、网关标记、配置、监听端口与模型目录。
 pub fn diagnose_remote_script() -> &'static str {
-    r#"export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+    concat!(r#"export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
 echo __CMX_HOST__
 hostname 2>/dev/null || true
 uname -srm 2>/dev/null || true
@@ -885,21 +898,56 @@ CH="${CODEX_HOME:-$HOME/.codex}"
 printf 'CODEX_HOME=%s\n' "$CH"
 if [ -f "$CH/codex2autodl-remote-gateway.json" ]; then echo 'REMOTE_GATEWAY=1'; else echo 'REMOTE_GATEWAY=0'; fi
 echo __CMX_CFG__
-if [ -f "$CH/config.toml" ]; then
-  grep -E '^[[:space:]]*(\[[^]]+\]|(model|model_provider|base_url|model_catalog_json|profile)[[:space:]]*=)' "$CH/config.toml" 2>/dev/null | head -n 80 || true
+CFG="$CH/config.toml"
+CAT=""
+if [ -f "$CFG" ]; then
+  # 只回传诊断白名单，不传用户指令、凭据和无关项目。先应用活动 profile，再选目录。
+  if SUMMARY=$(python3 -I - "$CFG" 2>/dev/null <<'PYCFG'
+import json, sys, tomllib
+with open(sys.argv[1], "rb") as f:
+    cfg = tomllib.load(f)
+profile = cfg.get("profiles", {}).get(cfg.get("profile"), {})
+for key in ("model", "model_provider", "model_catalog_json", "base_url", "model_context_window",
+            "model_auto_compact_token_limit", "tool_output_token_limit", "model_reasoning_effort", "personality"):
+    value = profile.get(key, cfg.get(key))
+    if type(value) in (int, str): print(key, "=", json.dumps(value, ensure_ascii=False))
+for key, provider in cfg.get("model_providers", {}).items():
+    print("[model_providers." + json.dumps(key, ensure_ascii=False) + "]")
+    if isinstance(provider.get("base_url"), str): print("base_url =", json.dumps(provider["base_url"], ensure_ascii=False))
+PYCFG
+  ); then
+    printf '%s\n' "$SUMMARY"
+  else
+    # 旧版 Python 或未安装 Python：保留只读文本探测，不限制 profile 所在的行数。
+    SUMMARY=$(grep -E '^[[:space:]]*(\[[^]]+\]|(model|model_provider|base_url|model_catalog_json|profile|model_context_window|model_auto_compact_token_limit|tool_output_token_limit|model_reasoning_effort|personality)[[:space:]]*=)' "$CFG" 2>/dev/null || true)
+    printf '%s\n' "$SUMMARY"
+  fi
+  # 文本降级时也只看顶层和当前 profile，不读取第一个碰到的非活动目录。
+  CAT=$(printf '%s\n' "$SUMMARY" | awk '
+    function unquote(s, q) {
+      sub(/^[^=]*=[[:space:]]*/, "", s)
+      q=substr(s,1,1)
+      if (q!="\"" && q!="\047") return ""
+      s=substr(s,2)
+      return substr(s,1,index(s,q)-1)
+    }
+    /^[[:space:]]*\[/ {
+      section=1; active=0
+      if (profile!="" && sub(/^[[:space:]]*\[profiles\.[[:space:]]*/, "")) {
+        sub(/\].*$/, ""); gsub(/^["\047]|["\047]$/, ""); active=($0==profile)
+      }
+      next
+    }
+    !section && /^[[:space:]]*profile[[:space:]]*=/ {profile=unquote($0)}
+    (!section || active) && /^[[:space:]]*model_catalog_json[[:space:]]*=/ {path=unquote($0)}
+    END {print path}')
 fi
 echo __CMX_PORTS__
-if command -v ss >/dev/null 2>&1; then
-  ss -tln 2>/dev/null | awk 'NR>1{print $4}' | head -n 80 || true
-elif command -v netstat >/dev/null 2>&1; then
-  netstat -tln 2>/dev/null | awk 'NR>2{print $4}' | head -n 80 || true
-fi
-echo __CMX_MODELS__
-CAT=$(sed -nE 's/^[[:space:]]*model_catalog_json[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$CH/config.toml" 2>/dev/null | head -n 1)
+"#, remote_listening_ports!(), r#"echo __CMX_MODELS__
 if [ -n "$CAT" ]; then
   case "$CAT" in "~/"*) CAT="$HOME/${CAT#\~/}" ;; esac
   if [ -f "$CAT" ] && command -v python3 >/dev/null 2>&1; then
-    python3 -c 'import json,sys
+    python3 -I -c 'import json,sys
 try:
   d=json.load(open(sys.argv[1]))
   ms=d.get("models") if isinstance(d,dict) else d
@@ -907,15 +955,25 @@ try:
   for m in (ms or []):
     if isinstance(m,str): out.append(m)
     elif isinstance(m,dict):
-      s=m.get("slug") or m.get("id") or m.get("name")
+      s=m.get("slug") or m.get("id") or m.get("name") or m.get("model")
       if s: out.append(str(s))
-  print("\n".join(sorted(set(out))[:120]))
+  print("\n".join(sorted(set(out))))
 except Exception as e:
   print("ERR:"+str(e))' "$CAT" 2>/dev/null || true
   fi
 fi
-"#
+"#)
 }
+
+/// 跟随本机的顶层设置。远端缺了会改用模型目录的默认值，例如上下文窗口从 100 万变成 27.2 万。
+/// 审批与沙箱策略涉及服务器安全，不在此列。
+const SYNCED_SETTINGS: [(&str, &str); 5] = [
+    ("model_context_window", "上下文窗口"),
+    ("model_auto_compact_token_limit", "自动压缩线"),
+    ("tool_output_token_limit", "工具输出上限"),
+    ("model_reasoning_effort", "推理强度"),
+    ("personality", "说话风格"),
+];
 
 #[derive(Debug, Default)]
 pub struct ParsedRemoteDiagnosis {
@@ -929,6 +987,8 @@ pub struct ParsedRemoteDiagnosis {
     pub config_provider: String,
     pub config_base_url: String,
     pub config_catalog_json: String,
+    /// `SYNCED_SETTINGS` 里远端已设置的项。
+    pub config_settings: BTreeMap<String, String>,
     pub defined_providers: BTreeSet<String>,
     pub listening_ports: HashSet<u16>,
     pub remote_models: BTreeSet<String>,
@@ -936,11 +996,11 @@ pub struct ParsedRemoteDiagnosis {
 }
 
 fn parse_toml_string_assignment(line: &str) -> Option<(&str, String)> {
-    let (key, rhs) = line.split_once('=')?;
+    let (key, _) = line.split_once('=')?;
     let key = key.trim();
-    let rhs = rhs.split('#').next().unwrap_or(rhs).trim();
-    let value = rhs.trim_matches(['"', '\'']).trim().to_string();
-    Some((key, value))
+    let table = toml::from_str::<toml::Table>(line).ok()?;
+    let value = table.get(key)?;
+    Some((key, setting_text(value)))
 }
 
 fn extract_port_from_addr(addr: &str) -> Option<u16> {
@@ -1067,6 +1127,9 @@ pub fn parse_remote_diagnosis(output: &str) -> ParsedRemoteDiagnosis {
                                 parsed.config_catalog_json = value
                             }
                             "profile" if active_profile.is_empty() => active_profile = value,
+                            _ if SYNCED_SETTINGS.iter().any(|(name, _)| *name == key) => {
+                                parsed.config_settings.insert(key.to_string(), value);
+                            }
                             _ => {}
                         }
                     } else if let Some(provider_name) = cfg_section
@@ -1120,6 +1183,11 @@ pub fn parse_remote_diagnosis(output: &str) -> ParsedRemoteDiagnosis {
         if let Some(catalog) = profile_map.get("model_catalog_json") {
             parsed.config_catalog_json = catalog.clone();
         }
+        for (key, _) in SYNCED_SETTINGS {
+            if let Some(value) = profile_map.get(key) {
+                parsed.config_settings.insert(key.to_string(), value.clone());
+            }
+        }
     }
 
     parsed.config_base_url = if !parsed.config_provider.is_empty()
@@ -1137,6 +1205,8 @@ pub fn parse_remote_diagnosis(output: &str) -> ParsedRemoteDiagnosis {
 
 #[derive(Debug, Default)]
 struct LocalModelSummary {
+    /// `SYNCED_SETTINGS` 里本机已设置的项；读不到本机配置时为 None，不参与比对。
+    settings: Option<BTreeMap<&'static str, toml::Value>>,
     model: String,
     provider: String,
     base_url: String,
@@ -1148,42 +1218,41 @@ fn read_local_model_summary(codex_home: &Path) -> LocalModelSummary {
     checked_local_model_summary(codex_home).unwrap_or_default()
 }
 
+fn checked_model_profile<'a>(root: &'a toml::Table, source: &str) -> Result<Option<&'a toml::Table>> {
+    let profile = root.get("profile").and_then(toml::Value::as_str)
+        .and_then(|name| root.get("profiles")?.get(name))
+        .and_then(toml::Value::as_table);
+    if root.contains_key("profile") && profile.is_none() {
+        bail!("无法解析{source}活动 profile，未同步远端");
+    }
+    for key in ["model", "model_provider", "model_catalog_json"].into_iter()
+        .chain(SYNCED_SETTINGS.map(|(key, _)| key))
+    {
+        let Some(value) = profile.and_then(|p| p.get(key)).or_else(|| root.get(key)) else { continue };
+        if matches!(key, "model_context_window" | "model_auto_compact_token_limit" | "tool_output_token_limit") {
+            if value.as_integer().is_none() {
+                bail!("{source} {key} 不是整数，未同步远端");
+            }
+        } else if value.as_str().is_none() {
+            bail!("{source} {key} 不是字符串，未同步远端");
+        }
+    }
+    Ok(profile)
+}
+
 fn checked_local_model_summary(codex_home: &Path) -> Result<LocalModelSummary> {
     let config_path = codex_home.join("config.toml");
     let contents = fs::read_to_string(&config_path).context("无法读取本机 config.toml，未同步远端")?;
     let parsed = contents.parse::<toml::Value>().map_err(|_| anyhow::anyhow!("本机配置不是有效 TOML，未同步远端"))?;
-    let mut summary = LocalModelSummary {
-        model: crate::model_catalog::effective_config_model(&contents),
-        ..Default::default()
-    };
+    let mut summary = LocalModelSummary::default();
     if let Some(root) = parsed.as_table() {
-        let active_profile = root
-            .get("profile")
-            .and_then(toml::Value::as_str)
-            .and_then(|name| {
-                root.get("profiles")
-                    .and_then(toml::Value::as_table)
-                    .and_then(|profiles| profiles.get(name))
-                    .and_then(toml::Value::as_table)
-            });
-
-        if root.contains_key("profile") && active_profile.is_none() {
-            bail!("无法解析本机活动 profile，未同步远端");
-        }
-        for key in ["model", "model_provider", "model_catalog_json"] {
-            if active_profile.and_then(|p| p.get(key)).or_else(|| root.get(key))
-                .is_some_and(|v| v.as_str().is_none())
-            {
-                bail!("本机 {key} 不是字符串，未同步远端");
-            }
-        }
-        if let Some(provider) = active_profile
-            .and_then(|p| p.get("model_provider"))
-            .or_else(|| root.get("model_provider"))
-            .and_then(toml::Value::as_str)
-        {
-            summary.provider = provider.trim().to_string();
-        }
+        let active_profile = checked_model_profile(root, "本机")?;
+        let effective = |key: &str| active_profile.and_then(|p| p.get(key)).or_else(|| root.get(key));
+        summary.model = effective("model").and_then(toml::Value::as_str).unwrap_or_default().trim().to_string();
+        summary.provider = effective("model_provider").and_then(toml::Value::as_str).unwrap_or_default().trim().to_string();
+        summary.settings = Some(SYNCED_SETTINGS.into_iter()
+            .filter_map(|(key, _)| Some((key, effective(key)?.clone())))
+            .collect());
 
         if let Some(url) = (!summary.provider.is_empty())
             .then(|| {
@@ -1596,7 +1665,11 @@ pub fn diagnose_merged_host_with_live(
     let step_tunnel = build_tunnel_step(&diag, &local_tunnel, &local_models, &merged.connection, &aliases);
 
     // Step 4: Model catalog parity (优先比对 Codex 实时 model/list，再校对磁盘目录防止重启漂移)
-    let step_models = build_models_step(&diag, &local_models, live, &merged.connection, &aliases);
+    let step_models = with_settings_diff(
+        build_models_step(&diag, &local_models, live, &merged.connection, &aliases),
+        &diag,
+        &local_models,
+    );
 
     HostDiagnostics {
         host_id: merged.connection.host_id.clone(),
@@ -2160,36 +2233,81 @@ fn build_models_step(
     }
 }
 
-/// 只编辑指定的顶层字符串，保留其他字段、段落和注释。
-fn upsert_top_level_toml_key(contents: &str, key: &str, value: Option<&str>) -> Result<String> {
+fn setting_text(value: &toml::Value) -> String {
+    value.as_str().map_or_else(|| value.to_string(), str::to_string)
+}
+
+/// 模型列表一致不代表设置一致：把本机与远端不同的 `SYNCED_SETTINGS` 并进模型这一步，由同一个修复动作对齐。
+fn with_settings_diff(
+    mut step: DiagnosticStep,
+    diag: &ParsedRemoteDiagnosis,
+    local: &LocalModelSummary,
+) -> DiagnosticStep {
+    let Some(settings) = &local.settings else { return step };
+    let diffs: Vec<String> = SYNCED_SETTINGS
+        .iter()
+        .filter_map(|(key, label)| {
+            let local = settings.get(key).map(setting_text);
+            let remote = diag.config_settings.get(*key);
+            (local.as_ref() != remote).then(|| {
+                format!(
+                    "{label}：本机 {} / 远端 {}",
+                    local.as_deref().unwrap_or("未设置"),
+                    remote.map_or("未设置", String::as_str)
+                )
+            })
+        })
+        .collect();
+    if diffs.is_empty() {
+        return step;
+    }
+    if step.status == "ok" {
+        step.status = "warn".into();
+        step.summary = format!("模型一致，但有 {} 项设置与本机不同", diffs.len());
+        step.detail = diffs.join("；");
+        step.fix_action = Some("models_sync".into());
+    } else {
+        step.detail = format!("{}；{}", step.detail, diffs.join("；"));
+    }
+    step
+}
+
+/// 一次编辑、一次回读校验。只改顶层字段，不展开或重写其他表。
+fn edit_model_config(
+    contents: &str,
+    mut expected: toml::Table,
+    changes: BTreeMap<&str, Option<toml::Value>>,
+) -> Result<String> {
+    if changes.iter().all(|(key, value)| expected.get(*key) == value.as_ref()) {
+        return Ok(contents.to_string());
+    }
     let mut document = contents.parse::<toml_edit::DocumentMut>()
         .map_err(|_| anyhow::anyhow!("远端配置不是有效 TOML，未写入"))?;
-    let existing = document.get(key);
-    if existing.is_some_and(|item| item.as_str().is_none()) {
-        bail!("远端 {key} 不是字符串，未修改");
-    }
-    if existing.and_then(toml_edit::Item::as_str) == value {
-        return Ok(contents.to_owned());
-    }
-    if let Some(text) = value {
-        let mut replacement = toml_edit::Value::from(text);
-        if let Some(old) = existing.and_then(toml_edit::Item::as_value) {
-            *replacement.decor_mut() = old.decor().clone();
+    for (key, value) in changes {
+        if expected.get(key) == value.as_ref() {
+            continue;
         }
-        document[key] = toml_edit::Item::Value(replacement);
-    } else {
-        document.remove(key);
+        if let Some(value) = value {
+            let mut replacement = match &value {
+                toml::Value::String(text) => toml_edit::Value::from(text.as_str()),
+                toml::Value::Integer(number) => toml_edit::Value::from(*number),
+                _ => bail!("本机 {key} 不是字符串或整数，未同步远端"),
+            };
+            if let Some(old) = document.get(key).and_then(toml_edit::Item::as_value) {
+                *replacement.decor_mut() = old.decor().clone();
+            }
+            document[key] = toml_edit::Item::Value(replacement);
+            expected.insert(key.to_string(), value);
+        } else {
+            document.remove(key);
+            expected.remove(key);
+        }
     }
     let mut result = document.to_string();
     if contents.contains("\r\n") {
         result = result.replace("\r\n", "\n").replace('\n', "\r\n");
     }
     // 再按值校验，任何其他字段发生变化都不写回。
-    let mut expected: toml::Table = toml::from_str(contents).map_err(|_| anyhow::anyhow!("无法解析远端配置"))?;
-    match value {
-        Some(text) => { expected.insert(key.to_string(), toml::Value::String(text.to_owned())); }
-        None => { expected.remove(key); }
-    }
     if toml::from_str::<toml::Table>(&result).ok().as_ref() != Some(&expected) {
         bail!("远端配置回读校验失败，未写入");
     }
@@ -2600,8 +2718,7 @@ fn check_remote_port_listening(
     aliases: &HashSet<String>,
     port: u16,
 ) -> bool {
-    let script = "if command -v ss >/dev/null 2>&1; then ss -tln 2>/dev/null | awk 'NR>1{print $4}'; elif command -v netstat >/dev/null 2>&1; then netstat -tln 2>/dev/null | awk 'NR>2{print $4}'; fi";
-    let cmd = server_panel::ssh_command(conn, aliases, script);
+    let cmd = server_panel::ssh_command(conn, aliases, remote_listening_ports!());
     let Ok(run) = server_panel::run_with_timeout(cmd, Duration::from_secs(8)) else {
         return false;
     };
@@ -3044,17 +3161,14 @@ fn reload_remote_app_server(
     aliases: &HashSet<String>,
     remote_idle: Option<bool>,
 ) -> Result<RemoteReloadResult> {
-    if remote_idle == Some(false) {
-        bail!("模型目录已写入服务器，但检测到远端有正在运行的对话，暂未重启远端服务；请等对话结束后再点「一键修复」");
+    if remote_idle != Some(true) {
+        return Ok(RemoteReloadResult::NeedsDesktopReconnect);
     }
-    let allow_idle_stop = if remote_idle == Some(true) { "1" } else { "0" };
-    let script = format!(
-        r#"set -u
+    let script = r#"set -u
 export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
-ALLOW_IDLE_STOP={allow_idle_stop}
-find_app_servers() {{
-  ps -u "$(id -u)" -o pid=,args= 2>/dev/null | awk '/codex/ && /app-server/ && /--listen[[:space:]]+unix:\/\// && !/proxy/ && !/--stdio/ {{print $1}}'
-}}
+find_app_servers() {
+  ps -u "$(id -u)" -o pid=,args= 2>/dev/null | awk '/codex/ && /app-server/ && /--listen[[:space:]]+unix:\/\// && !/proxy/ && !/--stdio/ {print $1}'
+}
 PIDS=$(find_app_servers)
 if [ -z "$PIDS" ]; then
   echo 'RELOAD=NONE'
@@ -3068,17 +3182,7 @@ if [ "$RC" -eq 0 ]; then
 fi
 case "$OUT" in
   *"not managed by codex app-server daemon"*|*"Not managed by codex app-server daemon"*)
-    if [ "$ALLOW_IDLE_STOP" = "1" ]; then
-      for p in $PIDS; do kill -TERM "$p" 2>/dev/null || true; done
-      i=0
-      while [ "$i" -lt 10 ]; do
-        [ -z "$(find_app_servers)" ] && break
-        sleep 0.5
-        i=$((i + 1))
-      done
-      echo 'RELOAD=IDLE_STOPPED'
-      exit 0
-    fi
+    # 桌面端持有的服务交由已确认空闲的原生连接重连，不能批量停止同一用户的其他进程。
     echo 'RELOAD=DESKTOP_OWNED'
     exit 0
     ;;
@@ -3087,9 +3191,8 @@ case "$OUT" in
     exit 1
     ;;
 esac
-"#
-    );
-    let cmd = server_panel::ssh_command(conn, aliases, &script);
+"#;
+    let cmd = server_panel::ssh_command(conn, aliases, script);
     let run = server_panel::run_with_timeout(cmd, Duration::from_secs(30))
         .context("重载远端 Codex app-server 失败")?;
     if run.timed_out {
@@ -3105,72 +3208,77 @@ esac
     }
     if stdout.contains("RELOAD=DAEMON_RESTARTED") {
         Ok(RemoteReloadResult::DaemonRestarted)
-    } else if stdout.contains("RELOAD=IDLE_STOPPED") || stdout.contains("RELOAD=DESKTOP_OWNED") {
+    } else if stdout.contains("RELOAD=DESKTOP_OWNED") {
         Ok(RemoteReloadResult::NeedsDesktopReconnect)
     } else {
         Ok(RemoteReloadResult::NotRunning)
     }
 }
 
-fn repair_models(
-    merged: &MergedConnection,
-    aliases: &HashSet<String>,
-    diag: &ParsedRemoteDiagnosis,
+/// 在上传目录之前把配置、活动 profile 和完整回读结果都核对好。
+fn plan_model_sync(
+    original: &str,
     local: &LocalModelSummary,
-    live: &LiveModelContext,
-) -> Result<bool> {
-    // 诊断结果只供显示，写入前从完整 TOML 读取有效路径和值。
-    let before = read_remote_config_toml(&merged.connection, aliases)?;
-    let original = before.as_deref().unwrap_or_default();
+    diag: &ParsedRemoteDiagnosis,
+    has_catalog: bool,
+) -> Result<(String, Option<String>)> {
     let config: toml::Table = toml::from_str(original).map_err(|_| anyhow::anyhow!("远端配置无效"))?;
-    let profile = config.get("profile").and_then(toml::Value::as_str)
-        .and_then(|name| config.get("profiles")?.get(name))
-        .and_then(toml::Value::as_table);
-    if config.contains_key("profile") && profile.is_none() {
-        bail!("无法解析远端活动 profile，未同步远端");
+    let profile = checked_model_profile(&config, "远端")?;
+    let effective = |key: &str| profile.and_then(|p| p.get(key)).or_else(|| config.get(key));
+    let text = |key: &str| effective(key).and_then(toml::Value::as_str).unwrap_or_default();
+    let mut changes = BTreeMap::new();
+    if !local.model.is_empty() || !has_catalog {
+        changes.insert("model", (!local.model.is_empty()).then(|| toml::Value::from(local.model.as_str())));
     }
-    let read_key = |key: &str| -> Result<&str> {
-        let Some(value) = profile.and_then(|p| p.get(key)).or_else(|| config.get(key)) else {
-            return Ok("");
-        };
-        value.as_str().with_context(|| format!("远端 {key} 不是字符串，已停止同步"))
-    };
-    let current_catalog = read_key("model_catalog_json")?;
-    let current_model = read_key("model")?;
-    let current_provider = read_key("model_provider")?;
-    let catalog = build_synced_catalog_bytes(local, live.local_models.as_deref())?;
-    if let Some(profile) = profile {
-        let overrides_model = profile.contains_key("model") && current_model != local.model
-            && (!local.model.is_empty() || catalog.is_none());
-        let overrides_provider = profile.contains_key("model_provider") && current_provider != local.provider;
-        if overrides_model || (catalog.is_none() && (overrides_provider || profile.contains_key("model_catalog_json"))) {
-            bail!("远端活动 profile 覆盖了待同步的顶层字段，请手动处理，未写入");
-        }
-    }
-    if let Some(raw_bytes) = catalog {
-        let fallback_name = local
-            .catalog_path
-            .as_deref()
-            .unwrap_or_else(|| Path::new("codex-synced-models.json"));
-        let remote_target = if current_catalog.is_empty() {
-            remote_catalog_target_path(&ParsedRemoteDiagnosis {
+    let target = if has_catalog {
+        let current = text("model_catalog_json");
+        let path = if current.is_empty() {
+            let fallback = local.catalog_path.as_deref().unwrap_or_else(|| Path::new("codex-synced-models.json"));
+            let path = remote_catalog_target_path(&ParsedRemoteDiagnosis {
                 codex_home: diag.codex_home.clone(), ..Default::default()
-            }, fallback_name)
+            }, fallback);
+            changes.insert("model_catalog_json", Some(toml::Value::from(path.as_str())));
+            path
         } else {
-            current_catalog.to_string()
+            current.to_string()
         };
-        if remote_target.contains(['\n', '\r', '\0']) {
+        if path.contains(['\n', '\r', '\0']) || path.starts_with('-') {
             bail!("远端模型目录路径非法");
         }
-        let quoted_target = server_panel::shell_quote(&remote_target);
-        let byte_count = raw_bytes.len();
-        let upload_script = format!(
-            r#"set -eu
+        Some(path)
+    } else {
+        changes.insert("model_catalog_json", None);
+        if local.provider != text("model_provider") {
+            if !local.provider.is_empty() && config.get("model_providers").and_then(|t| t.get(&local.provider)).is_none() {
+                bail!("远端 config.toml 未定义 [model_providers.{}]，无法自动切换供应商", local.provider);
+            }
+            changes.insert("model_provider", (!local.provider.is_empty()).then(|| toml::Value::from(local.provider.as_str())));
+        }
+        None
+    };
+    if let Some(settings) = &local.settings {
+        for (key, _) in SYNCED_SETTINGS {
+            changes.insert(key, settings.get(key).cloned());
+        }
+    }
+    // 已生效的值相同就不动，尤其不能覆盖 profile 下方被遮住的默认值。
+    changes.retain(|key, value| effective(key) != value.as_ref());
+    if profile.is_some_and(|p| changes.keys().any(|key| p.contains_key(*key))) {
+        bail!("远端活动 profile 覆盖了待同步的设置，请手动处理，未写入");
+    }
+    Ok((edit_model_config(original, config, changes)?, target))
+}
+
+fn remote_catalog_write_script(target: &str, byte_count: usize) -> String {
+    let quoted_target = server_panel::shell_quote(target);
+    format!(r#"set -eu
+umask 077
 TARGET={quoted_target}
 case "$TARGET" in "~/"*) TARGET="$HOME/${{TARGET#\~/}}" ;; esac
 mkdir -p "$(dirname "$TARGET")"
 CFG="${{CODEX_HOME:-$HOME/.codex}}/config.toml"
 [ "$TARGET" != "$CFG" ] && [ ! "$TARGET" -ef "$CFG" ] && [ ! -L "$TARGET" ] || exit 1
+BACKUP=""
 if [ -e "$TARGET" ]; then
   [ -f "$TARGET" ] || exit 1
   BACKUP=$(mktemp "$TARGET.bak.XXXXXX")
@@ -3180,10 +3288,31 @@ TMP=$(mktemp "$TARGET.tmp.XXXXXX")
 trap 'rm -f "$TMP"' EXIT
 cat > "$TMP"
 [ "$(wc -c < "$TMP")" -eq {byte_count} ] || exit 1
-mv -f "$TMP" "$TARGET"
-printf 'RESOLVED=%s\n' "$TARGET"
-"#
-        );
+if [ -n "$BACKUP" ]; then
+  [ -f "$TARGET" ] && [ ! -L "$TARGET" ] && cmp -s "$TARGET" "$BACKUP" || exit 1
+  mv -f "$TMP" "$TARGET"
+else
+  [ ! -e "$TARGET" ] && [ ! -L "$TARGET" ] || exit 1
+  ln "$TMP" "$TARGET"
+fi
+"#)
+}
+
+fn repair_models(
+    merged: &MergedConnection,
+    aliases: &HashSet<String>,
+    diag: &ParsedRemoteDiagnosis,
+    local: &LocalModelSummary,
+    live: &LiveModelContext,
+) -> Result<bool> {
+    if live.remote_idle == Some(false) {
+        bail!("远端有正在运行的对话，未同步，请等对话结束后再试");
+    }
+    let before = read_remote_config_toml(&merged.connection, aliases)?;
+    let catalog = build_synced_catalog_bytes(local, live.local_models.as_deref())?;
+    let (updated, target) = plan_model_sync(before.as_deref().unwrap_or_default(), local, diag, catalog.is_some())?;
+    if let (Some(raw_bytes), Some(remote_target)) = (catalog, target) {
+        let upload_script = remote_catalog_write_script(&remote_target, raw_bytes.len());
         let run = run_ssh_with_stdin(
             &merged.connection,
             aliases,
@@ -3198,39 +3327,8 @@ printf 'RESOLVED=%s\n' "$TARGET"
                 first_non_empty_line(&stderr, "ssh 写入失败")
             );
         }
-
-        // 若远端 config.toml 未设置 model_catalog_json 或默认模型不一致，一并安全对齐。
-        let resolved = String::from_utf8_lossy(&run.stdout)
-            .lines()
-            .find_map(|l| l.trim().strip_prefix("RESOLVED="))
-            .map(str::to_string)
-            .unwrap_or(remote_target);
-        let mut updated = original.to_string();
-        if current_catalog.is_empty() {
-            updated = upsert_top_level_toml_key(&updated, "model_catalog_json", Some(&resolved))?;
-        }
-        if !local.model.is_empty() && local.model != current_model {
-            updated = upsert_top_level_toml_key(&updated, "model", Some(&local.model))?;
-        }
-        write_remote_config_toml(&merged.connection, aliases, before.as_deref(), &updated)?;
-    } else {
-        let mut cfg = original.to_string();
-        if !current_catalog.is_empty() {
-            cfg = upsert_top_level_toml_key(&cfg, "model_catalog_json", None)?;
-        }
-        if local.provider != current_provider {
-            if !local.provider.is_empty() && config.get("model_providers").and_then(|t| t.get(&local.provider)).is_none() {
-                bail!("远端 config.toml 未定义 [model_providers.{}]，无法自动切换供应商", local.provider);
-            }
-            let next = (!local.provider.is_empty()).then_some(local.provider.as_str());
-            cfg = upsert_top_level_toml_key(&cfg, "model_provider", next)?;
-        }
-        if local.model != current_model {
-            let next = (!local.model.is_empty()).then_some(local.model.as_str());
-            cfg = upsert_top_level_toml_key(&cfg, "model", next)?;
-        }
-        write_remote_config_toml(&merged.connection, aliases, before.as_deref(), &cfg)?;
     }
+    write_remote_config_toml(&merged.connection, aliases, before.as_deref(), &updated)?;
     let reload = reload_remote_app_server(&merged.connection, aliases, live.remote_idle)?;
     Ok(matches!(
         reload,
@@ -3512,22 +3610,21 @@ fn string_list(payload: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn parse_live_models_field(payload: &Value, key: &str) -> Option<Vec<LiveModelInfo>> {
-    let items = payload.get(key)?.as_array()?;
-    let parsed: Vec<LiveModelInfo> = items
-        .iter()
-        .filter_map(|item| serde_json::from_value::<LiveModelInfo>(item.clone()).ok())
-        .filter(|m| !m.id.trim().is_empty() || !m.model.trim().is_empty())
-        .collect();
-    Some(parsed)
-}
-
-fn parse_live_model_context(payload: &Value) -> LiveModelContext {
-    LiveModelContext {
-        local_models: parse_live_models_field(payload, "liveLocalModels"),
-        remote_models: parse_live_models_field(payload, "liveRemoteModels"),
+fn parse_live_model_context(payload: &Value) -> Result<LiveModelContext> {
+    let models = |key: &str| -> Result<Option<Vec<LiveModelInfo>>> {
+        let Some(value) = payload.get(key) else { return Ok(None) };
+        let items: Vec<LiveModelInfo> = serde_json::from_value(value.clone())
+            .map_err(|_| anyhow::anyhow!("模型列表格式错误，已停止同步"))?;
+        if items.is_empty() || items.iter().any(|m| m.id.trim().is_empty() && m.model.trim().is_empty()) {
+            bail!("模型列表为空或不完整，已停止同步");
+        }
+        Ok(Some(items))
+    };
+    Ok(LiveModelContext {
+        local_models: models("liveLocalModels")?,
+        remote_models: models("liveRemoteModels")?,
         remote_idle: payload.get("remoteIdle").and_then(Value::as_bool),
-    }
+    })
 }
 
 /// `/servers` 内部桥接路由分发（仅限内置 codex-max 设置页使用，不在第三方拓展白名单里）。
@@ -3658,7 +3755,7 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
                 .filter(|v| !v.is_empty())
                 .ok_or_else(|| anyhow::anyhow!("缺少 hostId"))?
                 .to_string();
-            let live = parse_live_model_context(&payload);
+            let live = parse_live_model_context(&payload)?;
             let local_version = crate::codex_cli_version::installed_codex_version().await;
             let report = tokio::task::spawn_blocking(move || -> Result<HostDiagnostics> {
                 let (merged, ssh_entries) = find_merged_host(&host_id)?;
@@ -3696,7 +3793,7 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
                 .filter(|v| !v.is_empty())
                 .ok_or_else(|| anyhow::anyhow!("缺少 fixAction"))?
                 .to_string();
-            let live = parse_live_model_context(&payload);
+            let live = parse_live_model_context(&payload)?;
             let local_version = crate::codex_cli_version::installed_codex_version().await;
             let outcome = tokio::task::spawn_blocking(move || -> Result<RepairStepOutcome> {
                 let (merged, ssh_entries) = find_merged_host(&host_id)?;
@@ -4162,6 +4259,113 @@ Host keep-me
     }
 
     #[test]
+    fn settings_missing_on_the_remote_are_reported_and_synced() {
+        let home = tempfile::tempdir().unwrap();
+        fs::write(
+            home.path().join("config.toml"),
+            "model_context_window = 1000000\nmodel_auto_compact_token_limit = 900000\npersonality = \"pragmatic\"\n",
+        )
+        .unwrap();
+        let local = checked_local_model_summary(home.path()).unwrap();
+        let remote = "# 服务器\npersonality = \"friendly\" # 保留\ntool_output_token_limit = 5\n\n[projects.\"/root\"]\ntrust_level = \"trusted\"\n";
+        let probe = |config: &str| parse_remote_diagnosis(&format!("__CMX_CFG__\n{config}"));
+        let ok = || DiagnosticStep { status: "ok".into(), ..skipped_step("models", "", "") };
+
+        let step = with_settings_diff(ok(), &probe(remote), &local);
+        assert_eq!(step.status, "warn");
+        assert_eq!(step.fix_action.as_deref(), Some("models_sync"));
+        assert!(step.detail.contains("上下文窗口：本机 1000000 / 远端 未设置"), "{}", step.detail);
+        assert!(step.detail.contains("工具输出上限：本机 未设置 / 远端 5"), "{}", step.detail);
+
+        let (synced, _) = plan_model_sync(remote, &local, &Default::default(), false).unwrap();
+        let table: toml::Table = toml::from_str(&synced).unwrap();
+        assert_eq!(table["model_context_window"].as_integer(), Some(1_000_000));
+        assert!(!table.contains_key("tool_output_token_limit"));
+        assert!(synced.contains("# 服务器") && synced.contains("# 保留") && synced.contains("trust_level"));
+        assert_eq!(with_settings_diff(ok(), &probe(&synced), &local).status, "ok");
+        // 下划线写法是同一个值；读不到本机配置时不下结论。
+        let underscored = synced.replace("1000000", "1_000_000");
+        assert_eq!(with_settings_diff(ok(), &probe(&underscored), &local).status, "ok");
+        assert_eq!(with_settings_diff(ok(), &probe(remote), &LocalModelSummary::default()).status, "ok");
+    }
+
+    #[test]
+    fn model_sync_preflights_profiles_and_types_before_upload() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("config.toml");
+        assert!(checked_local_model_summary(home.path()).is_err());
+        for bad in ["model_context_window='100'", "personality=1", "tool_output_token_limit=[]", "profile='missing'"] {
+            fs::write(&path, bad).unwrap();
+            assert!(checked_local_model_summary(home.path()).is_err(), "{bad}");
+            assert!(plan_model_sync(bad, &Default::default(), &Default::default(), true).is_err(), "{bad}");
+        }
+        fs::write(&path, "model='new'\nprofile='work'\nmodel_context_window=10\n[profiles.work]\nmodel_context_window=100\n").unwrap();
+        let local = checked_local_model_summary(home.path()).unwrap();
+        let plan = |text: &str| plan_model_sync(text, &local, &Default::default(), true);
+        let remote = "model='old' # note\nprofile='work'\nmodel_context_window=20\napproval_policy='never'\nsandbox_mode='read-only'\n[profiles.work]\nmodel_context_window=100\n";
+        let (updated, target) = plan(remote).unwrap();
+        let parsed: toml::Table = toml::from_str(&updated).unwrap();
+        assert_eq!(parsed["model_catalog_json"].as_str(), target.as_deref());
+        assert_eq!(parsed["model"].as_str(), Some("new"));
+        assert_eq!(parsed["model_context_window"].as_integer(), Some(20));
+        assert!(updated.contains("# note") && updated.contains("approval_policy='never'") && updated.contains("sandbox_mode='read-only'"));
+        assert_eq!(plan(&updated).unwrap().0, updated);
+        assert!(plan(&remote.replace("=100", "=200")).is_err());
+        assert!(plan(&format!("{remote}personality='friendly'\n")).is_err());
+        assert!(parse_live_model_context(&json!({"liveLocalModels": [{"id":"a"}, {}]})).is_err());
+        assert!(parse_live_model_context(&json!({"liveLocalModels": []})).is_err());
+        assert_eq!(reload_remote_app_server(&Default::default(), &Default::default(), None).unwrap(), RemoteReloadResult::NeedsDesktopReconnect);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_probe_reads_long_catalog_without_truncation() {
+        let dir = tempfile::tempdir().unwrap();
+        let ids: Vec<_> = (0..150).map(|i| format!("model-{i}")).collect();
+        fs::write(dir.path().join("list.json"), serde_json::to_vec(&ids).unwrap()).unwrap();
+        fs::write(dir.path().join("inactive.json"), r#"["wrong"]"#).unwrap();
+        let cfg = format!("profile='work'\nmodel='name#1'\nsecret='private-value'\nmodel_catalog_json='~/inactive.json'\n{}[profiles.\"work\"]\nmodel_catalog_json='~/list.json'\nmodel_context_window=1_000_000\n[profiles.next]\nmodel_catalog_json='~/inactive.json'\n",
+            (0..100).map(|i| format!("[projects.p{i}]\n")).collect::<String>());
+        fs::write(dir.path().join("config.toml"), cfg).unwrap();
+        // 只执行配置与目录探测片段，不查询主机进程、端口或启动 Codex。
+        let script = diagnose_remote_script();
+        let config = &script[script.find("echo __CMX_CFG__").unwrap()..script.find("echo __CMX_PORTS__").unwrap()];
+        let models = &script[script.find("echo __CMX_MODELS__").unwrap()..];
+        for config in [config.to_string(), config.replace("python3 -I - ", "false ")] {
+            let out = Command::new("sh").arg("-c").arg(format!("{config}\n{models}"))
+                .env("CH", dir.path()).env("HOME", dir.path()).output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            let text = String::from_utf8(out.stdout).unwrap();
+            assert!(!text.contains("private-value"));
+            let diag = parse_remote_diagnosis(&text);
+            assert_eq!(diag.config_model, "name#1");
+            assert_eq!(diag.config_settings["model_context_window"], "1000000");
+            assert_eq!(diag.remote_models, ids.iter().cloned().collect(), "{text}");
+        }
+    }
+
+    /// AutoDL 容器没有 ss / netstat，曾把正常监听的代理端口误报成未监听。
+    #[cfg(unix)]
+    #[test]
+    fn port_probe_falls_back_to_proc_net_tcp() {
+        let script = remote_listening_ports!();
+        let start = script.find("  awk '$4==\"0A\"").unwrap();
+        let line = script[start..].lines().next().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let table = dir.path().join("tcp");
+        fs::write(
+            &table,
+            "  sl  local_address rem_address   st\n   0: 0100007F:0D61 00000000:0000 0A\n   1: 0100007F:1F90 0100007F:0D61 01\n",
+        )
+        .unwrap();
+        let line = line.replace("/proc/net/tcp /proc/net/tcp6", "tcp");
+        let out = Command::new("sh").current_dir(dir.path()).arg("-c").arg(&line).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let diag = parse_remote_diagnosis(&format!("__CMX_PORTS__\n{}", String::from_utf8_lossy(&out.stdout)));
+        assert_eq!(diag.listening_ports, HashSet::from([3425]));
+    }
+
+    #[test]
     fn parses_remote_diagnosis_and_detects_missing_proxy_port() {
         let sample = "\
 __CMX_HOST__
@@ -4217,7 +4421,7 @@ o3
             provider: "magpie".into(),
             base_url: "http://127.0.0.1:3425/v1".into(),
             catalog_path: Some(PathBuf::from("/tmp/local-models.json")),
-            catalog_models: BTreeSet::new(),
+            ..Default::default()
         };
         local_summary.catalog_models.insert("gpt-5".into());
         local_summary.catalog_models.insert("o3".into());
@@ -4413,6 +4617,12 @@ o3
     }
 
 
+    fn upsert_top_level_toml_key(contents: &str, key: &str, value: Option<&str>) -> Result<String> {
+        let table: toml::Table = toml::from_str(contents)?;
+        checked_model_profile(&table, "远端")?;
+        edit_model_config(contents, table, BTreeMap::from([(key, value.map(toml::Value::from))]))
+    }
+
     #[test]
     fn model_sync_never_edits_instructions_or_nested_keys() {
         let input = r#"developer_instructions = """
@@ -4458,6 +4668,16 @@ model = "nested"
             child.wait_with_output().unwrap()
         };
         assert_eq!(run(READ_REMOTE_CONFIG, "").stdout, b"missing\n");
+        let catalog = home.path().join("models.json");
+        let upload = remote_catalog_write_script(catalog.to_str().unwrap(), 3);
+        assert!(run(&upload, "old").status.success());
+        assert!(!run(&upload, "x").status.success());
+        let concurrent = format!("cat() {{ printf edit > \"$TARGET\"; command cat; }}\n{upload}");
+        assert!(!run(&concurrent, "new").status.success());
+        assert_eq!(fs::read_to_string(&catalog).unwrap(), "edit");
+        assert!(run(&upload, "new").status.success());
+        assert_eq!(fs::read_to_string(&catalog).unwrap(), "new");
+        assert!(!run(&remote_catalog_write_script(path.to_str().unwrap(), 3), "bad").status.success());
         let create = remote_config_write_script(None, old);
         assert!(run(&create, old).status.success());
         assert!(!run(&create, old).status.success());

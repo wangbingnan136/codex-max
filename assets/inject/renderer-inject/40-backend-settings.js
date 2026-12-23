@@ -283,12 +283,18 @@
     if (codexPlusBackendCheckInFlight) return;
     codexPlusBackendCheckInFlight = true;
     const seq = ++codexPlusBackendCheckSeq;
+    const wasReady = codexPlusBackendStatus?.status === "ok" && codexPlusBridgeFailureCount === 0;
     try {
       const nextStatus = await postJson("/backend/status", {});
       if (seq !== codexPlusBackendCheckSeq || codexPlusBackendGeneration !== window.__codexPlusBackendGeneration) return;
       if (nextStatus?.status === "ok") {
         codexPlusBackendFailureCount = 0;
         codexPlusBackendStatus = window.__codexPlusBackendStatus = nextStatus;
+        // HTTP 回落也能返回 ok，但只有桥接真正恢复后才补拉失败的清单。
+        if (codexPlusBridgeFailureCount === 0 && codexPlusSettingsCatalogStatus.status === "failed"
+            && (!wasReady || codexPlusSettingsCatalogStatus.retryOnHeartbeat)) {
+          void loadCodexPlusSettingsCatalog(true);
+        }
         // 设置没变就不拉 /settings/get：那份 JSON 有 166 KB，五秒一次的编解码本身就够把
         // 渲染进程主线程切碎。后端在 status 里带上快照版本，这里只比对字符串。
         // 老后端不带版本（空串）时退回原来的每次全量拉取，行为不变。
@@ -748,11 +754,12 @@
     window.__codexPlusNavPeekHandler = (event) => {
       const target = event.target instanceof Element ? event.target : null;
       const leavingWindow = event.type === "pointerout" && !event.relatedTarget;
-      const page = pageCard();
+      const railButton = target?.closest("[data-codex-plus-rail] > button");
+      // 鼠标每动一下都会进来：不在图标栏、我们的页面或窗口左边缘上时，不必查整页有没有左栏卡片。
+      const page = railButton || event.clientX <= 4 || target?.closest(`.${codexPlusPageClass}`) ? pageCard() : null;
       const peek = document.getElementById(codexPlusRailPeekId);
       let next = null;
       if (!leavingWindow) {
-        const railButton = target?.closest("[data-codex-plus-rail] > button");
         if (railButton) {
           // 收进 codex-max 的页面（供应商等）最左边也是 codex-max 的分组栏，所以和设置页一样浮它自己的左栏。
           if (codexPlusSidebarFloating()) next = page && railButton.getAttribute("aria-current") === "page" ? "page" : railButton.parentElement.id;
@@ -1390,15 +1397,18 @@
     return item.surfaces.includes("codex") && (!Array.isArray(item.platforms) || item.platforms.includes(platform));
   }
 
-  /** 读一次清单并缓存；失败后由设置页上的「重试」再次触发。 */
-  function loadCodexPlusSettingsCatalog() {
+  /** 重连打断读取时立即重试一次；仍被打断则留给下一次健康心跳，不循环轮询。 */
+  function loadCodexPlusSettingsCatalog(fromHeartbeat = false) {
     if (codexPlusSettingsCatalog) return Promise.resolve(codexPlusSettingsCatalog);
     if (codexPlusSettingsCatalogRequest) return codexPlusSettingsCatalogRequest;
     const retrying = codexPlusSettingsCatalogStatus.status === "failed";
     codexPlusSettingsCatalogStatus = { status: "loading", message: "" };
     if (retrying) refreshCodexPlusSettingsCatalogView();
+    const current = () => codexPlusBackendGeneration === window.__codexPlusBackendGeneration;
+    const interrupted = (result) => result?.status === "failed" && result.message === "桥接已重新连接";
     codexPlusSettingsCatalogRequest = Promise.resolve()
       .then(() => postJson("/settings/catalog", {}))
+      .then((result) => current() && !fromHeartbeat && interrupted(result) ? postJson("/settings/catalog", {}) : result)
       .then((result) => {
         const catalog = normalizeCodexPlusSettingsCatalog(result);
         if (catalog) {
@@ -1407,12 +1417,13 @@
           return;
         }
         const message = result?.status === "failed" && result.message ? String(result.message) : "后端返回的设置项清单格式不正确";
-        codexPlusSettingsCatalogStatus = { status: "failed", message };
+        codexPlusSettingsCatalogStatus = { status: "failed", message, retryOnHeartbeat: !fromHeartbeat && interrupted(result) };
       }, (error) => {
         codexPlusSettingsCatalogStatus = { status: "failed", message: error?.message || String(error) };
       })
       .then(() => {
         codexPlusSettingsCatalogRequest = null;
+        if (!current()) return null;
         if (codexPlusSettingsCatalogStatus.status === "failed") {
           sendCodexPlusDiagnostic("settings_catalog_load_failed", { message: codexPlusSettingsCatalogStatus.message });
         }

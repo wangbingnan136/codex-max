@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseThemePreference, resolveTheme, toggledThemePreference } from "./theme-mode.ts";
+import { readFileSync } from "node:fs";
+import { parseThemePreference, resolveTheme, THEME_STORAGE_KEY, toggledThemePreference } from "./theme-mode.ts";
+
+test("入口分块加载前应用与管理器相同的主题，存储不可用时跟随系统", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const boot = new Function("window", "document", html.split("<script>")[1].split("</script>")[0]);
+  for (const raw of ["dark", "light", "system", "invalid", null]) {
+    for (const matches of [false, true]) {
+      const classes: string[] = [];
+      boot({
+        addEventListener() {}, matchMedia: () => ({ matches }),
+        localStorage: raw === null ? null : { getItem: (key: string) => key === THEME_STORAGE_KEY ? raw : null },
+      }, { documentElement: { classList: { add: (name: string) => classes.push(name) } } });
+      assert.deepEqual(classes, [resolveTheme(parseThemePreference(raw), matches)]);
+    }
+  }
+});
 
 test("老用户存的固定主题原样沿用，没存过或存坏了默认跟随系统", () => {
   assert.equal(parseThemePreference("dark"), "dark");

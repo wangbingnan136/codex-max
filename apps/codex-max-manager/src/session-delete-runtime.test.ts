@@ -126,24 +126,75 @@ test("route identity must match rather than merely sharing the same pathname", (
   assert.equal(f.context.isCurrentSessionRow(f.rows[0], f.context.sessionRefFromRow(f.rows[0])), false);
 });
 
-test("hidden deleted threads use one uuid rule per thread until undo (#2614, #2671)", () => {
+test("local deletion never hides a remote or unresolved copy of the same UUID", () => {
   const f = hideFixture();
-  // 拓展确认本地删除后传入行上的原始 id 与后端返回的规范 uuid。
+  const marker = "data-codex-plus-deleted-session-row";
+  const clones = [row(`local:${uuid}`, "ssh:fixture"), row(`ssh:fixture:${uuid}`), row(uuid),
+    row(uuid, "local", { conversationId: uuid, hostId: "ssh:fixture" })];
+  const opaque = row("opaque-thread-key", "local");
+  f.rows.push(opaque, ...clones);
   const added = f.context.hideDeletedSessionRows(`local:${uuid}`, uuid);
   const style = f.styles.get("codex-plus-deleted-session-rows");
-  assert.ok(style, "本地删除后应写入隐藏样式表");
+  assert.ok(style);
   assert.equal(style.getAttribute("data-codex-plus-ext"), "deleted-session-rows");
-  assert.match(style.textContent, new RegExp(`data-app-action-sidebar-thread-id\\$="${uuid}"`));
-  assert.doesNotMatch(style.textContent, new RegExp(otherUuid), "不能隐藏其它会话");
-  // 非 uuid 的 id 没有后缀可依，退回精确匹配原值。
+  assert.doesNotMatch(style.textContent, /data-app-action-sidebar-thread-id/);
+  assert.equal(f.rows[0].getAttribute(marker), "true");
+  for (const clone of clones) assert.equal(clone.getAttribute(marker), null);
   f.context.hideDeletedSessionRows("opaque-thread-key");
-  assert.match(style.textContent, /data-app-action-sidebar-thread-id="opaque-thread-key"/);
-  // 原始 id 与规范 uuid 归并为同一条后缀规则，外加 opaque 精确规则和一条扫描标记规则。
-  assert.equal(style.textContent.split("\n").length, 3, "同一会话只留一条规则");
+  assert.equal(opaque.getAttribute(marker), "true");
+  f.rows[0].setAttribute("data-app-action-sidebar-thread-host-id", "ssh:fixture");
+  f.context.hideDeletedSessionRowsInMutations([{ type: "attributes", target: f.rows[0] }]);
+  assert.equal(f.rows[0].getAttribute(marker), null);
   f.context.unhideDeletedSessionRows([...added, "opaque-thread-key"]);
-  assert.equal(f.styles.has("codex-plus-deleted-session-rows"), false, "撤销后应移除样式表");
-  // 临时 client id 不进隐藏表。
+  assert.equal(opaque.getAttribute(marker), null);
+  assert.equal(f.styles.has("codex-plus-deleted-session-rows"), false);
   assert.deepEqual([...f.context.hideDeletedSessionRows(`client-new-thread:${uuid}`)], []);
+});
+
+test("temporary sidebar rows require a unique persisted id from the same row (#3900)", () => {
+  const resolve = refFixture();
+  const key = `local:client-new-thread:${otherUuid}`;
+  const deep = (props: any) => {
+    const el = row(key, null, props);
+    el.removeAttribute("href");
+    for (let i = 0; i < 22; i++) el.__reactFiber$fixture = { return: el.__reactFiber$fixture };
+    return el;
+  };
+  const matched = { entry: { key, conversationId: uuid, hostId: "ssh:fixture" } };
+  const el = deep(matched);
+  assert.equal(resolve(el).session_id, uuid);
+  assert.equal(resolve(el).host_id, "ssh:fixture");
+  el.setAttribute("data-app-action-sidebar-thread-host-id", "local");
+  assert.equal(resolve(el).host_id, null);
+  el.setAttribute("href", `/thread/${key}`);
+  assert.equal(resolve(el).session_id, "");
+  const attrs = { "data-app-action-sidebar-thread-id": key, "data-sidebar-archive-thread-id": uuid,
+    "data-app-action-sidebar-thread-host-id": "local" };
+  const archived = deep({ dataAttributes: attrs, conversationId: uuid, hostId: "local" });
+  assert.equal(resolve(archived).host_id, null, "React 与原生行尚未同步");
+  archived.setAttribute("data-sidebar-archive-thread-id", uuid);
+  assert.equal(resolve(archived).host_id, null, "不能用旧组件补回刚清空的主机");
+  archived.setAttribute("data-app-action-sidebar-thread-host-id", "local");
+  assert.equal(resolve(archived).session_id, uuid);
+  assert.equal(resolve(archived).host_id, "local");
+  archived.removeAttribute("data-sidebar-archive-thread-id");
+  assert.equal(resolve(archived).host_id, null, "不能用旧组件补回刚清空的编号");
+  archived.setAttribute("data-sidebar-archive-thread-id", uuid);
+  const detached = deep(null);
+  for (const [name, value] of Object.entries(attrs)) detached.setAttribute(name, value);
+  assert.equal(resolve(detached).host_id, null, "已失去对应组件的临时行不能用于删除");
+  const draft = deep({ pending: {} });
+  draft.setAttribute("href", `/thread/${otherUuid}`);
+  draft.setAttribute("data-app-action-sidebar-thread-host-id", "local");
+  assert.equal(resolve(draft).session_id, otherUuid, "正式链接出现后，拓展不得再关闭草稿");
+  assert.equal(resolve(draft).host_id, null, "组件仍在等待时不允许删除正式会话");
+  archived.setAttribute("href", "/thread/33333333-3333-4333-8333-333333333333");
+  assert.equal(resolve(archived).session_id, "");
+  for (const props of [
+    { conversationId: uuid }, { ...matched, pending: {} }, { ...matched, task: { clientThreadId: key } },
+    { ...matched, orderedItemIds: [key] }, { ...matched, sidebarThreadKey: "another" },
+    { threadKey: key, conversationId: otherUuid },
+  ]) assert.equal(resolve(deep(props)).session_id, "", JSON.stringify(props));
 });
 
 test("sidebar rebuilds hide rows resolved to a deleted thread until undo (#2671)", () => {
@@ -184,8 +235,11 @@ test("observer callback hides rebuilt rows of a deleted thread before the first 
   rebuilt.__reactFiber$fixture.pendingProps = { conversationId: otherUuid, hostId: "local" };
   f.context.hideDeletedSessionRowsInMutations([{ type: "attributes", target: rebuilt, addedNodes: [], removedNodes: [] }]);
   assert.equal(rebuilt.getAttribute("data-codex-plus-deleted-session-row"), null);
-  // 后缀规则不区分大小写，属性里是大写 uuid 的行也由样式表在首帧隐藏。
-  assert.match(f.styles.get("codex-plus-deleted-session-rows")!.textContent, new RegExp(`thread-id\\$="${uuid}" i\\]`));
+  const mixed = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  f.context.hideDeletedSessionRows("", mixed);
+  const upper = row(`local:${mixed.toUpperCase()}`);
+  f.context.hideDeletedSessionRowsInMutations([{ type: "childList", addedNodes: [upper] }]);
+  assert.equal(upper.getAttribute("data-codex-plus-deleted-session-row"), "true");
   // 观察器回调先同步过滤，再排常规扫描。
   const startup = shard("99-startup.js");
   const observer = startup.slice(startup.indexOf("new MutationObserver((mutations) => {"));

@@ -13,7 +13,7 @@
     {
       "name": "10-style.js",
       "description": "样式注入、默认设置、后端设置映射与持久化",
-      "lines": 1856
+      "lines": 1892
     },
     {
       "name": "20-menu.js",
@@ -28,7 +28,7 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页与用户脚本状态",
-      "lines": 2315
+      "lines": 2322
     },
     {
       "name": "46-service-settings.js",
@@ -38,7 +38,7 @@
     {
       "name": "46-remote-connections-page.js",
       "description": "codex-max 设置页的「远程连接」双栏控制台：SSH 主机筛选、资源监控、Skill 同步、四步分层诊断、增改与安全删除",
-      "lines": 1971
+      "lines": 2364
     },
     {
       "name": "50-navigation.js",
@@ -68,7 +68,7 @@
     {
       "name": "83-connection-directory.js",
       "description": "按需复用本机连接目录、状态通知和受控 SSH 操作",
-      "lines": 411
+      "lines": 436
     },
     {
       "name": "90-action-groups.js",

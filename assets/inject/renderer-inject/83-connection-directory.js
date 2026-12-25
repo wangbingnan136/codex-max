@@ -319,6 +319,18 @@
         removed.delete(item.hostId);
         setSaved([item], false);
       },
+      rename(oldId, item) {
+        if (isCodexSshRemoteHostId(oldId) && oldId !== item?.hostId) {
+          saved.delete(oldId);
+          hosts.delete(oldId);
+        }
+        if (item?.hostId) {
+          removed.delete(item.hostId);
+          setSaved([item], false);
+        } else if (ready) {
+          notify({ type: "catalog" });
+        }
+      },
       services(id) {
         if (!session?.services || session.failed || removed.has(id) || !hosts.has(id)) throw Error("SSH 主机已失效");
         return session.services;
@@ -374,6 +386,19 @@
       async state(id) {
         const value = await services(id, "catalog").remoteConnections.getState(id);
         return { state: value?.state ?? null };
+      },
+      async connect(id) {
+        const remote = services(id, "connect").remoteConnections;
+        // 仅唤醒原生已开启自动连接且当前处于未连接的主机，绝不替用户开启手动主机。
+        const host = codexMaxConnections.snapshot().hosts[id];
+        if (!host?.autoConnect || host.localOnly) return false;
+        const latest = await remote.getState(id);
+        if (latest?.state !== "disconnected" || isDisposed() || !active) return false;
+        const current = codexMaxConnections.snapshot().hosts[id];
+        if (!current?.autoConnect || current.localOnly || (current.state && current.state !== "disconnected")) return false;
+        if (services(id, "connect").remoteConnections !== remote) return false;
+        await remote.setAutoConnect({ hostId: id, autoConnect: true });
+        return true;
       },
       async pause(id) {
         const remote = services(id, "pause").remoteConnections;

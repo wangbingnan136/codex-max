@@ -548,6 +548,10 @@ fn permissions(raw: &Value, package: &super::ExtensionPackage) -> BTreeSet<Strin
         for (route, label) in [
             ("/connections/catalog", "读取 SSH 主机目录和连接状态"),
             (
+                "/connections/connect",
+                "在启动时为已开启自动连接的 SSH 主机恢复连接",
+            ),
+            (
                 "/connections/pause",
                 "暂停已保存 SSH 主机的自动连接，卸载后保持暂停",
             ),

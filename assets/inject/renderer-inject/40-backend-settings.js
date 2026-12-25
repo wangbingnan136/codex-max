@@ -1708,6 +1708,13 @@
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
       if (typeof handleCodexPlusRemoteConnectionsChange === "function" && handleCodexPlusRemoteConnectionsChange(target)) return;
     }, true);
+    overlay.addEventListener("contextmenu", (event) => {
+      const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+      if (typeof handleCodexPlusRemoteConnectionsContextMenu === "function" && handleCodexPlusRemoteConnectionsContextMenu(event, target)) return;
+    }, true);
+    overlay.addEventListener("keydown", (event) => {
+      if (typeof handleCodexPlusRemoteConnectionsKeyDown === "function" && handleCodexPlusRemoteConnectionsKeyDown(event)) return;
+    }, true);
     overlay.addEventListener("click", (event) => {
       const target = event.target instanceof Element ? event.target : event.target?.parentElement;
       // 拓展注册的菜单项。放在最前面是因为它的判定完全基于自己的 data 属性，

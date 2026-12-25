@@ -1489,6 +1489,42 @@
         border-color: color-mix(in srgb, var(--codex-plus-switch-on) 50%, transparent);
         background: var(--codex-plus-bg-primary);
       }
+      .codex-plus-ssh-context-menu {
+        position: fixed;
+        z-index: 100020;
+        min-width: 184px;
+        padding: 5px;
+        border: 1px solid var(--codex-plus-border);
+        border-radius: 10px;
+        background: var(--codex-plus-bg-primary);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, .18);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .codex-plus-ssh-context-item {
+        width: 100%;
+        text-align: left;
+        padding: 7px 10px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--codex-plus-text);
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .codex-plus-ssh-context-item:hover { background: var(--codex-plus-bg-hover); }
+      .codex-plus-ssh-context-item.is-danger { color: var(--codex-plus-danger); }
+      .codex-plus-ssh-context-item.is-danger:hover {
+        background: color-mix(in srgb, var(--codex-plus-danger) 12%, transparent);
+      }
+      .codex-plus-ssh-context-sep {
+        height: 1px;
+        margin: 4px 6px;
+        background: var(--codex-plus-border-subtle);
+      }
+      .codex-plus-ssh-modal-sm { max-width: 440px; }
       .codex-plus-ssh-host-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
       .codex-plus-ssh-host-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
       .codex-plus-ssh-host-name { font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

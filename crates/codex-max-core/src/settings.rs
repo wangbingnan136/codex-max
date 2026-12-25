@@ -114,6 +114,9 @@ pub struct BackendSettings {
     /// 下次启动 Codex 前由启动链路应用，避免被运行中的 Codex 用内存状态覆盖。
     #[serde(rename = "pendingRemovedServers", default)]
     pub pending_removed_servers: Vec<String>,
+    /// 由「一键修复」建立的持久化反向隧道；codex-max 运行期间自动守护、断线自动拉起。
+    #[serde(rename = "managedSshTunnels", default)]
+    pub managed_ssh_tunnels: Vec<ManagedSshTunnel>,
     /// SSH 连接守护连续失败多少次后自动暂停（默认 3，允许 1..=20）。
     #[serde(
         rename = "sshConnectionGuardMaxFailures",
@@ -151,6 +154,7 @@ impl Default for BackendSettings {
             active_tool: ToolId::Codex,
             hidden_servers: Vec::new(),
             pending_removed_servers: Vec::new(),
+            managed_ssh_tunnels: Vec::new(),
             ssh_connection_guard_max_failures: default_ssh_guard_max_failures(),
         }
     }
@@ -162,6 +166,15 @@ pub fn default_true() -> bool {
 
 pub fn default_ssh_guard_max_failures() -> u8 {
     3
+}
+
+/// codex-max 后台守护的 SSH 反向隧道记录（由「一键修复」自动登记，改名/删除时同步维护）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManagedSshTunnel {
+    pub alias: String,
+    pub remote_port: u16,
+    pub local_port: u16,
 }
 
 /// 「启动前修复会话索引」默认开：纯增量补投影，不修配置、不动 provider。

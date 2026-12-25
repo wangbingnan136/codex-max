@@ -282,6 +282,79 @@ pub fn remove_host_from_global_state(state: &mut Value, host_id: &str) -> bool {
     changed
 }
 
+/// 原地重命名全局状态里的 SSH 主机记录（保留自动连接、分析 ID 等偏好，不产生重复条目）。
+pub fn rename_host_in_global_state(
+    state: &mut Value,
+    old_host_id: &str,
+    new_host_id: &str,
+    new_alias: &str,
+) -> bool {
+    let Some(object) = state.as_object_mut() else { return false };
+    let mut changed = false;
+    let same_id = old_host_id == new_host_id;
+    for (key, value) in object {
+        let pref = key.strip_prefix("electron-account-remote-preference:")
+            .and_then(|s| s.split_once(':')).map(|(kind, _)| kind).unwrap_or(key);
+        match (pref, value) {
+            (CONNECTIONS_KEY, Value::Array(hosts)) => {
+                let has_new = !same_id
+                    && hosts.iter().any(|entry| entry.get("hostId").and_then(Value::as_str) == Some(new_host_id));
+                if has_new {
+                    let before = hosts.len();
+                    hosts.retain(|entry| entry.get("hostId").and_then(Value::as_str) != Some(old_host_id));
+                    changed |= hosts.len() != before;
+                } else {
+                    for entry in hosts.iter_mut() {
+                        if entry.get("hostId").and_then(Value::as_str) != Some(old_host_id) {
+                            continue;
+                        }
+                        if let Some(obj) = entry.as_object_mut() {
+                            if !same_id {
+                                obj.insert("hostId".to_string(), Value::String(new_host_id.to_string()));
+                            }
+                            if !new_alias.is_empty() && obj.get("alias").is_some_and(|v| !v.is_null()) {
+                                obj.insert("alias".to_string(), Value::String(new_alias.to_string()));
+                            }
+                            obj.insert("displayName".to_string(), Value::String(new_alias.to_string()));
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            (ANALYTICS_KEY | "remote-connection-auto-connect-by-host-id", Value::Object(ids)) if !same_id => {
+                if let Some(prev) = ids.remove(old_host_id) {
+                    ids.entry(new_host_id.to_string()).or_insert(prev);
+                    changed = true;
+                }
+            }
+            ("host-id-remote-control-allowed", Value::Array(ids)) if !same_id => {
+                let mut has_new = ids.iter().any(|id| id.as_str() == Some(new_host_id));
+                let mut next = Vec::with_capacity(ids.len());
+                let mut local_changed = false;
+                for item in ids.drain(..) {
+                    if item.as_str() == Some(old_host_id) {
+                        local_changed = true;
+                        if !has_new {
+                            next.push(Value::String(new_host_id.to_string()));
+                            has_new = true;
+                        }
+                    } else {
+                        next.push(item);
+                    }
+                }
+                *ids = next;
+                changed |= local_changed;
+            }
+            ("selected-remote-host-id", v) if !same_id && v.as_str() == Some(old_host_id) => {
+                *v = Value::String(new_host_id.to_string());
+                changed = true;
+            }
+            _ => {}
+        }
+    }
+    changed
+}
+
 pub fn default_trash_dir() -> PathBuf {
     crate::user_dirs::BaseDirs::new()
         .map(|dirs| dirs.home_dir().join(".Trash"))
@@ -338,21 +411,49 @@ pub fn apply_connection_removals(
     host_ids: &[String],
     trash_dir: &Path,
 ) -> Result<usize> {
-    use rusqlite::{Connection, OpenFlags, TransactionBehavior};
-    use std::io::Write;
     let mut removed = HashSet::new();
-    let mut prune = |state: &mut Value| -> Result<bool> {
-        if !state.is_object() || state.get(CONNECTIONS_KEY).is_some_and(|v| !v.is_array()) {
-            bail!("Codex 连接目录格式异常，已停止清理");
-        }
+    mutate_global_connection_state(codex_home, trash_dir, |state| {
         let mut changed = false;
         for id in host_ids {
             if remove_host_from_global_state(state, id) {
-                removed.insert(id);
+                removed.insert(id.clone());
                 changed = true;
             }
         }
         Ok(changed)
+    })?;
+    Ok(removed.len())
+}
+
+/// Codex 未运行时，原地更新 SQLite / JSON 全局状态里的主机名与偏好，避免改名后残留旧条目。
+pub fn apply_connection_rename(
+    codex_home: &Path,
+    old_host_id: &str,
+    new_host_id: &str,
+    new_alias: &str,
+    trash_dir: &Path,
+) -> Result<bool> {
+    mutate_global_connection_state(codex_home, trash_dir, |state| {
+        Ok(rename_host_in_global_state(state, old_host_id, new_host_id, new_alias))
+    })
+}
+
+fn mutate_global_connection_state<F>(
+    codex_home: &Path,
+    trash_dir: &Path,
+    mut mutate: F,
+) -> Result<bool>
+where
+    F: FnMut(&mut Value) -> Result<bool>,
+{
+    use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+    use std::io::Write;
+    let mut any_changed = false;
+    let mut run_checked = |state: &mut Value| -> Result<bool> {
+        if !state.is_object() || state.get(CONNECTIONS_KEY).is_some_and(|v| !v.is_array()) {
+            bail!("Codex 连接目录格式异常，已停止更新");
+        }
+        mutate(state)
     };
     let db_path = codex_home.join(STATE_DB);
     let mut db = if db_path.try_exists()? {
@@ -379,7 +480,8 @@ pub fn apply_connection_removals(
         drop(rows);
         drop(query);
         let before = state.clone();
-        if prune(&mut state)? {
+        if run_checked(&mut state)? {
+            any_changed = true;
             let mut backup = serde_json::Map::new();
             for (key, value) in state.as_object().unwrap() {
                 if value == &before[key] { continue; }
@@ -404,13 +506,14 @@ pub fn apply_connection_removals(
     let path = codex_home.join(GLOBAL_STATE_FILE);
     if path.try_exists()? {
         let mut state: Value = serde_json::from_slice(&fs::read(&path)?)?;
-        if prune(&mut state)? {
+        if run_checked(&mut state)? {
+            any_changed = true;
             copy_to_trash(&path, trash_dir)?;
             crate::settings::atomic_write(&path, &serde_json::to_vec_pretty(&state)?)?;
         }
     }
     if let Some(tx) = tx { tx.commit()?; }
-    Ok(removed.len())
+    Ok(any_changed)
 }
 
 /// Codex 下次启动前应用延迟删除；由启动链路在拉起 Codex 之前调用。
@@ -1268,5 +1371,57 @@ mod catalog_tests {
         assert_eq!(fs::read_dir(&trash).unwrap().count(), 2);
         db.execute("DELETE FROM settings WHERE scope='global'", []).unwrap();
         assert_eq!(crate::server_panel::read_remote_connections(dir).unwrap()[0].host_id,"ab");
+    }
+
+    #[test]
+    fn sqlite_rename_updates_host_in_place_and_preserves_auto_connect() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let trash = dir.join("trash");
+        let hosts = json!([
+            {"hostId":"remote-ssh-discovered:old-box","alias":"old-box","displayName":"old-box","source":"discovered"},
+            {"hostId":"remote-ssh-discovered:keep","alias":"keep","displayName":"keep","source":"discovered"}
+        ]);
+        let db = database(dir, hosts);
+        let auto = "electron-account-remote-preference:remote-connection-auto-connect-by-host-id:signed-out";
+        db.execute(
+            "INSERT INTO settings VALUES ('global', ?1, ?2)",
+            params![auto, json!({"remote-ssh-discovered:old-box":true,"remote-ssh-discovered:keep":false}).to_string()],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO settings VALUES ('global', ?1, ?2)",
+            params![ANALYTICS_KEY, json!({"remote-ssh-discovered:old-box":"aid-1"}).to_string()],
+        ).unwrap();
+
+        let changed = apply_connection_rename(
+            dir,
+            "remote-ssh-discovered:old-box",
+            "remote-ssh-discovered:new-box",
+            "new-box",
+            &trash,
+        ).unwrap();
+        assert!(changed);
+        let read = |key: &str| -> Value {
+            let text: String = db.query_row("SELECT value FROM settings WHERE scope='global' AND key=?1", [key], |r| r.get(0)).unwrap();
+            serde_json::from_str(&text).unwrap()
+        };
+        let list = read(CONNECTIONS_KEY);
+        assert_eq!(list.as_array().unwrap().len(), 2);
+        assert_eq!(list[0]["hostId"], "remote-ssh-discovered:new-box");
+        assert_eq!(list[0]["alias"], "new-box");
+        assert_eq!(list[0]["displayName"], "new-box");
+        assert_eq!(read(auto), json!({"remote-ssh-discovered:new-box":true,"remote-ssh-discovered:keep":false}));
+        assert_eq!(read(ANALYTICS_KEY), json!({"remote-ssh-discovered:new-box":"aid-1"}));
+
+        // 若目标 ID 已存在，再次改名应去重而不是保留两条。
+        let mut dup = json!({
+            CONNECTIONS_KEY: [
+                {"hostId":"remote-ssh-discovered:a","alias":"a","displayName":"a"},
+                {"hostId":"remote-ssh-discovered:b","alias":"b","displayName":"b"}
+            ]
+        });
+        assert!(rename_host_in_global_state(&mut dup, "remote-ssh-discovered:a", "remote-ssh-discovered:b", "b"));
+        assert_eq!(dup[CONNECTIONS_KEY].as_array().unwrap().len(), 1);
+        assert_eq!(dup[CONNECTIONS_KEY][0]["hostId"], "remote-ssh-discovered:b");
     }
 }

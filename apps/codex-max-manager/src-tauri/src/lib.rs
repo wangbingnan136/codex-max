@@ -195,6 +195,7 @@ pub fn run() {
             );
             // 自动接管官方 App（默认关闭）：设置里开着才起守护线程。
             auto_takeover::start_supervisor();
+            codex_max_core::server_workbench::start_managed_tunnel_supervisor();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -308,6 +309,7 @@ pub fn run() {
                 record_shutdown_entry("app.exit_requested", detail);
                 if start_shutdown {
                     auto_takeover::stop_supervisor();
+                    codex_max_core::server_workbench::stop_managed_tunnel_supervisor();
                     let app = app_handle.clone();
                     tauri::async_runtime::spawn_blocking(move || {
                         // 退出前先等待自有 CLI 任务清理，避免进程退出后遗留执行器。

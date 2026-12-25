@@ -792,3 +792,184 @@ test("探测结果同步给侧栏，原生连接状态仍供守护使用", async
   assert.equal(f.directory.snapshot().hosts[B].probeStatus,"missingConfig");
   off();
 });
+
+test("connections.connect 校验权限，只唤醒已开启自动连接且未连接的主机", async () => {
+  const calls: any[] = [];
+  let liveState = "disconnected";
+  let catalogFn: Function = () => {};
+  const ticket = () => ({ [Symbol.dispose]: () => {} });
+  const services = {
+    remoteConnections: {
+      catalog: { subscribe(fn: Function) { catalogFn = fn; fn({ ssh: [host(A, true), host(B, false)] }); return ticket(); } },
+      getState: async () => ({ state: liveState }),
+      setAutoConnect: async (req: any) => { calls.push(req); return { remoteConnections: [host(req.hostId, req.autoConnect)] }; },
+    },
+    appServerLifecycle: { subscribeConnectionState() { return ticket(); } },
+  };
+  const { access } = new Function("window", "codexHostServices", "codexPlusBackendSettingsLoaded", "codexPlusBackendSettings",
+    source + "\nreturn { access: connectionAccess };")({}, async () => services, true, {});
+
+  const readonly = access({ permissions: { routes: ["/connections/catalog"] } }, (fn: Function) => fn, () => false);
+  const offRead = readonly.subscribe(() => {});
+  await flush();
+  await assert.rejects(readonly.connect(A), /权限/);
+  offRead();
+
+  const full = access({ permissions: { routes: ["/connections/catalog", "/connections/connect"] } }, (fn: Function) => fn, () => false);
+  const off = full.subscribe(() => {});
+  await flush();
+  // 手动主机绝不被唤醒
+  assert.equal(await full.connect(B), false);
+  // 已经连通的主机不重复拨号
+  liveState = "connected";
+  assert.equal(await full.connect(A), false);
+  // 已开启自动连接且未连接时，触发一次 setAutoConnect(true) 唤醒
+  liveState = "disconnected";
+  assert.equal(await full.connect(A), true);
+  assert.deepEqual(calls, [{ hostId: A, autoConnect: true }]);
+  // 若目录已关闭自动连接，不再唤醒
+  catalogFn({ ssh: [host(A, false), host(B, false)] });
+  assert.equal(await full.connect(A), false);
+  assert.equal(calls.length, 1);
+  off();
+});
+
+test("左栏右键弹出快捷菜单，原地重命名同步清理旧 Codex 记录且不产生重复条目", async () => {
+  const wb = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  const added: any[] = [];
+  const removed: any[] = [];
+  const serverCalls: any[] = [];
+  const dirRenamed: any[] = [];
+  const services = {
+    sshConnections: {
+      add: async (req: any) => { added.push(req); return { hostId: `remote-ssh-discovered:${req.sshAlias}` }; },
+      remove: async (req: any) => { removed.push(req); return true; },
+    },
+  };
+  const directory = {
+    snapshot: () => ({ ready: true, hosts: { [A]: { autoConnect: true, state: "connected", displayName: "alpha" } } }),
+    rename: (oldId: string, item: any) => dirRenamed.push({ oldId, nextId: item?.hostId }),
+  };
+  const ctx = new Function("window", "document", "escapeHtml", "codexHostServices", "codexMaxConnections", "postJson", "showToast", `${wb}
+    return {
+      state: codexPlusSshState,
+      onContextMenu: handleCodexPlusRemoteConnectionsContextMenu,
+      onKeyDown: handleCodexPlusRemoteConnectionsKeyDown,
+      onInput: handleCodexPlusRemoteConnectionsInput,
+      onClick: handleCodexPlusRemoteConnectionsClick,
+      renderMenu: renderCodexPlusSshContextMenu,
+      renderModal: renderCodexPlusSshModal,
+      submitRename: codexPlusSshSubmitRename,
+      openEdit: codexPlusSshOpenUpsertModal,
+      submitUpsert: codexPlusSshSubmitUpsert,
+    };
+  `)(
+    { innerWidth: 1200, innerHeight: 800 },
+    { querySelectorAll: () => [], querySelector: () => null },
+    String,
+    async () => services,
+    directory,
+    async (_path: string, payload: any) => {
+      serverCalls.push(payload);
+      if (payload.action === "rename") {
+        return {
+          status: "ok",
+          host: { hostId: "remote-ssh-discovered:alpha-renamed", alias: "alpha-renamed", displayName: "alpha-renamed", inSshConfig: true, inCodexState: true, status: "online", sshCommand: "ssh alpha-renamed" },
+          renamedFrom: { hostId: A, alias: "alpha", inCodexState: true },
+        };
+      }
+      if (payload.action === "upsert") {
+        return {
+          status: "ok",
+          host: { hostId: "remote-ssh-discovered:alpha-v2", alias: "alpha-v2", displayName: "alpha-v2", inSshConfig: true, inCodexState: true, status: "online", sshCommand: "ssh alpha-v2" },
+          renamedFrom: { hostId: "remote-ssh-discovered:alpha-renamed", alias: "alpha-renamed", inCodexState: true },
+        };
+      }
+      return { status: "ok" };
+    },
+    () => {},
+  );
+
+  ctx.state.hosts = [
+    { hostId: A, alias: "alpha", displayName: "alpha", inSshConfig: true, inCodexState: true, status: "online", sshCommand: "ssh alpha", stats: { gpus: [] } },
+    { hostId: B, alias: "beta", displayName: "beta", inSshConfig: true, inCodexState: false, status: "offline", sshCommand: "ssh beta" },
+  ];
+  ctx.state.diagByHost.set(A, { data: { steps: [] } });
+  ctx.state.selectedBatchIds.add(A);
+
+  // 1. 右键左栏主机项打开快捷菜单，支持 Escape 关闭
+  let prevented = false;
+  assert.equal(ctx.onContextMenu(
+    { clientX: 120, clientY: 220, preventDefault: () => { prevented = true; }, stopPropagation: () => {} },
+    { closest: (sel: string) => sel === "[data-codex-ssh-select-host]" ? { getAttribute: () => A } : null },
+  ), true);
+  assert.equal(prevented, true);
+  assert.equal(ctx.state.contextMenu?.hostId, A);
+  const menuHtml = ctx.renderMenu();
+  assert.match(menuHtml, /重命名/);
+  assert.match(menuHtml, /安全删除/);
+  assert.equal(ctx.onKeyDown({ key: "Escape", preventDefault: () => {}, stopPropagation: () => {} }), true);
+  assert.equal(ctx.state.contextMenu, null);
+
+  // 2. 通过右键菜单点「重命名」原地改名，不复制记录，且保留原状态与缓存
+  ctx.onContextMenu({ clientX: 50, clientY: 50 }, { closest: (sel: string) => sel === "[data-codex-ssh-select-host]" ? { getAttribute: () => A } : null });
+  ctx.onClick({ closest: (sel: string) => sel === "[data-codex-ssh-ctx-action]" ? { getAttribute: (k: string) => k === "data-codex-ssh-ctx-action" ? "rename" : A } : null });
+  assert.equal(ctx.state.modal?.kind, "rename");
+  assert.match(ctx.renderModal(), /重命名服务器/);
+  ctx.onInput({ matches: (sel: string) => sel === "[data-codex-ssh-rename-input]", value: "alpha-renamed" });
+  await ctx.submitRename();
+  assert.deepEqual(ctx.state.hosts.map((h: any) => h.hostId), ["remote-ssh-discovered:alpha-renamed", B]);
+  assert.equal(ctx.state.selectedHostId, "remote-ssh-discovered:alpha-renamed");
+  assert.equal(ctx.state.diagByHost.has("remote-ssh-discovered:alpha-renamed"), true);
+  assert.equal(ctx.state.diagByHost.has(A), false);
+  assert.equal(ctx.state.selectedBatchIds.has("remote-ssh-discovered:alpha-renamed"), true);
+  assert.deepEqual(added[0], { sshAlias: "alpha-renamed", displayName: "alpha-renamed", autoConnect: true, waitForMetadata: true });
+  assert.deepEqual(removed[0], { hostId: A, sshAlias: "alpha" });
+  assert.deepEqual(dirRenamed[0], { oldId: A, nextId: "remote-ssh-discovered:alpha-renamed" });
+
+  // 3. 通过「编辑」改别名也同样原地替换并清理旧记录
+  ctx.openEdit({ hostId: "remote-ssh-discovered:alpha-renamed", alias: "alpha-renamed", hostname: "1.2.3.4", user: "root", port: 22 });
+  ctx.state.modal.alias = "alpha-v2";
+  await ctx.submitUpsert();
+  await flush();
+  assert.deepEqual(ctx.state.hosts.map((h: any) => h.hostId), ["remote-ssh-discovered:alpha-v2", B]);
+  assert.equal(removed[1]?.hostId, "remote-ssh-discovered:alpha-renamed");
+});
+
+test("添加/编辑和重命名表单固定展示，点击空白遮罩或误按 Esc 不会关闭，只有点按钮才关闭", () => {
+  const wb = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  const ctx = new Function("document", "escapeHtml", `${wb}
+    return {
+      state: codexPlusSshState,
+      openUpsert: codexPlusSshOpenUpsertModal,
+      openRename: codexPlusSshOpenRenameModal,
+      renderModal: renderCodexPlusSshModal,
+      onClick: handleCodexPlusRemoteConnectionsClick,
+      onKeyDown: handleCodexPlusRemoteConnectionsKeyDown,
+    };
+  `)({ querySelectorAll: () => [], querySelector: () => null }, String);
+
+  const backdropTarget = {
+    matches: (sel: string) => sel === "[data-codex-plus-ssh-modal]",
+    closest: () => null,
+  };
+  const closeBtnTarget = {
+    matches: () => false,
+    closest: (sel: string) => sel === "[data-codex-ssh-modal-close]" ? {} : null,
+  };
+
+  for (const open of [
+    () => ctx.openUpsert(null),
+    () => ctx.openRename({ hostId: A, alias: "alpha", displayName: "alpha", inSshConfig: true }),
+  ]) {
+    open();
+    const html = ctx.renderModal();
+    assert.doesNotMatch(html, /data-codex-ssh-modal-close-backdrop/);
+    assert.equal(ctx.onClick(backdropTarget), true);
+    assert.notEqual(ctx.state.modal, null);
+    assert.equal(ctx.onKeyDown({ key: "Escape" }), false);
+    assert.notEqual(ctx.state.modal, null);
+    assert.equal(ctx.onClick(closeBtnTarget), true);
+    assert.equal(ctx.state.modal, null);
+  }
+});

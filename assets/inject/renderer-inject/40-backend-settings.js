@@ -252,31 +252,36 @@
     if (codexPlusBackendStatus.version) {
       codexPlusVersion = codexPlusBackendStatus.version;
       document.querySelectorAll("[data-codex-plus-version]").forEach((node) => {
-        node.textContent = `codex-max ${codexPlusVersion}`;
+        const version = `codex-max ${codexPlusVersion}`;
+        if (node.textContent !== version) node.textContent = version;
       });
     }
     const labelFallback = status === "ok" ? "后端已连接" : status === "degraded" ? "桥接降级，自动修复中" : status === "checking" ? "正在检查后端…" : "未连接";
     const label = document.querySelector("[data-codex-backend-status]");
     if (label) {
-      label.dataset.status = status;
-      label.textContent = status === "degraded" ? labelFallback : (codexPlusBackendStatus.message || labelFallback);
+      const message = status === "degraded" ? labelFallback : (codexPlusBackendStatus.message || labelFallback);
+      if (label.dataset.status !== status) label.dataset.status = status;
+      if (label.textContent !== message) label.textContent = message;
     }
-    document.querySelectorAll("[data-codex-backend-indicator]").forEach((indicator) => {
-      indicator.dataset.status = status;
-      indicator.title = status === "ok" ? "后端已连接" : status === "degraded" ? "后端可达，桥接降级，正在自动修复" : status === "checking" ? "正在检查后端" : "未连接";
-    });
+    // 只跳过相同的写入，侧栏被原生页面重建后仍需初始化新节点。
+    const title = status === "ok" ? "后端已连接" : status === "degraded" ? "后端可达，桥接降级，正在自动修复" : status === "checking" ? "正在检查后端" : "未连接";
+    const updateIndicator = (indicator) => {
+      if (indicator.dataset.status !== status) indicator.dataset.status = status;
+      if (indicator.title !== title) indicator.title = title;
+    };
+    document.querySelectorAll("[data-codex-backend-indicator]").forEach(updateIndicator);
     const sidebarStatus = document.querySelector(`#${codexPlusSidebarNavId} .codex-plus-sidebar-nav-status`);
-    if (sidebarStatus) {
-      sidebarStatus.dataset.status = status;
-      sidebarStatus.title = status === "ok" ? "后端已连接" : status === "degraded" ? "后端可达，桥接降级，正在自动修复" : status === "checking" ? "正在检查后端" : "未连接";
-    }
+    if (sidebarStatus) updateIndicator(sidebarStatus);
   }
 
   function withBackendTimeout(request) {
+    let timer;
     return Promise.race([
       request,
-      new Promise((resolve) => setTimeout(() => resolve({ status: "failed", message: "后端检查超时", timeout: true }), 2000)),
-    ]);
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve({ status: "failed", message: "后端检查超时", timeout: true }), 2000);
+      }),
+    ]).finally(() => clearTimeout(timer));
   }
 
   async function checkBackendStatus() {

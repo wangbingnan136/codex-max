@@ -28,7 +28,7 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页与用户脚本状态",
-      "lines": 2317
+      "lines": 2322
     },
     {
       "name": "46-service-settings.js",
@@ -38,7 +38,7 @@
     {
       "name": "46-remote-connections-page.js",
       "description": "codex-max 设置页的「远程连接」双栏控制台：SSH 主机筛选、资源监控、Skill 同步、四步分层诊断、增改与安全删除",
-      "lines": 2310
+      "lines": 2342
     },
     {
       "name": "50-navigation.js",

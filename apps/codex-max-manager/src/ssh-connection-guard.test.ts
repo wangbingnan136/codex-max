@@ -597,6 +597,57 @@ test("第 4 步模型同步传入本机实时 model/list、校验远端空闲后
   assert.equal(ctx.state.diagByHost.get(A).data.steps[0].status, "ok");
 });
 
+function reconnectFixture(setAutoConnect: (request: { hostId: string; autoConnect: boolean }) => Promise<unknown>) {
+  const wb = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  const services = {
+    remoteConnections: { setAutoConnect, getState: async () => ({ state: "connected" }) },
+    appServerManagers: { open: async () => ({
+      status: "ready",
+      manager: { sendRequest: async () => ({ data: [{ id: "current" }] }) },
+    }) },
+  };
+  const ctx = new Function("document", "codexHostServices", "setTimeout", "clearTimeout",
+    wb + "\nreturn { state: codexPlusSshState, refresh: codexPlusSshRefreshRemoteAfterModelSync };",
+  )({ querySelectorAll: () => [] }, async () => services,
+    (fn: () => void, ms: number) => ms <= 900 ? (fn(), 0) : setTimeout(fn, ms), clearTimeout);
+  ctx.state.hosts = [host(A)];
+  ctx.state.nativeHosts.set(A, host(A));
+  const refresh = () => ctx.refresh(A, [], { connected: true, autoConnect: true, idle: true }, true);
+  return { state: ctx.state, refresh };
+}
+
+test("SSH 重新开启自动连接短暂失败后只补试一次，恢复后仍读取远端确认", async () => {
+  const toggles: boolean[] = [];
+  const f = reconnectFixture(async ({ hostId, autoConnect }) => {
+    toggles.push(autoConnect);
+    if (toggles.length === 2) throw new Error("reconnect failed");
+    return { remoteConnections: [host(hostId, autoConnect)] };
+  });
+  const models = await f.refresh();
+  assert.deepEqual(toggles, [false, true, true]);
+  assert.equal(models?.[0]?.id, "current");
+  assert.equal(f.state.autoConnectPending.size, 0);
+});
+
+test("SSH 自动连接持续失败、主机被移除或手动切换中，停止重试并释放占用", async () => {
+  for (const mode of ["failed", "removed", "manual", "pauseFailed", "stillOff"]) {
+    const toggles: boolean[] = [];
+    const f = reconnectFixture(async ({ autoConnect }) => {
+      toggles.push(autoConnect);
+      if (mode === "pauseFailed") throw new Error("pause failed");
+      if (mode === "stillOff") return { remoteConnections: [host(A, false)] };
+      if (mode === "removed" && autoConnect) f.state.hosts = [];
+      if (autoConnect) throw new Error("reconnect failed");
+    });
+    if (mode === "manual") f.state.autoConnectPending.add(A);
+    assert.equal(await f.refresh(), null, mode);
+    const expected = mode === "manual" ? [] : mode === "pauseFailed" ? [false]
+      : mode === "removed" ? [false, true] : [false, true, true];
+    assert.deepEqual(toggles, expected, mode);
+    assert.equal(f.state.autoConnectPending.has(A), mode === "manual", mode);
+  }
+});
+
 test("模型同步不提交残页、不打断对话、不把磁盘中间结果当成远端复核成功", async () => {
   const source = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
   let localPage: (cursor?: string) => unknown;
@@ -777,6 +828,47 @@ test("批量只选当前搜索内缺少配置的记录，不能误选离线主�
   state.selectedBatchIds.add(A);
   click({closest:(selector:string)=>selector==="[data-codex-ssh-batch-select-missing]"});
   assert.deepEqual([...state.selectedBatchIds], [B]);
+});
+
+test("单台和批量重测合并重复主机，删除后同名重建不接收旧探测结果", async () => {
+  const wb = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  const requests: Array<{ ids: string[]; finish: (result: unknown) => void }> = [];
+  const saved: string[] = [];
+  const post = (_path: string, payload: { hostIds: string[] }) =>
+    new Promise(resolve => requests.push({ ids: payload.hostIds, finish: resolve }));
+  const directory = { setSaved: (hosts: { hostId: string }[]) => saved.push(...hosts.map(h => h.hostId)) };
+  const ctx = new Function("document", "postJson", "codexMaxConnections", `${wb}
+    return { state: codexPlusSshState, probe: codexPlusSshProbeIds,
+      remove: codexPlusSshApplyRemovedIds, upsert: codexPlusSshMergeUpsertedHost };
+  `)({ querySelectorAll: () => [] }, post, directory);
+  ctx.state.hosts = [host(A), host(B)];
+  const first = ctx.probe([A]);
+  const batch = ctx.probe([A, B, B]);
+  const repeated = ctx.probe([B]);
+  assert.deepEqual(requests.map(r => r.ids), [[A], [B]]);
+  await repeated;
+  ctx.remove(new Set([A]));
+  ctx.upsert({ ...host(A), displayName: "新主机" });
+  const fresh = ctx.probe([A]);
+  requests[0].finish({ status: "ok", hosts: [{ ...host(A), displayName: "旧主机" }] });
+  await first;
+  assert.equal(ctx.state.hosts[0].displayName, "新主机");
+  assert.equal(ctx.state.probingIds.has(A), true);
+  assert.deepEqual(saved, []);
+  requests[1].finish({ status: "ok", hosts: [host(B)] });
+  await batch;
+  requests[2].finish({ status: "ok", hosts: [{ ...host(A), status: "online" }] });
+  await fresh;
+  assert.deepEqual(saved, [B, A]);
+  assert.equal(ctx.state.probingIds.size, 0);
+  assert.equal(ctx.state.hosts[0].status, "online");
+
+  const partial = ctx.probe([A, B]);
+  requests[3].finish({ status: "ok", hosts: [host(B)] });
+  await partial;
+  assert.match(ctx.state.error, /未返回探测结果/);
+  assert.equal(ctx.state.probingIds.size, 0);
+  assert.equal(ctx.state.hosts[0].status, "online");
 });
 
 test("探测结果同步给侧栏，原生连接状态仍供守护使用", async () => {

@@ -537,6 +537,9 @@ pub fn describe_codex_app_dir_rejection(path: &Path) -> String {
     if path.is_file() {
         return "这是一个文件；请选择 Codex 应用目录或目录内的可执行文件".to_string();
     }
+    if is_classic_only_package(path) {
+        return "该目录只有 ChatGPT Classic，请选择包含 Codex 的桌面应用".to_string();
+    }
     if path.join("app").is_dir() {
         return "目录中没有找到 Codex 可执行文件（Codex.exe / ChatGPT.exe / ChatGPT (Beta).exe），且目录名也不像 MSIX 包".to_string();
     }
@@ -703,6 +706,10 @@ pub fn normalize_codex_app_path(path: &Path) -> Option<PathBuf> {
         // 任意普通文件或可执行文件自身不再视为应用根；仅当父目录已是合法 Codex 目录时取父路径
         let parent = path.parent()?;
         return normalize_codex_app_path(parent);
+    }
+
+    if is_classic_only_package(path) {
+        return None;
     }
 
     if is_desktop_host_directory(path) {
@@ -1047,7 +1054,7 @@ fn packaged_app_user_model_id_when_registered(
     // 注册判定针对包目录本身（`…\OpenAI.Codex_<版本>_x64__<publisher>`），
     // 而不是它下面的 `app` 子目录——MSIX 注册记录的是安装位置。
     let package_dir = packaged_package_dir(app_dir)?;
-    if !is_registered(package_dir) {
+    if !is_registered(package_dir) || is_classic_only_package(package_dir) {
         return None;
     }
     // 新版 ChatGPT-Desktop 可能改变包内 Application Id（参见 #2148 的 0x80270254 报错），
@@ -1116,6 +1123,40 @@ fn packaged_manifest_app_id(app_dir: &Path) -> Option<String> {
     manifest_first_application_id(&manifest)
 }
 
+/// WindowsApps 可能不允许列目录。只在有 Classic 入口且没有可用桌面入口时排除该包。
+fn is_classic_only_package(path: &Path) -> bool {
+    const CLASSIC: &str = "ChatGPT Classic.exe";
+    let Some(spec) = package_spec_from_path(path) else {
+        return false;
+    };
+    let Some(root) = packaged_package_dir(path) else {
+        return false;
+    };
+    if let Ok(manifest) = std::fs::read_to_string(root.join("AppxManifest.xml")) {
+        let mut classic = false;
+        for tag in manifest_application_tags(&manifest) {
+            if manifest_desktop_entry(root, tag).is_some() {
+                return false;
+            }
+            if let Some(exe) = xml_attribute_value(tag, "Executable") {
+                classic |= exe
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(CLASSIC));
+            }
+        }
+        if classic {
+            return true;
+        }
+    }
+    let app = root.join("app");
+    (app.join(CLASSIC).is_file() || root.join(CLASSIC).is_file())
+        && !spec
+            .executable_names
+            .iter()
+            .any(|name| app.join(name).is_file() || root.join(name).is_file())
+}
+
 /// 启动路径与 AUMID 必须取自同一个桌面 Application，不能误选包内辅助程序。
 fn packaged_manifest_application(app_dir: &Path) -> Option<(String, PathBuf)> {
     package_spec_from_path(app_dir)?;
@@ -1123,11 +1164,13 @@ fn packaged_manifest_application(app_dir: &Path) -> Option<(String, PathBuf)> {
     let manifest = std::fs::read_to_string(package_dir.join("AppxManifest.xml")).ok()?;
     manifest_application_tags(&manifest)
         .into_iter()
-        .find_map(|tag| {
-            let app_id = xml_attribute_value(tag, "Id").filter(|id| !id.is_empty())?;
-            let executable = xml_attribute_value(tag, "Executable")?;
-            Some((app_id, manifest_executable_path(package_dir, &executable)?))
-        })
+        .find_map(|tag| manifest_desktop_entry(package_dir, tag))
+}
+
+fn manifest_desktop_entry(package_dir: &Path, tag: &str) -> Option<(String, PathBuf)> {
+    let app_id = xml_attribute_value(tag, "Id").filter(|id| !id.is_empty())?;
+    let executable = xml_attribute_value(tag, "Executable")?;
+    Some((app_id, manifest_executable_path(package_dir, &executable)?))
 }
 
 fn manifest_executable_path(package_dir: &Path, executable: &str) -> Option<PathBuf> {
@@ -1456,6 +1499,9 @@ fn app_dir_sort_key(app_dir: &Path) -> Option<(u8, Vec<u32>)> {
 }
 
 fn package_entry_dir(package_dir: &Path, spec: AppPackageSpec) -> Option<PathBuf> {
+    if is_classic_only_package(package_dir) {
+        return None;
+    }
     let app = package_dir.join("app");
     if app.is_dir() {
         return Some(app);
@@ -1520,11 +1566,60 @@ fn codex_package_parts(package_name: &str) -> Option<(AppPackageSpec, &str, &str
 }
 
 fn strip_prefix_ignore_ascii_case<'a>(value: &'a str, prefix: &str) -> Option<&'a str> {
-    if value.len() < prefix.len() {
-        return None;
-    }
-    let (head, rest) = value.split_at(prefix.len());
+    let (head, rest) = value.split_at_checked(prefix.len())?;
     head.eq_ignore_ascii_case(prefix).then_some(rest)
+}
+
+#[cfg(test)]
+mod package_discovery_tests {
+    use super::*;
+
+    #[test]
+    fn package_discovery_skips_unrelated_unicode_directories() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(temp.path().join("这是一个普通目录")).unwrap();
+        assert_eq!(find_latest_codex_app_dir(temp.path()), None);
+    }
+
+    #[test]
+    fn package_discovery_skips_classic_and_keeps_the_supported_entry_in_mixed_packages() {
+        let temp = tempfile::tempdir().unwrap();
+        let package = temp.path().join("OpenAI.ChatGPT-Desktop_1.2.3.0_x64__abc");
+        let app = package.join("app");
+        let codex = temp.path().join("OpenAI.Codex_26.1.0.0_x64__abc/app");
+        std::fs::create_dir_all(&codex).unwrap();
+        std::fs::create_dir_all(&app).unwrap();
+        let manifest = package.join("AppxManifest.xml");
+        let classic = r#"<Application Id="Classic" Executable="app\ChatGPT Classic.exe"/>"#;
+        std::fs::write(&manifest, classic).unwrap();
+        assert_eq!(find_latest_codex_app_dir(temp.path()), Some(codex));
+        for path in [&package, &app] {
+            assert_eq!(normalize_codex_app_path(path), None);
+            assert_eq!(derive_packaged_app_user_model_id(path), None);
+        }
+
+        let desktop = r#"<Application Id="Work" Executable="app\ChatGPT.exe"/>"#;
+        std::fs::write(&manifest, format!("{classic}{desktop}")).unwrap();
+        assert!(normalize_codex_app_path(&app).is_some());
+        assert_eq!(
+            derive_packaged_app_user_model_id(&app).as_deref(),
+            Some("OpenAI.ChatGPT-Desktop_abc!Work")
+        );
+    }
+
+    #[test]
+    fn package_discovery_recognizes_classic_without_manifest_but_allows_legacy_desktop() {
+        let temp = tempfile::tempdir().unwrap();
+        let app = temp.path().join("OpenAI.ChatGPT-Desktop_1.0_x64__abc/app");
+        std::fs::create_dir_all(&app).unwrap();
+        let classic = app.join("ChatGPT Classic.exe");
+        std::fs::write(&classic, "").unwrap();
+        assert_eq!(normalize_codex_app_path(&classic), None);
+        assert_eq!(find_latest_codex_app_dir(temp.path()), None);
+        assert_eq!(derive_packaged_app_user_model_id(&app), None);
+        std::fs::write(app.join("Codex.exe"), "").unwrap();
+        assert_eq!(find_latest_codex_app_dir(temp.path()), Some(app));
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,29 @@
 # 更新日志
 
+## 0.2.10 - 2026-12-25
+
+### SSH 连接和改名
+
+- **重启后恢复自动连接。** 在管理器安装或更新 [SSH 连接守护 1.1.0](https://github.com/wangbingnan136/codex-max-extensions/releases/tag/v1.3.11)。启动时，它会为已开启自动连接且已断开的主机尝试一次。手动连接和已暂停的主机保持原样。
+- 在「远程连接」左侧右键点击服务器，可直接改名、连接、体检或管理配置。点击遮罩或误按 Esc 时，添加、编辑和改名弹窗会保留输入。
+- 改名时保留原地址，遇到同名连接或无法确定的目标会提示。若新连接未获确认，保留旧记录。单台和批量重测会合并重复请求，已删除或编辑过的主机会忽略旧结果。
+- 管理器会尝试恢复「一键修复」建立的 SSH 别名反向隧道，退出时关闭受管转发。模型同步后如果无法确认远端进程归属，请手动重连并复查。[使用说明](https://github.com/wangbingnan136/codex-max/blob/v0.2.10/docs/ssh-connection-guard.md)
+
+### 管理器与升级
+
+减少后台心跳反复更新页面的次数，改善长页面和拓展工作室的滚动。修复 Windows 上可能误选 Classic 应用包的问题，保留 SQLite 文件的原始路径。
+
+在管理器点击「检查更新」，或下载对应平台的安装包并核对 `SHA256SUMS.txt`。macOS 通用 DMG 采用 ad-hoc 本地签名，**未经 Apple 公证**。[安装说明](https://github.com/wangbingnan136/codex-max/blob/v0.2.10/README.md#macos)
+
+### English
+
+- **Resume SSH connections on startup.** Install or update [SSH Connection Guard 1.1.0](https://github.com/wangbingnan136/codex-max-extensions/releases/tag/v1.3.11). It makes one attempt for disconnected hosts with auto-connect enabled. Manual and paused hosts stay untouched.
+- Right-click a server to rename, connect, diagnose or edit it. Clicking outside the dialog or pressing Esc keeps your input. Renaming preserves the original address and keeps the old record when Codex cannot confirm the replacement.
+- Overlapping probes share requests and discard stale results. The manager restores eligible reverse tunnels created by one-click repair and closes managed forwards on exit. Reconnect manually after model sync if the remote process cannot be identified.
+- Reduced redundant heartbeat updates, improved scrolling, fixed Windows app selection and preserved original SQLite paths.
+
+Use **Check for updates** or verify downloads against `SHA256SUMS.txt`. The universal macOS DMG is ad-hoc signed and **not notarized by Apple**. [Installation instructions](https://github.com/wangbingnan136/codex-max/blob/v0.2.10/README_EN.md#macos)
+
 ## 0.2.9 - 2026-12-23
 
 ### SSH 模型同步

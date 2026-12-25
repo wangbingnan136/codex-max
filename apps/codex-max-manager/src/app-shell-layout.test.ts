@@ -24,6 +24,12 @@ function functionSource(name: string) {
   return declaration.getText(app);
 }
 
+test("整页滚动保留底部留白，拓展工作室仍可分栏滚动", () => {
+  const css = readSource("./cursor-ui.css");
+  assert.match(css, /\.screen > \.cx-page:not\(\.user-scripts-page\)\s*\{\s*min-height:\s*auto;/);
+  assert.match(css, /\.shell \.cx-page\s*\{[^}]*min-height:\s*0;/);
+});
+
 test("只保留一条侧栏，旧的图标栏和 Agent 子侧栏都已移除", () => {
   assert.doesNotMatch(text, /function ApplicationRail|function ToolSwitcher|className="sidebar"|className="app-rail"/);
   assert.match(functionSource("App"), /<AppSidebar\b/);

@@ -1524,6 +1524,12 @@
   overflow: visible;
 }
 
+/* 整页滚动时让 grid 的正文行撑到内容高度，避免最后一张卡片占用底部留白。
+   拓展工作室的双栏各自滚动，需要保留 min-height: 0。 */
+:root .shell .screen > .cx-page:not(.user-scripts-page) {
+  min-height: auto;
+}
+
 :root .shell .cx-page > * {
   flex-shrink: 0;
 }

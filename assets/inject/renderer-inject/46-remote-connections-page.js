@@ -4,7 +4,7 @@
   const codexPlusSshState = {
     hosts: null,
     loading: false,
-    probingIds: new Set(),
+    probingIds: new Map(), // hostId -> 当前探测批次，删除或重新配置后旧结果作废
     error: "",
     notice: null,
     filter: "all", // all | online | issue | hidden
@@ -162,6 +162,7 @@
       if (result?.status !== "ok") throw new Error(result?.message || "读取服务器列表失败");
       const rawHosts = Array.isArray(result.hosts) ? result.hosts : [];
       const saved = rawHosts.filter((h) => !codexPlusSshState.removedIds.has(h.hostId));
+      codexPlusSshState.probingIds.clear();
       codexPlusSshState.hosts = saved.filter((h) => !codexPlusSshState.deletingIds.has(h.hostId));
       if (typeof codexMaxConnections !== "undefined") codexMaxConnections.setSaved?.(saved);
       if (!codexPlusSshState.hosts.some((h) => h.hostId === codexPlusSshState.selectedHostId)) {
@@ -177,22 +178,31 @@
   }
 
   async function codexPlusSshProbeIds(hostIds) {
-    const ids = (hostIds || []).filter(Boolean);
+    if (codexPlusSshState.loading) return;
+    const pending = codexPlusSshState.probingIds;
+    const available = new Set((codexPlusSshState.hosts || []).map((h) => h.hostId));
+    const ids = [...new Set(hostIds || [])].filter((id) => id && available.has(id) && !pending.has(id));
     if (!ids.length) return;
-    ids.forEach((id) => codexPlusSshState.probingIds.add(id));
+    const batch = Symbol();
+    const current = (id) => pending.get(id) === batch;
+    ids.forEach((id) => pending.set(id, batch));
     codexPlusSshState.error = "";
     refreshCodexPlusRemoteConnectionsView();
     try {
       const result = await postJson("/servers", { action: "probe", hostIds: ids });
-      if (result?.status !== "ok") throw new Error(result?.message || "重新探测失败");
-      if (typeof codexMaxConnections !== "undefined") codexMaxConnections.setSaved?.(result.hosts || [], false);
-      const byId = new Map((result.hosts || []).map((h) => [h.hostId, h]));
+      const active = ids.filter(current);
+      if (!active.length) return;
+      if (result?.status !== "ok" || !Array.isArray(result.hosts)) throw new Error(result?.message || "重新探测失败");
+      const hosts = result.hosts.filter((h) => current(h?.hostId));
+      const byId = new Map(hosts.map((h) => [h.hostId, h]));
+      if (typeof codexMaxConnections !== "undefined" && hosts.length) codexMaxConnections.setSaved?.(hosts, false);
       codexPlusSshState.hosts = (codexPlusSshState.hosts || []).map((h) => byId.get(h.hostId) || h);
-      codexPlusSshToast(`已完成 ${ids.length} 台服务器探测`);
+      if (byId.size !== active.length) throw new Error("部分服务器未返回探测结果，请刷新列表");
+      codexPlusSshToast(`已完成 ${byId.size} 台服务器探测`);
     } catch (error) {
-      codexPlusSshState.error = error?.message || String(error);
+      if (ids.some(current)) codexPlusSshState.error = error?.message || String(error);
     } finally {
-      ids.forEach((id) => codexPlusSshState.probingIds.delete(id));
+      ids.filter(current).forEach((id) => pending.delete(id));
       refreshCodexPlusRemoteConnectionsView();
     }
   }
@@ -490,6 +500,30 @@
     return true;
   }
 
+  async function codexPlusSshRestartAutoConnect(remote, hostId) {
+    const pending = codexPlusSshState.autoConnectPending;
+    if (pending.has(hostId) || codexPlusSshHostRemoved(hostId)) return false;
+    pending.add(hostId);
+    try {
+      refreshCodexPlusRemoteConnectionsView();
+      const paused = await remote.setAutoConnect({ hostId, autoConnect: false });
+      if (paused?.remoteConnections?.find((h) => h.hostId === hostId)?.autoConnect === true) return false;
+      await new Promise((r) => setTimeout(r, 900));
+      // 只补试恢复，不重复暂停。清理中的主机不能重新开启。
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (codexPlusSshHostRemoved(hostId)) return false;
+        try {
+          const result = await remote.setAutoConnect({ hostId, autoConnect: true });
+          if (result?.remoteConnections?.find((h) => h.hostId === hostId)?.autoConnect !== false) return true;
+        } catch { /* 短暂断连会导致首次恢复失败 */ }
+      }
+      return false;
+    } finally {
+      pending.delete(hostId);
+      refreshCodexPlusRemoteConnectionsView();
+    }
+  }
+
   async function codexPlusSshRefreshRemoteAfterModelSync(hostId, liveLocal, idleInfo, needsDesktopReconnect) {
     codexPlusSshInvalidateRemoteModelCache(hostId);
     if (typeof codexHostServices !== "function") return null;
@@ -507,11 +541,8 @@
         }
       }
 
-      if (canBounce && codexPlusSshNativeInfo(hostId)?.autoConnect && !codexPlusSshHostRemoved(hostId)) {
-        await services.remoteConnections.setAutoConnect({ hostId, autoConnect: false });
-        await new Promise((r) => setTimeout(r, 900));
-        if (codexPlusSshHostRemoved(hostId)) return null;
-        await services.remoteConnections.setAutoConnect({ hostId, autoConnect: true });
+      if (canBounce && codexPlusSshNativeInfo(hostId)?.autoConnect) {
+        if (!await codexPlusSshRestartAutoConnect(services.remoteConnections, hostId)) return null;
         // 等待 Codex 重新连上远端 app-server（最多 15 秒）
         for (let i = 0; i < 30; i += 1) {
           await new Promise((r) => setTimeout(r, 500));
@@ -789,8 +820,10 @@
       || (originalAlias && h.alias === originalAlias)
       || (oldId && h.hostId === oldId)
     ));
-    if (existingIdx >= 0) list[existingIdx] = savedHost;
-    else list.unshift(savedHost);
+    if (existingIdx >= 0) {
+      codexPlusSshState.probingIds.delete(list[existingIdx].hostId);
+      list[existingIdx] = savedHost;
+    } else list.unshift(savedHost);
     codexPlusSshState.hosts = list;
     codexPlusSshState.selectedHostId = savedHost.hostId;
     return true;
@@ -1024,7 +1057,7 @@
 
   function renderCodexPlusSshOverviewTab(host, statusInfo, native) {
     const stats = host.stats;
-    const isProbing = codexPlusSshState.probingIds.has(host.hostId);
+    const isProbing = codexPlusSshState.loading || codexPlusSshState.probingIds.has(host.hostId);
     const alertHtml = host.status !== "online" ? `
       <div class="codex-plus-ssh-banner" data-tone="${statusInfo.tone}">
         <div class="codex-plus-ssh-banner-text">${escapeHtml(host.error || `当前状态：${statusInfo.label}`)}</div>
@@ -1409,6 +1442,7 @@
     }
 
     const batchPicked = [...codexPlusSshState.selectedBatchIds].filter((id) => all.some((h) => h.hostId === id));
+    const canProbeBatch = !codexPlusSshState.loading && batchPicked.some((id) => !codexPlusSshState.probingIds.has(id));
     const issueIds = filtered.filter((h) => h.status !== "online").map((h) => h.hostId);
     const missingCount = filtered.filter((h) => h.status === "missingConfig").length;
 
@@ -1454,7 +1488,7 @@
             <div class="codex-plus-ssh-inline-actions">
               ${missingCount ? `<button type="button" class="codex-plus-action-button" data-codex-ssh-batch-select-missing="true">只选缺少配置 (${missingCount})</button>` : ""}
               <button type="button" class="codex-plus-action-button" data-codex-ssh-batch-select-issues="true"${!issueIds.length ? " disabled" : ""}>选异常/离线 (${issueIds.length})</button>
-              <button type="button" class="codex-plus-action-button" data-codex-ssh-batch-probe="true"${!batchPicked.length ? " disabled" : ""}>批量重测</button>
+              <button type="button" class="codex-plus-action-button" data-codex-ssh-batch-probe="true"${canProbeBatch ? "" : " disabled"}>批量重测</button>
               <button type="button" class="codex-plus-action-button" data-codex-ssh-batch-skill="true"${!batchPicked.length ? " disabled" : ""}>批量推 Skill</button>
               <button type="button" class="codex-plus-ssh-danger-btn" data-codex-ssh-batch-delete="true"${!batchPicked.length ? " disabled" : ""}>批量清除</button>
             </div>

@@ -821,28 +821,48 @@ pub fn rename_ssh_config_alias(contents: &str, old_alias: &str, new_alias: &str)
     for line in &lines[..start] {
         updated.push_str(line);
     }
+    let body = &lines[start + 1..end];
+    let explicit_host = body.iter().filter_map(|line| directive(line))
+        .find(|(key, _)| key.eq_ignore_ascii_case("hostname"));
+    if explicit_host.is_some_and(|(_, value)| value.contains("%h")) {
+        bail!("HostName 依赖当前别名，请先在 SSH 配置中填写固定的主机地址");
+    }
     if remaining.is_empty() {
         let header = rewrite_host_line(lines[start], &[new_alias]);
         updated.push_str(header.trim_end_matches(['\r', '\n']));
-        if lines[start].ends_with('\n') || start + 1 < end {
-            updated.push('\n');
-        }
-        for line in &lines[(start + 1)..end] {
-            updated.push_str(line);
-        }
+        updated.push('\n');
     } else {
         updated.push_str(&rewrite_host_line(lines[start], &remaining));
-        for line in &lines[(start + 1)..end] {
-            updated.push_str(line);
-        }
+        updated.extend(body.iter().copied());
         if !updated.ends_with('\n') {
             updated.push('\n');
         }
         updated.push_str(&format!("Host {new_alias}\n"));
-        for line in &lines[(start + 1)..end] {
-            updated.push_str(line);
-        }
     }
+    // OpenSSH 未指定 HostName 时默认连接 Host 本身。共享段只为新别名固定原地址。
+    if explicit_host.is_none() {
+        if !old_alias.chars().all(|c| c.is_alphanumeric() || "._-:".contains(c)) {
+            bail!("无法安全保留原地址，请先在 SSH 配置中填写 HostName");
+        }
+        // 匹配规则或外部文件可能决定实际地址，不能用旧别名覆盖它。
+        let mut conditional = true;
+        for line in &lines {
+            let Some((key, _)) = directive(line) else { continue };
+            if key.eq_ignore_ascii_case("host") {
+                conditional = host_tokens(line).is_some_and(|tokens| {
+                    tokens.iter().any(|t| t.contains(['*', '?', '!']))
+                });
+            } else if key.eq_ignore_ascii_case("match") {
+                conditional = true;
+            } else if key.eq_ignore_ascii_case("include")
+                || (conditional && key.eq_ignore_ascii_case("hostname"))
+            {
+                bail!("主机地址可能由其他 SSH 规则决定，请先为该别名填写明确的 HostName");
+            }
+        }
+        updated.push_str(&format!("  HostName {old_alias}\n"));
+    }
+    updated.extend(body.iter().copied());
     for line in &lines[end..] {
         updated.push_str(line);
     }
@@ -2834,13 +2854,20 @@ struct SupervisedTunnel {
     child: Child,
     started_at: Instant,
     local_port: u16,
+    // 等待手动修复探测时也必须受退出和删除清理。无别名连接仅在本次运行有效。
+    verifying: bool,
+    session_only: bool,
 }
 
+#[derive(Default)]
 struct ManagedTunnelState {
+    closing: bool,
+    revision: u64,
     children: HashMap<(String, u16), SupervisedTunnel>,
     next_retry: HashMap<(String, u16), (Instant, u64)>,
 }
 
+#[derive(Default)]
 struct ManagedTunnelSupervisor {
     state: Mutex<ManagedTunnelState>,
     wake: Condvar,
@@ -2849,14 +2876,7 @@ struct ManagedTunnelSupervisor {
 
 fn tunnel_supervisor() -> &'static ManagedTunnelSupervisor {
     static SUPERVISOR: OnceLock<ManagedTunnelSupervisor> = OnceLock::new();
-    SUPERVISOR.get_or_init(|| ManagedTunnelSupervisor {
-        state: Mutex::new(ManagedTunnelState {
-            children: HashMap::new(),
-            next_retry: HashMap::new(),
-        }),
-        wake: Condvar::new(),
-        running: AtomicBool::new(false),
-    })
+    SUPERVISOR.get_or_init(ManagedTunnelSupervisor::default)
 }
 
 fn wake_tunnel_supervisor() {
@@ -2866,6 +2886,49 @@ fn wake_tunnel_supervisor() {
 fn kill_supervised_child(mut entry: SupervisedTunnel) {
     let _ = entry.child.kill();
     let _ = entry.child.wait();
+}
+
+impl ManagedTunnelState {
+    // 持锁完成启动和登记。退出或主机变更一旦取得这把锁，旧探测就无法再创建隧道。
+    fn launch(
+        &mut self,
+        revision: u64,
+        key: (String, u16),
+        local_port: u16,
+        verifying: bool,
+        session_only: bool,
+        spawn: impl FnOnce() -> Result<Child>,
+    ) -> Result<u32> {
+        if self.closing || self.revision != revision {
+            bail!("隧道请求已取消，管理器正在退出或主机已变更");
+        }
+        if let Some(old) = self.children.get(&key) {
+            if !verifying || old.verifying {
+                bail!("此隧道正在运行或验证中");
+            }
+            if let Some(old) = self.children.remove(&key) {
+                kill_supervised_child(old);
+            }
+        }
+        let child = spawn()?;
+        let pid = child.id();
+        self.next_retry.remove(&key);
+        self.children.insert(key, SupervisedTunnel {
+            child, started_at: Instant::now(), local_port, verifying, session_only,
+        });
+        Ok(pid)
+    }
+
+    fn remove_alias(&mut self, alias: &str) {
+        self.revision = self.revision.wrapping_add(1);
+        let keys: Vec<_> = self.children.keys().filter(|(a, _)| a == alias).cloned().collect();
+        for key in keys {
+            if let Some(child) = self.children.remove(&key) {
+                kill_supervised_child(child);
+            }
+        }
+        self.next_retry.retain(|(a, _), _| a != alias);
+    }
 }
 
 fn spawn_supervised_tunnel_command(
@@ -2884,6 +2947,12 @@ fn spawn_supervised_tunnel_command(
     }
     cmd.args([
         "-N",
+        "-o",
+        "ForkAfterAuthentication=no",
+        "-o",
+        "ControlMaster=no",
+        "-o",
+        "ControlPath=none",
         "-o",
         "BatchMode=yes",
         "-o",
@@ -2931,7 +3000,7 @@ fn persist_managed_tunnel(alias: &str, remote_port: u16, local_port: u16) -> Res
         return Ok(());
     }
     let store = SettingsStore::default();
-    let mut settings = store.load().unwrap_or_default();
+    let mut settings = store.load()?;
     settings
         .managed_ssh_tunnels
         .retain(|t| !(t.alias == alias && t.remote_port == remote_port));
@@ -2948,22 +3017,12 @@ fn stop_managed_tunnels_for_alias(alias: &str) {
     if alias.trim().is_empty() {
         return;
     }
-    let mut state = tunnel_supervisor().state.lock().unwrap_or_else(|e| e.into_inner());
-    let keys: Vec<(String, u16)> = state
-        .children
-        .keys()
-        .filter(|(a, _)| a == alias)
-        .cloned()
-        .collect();
-    for key in keys {
-        if let Some(child) = state.children.remove(&key) {
-            kill_supervised_child(child);
-        }
-        state.next_retry.remove(&key);
-    }
+    tunnel_supervisor().state.lock().unwrap_or_else(|e| e.into_inner()).remove_alias(alias);
 }
 
 fn reconcile_managed_tunnels_once() {
+    let sup = tunnel_supervisor();
+    let revision = sup.state.lock().unwrap_or_else(|e| e.into_inner()).revision;
     let settings = match SettingsStore::default().load() {
         Ok(s) => s,
         Err(_) => return,
@@ -2979,13 +3038,13 @@ fn reconcile_managed_tunnels_once() {
     let mut missing = Vec::new();
     {
         let mut state = tunnel_supervisor().state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.closing || state.revision != revision { return; }
         let obsolete: Vec<(String, u16)> = state
             .children
             .keys()
             .filter(|k| {
-                desired.get(*k).is_none_or(|lp| {
-                    state.children.get(*k).is_some_and(|c| c.local_port != *lp)
-                })
+                let child = &state.children[*k];
+                !child.verifying && !child.session_only && desired.get(*k) != Some(&child.local_port)
             })
             .cloned()
             .collect();
@@ -2998,12 +3057,14 @@ fn reconcile_managed_tunnels_once() {
         let now = Instant::now();
         let keys: Vec<(String, u16)> = state.children.keys().cloned().collect();
         for key in keys {
+            if state.children[&key].verifying { continue; }
             let exited = state
                 .children
                 .get_mut(&key)
                 .and_then(|entry| entry.child.try_wait().ok().flatten().map(|_| entry.started_at));
             if let Some(started_at) = exited {
                 state.children.remove(&key);
+                if !desired.contains_key(&key) { continue; }
                 let prev = state.next_retry.get(&key).map(|(_, s)| *s).unwrap_or(5);
                 let delay = if started_at.elapsed() > Duration::from_secs(30) {
                     5
@@ -3073,31 +3134,17 @@ fn reconcile_managed_tunnels_once() {
                 .insert((alias, remote_port), (Instant::now() + Duration::from_secs(60), 15));
             continue;
         }
-        match spawn_supervised_tunnel_command(&conn, &aliases, remote_port, local_port, Stdio::null()) {
-            Ok(child) => {
-                let mut state = tunnel_supervisor().state.lock().unwrap_or_else(|e| e.into_inner());
-                let key = (alias, remote_port);
-                if let Some(old) = state.children.insert(
-                    key.clone(),
-                    SupervisedTunnel {
-                        child,
-                        started_at: Instant::now(),
-                        local_port,
-                    },
-                ) {
-                    kill_supervised_child(old);
-                }
-                state.next_retry.remove(&key);
-            }
-            Err(_) => {
-                let mut state = tunnel_supervisor().state.lock().unwrap_or_else(|e| e.into_inner());
-                let key = (alias, remote_port);
-                let prev = state.next_retry.get(&key).map(|(_, s)| *s).unwrap_or(5);
-                let delay = (prev * 2).min(60);
-                state
-                    .next_retry
-                    .insert(key, (Instant::now() + Duration::from_secs(delay), delay));
-            }
+        let mut state = sup.state.lock().unwrap_or_else(|e| e.into_inner());
+        let key = (alias, remote_port);
+        if state.closing || state.revision != revision || state.children.contains_key(&key) {
+            continue;
+        }
+        if state.launch(revision, key.clone(), local_port, false, false, || {
+            spawn_supervised_tunnel_command(&conn, &aliases, remote_port, local_port, Stdio::null())
+        }).is_err() {
+            let prev = state.next_retry.get(&key).map(|(_, s)| *s).unwrap_or(5);
+            let delay = (prev * 2).min(60);
+            state.next_retry.insert(key, (Instant::now() + Duration::from_secs(delay), delay));
         }
     }
 }
@@ -3105,11 +3152,13 @@ fn reconcile_managed_tunnels_once() {
 /// 启动后台 SSH 反向隧道守护线程（幂等），让一键修复建立的反向隧道在断网、休眠或重连后自动恢复。
 pub fn start_managed_tunnel_supervisor() {
     let sup = tunnel_supervisor();
+    let state = sup.state.lock().unwrap_or_else(|e| e.into_inner());
+    if state.closing { return; }
     if sup.running.swap(true, Ordering::SeqCst) {
         wake_tunnel_supervisor();
         return;
     }
-    let _ = std::thread::Builder::new()
+    let worker = std::thread::Builder::new()
         .name("codex-max-ssh-tunnels".into())
         .spawn(|| {
             let sup = tunnel_supervisor();
@@ -3119,18 +3168,24 @@ pub fn start_managed_tunnel_supervisor() {
                     break;
                 }
                 let guard = sup.state.lock().unwrap_or_else(|e| e.into_inner());
+                if guard.closing { break; }
                 let _ = sup.wake.wait_timeout(guard, Duration::from_secs(15));
             }
         });
+    if worker.is_err() { sup.running.store(false, Ordering::SeqCst); }
 }
 
 /// 管理器退出时关闭所有受管 SSH 反向隧道子进程，避免残留孤儿占着远端端口。
 pub fn stop_managed_tunnel_supervisor() {
-    let sup = tunnel_supervisor();
-    sup.running.store(false, Ordering::SeqCst);
-    sup.wake.notify_all();
+    shutdown_tunnels(tunnel_supervisor());
+}
+
+fn shutdown_tunnels(sup: &ManagedTunnelSupervisor) {
     let drained: Vec<SupervisedTunnel> = {
         let mut state = sup.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.closing = true;
+        sup.running.store(false, Ordering::SeqCst);
+        sup.wake.notify_all();
         state.next_retry.clear();
         state.children.drain().map(|(_, entry)| entry).collect()
     };
@@ -3145,92 +3200,51 @@ fn start_direct_reverse_tunnel(
     remote_port: u16,
     local_port: u16,
 ) -> Result<()> {
+    let sup = tunnel_supervisor();
+    let revision = sup.state.lock().unwrap_or_else(|e| e.into_inner()).revision;
     let local_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), local_port);
     if TcpStream::connect_timeout(&local_addr, Duration::from_millis(600)).is_err() {
-        bail!("本机代理端口 {local_port} 未监听，请先启动本地代理网关（如 Magpie / CCR）后再一键修复");
+        bail!("本机代理端口 {local_port} 未监听，请先启动本地代理网关后再一键修复");
     }
-
     let alias = conn.alias.as_deref().map(str::trim).unwrap_or_default();
-    let err_path = std::env::temp_dir().join(format!(
-        "codex-max-tunnel-{}-{}.err",
-        std::process::id(),
-        now_epoch_ms()
-    ));
-    let err_file = fs::File::create(&err_path).context("创建隧道错误日志文件失败")?;
-
-    if !alias.is_empty() {
-        // 先停掉同一 (alias, remote_port) 的旧受管进程，避免端口占用。
-        let mut state = tunnel_supervisor().state.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(old) = state.children.remove(&(alias.to_string(), remote_port)) {
-            kill_supervised_child(old);
-        }
-    }
-
-    let mut child = spawn_supervised_tunnel_command(
-        conn,
-        aliases,
-        remote_port,
-        local_port,
-        Stdio::from(err_file),
+    let session_only = alias.is_empty() || !aliases.contains(alias);
+    let key = (if alias.is_empty() { conn.host_id.clone() } else { alias.to_string() }, remote_port);
+    let log = tempfile::NamedTempFile::new().context("创建隧道错误日志文件失败")?;
+    let stderr = Stdio::from(log.reopen()?);
+    let pid = sup.state.lock().unwrap_or_else(|e| e.into_inner()).launch(
+        revision, key.clone(), local_port, true, session_only,
+        || spawn_supervised_tunnel_command(conn, aliases, remote_port, local_port, stderr),
     )?;
     let deadline = Instant::now() + Duration::from_secs(15);
-    let mut listening = false;
     loop {
-        if let Some(exit) = child.try_wait()? {
-            let stderr = fs::read_to_string(&err_path).unwrap_or_default();
-            let _ = fs::remove_file(&err_path);
-            bail!(
-                "启动反向隧道失败：{}",
-                first_non_empty_line(
-                    &stderr,
-                    if exit.success() { "ssh 反向隧道提前退出" } else { "ssh 反向转发返回非零退出码" }
-                )
-            );
+        let listening = check_remote_port_listening(conn, aliases, remote_port);
+        let mut state = sup.state.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = state.children.get_mut(&key)
+            .filter(|e| e.verifying && e.child.id() == pid) else {
+            bail!("隧道启动已取消");
+        };
+        let status = entry.child.try_wait();
+        if !matches!(status, Ok(None)) || (!listening && Instant::now() >= deadline) {
+            if let Some(child) = state.children.remove(&key) { kill_supervised_child(child); }
+            let detail = fs::read_to_string(log.path()).unwrap_or_default();
+            let reason = if status?.is_some() { "SSH 提前退出" } else { "远端端口监听超时" };
+            bail!("启动反向隧道失败：{}", first_non_empty_line(&detail, reason));
         }
-        if check_remote_port_listening(conn, aliases, remote_port) {
-            listening = true;
-            break;
+        if listening {
+            if !session_only && let Err(error) = persist_managed_tunnel(alias, remote_port, local_port) {
+                if let Some(child) = state.children.remove(&key) { kill_supervised_child(child); }
+                return Err(error.context("无法保存反向隧道，已停止本次转发"));
+            }
+            entry.verifying = false;
+            state.revision = state.revision.wrapping_add(1);
+            drop(state);
+            if !session_only { crate::settings::notify_external_settings_change(); }
+            start_managed_tunnel_supervisor();
+            return Ok(());
         }
-        if Instant::now() >= deadline {
-            break;
-        }
+        drop(state);
         std::thread::sleep(Duration::from_millis(250));
     }
-    let stderr = fs::read_to_string(&err_path).unwrap_or_default();
-    let _ = fs::remove_file(&err_path);
-
-    if !listening {
-        let _ = child.kill();
-        let _ = child.wait();
-        bail!(
-            "启动反向隧道超时：{}",
-            first_non_empty_line(&stderr, "远端端口尚未进入监听状态")
-        );
-    }
-
-    if !alias.is_empty() {
-        {
-            let mut state = tunnel_supervisor().state.lock().unwrap_or_else(|e| e.into_inner());
-            let key = (alias.to_string(), remote_port);
-            if let Some(old) = state.children.insert(
-                key.clone(),
-                SupervisedTunnel {
-                    child,
-                    started_at: Instant::now(),
-                    local_port,
-                },
-            ) {
-                kill_supervised_child(old);
-            }
-            state.next_retry.remove(&key);
-        }
-        let _ = persist_managed_tunnel(alias, remote_port, local_port);
-        start_managed_tunnel_supervisor();
-    } else {
-        // 无 SSH 别名时无法持久守护，保留当前进程在后台运行。
-        std::mem::forget(child);
-    }
-    Ok(())
 }
 
 fn repair_tunnel(
@@ -3593,26 +3607,14 @@ find_app_servers() {
 }
 find_socket_owners() {
   TARGET=$(readlink -f "$SOCK" 2>/dev/null || printf '%s' "$SOCK")
-  OWNERS=""
-  if command -v ss >/dev/null 2>&1; then
-    OWNERS=$(ss -xlp 2>/dev/null | awk -v t="$TARGET" -v s="$SOCK" 'index($0, t) || index($0, s) {
+  command -v ss >/dev/null 2>&1 || return 0
+  ss -xlp 2>/dev/null | awk -v t="$TARGET" -v s="$SOCK" '
+    $5 == t || $5 == s {
       while (match($0, /pid=[0-9]+/)) {
         print substr($0, RSTART + 4, RLENGTH - 4)
         $0 = substr($0, RSTART + RLENGTH)
       }
-    }' | sort -u)
-  fi
-  if [ -z "$OWNERS" ]; then
-    for p in $(find_app_servers); do
-      [ -r "/proc/$p/environ" ] || continue
-      ENV_CH=$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | awk -F= '$1=="CODEX_HOME"{print substr($0, 12); exit}')
-      [ -z "$ENV_CH" ] && ENV_CH="$HOME/.codex"
-      if [ "$ENV_CH" = "$CH" ]; then
-        OWNERS="$OWNERS $p"
-      fi
-    done
-  fi
-  printf '%s\n' "$OWNERS" | tr ' ' '\n' | awk '/^[0-9]+$/' | sort -u
+    }' | sort -u
 }
 PIDS=$(find_app_servers)
 if [ -z "$PIDS" ]; then
@@ -3631,12 +3633,13 @@ case "$OUT" in
     # 此时前端已确认全部对话空闲，仅温和终止当前 CODEX_HOME 控制套接字对应的空闲进程，让重连时重新加载新目录。
     TARGETS=$(find_socket_owners)
     STOPPED=0
+    if [ "$(printf '%s\n' "$TARGETS" | wc -l)" -ne 1 ]; then TARGETS=""; fi
     for p in $TARGETS; do
+      printf '%s\n' "$PIDS" | grep -Fxq "$p" || continue
       CMD=$(ps -p "$p" -ww -o args= 2>/dev/null || true)
       case "$CMD" in
         *app-server*--listen*unix://*)
-          kill -TERM "$p" 2>/dev/null || true
-          STOPPED=1
+          if kill -TERM "$p" 2>/dev/null; then STOPPED=1; fi
           ;;
       esac
     done
@@ -3651,7 +3654,7 @@ case "$OUT" in
         sleep 0.2
         i=$((i + 1))
       done
-      echo 'RELOAD=DESKTOP_STOPPED'
+      if [ "$ALIVE" -eq 0 ]; then echo 'RELOAD=DESKTOP_STOPPED'; else echo 'RELOAD=DESKTOP_OWNED'; fi
     else
       echo 'RELOAD=DESKTOP_OWNED'
     fi
@@ -4098,6 +4101,17 @@ fn parse_live_model_context(payload: &Value) -> Result<LiveModelContext> {
     })
 }
 
+fn check_rename_destination(codex_home: &Path, old_id: &str, new_alias: &str) -> Result<()> {
+    let new_id = format!("remote-ssh-discovered:{new_alias}");
+    let hosts = server_panel::read_remote_connections(codex_home)?;
+    if hosts.iter().any(|h| h.host_id != old_id && (h.host_id == new_id
+        || h.alias.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(new_alias))))
+    {
+        bail!("Codex 已有同名连接「{new_alias}」，请换一个名称");
+    }
+    Ok(())
+}
+
 /// 改名后同步迁移隐藏状态、受管隧道与 Codex 连接记录（未运行 Codex 时原地写盘，运行中交由前端实时迁移）。
 fn migrate_renamed_host_state(
     codex_home: &Path,
@@ -4108,7 +4122,7 @@ fn migrate_renamed_host_state(
 ) -> Result<Option<Value>> {
     let same_id = old_host_id == new_host_id;
     let store = SettingsStore::default();
-    let mut settings = store.load().unwrap_or_default();
+    let mut settings = store.load()?;
     let mut settings_changed = false;
 
     if !same_id {
@@ -4145,8 +4159,7 @@ fn migrate_renamed_host_state(
         wake_tunnel_supervisor();
     }
 
-    let in_codex_state = server_panel::read_remote_connections(codex_home)
-        .unwrap_or_default()
+    let in_codex_state = server_panel::read_remote_connections(codex_home)?
         .iter()
         .any(|c| c.host_id == old_host_id);
     if !in_codex_state {
@@ -4251,13 +4264,20 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
                     .map(str::trim)
                     .filter(|v| !v.is_empty())
                     .map(str::to_string);
+                if let Some(old_alias) = original_alias.as_deref()
+                    && old_alias != saved_alias
+                {
+                    let fallback = format!("remote-ssh-discovered:{old_alias}");
+                    check_rename_destination(&crate::codex_home::default_codex_home_dir(),
+                        original_host_id.as_deref().unwrap_or(&fallback), &saved_alias)?;
+                }
                 let path = upsert_ssh_config_host(&req)?;
                 let new_host_id = format!("remote-ssh-discovered:{saved_alias}");
                 // 同名主机被明确重新添加时，不能让先前排队的删除覆盖这次新增。
                 server_removal::clear_pending_removals(&[new_host_id.clone()])?;
                 let codex_home = crate::codex_home::default_codex_home_dir();
                 let renamed_from = if let Some(old_alias) = original_alias.as_deref()
-                    && !old_alias.eq_ignore_ascii_case(&saved_alias)
+                    && old_alias != saved_alias
                 {
                     let old_id = original_host_id
                         .as_deref()
@@ -4369,6 +4389,7 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
                     .unwrap_or_default()
                     .to_string();
                 let new_host_id = if merged.in_ssh_config {
+                    check_rename_destination(&crate::codex_home::default_codex_home_dir(), &host_id, &new_alias)?;
                     rename_ssh_config_host(&old_alias, &new_alias)?;
                     format!("remote-ssh-discovered:{new_alias}")
                 } else {
@@ -4441,9 +4462,19 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
                 .filter(|v| !v.is_empty())
                 .ok_or_else(|| anyhow::anyhow!("缺少 oldHostId"))?
                 .to_string();
+            let new_host_id = payload.get("newHostId").and_then(Value::as_str)
+                .filter(|id| !id.is_empty() && *id != old_host_id)
+                .ok_or_else(|| anyhow::anyhow!("缺少有效的新连接 ID"))?.to_owned();
             tokio::task::spawn_blocking(move || -> Result<()> {
+                let hosts = server_panel::read_remote_connections(&crate::codex_home::default_codex_home_dir())?;
+                if !hosts.iter().any(|host| host.host_id == new_host_id) {
+                    bail!("新连接尚未写入 Codex，保留旧连接");
+                }
                 let store = SettingsStore::default();
                 let mut settings = store.load()?;
+                if settings.pending_removed_servers.contains(&new_host_id) {
+                    bail!("新连接已排队删除，保留旧连接");
+                }
                 if !settings.pending_removed_servers.contains(&old_host_id) {
                     settings.pending_removed_servers.push(old_host_id);
                     store.save(&settings)?;
@@ -4682,10 +4713,11 @@ pub async fn bridge_route(payload: Value) -> Result<Value> {
                     ) {
                         Ok(()) => {
                             settings.hidden_servers.retain(|id| id != &conn.host_id);
-                            if let Some(alias) = conn.alias.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+                            let alias = conn.alias.as_deref().map(str::trim).filter(|v| !v.is_empty());
+                            if let Some(alias) = alias {
                                 settings.managed_ssh_tunnels.retain(|t| t.alias != alias);
-                                stop_managed_tunnels_for_alias(alias);
                             }
+                            stop_managed_tunnels_for_alias(alias.unwrap_or(&conn.host_id));
                             if defer_global
                                 && !settings.pending_removed_servers.contains(&conn.host_id)
                             {
@@ -5429,5 +5461,90 @@ model = "nested"
         let shared = "Host alpha beta\n  HostName example.com\n  Port 2222\n";
         let split = rename_ssh_config_alias(shared, "alpha", "gamma").unwrap();
         assert!(split.contains("Host beta\n  HostName example.com\n  Port 2222\nHost gamma\n  HostName example.com\n  Port 2222\n"));
+    }
+
+    #[test]
+    fn rename_refuses_a_collision_with_a_codex_only_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = json!({ (server_panel::CONNECTIONS_KEY): [
+            {"hostId":"remote-ssh-discovered:old", "alias":"old"},
+            {"hostId":"remote-ssh-codex-managed:existing", "alias":"existing"}
+        ] });
+        fs::write(dir.path().join(".codex-global-state.json"), state.to_string()).unwrap();
+        assert!(check_rename_destination(dir.path(), "remote-ssh-discovered:old", "EXISTING").is_err());
+        check_rename_destination(dir.path(), "remote-ssh-discovered:old", "unrelated").unwrap();
+    }
+
+    #[test]
+    fn rename_pins_implicit_target_and_preserves_shared_blocks() {
+        for cfg in ["Host old.example", "Host old.example\n", "Host old.example # comment\r\n  Port 2022\r\n"] {
+            let next = rename_ssh_config_alias(cfg, "old.example", "new").unwrap();
+            let hosts = parse_ssh_config_entries(&next);
+            assert_eq!(hosts.len(), 1);
+            assert_eq!(hosts[0].hostname.as_deref(), Some("old.example"), "{next:?}");
+            if cfg.contains('\r') {
+                assert!(next.contains("# comment\r\n  HostName old.example\r\n"));
+                assert_eq!(hosts[0].port, Some(2022));
+            }
+        }
+        let shared = "Host old sibling\n  User tester\nHost *\n  ServerAliveInterval 20\n";
+        let next = rename_ssh_config_alias(shared, "old", "new").unwrap();
+        assert_eq!(next, "Host sibling\n  User tester\nHost new\n  HostName old\n  User tester\nHost *\n  ServerAliveInterval 20\n");
+        let explicit = "Host old\n  hOStNaME=target.example # keep\n";
+        assert_eq!(rename_ssh_config_alias(explicit, "old", "new").unwrap(),
+                   "Host new\n  hOStNaME=target.example # keep\n");
+        for cfg in ["Host old\n  HostName %h.company.test\n", "Host old\nHost *\n  HostName gateway\n", "Include hosts/*.conf\nHost old\n"] {
+            assert!(rename_ssh_config_alias(cfg, "old", "new").is_err());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rename_keeps_openssh_destination() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = tmp.path().join("ssh config");
+        let effective = |name: &str, input: &str| {
+            fs::write(&config, input).unwrap();
+            let output = Command::new("ssh").args(["-G", "-F"]).arg(&config).arg(name).output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            String::from_utf8(output.stdout).unwrap().lines()
+                .filter(|l| ["hostname ", "user ", "port "].iter().any(|p| l.starts_with(p)))
+                .map(str::to_owned).collect::<Vec<_>>()
+        };
+        let original = "Host before.example sibling\n  User tester\n  Port 2233\n";
+        let after = rename_ssh_config_alias(original, "before.example", "after").unwrap();
+        let expected = effective("before.example", original);
+        assert!(expected.contains(&"hostname before.example".to_string()));
+        assert_eq!(expected, effective("after", &after));
+        assert_eq!(effective("sibling", original), effective("sibling", &after));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shutdown_and_removal_invalidate_probes_and_reap_even_unverified_tunnels() {
+        let sup = ManagedTunnelSupervisor::default();
+        let key = ("test".to_owned(), 1337);
+        let launch = || Ok(Command::new("sleep").arg("60").spawn()?);
+        let mut state = sup.state.lock().unwrap();
+        let old_revision = state.revision;
+        let pid = state.launch(old_revision, key.clone(), 1234, false, false, launch).unwrap();
+        state.remove_alias("test");
+        assert!(state.children.is_empty());
+        assert_eq!(unsafe { libc::kill(pid as i32, 0) }, -1);
+        assert!(state.launch(old_revision, key.clone(), 1234, false, false,
+            || panic!("deleted alias must not be restarted")).is_err());
+        let current = state.revision;
+        let pid = state.launch(current, key.clone(), 1234, true, true, launch).unwrap();
+        assert!(state.launch(current, key.clone(), 1234, false, false,
+            || panic!("duplicate launch")).is_err());
+        drop(state);
+        shutdown_tunnels(&sup);
+        assert_eq!(unsafe { libc::kill(pid as i32, 0) }, -1);
+        let mut state = sup.state.lock().unwrap();
+        assert!(state.children.is_empty() && state.next_retry.is_empty());
+        for manual in [true, false] {
+            assert!(state.launch(current, key.clone(), 1234, manual, false,
+                || panic!("spawned after shutdown")).is_err());
+        }
     }
 }

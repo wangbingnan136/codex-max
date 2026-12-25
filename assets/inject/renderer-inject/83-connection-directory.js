@@ -393,9 +393,10 @@
         const host = codexMaxConnections.snapshot().hosts[id];
         if (!host?.autoConnect || host.localOnly) return false;
         const latest = await remote.getState(id);
-        if (latest?.state && latest.state !== "disconnected") return false;
+        if (latest?.state !== "disconnected" || isDisposed() || !active) return false;
         const current = codexMaxConnections.snapshot().hosts[id];
-        if (!current?.autoConnect || current.localOnly) return false;
+        if (!current?.autoConnect || current.localOnly || (current.state && current.state !== "disconnected")) return false;
+        if (services(id, "connect").remoteConnections !== remote) return false;
         await remote.setAutoConnect({ hostId: id, autoConnect: true });
         return true;
       },

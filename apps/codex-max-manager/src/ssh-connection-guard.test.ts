@@ -919,11 +919,19 @@ test("connections.connect 校验权限，只唤醒已开启自动连接且未连
   liveState = "disconnected";
   assert.equal(await full.connect(A), true);
   assert.deepEqual(calls, [{ hostId: A, autoConnect: true }]);
+  liveState = "";
+  assert.equal(await full.connect(A), false, "状态缺失时不能主动连接");
+  liveState = "disconnected";
+  const late = full.connect(A);
   // 若目录已关闭自动连接，不再唤醒
   catalogFn({ ssh: [host(A, false), host(B, false)] });
+  assert.equal(await late, false);
   assert.equal(await full.connect(A), false);
-  assert.equal(calls.length, 1);
+  catalogFn({ ssh: [host(A), host(B, false)] });
+  const pending = full.connect(A);
   off();
+  assert.equal(await pending, false, "取消订阅后丢弃迟到的状态回复");
+  assert.equal(calls.length, 1);
 });
 
 test("左栏右键弹出快捷菜单，原地重命名同步清理旧 Codex 记录且不产生重复条目", async () => {
@@ -1063,5 +1071,56 @@ test("添加/编辑和重命名表单固定展示，点击空白遮罩或误按 
     assert.notEqual(ctx.state.modal, null);
     assert.equal(ctx.onClick(closeBtnTarget), true);
     assert.equal(ctx.state.modal, null);
+  }
+});
+
+test("改名和编辑在添加回执缺失、异常或指向其他主机时保留旧连接，不提前报成功", async () => {
+  const wb = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  const next = "remote-ssh-discovered:gamma";
+  for (const edit of [false, true]) {
+    for (const outcome of ["throw", "no-service", "no-add", "empty", "failed", "wrong", "queue-error", "queued"]) {
+      const actions: string[] = [], messages: string[] = [];
+      const services = async () => {
+        if (outcome === "no-service") throw Error("unavailable");
+        return { sshConnections: {
+          add: outcome === "no-add" ? undefined : async () => {
+            if (outcome === "throw") throw Error("offline");
+            if (outcome === "empty") return;
+            if (outcome === "failed") return false;
+            return { hostId: outcome === "wrong" ? B : next };
+          },
+          remove: async () => { actions.push("remove"); return false; },
+        } };
+      };
+      const request = async (_: string, body: any) => {
+        actions.push(body.action);
+        if (body.action === "finalizeRename") {
+          assert.equal(body.newHostId, next);
+          return { status: outcome === "queued" ? "ok" : "failed" };
+        }
+        return { status: "ok", host: { hostId: next, alias: "gamma", inSshConfig: true },
+          renamedFrom: { hostId: A, alias: "alpha", inCodexState: true } };
+      };
+      const ctx = new Function("document", "codexHostServices", "postJson", "showToast", wb +
+        "\nreturn { s:codexPlusSshState, rename:codexPlusSshOpenRenameModal, edit:codexPlusSshOpenUpsertModal, submit:codexPlusSshSubmitRename, save:codexPlusSshSubmitUpsert };")(
+          { querySelectorAll: () => [], querySelector: () => null }, services, request,
+          (msg: string) => messages.push(msg));
+      const old = { hostId: A, alias: "alpha", hostname: "alpha.test", inSshConfig: true, inCodexState: true };
+      ctx.s.hosts = [old];
+      ctx.s.nativeHosts.set(A, { autoConnect: true });
+      ctx.s.diagByHost.set(A, { data: {} });
+      if (edit) { ctx.edit(old); ctx.s.modal.alias = "gamma"; await ctx.save(); }
+      else { ctx.rename(old); ctx.s.modal.newAlias = "gamma"; await ctx.submit(); }
+      const confirmed = outcome === "queued" || outcome === "queue-error";
+      assert.deepEqual(actions, [edit ? "upsert" : "rename", ...(confirmed ? ["remove", "finalizeRename"] : [])], outcome);
+      const kept = outcome !== "queued";
+      assert.equal(ctx.s.nativeHosts.has(A), kept);
+      assert.equal(ctx.s.diagByHost.has(A), kept);
+      assert.equal(ctx.s.removedIds.has(A), !kept);
+      assert.equal(ctx.s.hosts.some((h: any) => h.hostId === A), kept);
+      assert.equal(ctx.s.hosts.filter((h: any) => h.hostId === next).length, 1);
+      assert.equal(messages.length, 1);
+      assert.match(messages[0], kept ? /旧记录/ : /已更新|已重命名/);
+    }
   }
 });

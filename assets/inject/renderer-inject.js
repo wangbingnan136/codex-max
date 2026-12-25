@@ -6491,37 +6491,56 @@
     const oldHostId = renamedFrom?.hostId || "";
     const oldAlias = renamedFrom?.alias || "";
     const newHostId = savedHost?.hostId || "";
-    if (!oldHostId || !newHostId || oldHostId === newHostId) return;
+    if (!oldHostId || !newHostId || oldHostId === newHostId) return true;
     const prevNative = codexPlusSshNativeInfo(oldHostId);
     const wasInCodex = !!prevNative || !!renamedFrom?.inCodexState;
     const prevAutoConnect = !!prevNative?.autoConnect;
-    codexPlusSshMigrateHostCaches(oldHostId, newHostId);
-
     let removedLive = false;
-    if (typeof codexHostServices === "function") {
+    const incomplete = (message) => {
+      // SSH 文件已写入。保留旧原生记录和缓存，另列出新配置，让用户能手动重连。
+      codexPlusSshMergeUpsertedHost(savedHost, "");
+      codexPlusSshState.error = message;
+      codexPlusSshToast(message, true);
+      refreshCodexPlusRemoteConnectionsView();
+      return false;
+    };
+    if (wasInCodex) {
+      let ssh;
       try {
-        const services = await codexHostServices();
-        if (wasInCodex) {
-          if (savedHost.alias && typeof services?.sshConnections?.add === "function") {
-            await services.sshConnections.add({
-              sshAlias: savedHost.alias,
-              displayName: savedHost.displayName || savedHost.alias,
-              autoConnect: prevAutoConnect,
-              waitForMetadata: true,
-            });
-          }
-          if (oldAlias && typeof services?.sshConnections?.remove === "function") {
-            removedLive = (await services.sshConnections.remove({ hostId: oldHostId, sshAlias: oldAlias })) === true;
-          }
-        } else {
-          await services?.sshConnections?.refresh?.();
+        ssh = (await codexHostServices())?.sshConnections;
+        const added = savedHost.alias && await ssh?.add?.({
+          sshAlias: savedHost.alias,
+          displayName: savedHost.displayName || savedHost.alias,
+          autoConnect: prevAutoConnect,
+          waitForMetadata: true,
+        });
+        // 部分原生版本只通过目录事件确认。没有明确的新记录时不能移除旧 ID。
+        const confirmedId = added?.hostId ?? added?.connection?.hostId;
+        if (added === false || added?.success === false || added?.ok === false || added?.error
+            || added?.status === "failed" || (confirmedId ? confirmedId !== newHostId
+              : !savedHost.alias || !ssh?.add || !codexPlusSshNativeInfo(newHostId))) {
+          throw new Error("未确认新连接");
         }
-      } catch {}
+      } catch {
+        return incomplete("SSH 配置已改名，Codex 未确认新连接。旧记录已保留，请使用新名称手动连接。");
+      }
+      try {
+        removedLive = !!oldAlias && await ssh.remove?.({ hostId: oldHostId, sshAlias: oldAlias }) === true;
+      } catch { /* 旧版原生接口不支持移除时，改用下次启动清理。 */ }
+      if (!removedLive) {
+        try {
+          const queued = await postJson("/servers", { action: "finalizeRename", oldHostId, newHostId });
+          if (queued?.status !== "ok") throw new Error("未登记");
+        } catch {
+          return incomplete("新连接已添加，旧记录清理未完成。请刷新后检查两个名称。");
+        }
+      }
+    } else if (typeof codexHostServices === "function") {
+      try { await (await codexHostServices())?.sshConnections?.refresh?.(); } catch {}
     }
 
+    codexPlusSshMigrateHostCaches(oldHostId, newHostId);
     if (wasInCodex && !removedLive) {
-      // 旧版 Codex 或无 remove 接口时，把旧 hostId 登记为待清理，立即从两边列表隐藏，避免出现重复项。
-      try { await postJson("/servers", { action: "finalizeRename", oldHostId }); } catch {}
       codexPlusSshState.removedIds.add(oldHostId);
       codexPlusSshState.nativeHosts.delete(oldHostId);
       if (typeof codexMaxConnections !== "undefined") {
@@ -6543,7 +6562,7 @@
       }
     }
     if (typeof forgetCodexSshAutoProjectHosts === "function") forgetCodexSshAutoProjectHosts([oldHostId]);
-    refreshCodexPlusRemoteConnectionsView();
+    return true;
   }
 
   async function codexPlusSshConfirmDelete() {
@@ -6691,17 +6710,17 @@
           error: prevHost.error,
         }
         : result.host;
-      codexPlusSshState.modal = null;
-      codexPlusSshState.removedIds.delete(mergedHost.hostId);
-      codexPlusSshMergeUpsertedHost(mergedHost, modal.originalAlias, modal.hostId);
-      codexPlusSshToast(`已重命名为「${newAlias}」`);
-      refreshCodexPlusRemoteConnectionsView();
       const renamedFrom = result.renamedFrom || (modal.hostId !== mergedHost.hostId
         ? { hostId: modal.hostId, alias: modal.originalAlias, inCodexState: !!prevHost?.inCodexState }
         : null);
-      if (renamedFrom) {
-        await codexPlusSshSyncRenamedHost(mergedHost, renamedFrom);
+      const synced = !renamedFrom || await codexPlusSshSyncRenamedHost(mergedHost, renamedFrom);
+      if (codexPlusSshState.modal === modal) codexPlusSshState.modal = null;
+      if (synced) {
+        codexPlusSshState.removedIds.delete(mergedHost.hostId);
+        codexPlusSshMergeUpsertedHost(mergedHost, modal.originalAlias, modal.hostId);
+        codexPlusSshToast("已重命名为「" + newAlias + "」");
       }
+      refreshCodexPlusRemoteConnectionsView();
     } catch (error) {
       if (codexPlusSshState.modal !== modal) return;
       modal.busy = false;
@@ -6770,7 +6789,12 @@
           ? { hostId: originalHostId, alias: originalAlias, inCodexState: !!codexPlusSshNativeInfo(originalHostId) }
           : null
       );
-      codexPlusSshState.modal = null;
+      const synced = !renamedFrom || await codexPlusSshSyncRenamedHost(result.host, renamedFrom);
+      if (codexPlusSshState.modal === modal) codexPlusSshState.modal = null;
+      if (!synced) {
+        refreshCodexPlusRemoteConnectionsView();
+        return;
+      }
       const passwordOnly = !!password && !modal.installKey;
       const keyFailed = modal.installKey && result.host?.status !== "online";
       if (passwordOnly) codexPlusSshToast("密码验证成功，已保存配置。下次自动连接需要免密登录。");
@@ -6778,9 +6802,7 @@
       else codexPlusSshToast(wasEditing ? `已更新「${alias}」配置` : `已添加「${alias}」到 ~/.ssh/config`);
       if (codexPlusSshMergeUpsertedHost(result.host, originalAlias, originalHostId)) {
         codexPlusSshState.removedIds.delete(result.host.hostId);
-        if (renamedFrom) {
-          void codexPlusSshSyncRenamedHost(result.host, renamedFrom);
-        } else {
+        if (!renamedFrom) {
           if (typeof codexMaxConnections !== "undefined") codexMaxConnections.remember?.(result.host);
           // 通知 Codex 原生 SSH 列表刷新；新增且已连通的主机直接接入自动连接，连通后会自动在「项目」里显示远程项目。
           if (typeof codexHostServices === "function") {
@@ -10227,9 +10249,10 @@
         const host = codexMaxConnections.snapshot().hosts[id];
         if (!host?.autoConnect || host.localOnly) return false;
         const latest = await remote.getState(id);
-        if (latest?.state && latest.state !== "disconnected") return false;
+        if (latest?.state !== "disconnected" || isDisposed() || !active) return false;
         const current = codexMaxConnections.snapshot().hosts[id];
-        if (!current?.autoConnect || current.localOnly) return false;
+        if (!current?.autoConnect || current.localOnly || (current.state && current.state !== "disconnected")) return false;
+        if (services(id, "connect").remoteConnections !== remote) return false;
         await remote.setAutoConnect({ hostId: id, autoConnect: true });
         return true;
       },

@@ -1124,3 +1124,101 @@ test("改名和编辑在添加回执缺失、异常或指向其他主机时保�
     }
   }
 });
+
+test("改名后的旧目录和旧探测不能复活主机，明确重新添加才解除屏蔽", async () => {
+  const f = directoryFixture();
+  const off = f.directory.subscribe(() => {});
+  await flush();
+  f.directory.rename(A, host(B));
+  f.catalog({ ssh: [host(A)] });
+  f.directory.setSaved([host(A)], false);
+  f.state("disconnected");
+  assert.deepEqual(Object.keys(f.directory.snapshot().hosts), [B]);
+  assert.throws(() => f.directory.services(A), /失效/);
+  f.directory.remember(host(A));
+  f.catalog({ ssh: [host(A, false), host(B)] });
+  assert.equal(f.directory.snapshot().hosts[A].autoConnect, false);
+  assert.equal(f.directory.snapshot().hosts[A].localOnly, undefined);
+  off();
+});
+
+test("启动重连在目录短暂消失、并行请求和同窗口重注入后仍只拨号一次", async () => {
+  const calls: any[] = [];
+  let catalog!: Function;
+  const ticket = () => ({ [Symbol.dispose]() {} });
+  const services = {
+    remoteConnections: {
+      catalog: { subscribe(fn: Function) { catalog = fn; fn({ ssh: [host(A)] }); return ticket(); } },
+      getState: async () => ({ state: "disconnected" }),
+      setAutoConnect: async (req: any) => { calls.push(req); return true; },
+    },
+    appServerLifecycle: { subscribeConnectionState: ticket },
+  };
+  const boot = async (win: object) => {
+    const access = new Function("window", "codexHostServices", "codexPlusBackendSettingsLoaded", "codexPlusBackendSettings",
+      source + "\nreturn connectionAccess;")(win, async () => services, true, {});
+    const ctx = access({ permissions: { routes: ["/connections/catalog", "/connections/connect"] } },
+      (fn: Function) => fn, () => false);
+    const off = ctx.subscribe(() => {});
+    await flush();
+    return { ctx, off };
+  };
+  const win = {};
+  const first = await boot(win);
+  assert.deepEqual(await Promise.all([first.ctx.connect(A), first.ctx.connect(A)]), [true, false]);
+  catalog({ ssh: [] });
+  catalog({ ssh: [host(A)] });
+  await flush();
+  assert.equal(await first.ctx.connect(A), false);
+  first.off();
+  const second = await boot(win);
+  assert.equal(await second.ctx.connect(A), false);
+  second.off();
+  assert.deepEqual(calls, [{ hostId: A, autoConnect: true }]);
+  const next = await boot({});
+  assert.equal(await next.ctx.connect(A), true);
+  next.off();
+  assert.equal(calls.length, 2);
+});
+
+test("模型同步复查共用 20 秒，状态卡住、主机切换或删除后停止查询", async () => {
+  const wb = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  for (const mode of ["timeout", "offline", "switch", "delete", "pagination"]) {
+    let now = 0, reads = 0, pages = 0;
+    const timed = (fn: Function, ms: number) => setImmediate(() => { now += ms; fn(); });
+    const services = {
+      remoteConnections: {
+        setAutoConnect: async (req: any) => ({ remoteConnections: [req] }),
+        getState: async () => {
+          reads++;
+          if (mode === "timeout") return new Promise(() => {});
+          if (mode === "switch") ctx.state.selectedHostId = B;
+          if (mode === "delete") ctx.state.hosts = [];
+          return { state: mode === "pagination" ? "connected" : "disconnected" };
+        },
+      },
+      appServerManagers: { open: async () => ({ status: "ready", manager: {
+        sendRequest: async () => {
+          pages++;
+          if (pages === 4) return new Promise(() => {});
+          now += 5000;
+          return { data: [{ id: String(pages) }], nextCursor: String(pages) };
+        },
+      } }) },
+    };
+    const ctx = new Function("document", "codexHostServices", "setTimeout", "clearTimeout", "performance",
+      wb + "\nreturn {state:codexPlusSshState,refresh:codexPlusSshRefreshRemoteAfterModelSync};")(
+      { querySelectorAll: () => [] }, async () => services, timed, clearImmediate, { now: () => now });
+    ctx.state.hosts = [host(A),host(B)];
+    ctx.state.selectedHostId = A;
+    ctx.state.nativeHosts.set(A, host(A));
+    const result = await ctx.refresh(A, [], { idle: true, autoConnect: true }, true);
+    assert.equal(result, null);
+    assert.equal(ctx.state.autoConnectPending.size, 0);
+    assert.ok(now <= 20000, mode + " elapsed " + now);
+    if (mode === "timeout") assert.equal(reads, 6);
+    if (mode === "switch" || mode === "delete") assert.equal(reads, 1);
+    if (mode === "pagination") assert.equal(pages, 4);
+    if (mode === "offline") assert.ok(reads > 30);
+  }
+});

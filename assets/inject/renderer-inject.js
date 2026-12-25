@@ -5993,21 +5993,28 @@
     };
   }
 
-  async function codexPlusSshReadLiveModels(hostId, forSync = false) {
+  function codexPlusSshBudgetedRequest(request, timeout, remaining) {
+    const ms = remaining ? Math.min(timeout, remaining()) : timeout;
+    if (ms <= 0) return Promise.resolve(null);
+    return codexPlusSshWithTimeout(request(), ms);
+  }
+
+  async function codexPlusSshReadLiveModels(hostId, forSync = false, remaining = null) {
     if (!hostId || typeof codexHostServices !== "function") return null;
     let op = null;
     let mgr = null;
     try {
-      const services = await codexHostServices();
+      const services = await codexPlusSshBudgetedRequest(codexHostServices, 6000, remaining);
       if (typeof services?.appServerManagers?.open !== "function") return null;
       if (hostId !== "local") {
         const st = typeof services?.remoteConnections?.getState === "function"
-          ? await codexPlusSshWithTimeout(services.remoteConnections.getState(hostId).catch(() => null), 4000)
+          ? await codexPlusSshBudgetedRequest(() => services.remoteConnections.getState(hostId), 4000, remaining)
           : null;
         if (st?.state !== "connected") return null;
       }
+      if (remaining && remaining() <= 0) return null;
       op = services.appServerManagers.open(hostId);
-      const conn = await codexPlusSshWithTimeout(op, 6000);
+      const conn = await codexPlusSshBudgetedRequest(() => op, 6000, remaining);
       mgr = conn?.manager || null;
       if (!mgr || conn?.status !== "ready" || typeof mgr.sendRequest !== "function") return null;
 
@@ -6017,7 +6024,7 @@
       let cursor;
       for (let page = 0; page < 10; page += 1) {
         const params = cursor ? { includeHidden: true, limit: 100, cursor } : { includeHidden: true, limit: 100 };
-        const res = await codexPlusSshWithTimeout(mgr.sendRequest("model/list", params), 6000);
+        const res = await codexPlusSshBudgetedRequest(() => mgr.sendRequest("model/list", params), 6000, remaining);
         const rows = res?.data ?? res?.models;
         if (!Array.isArray(rows) || res.error) throw new Error("incomplete model/list");
         for (const raw of rows) {
@@ -6131,20 +6138,29 @@
     return true;
   }
 
-  async function codexPlusSshRestartAutoConnect(remote, hostId) {
+  async function codexPlusSshRestartAutoConnect(remote, hostId, remaining) {
     const pending = codexPlusSshState.autoConnectPending;
     if (pending.has(hostId) || codexPlusSshHostRemoved(hostId)) return false;
     pending.add(hostId);
     try {
       refreshCodexPlusRemoteConnectionsView();
-      const paused = await remote.setAutoConnect({ hostId, autoConnect: false });
+      // 给恢复原开关留出时间。超时不当成成功，原生成功回执可以为空。
+      if (remaining() < 5000) return false;
+      const toggle = (autoConnect) => codexPlusSshBudgetedRequest(
+        async () => ({ value: await remote.setAutoConnect({ hostId, autoConnect }) }),
+        3000, remaining);
+      const pauseReply = await toggle(false);
+      if (!pauseReply) return false;
+      const paused = pauseReply.value;
       if (paused?.remoteConnections?.find((h) => h.hostId === hostId)?.autoConnect === true) return false;
       await new Promise((r) => setTimeout(r, 900));
       // 只补试恢复，不重复暂停。清理中的主机不能重新开启。
       for (let attempt = 0; attempt < 2; attempt += 1) {
         if (codexPlusSshHostRemoved(hostId)) return false;
         try {
-          const result = await remote.setAutoConnect({ hostId, autoConnect: true });
+          const resumeReply = await toggle(true);
+          if (!resumeReply) return false;
+          const result = resumeReply.value;
           if (result?.remoteConnections?.find((h) => h.hostId === hostId)?.autoConnect !== false) return true;
         } catch { /* 短暂断连会导致首次恢复失败 */ }
       }
@@ -6158,14 +6174,25 @@
   async function codexPlusSshRefreshRemoteAfterModelSync(hostId, liveLocal, idleInfo, needsDesktopReconnect) {
     codexPlusSshInvalidateRemoteModelCache(hostId);
     if (typeof codexHostServices !== "function") return null;
+    // 从第一次查询开始共用 20 秒，状态请求、开关恢复和模型分页都不能另起计时。
+    const end = performance.now() + 20000;
+    const remaining = () => Math.max(0, end - performance.now());
+    const selected = codexPlusSshState.selectedHostId;
+    const current = () => remaining() > 0 && !codexPlusSshHostRemoved(hostId)
+      && (!selected || codexPlusSshState.selectedHostId === selected);
+    const read = () => codexPlusSshReadLiveModels(hostId, false, () => current() ? remaining() : 0);
+    const delay = (ms) => new Promise(resolve => setTimeout(resolve, Math.min(ms, remaining())));
     try {
-      const services = await codexHostServices();
+      const services = await codexPlusSshBudgetedRequest(codexHostServices, 6000, remaining);
+      if (!services || !current()) return null;
+      const remote = services.remoteConnections;
       const canBounce = idleInfo?.idle === true && idleInfo.autoConnect
-        && typeof services?.remoteConnections?.setAutoConnect === "function";
+        && typeof remote?.setAutoConnect === "function";
 
       if (idleInfo?.connected && !needsDesktopReconnect) {
-        await new Promise((r) => setTimeout(r, 600));
-        const liveNow = await codexPlusSshReadLiveModels(hostId);
+        await delay(600);
+        const liveNow = await read();
+        if (!current()) return null;
         if (liveNow && (!liveLocal?.length || codexPlusSshModelsMatch(liveLocal, liveNow))) {
           codexPlusSshInvalidateRemoteModelCache(hostId);
           return liveNow;
@@ -6173,21 +6200,23 @@
       }
 
       if (canBounce && codexPlusSshNativeInfo(hostId)?.autoConnect) {
-        if (!await codexPlusSshRestartAutoConnect(services.remoteConnections, hostId)) return null;
-        // 等待 Codex 重新拉起远端 app-server 并完成连接（最多 20 秒）
-        for (let i = 0; i < 40; i += 1) {
-          await new Promise((r) => setTimeout(r, 500));
-          const st = typeof services?.remoteConnections?.getState === "function"
-            ? await codexPlusSshWithTimeout(services.remoteConnections.getState(hostId).catch(() => null), 3000)
-            : null;
-          if (st?.state === "connected") break;
+        if (!await codexPlusSshRestartAutoConnect(remote, hostId, remaining)) return null;
+        if (typeof remote.getState !== "function") return null;
+        for (let i = 0; i < 40 && current(); i += 1) {
+          await delay(500);
+          if (!current()) return null;
+          const st = await codexPlusSshBudgetedRequest(() => remote.getState(hostId), 3000, remaining)
+            .catch(() => null);
+          if (st?.state === "connected" && current()) {
+            codexPlusSshInvalidateRemoteModelCache(hostId);
+            return await read();
+          }
         }
-        codexPlusSshInvalidateRemoteModelCache(hostId);
-        return await codexPlusSshReadLiveModels(hostId);
+        return null;
       }
 
       // 桌面连接尚未重载时，旧进程返回的同名列表不能证明新设置已经生效。
-      return needsDesktopReconnect ? null : await codexPlusSshReadLiveModels(hostId);
+      return needsDesktopReconnect ? null : await read();
     } catch {
       return null;
     }
@@ -6539,9 +6568,9 @@
       try { await (await codexHostServices())?.sshConnections?.refresh?.(); } catch {}
     }
 
+    codexPlusSshState.removedIds.add(oldHostId);
     codexPlusSshMigrateHostCaches(oldHostId, newHostId);
     if (wasInCodex && !removedLive) {
-      codexPlusSshState.removedIds.add(oldHostId);
       codexPlusSshState.nativeHosts.delete(oldHostId);
       if (typeof codexMaxConnections !== "undefined") {
         codexMaxConnections.forget?.([oldHostId]);
@@ -10018,6 +10047,10 @@
     const hosts = new Map();
     const saved = new Map();
     const removed = new Set();
+    // 同一窗口重注入时保留启动记录。空目录和退订不会开始一次新的启动。
+    const bootAttempts = window.__codexMaxSshBootAttempts ||= new Set();
+    const retired = window.__codexMaxSshRenamedIds ||= new Set();
+    const unavailable = (id) => removed.has(id) || retired.has(id);
     let fetchVersion = 0;
     let session = null;
     let ready = false;
@@ -10025,7 +10058,7 @@
     const snapshot = () => ({
       ready, version,
       hosts: Object.fromEntries([...new Map([...saved, ...hosts])]
-        .filter(([id]) => !removed.has(id))
+        .filter(([id]) => !unavailable(id))
         .map(([id, host]) => {
           const probeStatus = saved.get(id)?.probeStatus;
           return [id, probeStatus ? { ...host, probeStatus } : { ...host }];
@@ -10046,6 +10079,7 @@
       for (const id of ids || []) {
         if (!isCodexSshRemoteHostId(id) || removed.has(id)) continue;
         removed.add(id);
+        hosts.delete(id);
         saved.delete(id);
         changed = true;
       }
@@ -10056,7 +10090,7 @@
       if (replace) saved.clear();
       for (const item of items) {
         const id = item?.hostId;
-        if (isCodexSshRemoteHostId(id) && !removed.has(id)) {
+        if (isCodexSshRemoteHostId(id) && !unavailable(id)) {
           saved.set(id, { displayName: item.displayName || id, autoConnect: false, state: null, failures: 0, localOnly: true, probeStatus: item.status || null });
         }
       }
@@ -10110,6 +10144,7 @@
         const state = value?.state || null;
         if (host.state === state) return;
         host.state = state;
+        if (["connecting", "connected", "error"].includes(state)) bootAttempts.add(hostId);
         notify({ type: "state", hostId, state });
       };
       try {
@@ -10122,8 +10157,9 @@
           const next = new Map();
           for (const item of data.ssh) {
             const id = item?.hostId;
-            if (!isCodexSshRemoteHostId(id) || typeof item.autoConnect !== "boolean") continue;
+            if (!isCodexSshRemoteHostId(id) || unavailable(id) || typeof item.autoConnect !== "boolean") continue;
             const old = hosts.get(id);
+            if (old?.autoConnect === false && item.autoConnect) bootAttempts.add(id);
             next.set(id, { displayName: String(item.displayName || id), autoConnect: item.autoConnect,
               state: old?.state ?? null, failures: item.autoConnect ? old?.failures || 0 : 0 });
           }
@@ -10172,23 +10208,33 @@
     return {
       subscribe, snapshot, first, forget, setSaved, refreshSaved,
       remember(item) {
+        // 只有明确重新添加，才允许同名新主机出现在目录中。
+        if (unavailable(item.hostId)) bootAttempts.delete(item.hostId);
+        retired.delete(item.hostId);
         removed.delete(item.hostId);
         setSaved([item], false);
       },
       rename(oldId, item) {
         if (isCodexSshRemoteHostId(oldId) && oldId !== item?.hostId) {
+          retired.add(oldId);
           saved.delete(oldId);
           hosts.delete(oldId);
         }
         if (item?.hostId) {
+          retired.delete(item.hostId);
           removed.delete(item.hostId);
           setSaved([item], false);
         } else if (ready) {
           notify({ type: "catalog" });
         }
       },
+      claimBootConnect(id) {
+        if (unavailable(id) || bootAttempts.has(id)) return false;
+        bootAttempts.add(id);
+        return true;
+      },
       services(id) {
-        if (!session?.services || session.failed || removed.has(id) || !hosts.has(id)) throw Error("SSH 主机已失效");
+        if (!session?.services || session.failed || unavailable(id) || !hosts.has(id)) throw Error("SSH 主机已失效");
         return session.services;
       },
       report(counts) {
@@ -10253,6 +10299,8 @@
         const current = codexMaxConnections.snapshot().hosts[id];
         if (!current?.autoConnect || current.localOnly || (current.state && current.state !== "disconnected")) return false;
         if (services(id, "connect").remoteConnections !== remote) return false;
+        // 原生查询完成后再占用次数，避免并行回执、旧版拓展或目录抖动重复拨号。
+        if (!codexMaxConnections.claimBootConnect(id)) return false;
         await remote.setAutoConnect({ hostId: id, autoConnect: true });
         return true;
       },

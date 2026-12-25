@@ -1,5 +1,27 @@
 # 更新日志
 
+## 0.2.11 - 2026-12-25
+
+### SSH 改名与连接恢复
+
+- **避免改名后连错服务器。** 右键改名和编辑改名都会检查 SSH 名称匹配规则。新旧名称可能使用不同的地址、账号、端口或跳板时会停止保存。遇到无法确认的 Match 或 Include 配置，请手动核对。
+- 改名后，迟到的旧主机列表不再让旧名称重新出现。需要复用旧名称时，请在「远程连接」中重新添加。
+- 同一窗口内，主机列表短暂清空又恢复时，SSH 连接守护不会对已尝试过的主机重复发起启动重连。手动连接仍然可用。
+- 模型同步后的远端重连复查共用约 20 秒。状态请求超时不会累积成两分多钟的等待。若仍未确认生效，请手动重连并重新体检。
+
+以上修复随宿主更新。启动恢复需启用「SSH 连接守护」，可从管理器安装或更新到 1.1.1。[使用说明](https://github.com/wangbingnan136/codex-max/blob/v0.2.11/docs/ssh-connection-guard.md)
+
+在管理器点击「检查更新」，或下载对应平台的安装包并核对 SHA256SUMS.txt。macOS 通用 DMG 使用 ad-hoc 签名，**未经 Apple 公证**。[安装说明](https://github.com/wangbingnan136/codex-max/blob/v0.2.11/README.md#macos)
+
+### English
+
+- **Keep SSH renames from changing the destination.** Both Rename and Edit check host patterns before saving. If the address, account, port or jump host could change, or Match or Include rules cannot be evaluated safely, review the configuration manually.
+- Late catalog responses no longer restore an old name after a rename. Add the name again in Remote connections if you want to reuse it.
+- A temporary empty host list no longer triggers a second startup connection attempt for the same host in the same window. Manual connections remain available.
+- Remote reconnection checks after model sync now share a 20-second budget. If verification times out, reconnect manually and run diagnostics again.
+
+These fixes ship with the host. For startup recovery, enable SSH Connection Guard in the manager. Use **Check for updates** or verify downloads against SHA256SUMS.txt. The universal macOS DMG is ad-hoc signed and **not notarized by Apple**. [Installation instructions](https://github.com/wangbingnan136/codex-max/blob/v0.2.11/README_EN.md#macos)
+
 ## 0.2.10 - 2026-12-25
 
 ### SSH 连接和改名

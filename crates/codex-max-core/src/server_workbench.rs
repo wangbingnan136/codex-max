@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use crate::server_panel::{self, HostProbe, RemoteConnection, RemoteStats};
 use crate::server_removal::{self, RemovalContext};
 use crate::settings::{ManagedSshTunnel, SettingsStore};
-use crate::ssh_config::{directive, host_tokens, rewrite_host_line};
+use crate::ssh_config::{check_alias_change, directive, host_tokens, rewrite_host_line};
 
 mod ssh_password;
 pub use ssh_password::askpass_exit_code;
@@ -597,6 +597,7 @@ pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Res
         .filter(|v| !v.is_empty())
         .unwrap_or(alias);
     server_removal::validate_alias(lookup_alias)?;
+    check_alias_change(contents, lookup_alias, alias)?;
 
     // 若改名到已存在的另一个别名，或新增时别名已被占用，拒绝覆盖以免误伤别的服务器。
     let adding = req.original_alias.as_deref().is_none_or(|v| v.trim().is_empty());
@@ -721,6 +722,8 @@ pub fn upsert_ssh_config_text(contents: &str, req: &SshHostUpsertRequest) -> Res
         for line in &lines[end..] {
             updated.push_str(line);
         }
+        // 编辑也可能移除原有的显式设置，让后面的通配规则开始生效。
+        check_alias_change(&updated, alias, lookup_alias)?;
         return Ok(keep_line_endings(contents, updated));
     }
 
@@ -757,16 +760,14 @@ pub fn upsert_ssh_config_host(req: &SshHostUpsertRequest) -> Result<PathBuf> {
         }
     }
     let existing = match fs::read_to_string(&config_path) {
-        Ok(contents) => {
-            server_removal::copy_to_trash(&config_path, &server_removal::default_trash_dir())?;
-            contents
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => {
-            return Err(error).with_context(|| format!("读取 {} 失败", config_path.display()));
-        }
+        Ok(contents) => Some(contents),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error).with_context(|| format!("读取 {} 失败", config_path.display())),
     };
-    let updated = upsert_ssh_config_text(&existing, req)?;
+    let updated = upsert_ssh_config_text(existing.as_deref().unwrap_or_default(), req)?;
+    if existing.is_some() {
+        server_removal::copy_to_trash(&config_path, &server_removal::default_trash_dir())?;
+    }
     crate::settings::atomic_write(&config_path, updated.as_bytes())?;
     #[cfg(unix)]
     {
@@ -788,6 +789,7 @@ pub fn rename_ssh_config_alias(contents: &str, old_alias: &str, new_alias: &str)
     if old_alias == new_alias {
         return Ok(contents.to_string());
     }
+    check_alias_change(contents, old_alias, new_alias)?;
     if !old_alias.eq_ignore_ascii_case(new_alias) {
         let existing = server_panel::parse_ssh_config_aliases(contents);
         if existing.iter().any(|name| name.eq_ignore_ascii_case(new_alias)) {
@@ -5473,6 +5475,45 @@ model = "nested"
         fs::write(dir.path().join(".codex-global-state.json"), state.to_string()).unwrap();
         assert!(check_rename_destination(dir.path(), "remote-ssh-discovered:old", "EXISTING").is_err());
         check_rename_destination(dir.path(), "remote-ssh-discovered:old", "unrelated").unwrap();
+    }
+
+    #[test]
+    fn both_rename_paths_reject_changes_to_effective_ssh_rules() {
+        let named = "Host old\n  HostName one.example\n  Port 2222\n  User alice\n";
+        let edit = |cfg: &str, alias: &str| upsert_ssh_config_text(cfg, &SshHostUpsertRequest {
+            original_alias: Some("old".into()), alias: alias.into(), hostname: "one.example".into(),
+            port: Some(2222), user: "alice".into(), ..Default::default()
+        });
+        for prefix in [
+            "Host prod-*\n  HostName two.example\n",
+            "Host p?od-* backup\n  Port 2200\n  User other\n",
+            "Host o*\n  User service\n",
+            "Host * !prod-*\n  ProxyJump bastion\n",
+            "Host PROD-*\n  IdentityFile ~/.ssh/other\n",
+            "Host pre*st prod-*st\n  RemoteForward 9000 localhost:9000\n",
+            "Include hosts/*.conf\n",
+            "Match originalhost prod-*\n  HostName two.example\n",
+        ] {
+            let cfg = format!("{prefix}{named}");
+            for result in [rename_ssh_config_alias(&cfg, "old", "prod-test"), edit(&cfg, "prod-test")] {
+                assert!(result.is_err(), "unsafe rename accepted: {cfg}");
+            }
+        }
+        let cfg = format!("{named}Host prod-*\n  Port 2200\n");
+        let clear_port = SshHostUpsertRequest {
+            original_alias: Some("old".into()), alias: "prod-test".into(),
+            hostname: "one.example".into(), ..Default::default()
+        };
+        assert!(upsert_ssh_config_text(&cfg, &clear_port).is_err());
+        for cfg in [
+            format!("{named}Host prod-*\n  HostName two.example\n  Port 3333\n"),
+            format!("Host prod-* !prod-test\n  Port 2200\n{named}"),
+            format!("Host dev-*\n  HostName two.example\n{named}"),
+            format!("Host *\n  ServerAliveInterval 30\n{named}"),
+        ] {
+            rename_ssh_config_alias(&cfg, "old", "prod-test").unwrap();
+            edit(&cfg, "prod-test").unwrap();
+        }
     }
 
     #[test]

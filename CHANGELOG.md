@@ -1,5 +1,27 @@
 # 更新日志
 
+## 0.2.12 - 2026-12-28
+
+### SSH 网关诊断与登录提示
+
+- **SSH 已连上，创建项目时却选不到服务器？** 打开「远程连接 → 诊断与清理」。现在主机列表、概览和体检页都会提示 Codex 是否需要登录（`login-required`）。
+- 新服务器即使已有相同的模型列表，体检也会检查网关端口和供应商配置。使用本机回环网关时，「一键修复」可建立反向隧道，补齐缺少的供应商配置。已有的自定义端口会保留。
+- 远端已选择其他供应商或自带网关时，请手动核对。不会复制 API 密钥、令牌、请求头或带查询参数的网关地址。
+- 登录失败时，修复后只为已开启自动连接的主机尝试重连。无法确认远端空闲时不重启服务。若仍提示未确认生效，请手动重连并重新体检。
+
+本次修复随宿主更新。[SSH 使用说明](https://github.com/wangbingnan136/codex-max/blob/v0.2.12/docs/ssh-connection-guard.md)
+
+在管理器点击「检查更新」，或下载安装包并核对 SHA256SUMS.txt。macOS 通用 DMG 使用 ad-hoc 签名，**未经 Apple 公证**。[安装说明](https://github.com/wangbingnan136/codex-max/blob/v0.2.12/README.md#macos)
+
+### English
+
+- **Connected over SSH but unable to select a server when creating a project?** The host list, overview and diagnostics now show when Codex requires sign-in (`login-required`).
+- Diagnostics check the gateway port and provider even when model lists match. For local loopback gateways, one-click repair can establish a reverse tunnel and fill in missing provider settings while preserving custom remote ports.
+- Review existing remote providers and standalone gateways manually. Sync excludes API keys, tokens, request headers and gateway URLs with query parameters.
+- After a sign-in error, repair retries only hosts with auto-connect enabled. It leaves the remote service running when idle status is unknown. If verification is inconclusive, reconnect manually and run diagnostics again.
+
+Use **Check for updates** or verify downloads against SHA256SUMS.txt. The universal macOS DMG is ad-hoc signed and **has not been notarized by Apple**. [Installation instructions](https://github.com/wangbingnan136/codex-max/blob/v0.2.12/README_EN.md#macos)
+
 ## 0.2.11 - 2026-12-25
 
 ### SSH 改名与连接恢复

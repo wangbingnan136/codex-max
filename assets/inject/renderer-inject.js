@@ -5720,13 +5720,53 @@
     return { label: "离线", tone: "neutral" };
   }
 
+  function codexPlusSshNativeErrorDetail(native) {
+    const code = native?.errorCode || "";
+    if (code === "login-required") {
+      return {
+        short: "需要登录",
+        detail: "Codex 远端未登录（login-required），新建项目时无法选择此服务器。请在「诊断与清理」检查网关与隧道，或在 Codex 原生 SSH 设置完成登录。",
+      };
+    }
+    if (code === "remote-codex-not-found") {
+      return {
+        short: "缺 Codex CLI",
+        detail: "远端未找到 codex 命令，新建项目时无法选择此服务器。请去「诊断与清理」一键安装或对齐版本。",
+      };
+    }
+    if (code === "update-required") {
+      return {
+        short: "版本过旧",
+        detail: "远端 Codex 版本不兼容，新建项目时无法选择此服务器。请去「诊断与清理」对齐版本。",
+      };
+    }
+    if (code === "restart-required") {
+      return {
+        short: "需重启服务",
+        detail: "远端 Codex 服务需要重启后才能继续使用，目前新建项目时无法选择此服务器。",
+      };
+    }
+    if (code === "connection-failed") {
+      return {
+        short: "连接失败",
+        detail: "Codex 连接远端失败，新建项目时无法选择此服务器。",
+      };
+    }
+    return {
+      short: "连接出错",
+      detail: "Codex 远端连接异常，新建项目时无法选择此服务器。",
+    };
+  }
+
   function codexPlusSshNativeStateLabel(native) {
     if (!native) return "";
     if (native.state === "connected") return "Codex 已连接";
     if (native.state === "connecting") return "Codex 连接中";
     if (native.state === "error") {
       const limit = codexPlusSshGuardLimit();
-      return native.failures > 0 ? `Codex 连接出错 (${native.failures}/${limit})` : "Codex 连接出错";
+      const err = codexPlusSshNativeErrorDetail(native);
+      const label = native.errorCode ? `Codex ${err.short}` : "Codex 连接出错";
+      return native.failures > 0 ? `${label} (${native.failures}/${limit})` : label;
     }
     return native.autoConnect ? "自动连接已开" : "自动连接已关";
   }
@@ -6065,6 +6105,10 @@
       const st = typeof services?.remoteConnections?.getState === "function"
         ? await codexPlusSshWithTimeout(services.remoteConnections.getState(hostId).catch(() => null), 4000)
         : null;
+      if (st?.state === "error" && st?.error?.code === "login-required") {
+        // 登录失败只能说明当前客户端未连上，其他客户端可能仍有任务。不要授权重启远端服务。
+        return { ...fallback, loginRequired: true };
+      }
       if (st?.state !== "connected") return fallback;
       if (typeof services?.appServerManagers?.open !== "function") {
         return { connected: true, autoConnect: !!native?.autoConnect, idle: null };
@@ -6186,7 +6230,7 @@
       const services = await codexPlusSshBudgetedRequest(codexHostServices, 6000, remaining);
       if (!services || !current()) return null;
       const remote = services.remoteConnections;
-      const canBounce = idleInfo?.idle === true && idleInfo.autoConnect
+      const canBounce = (idleInfo?.idle === true || idleInfo?.loginRequired) && idleInfo.autoConnect
         && typeof remote?.setAutoConnect === "function";
 
       if (idleInfo?.connected && !needsDesktopReconnect) {
@@ -6199,6 +6243,14 @@
         }
       }
 
+      if (idleInfo?.loginRequired) {
+        if (!canBounce || typeof remote.getState !== "function") return null;
+        // 同步期间可能已自行恢复、开始新一轮连接或被用户暂停。
+        const latest = await codexPlusSshBudgetedRequest(() => remote.getState(hostId), 3000, remaining);
+        if (!current()) return null;
+        if (latest?.state === "connected") return await read();
+        if (latest?.state !== "error" || latest.error?.code !== "login-required") return null;
+      }
       if (canBounce && codexPlusSshNativeInfo(hostId)?.autoConnect) {
         if (!await codexPlusSshRestartAutoConnect(remote, hostId, remaining)) return null;
         if (typeof remote.getState !== "function") return null;
@@ -6340,7 +6392,11 @@
         });
         if (codexPlusSshHostRemoved(hostId)) return;
         if (result?.status !== "ok") throw new Error(result?.message || "后台修复失败");
-        const verifyLive = isModelsSync && result.fixed && (idleInfo.connected || result.needsDesktopReconnect);
+        const verifyLive = isModelsSync && result.fixed && (
+          idleInfo.connected
+          || (idleInfo.loginRequired && idleInfo.autoConnect)
+          || result.needsDesktopReconnect
+        );
         // 需要实时复核时保留原警告，不把中间的磁盘检查结果显示为成功。
         if (result.diagnostics && !verifyLive) latestData = result.diagnostics;
 
@@ -6917,12 +6973,22 @@
   function renderCodexPlusSshOverviewTab(host, statusInfo, native) {
     const stats = host.stats;
     const isProbing = codexPlusSshState.loading || codexPlusSshState.probingIds.has(host.hostId);
+    const nativeError = host.status === "online" && native?.state === "error"
+      ? codexPlusSshNativeErrorDetail(native)
+      : null;
     const alertHtml = host.status !== "online" ? `
       <div class="codex-plus-ssh-banner" data-tone="${statusInfo.tone}">
         <div class="codex-plus-ssh-banner-text">${escapeHtml(host.error || `当前状态：${statusInfo.label}`)}</div>
         <div class="codex-plus-ssh-banner-actions">
           ${host.status === "needPassword" && host.alias ? `<button type="button" class="codex-plus-action-button" data-codex-ssh-open-edit="${escapeHtml(host.hostId)}">输入 SSH 密码</button>` : ""}
           ${native && native.autoConnect === false ? `<button type="button" class="codex-plus-action-button" data-codex-ssh-toggle-auto="${escapeHtml(host.hostId)}">重新开启自动连接</button>` : ""}
+          <button type="button" class="codex-plus-action-button" data-codex-ssh-tab="diagnose">去四步排障</button>
+        </div>
+      </div>` : nativeError ? `
+      <div class="codex-plus-ssh-banner" data-tone="warn" data-codex-ssh-native-error="true">
+        <div class="codex-plus-ssh-banner-text">${escapeHtml(nativeError.detail)}</div>
+        <div class="codex-plus-ssh-banner-actions">
+          ${native.autoConnect === false ? `<button type="button" class="codex-plus-action-button" data-codex-ssh-toggle-auto="${escapeHtml(host.hostId)}">重新开启自动连接</button>` : ""}
           <button type="button" class="codex-plus-action-button" data-codex-ssh-tab="diagnose">去四步排障</button>
         </div>
       </div>` : "";
@@ -7050,6 +7116,8 @@
 
   function renderCodexPlusSshDiagnoseTab(host) {
     const diag = codexPlusSshState.diagByHost.get(host.hostId);
+    const native = codexPlusSshNativeInfo(host.hostId);
+    const nativeError = native?.state === "error" ? codexPlusSshNativeErrorDetail(native) : null;
     const steps = diag?.data?.steps || [];
     const fixingAll = !!diag?.fixingAll;
     const fixingStep = diag?.fixingStep || "";
@@ -7070,6 +7138,7 @@
               <button type="button" class="${fixableCount > 0 || fixingAll ? "codex-plus-action-button" : "codex-plus-ssh-primary-btn"}" data-codex-ssh-run-diag="${escapeHtml(host.hostId)}"${diag?.loading || fixingAll ? " disabled" : ""}>${diag?.loading ? "体检中…" : steps.length ? "重新体检" : "开始四步体检"}</button>
             </div>
           </div>
+          ${nativeError ? `<div class="codex-plus-ssh-banner" data-tone="warn" data-codex-ssh-native-error="true"><div class="codex-plus-ssh-banner-text"><strong>${escapeHtml(codexPlusSshNativeStateLabel(native))}：</strong>${escapeHtml(nativeError.detail)}</div></div>` : ""}
           ${diag?.error ? `<div class="codex-plus-ssh-banner" data-tone="warn"><div class="codex-plus-ssh-banner-text">${escapeHtml(diag.error)}</div></div>` : ""}
           ${diag?.loading && !steps.length ? `<div class="codex-plus-ssh-muted-box">正在通过单次 SSH 采集四层状态…</div>` : ""}
           ${!diag?.loading && !steps.length ? `<div class="codex-plus-ssh-muted-box">点击右上角「开始四步体检」，快速定位「已连接但不能聊天」到底断在哪一层。</div>` : ""}
@@ -7430,7 +7499,13 @@
                 const batchChecked = codexPlusSshState.selectedBatchIds.has(h.hostId);
                 const gpu0 = h.stats?.gpus?.[0];
                 const probing = codexPlusSshState.probingIds.has(h.hostId);
-                const rightTag = nat?.state === "connected" ? "已连接" : nat ? (nat.autoConnect ? "自动" : "手动") : "";
+                const rightTag = nat?.state === "connected"
+                  ? "已连接"
+                  : nat?.state === "error"
+                    ? (nat.errorCode === "login-required" ? "需要登录" : "连接出错")
+                    : nat
+                      ? (nat.autoConnect ? "自动" : "手动")
+                      : "";
                 return `
                   <div class="codex-plus-ssh-host-item${selected ? " is-selected" : ""}" data-codex-ssh-select-host="${escapeHtml(h.hostId)}">
                     <div class="codex-plus-ssh-host-top">
@@ -10041,6 +10116,11 @@
     return { ensure };
   }
 
+  function codexSshErrorCode(value) {
+    const code = value?.error?.code;
+    return value?.state === "error" && typeof code === "string" && /^[a-z][a-z0-9_-]{0,63}$/i.test(code) ? code : null;
+  }
+
   // 一个页面只有一组原生订阅。最后一个消费者退出后，立即失效并归还订阅。
   function createConnectionDirectory(loadServices) {
     const subscribers = new Set();
@@ -10138,14 +10218,31 @@
         token.subs.push(sub);
         sub?.onRpcBroken?.(failed);
       };
-      const update = (hostId, value) => {
+      // 按连接轮次丢弃过时的补查。目录刷新沿用当前轮次，主机删除后不能恢复旧结果。
+      const pendingErrors = new Map();
+      const update = (hostId, value, fromRead = false) => {
         if (!alive() || !hosts.has(hostId)) return;
         const host = hosts.get(hostId);
         const state = value?.state || null;
-        if (host.state === state) return;
+        const errorCode = codexSshErrorCode(value);
+        const incomplete = state === "error" && !errorCode;
+        if (!incomplete) pendingErrors.delete(hostId);
+        if (incomplete && !fromRead && !pendingErrors.has(hostId)
+            && typeof token.services?.remoteConnections?.getState === "function") {
+          const request = {};
+          pendingErrors.set(hostId, request);
+          void Promise.resolve().then(() => token.services.remoteConnections.getState(hostId)).then((result) => {
+            if (pendingErrors.get(hostId) === request && codexSshErrorCode(result)) update(hostId, result, true);
+          }).catch(() => {}).finally(() => {
+            if (pendingErrors.get(hostId) === request) pendingErrors.delete(hostId);
+          });
+        }
+        if (host.state === state && (incomplete || (host.errorCode ?? null) === errorCode)) return;
         host.state = state;
+        host.errorCode = errorCode;
         if (["connecting", "connected", "error"].includes(state)) bootAttempts.add(hostId);
-        notify({ type: "state", hostId, state });
+        // 原生错误消息可能含路径、URL 或其他私有信息，不写入拓展共享的目录和事件。
+        notify({ type: "state", hostId, state, errorCode });
       };
       try {
         const services = await loadServices();
@@ -10161,16 +10258,18 @@
             const old = hosts.get(id);
             if (old?.autoConnect === false && item.autoConnect) bootAttempts.add(id);
             next.set(id, { displayName: String(item.displayName || id), autoConnect: item.autoConnect,
-              state: old?.state ?? null, failures: item.autoConnect ? old?.failures || 0 : 0 });
+              state: old?.state ?? null, errorCode: old?.errorCode ?? null,
+              failures: item.autoConnect ? old?.failures || 0 : 0 });
           }
+          for (const id of pendingErrors.keys()) if (!next.has(id) || !hosts.has(id)) pendingErrors.delete(id);
           const changed = !ready || JSON.stringify([...hosts]) !== JSON.stringify([...next]);
           hosts.clear();
           for (const [id, host] of next) hosts.set(id, host);
           ready = true;
           if (changed) notify({ type: "catalog" });
           for (const [id, host] of hosts) {
-            if (host.autoConnect && !host.state && remote.getState) {
-              void Promise.resolve(remote.getState(id)).then((result) => {
+            if (!host.state && remote.getState) {
+              void Promise.resolve().then(() => remote.getState(id)).then((result) => {
                 if (hosts.get(id) === host && !host.state) update(id, result);
               }).catch(() => {});
             }
@@ -10178,7 +10277,7 @@
         }));
         if (!alive()) return;
         if (services.windowAppServerEvents !== "none" && services.appServerLifecycle?.subscribeConnectionState) {
-          await track(services.appServerLifecycle.subscribeConnectionState(update));
+          await track(services.appServerLifecycle.subscribeConnectionState((id, value) => update(id, value)));
         } else failed(new Error("当前窗口没有 SSH 状态事件"));
       } catch (error) { failed(error); }
     }
@@ -10287,7 +10386,10 @@
       openSettings() { access("catalog"); openCodexPlusPage(); selectCodexPlusSettingsGroup("connections"); },
       async state(id) {
         const value = await services(id, "catalog").remoteConnections.getState(id);
-        return { state: value?.state ?? null };
+        return {
+          state: value?.state ?? null,
+          ...(codexSshErrorCode(value) ? { errorCode: value.error.code } : {}),
+        };
       },
       async connect(id) {
         const remote = services(id, "connect").remoteConnections;

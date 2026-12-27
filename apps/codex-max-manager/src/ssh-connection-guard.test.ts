@@ -613,7 +613,7 @@ function reconnectFixture(setAutoConnect: (request: { hostId: string; autoConnec
   ctx.state.hosts = [host(A)];
   ctx.state.nativeHosts.set(A, host(A));
   const refresh = () => ctx.refresh(A, [], { connected: true, autoConnect: true, idle: true }, true);
-  return { state: ctx.state, refresh };
+  return { state: ctx.state, refresh, retryLogin: (autoConnect: boolean) => ctx.refresh(A, [], { connected: false, autoConnect, idle: null, loginRequired: true }, true) };
 }
 
 test("SSH 重新开启自动连接短暂失败后只补试一次，恢复后仍读取远端确认", async () => {
@@ -736,7 +736,7 @@ function directoryFixture(pending = false) {
   };
   const props = new Function("window","codexHostServices","codexPlusBackendSettingsLoaded","codexPlusBackendSettings",
     source+"\nreturn {directory:codexMaxConnections,access:connectionAccess};")({}, async()=>services, true,{});
-  return {...props, releases, catalog:(s:any)=>catalog(s), state:(s:string)=>state(A,{state:s}),
+  return {...props, services, releases, catalog:(s:any)=>catalog(s), state:(s:string)=>state(A,{state:s}),
     finish:()=>finish(), count:()=>subscriptions};
 }
 
@@ -1221,4 +1221,149 @@ test("模型同步复查共用 20 秒，状态卡住、主机切换或删除后�
     if (mode === "pagination") assert.equal(pages, 4);
     if (mode === "offline") assert.ok(reads > 30);
   }
+});
+
+test("原生 login-required 错误会透传到连接目录、概览与体检页，并在模型同步后自动重连确认", async () => {
+  const dirSource = readFileSync(new URL("../../../assets/inject/renderer-inject/83-connection-directory.js", import.meta.url), "utf8");
+  const wbSource = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  let pushState: Function = () => {};
+  let pushCatalog: Function = () => {};
+  let nativeState: any = { state: "error", error: { code: "login-required" } };
+  const toggles: boolean[] = [];
+  const repairPayloads: any[] = [];
+  const services = {
+    remoteConnections: {
+      catalog: {
+        subscribe(fn: Function) {
+          pushCatalog = fn;
+          fn({ ssh: [host(A, true)] });
+          return { [Symbol.dispose]() {} };
+        },
+      },
+      getState: async () => nativeState,
+      setAutoConnect: async (req: any) => {
+        toggles.push(req.autoConnect);
+        if (req.autoConnect) nativeState = { state: "connected", error: null };
+        return { remoteConnections: [host(req.hostId, req.autoConnect)] };
+      },
+    },
+    appServerLifecycle: {
+      subscribeConnectionState(fn: Function) {
+        pushState = fn;
+        return { [Symbol.dispose]() {} };
+      },
+    },
+    appServerManagers: {
+      open: async () => ({
+        status: "ready",
+        manager: {
+          [Symbol.dispose]() {},
+          sendRequest: async () => ({ data: [{ id: "group/kimi-k3.2-flash" }] }),
+        },
+      }),
+    },
+  };
+  const win: any = {};
+  const ctx = new Function("window", "document", "escapeHtml", "codexHostServices", "postJson", "showToast", "setTimeout", "clearTimeout",
+    "codexPlusBackendSettingsLoaded", "codexPlusBackendSettings",
+    `${dirSource}\n${wbSource}\nreturn { dir: codexMaxConnections, state: codexPlusSshState, renderAll: renderCodexPlusRemoteConnectionsWorkbenchInner, renderDiag: renderCodexPlusSshDiagnoseTab, repair: codexPlusSshRepairAll };`,
+  )(
+    win,
+    { querySelectorAll: () => [], activeElement: null },
+    (v: string) => String(v ?? ""),
+    async () => services,
+    async (_path: string, payload: any) => {
+      if (payload.action === "repairStep") {
+        repairPayloads.push(payload);
+        return {
+          status: "ok",
+          fixed: true,
+          needsDesktopReconnect: true,
+          diagnostics: { steps: [{ id: "models", status: "ok", summary: "ok", detail: "ok" }] },
+        };
+      }
+      if (payload.action === "diagnose") {
+        return {
+          status: "ok",
+          diagnostics: { steps: [{ id: "models", status: "ok", summary: "已一致", detail: "ok" }] },
+        };
+      }
+      return { status: "ok" };
+    },
+    () => {},
+    (fn: () => void, ms: number) => ms <= 900 ? (fn(), 0) : setTimeout(fn, ms),
+    clearTimeout,
+    true,
+    {},
+  );
+
+  const off = ctx.dir.subscribe(() => {});
+  await flush();
+  assert.equal(ctx.dir.snapshot().hosts[A].state, "error");
+  assert.equal(ctx.dir.snapshot().hosts[A].errorCode, "login-required");
+
+  // 目录刷新不丢 errorCode
+  pushCatalog({ ssh: [host(A, true)] });
+  assert.equal(ctx.dir.snapshot().hosts[A].errorCode, "login-required");
+
+  // 概览页与体检页即使 SSH 在线且 4 步已绿，也必须明确展示 login-required
+  const colabHost = { hostId: A, alias: "colabt4", displayName: "colabt4", hidden: false, status: "online", sshCommand: "ssh colabt4" };
+  ctx.state.hosts = [colabHost];
+  ctx.state.selectedHostId = A;
+  ctx.state.diagByHost.set(A, {
+    loading: false,
+    error: "",
+    fixingAll: false,
+    fixingStep: "",
+    stepErrors: {},
+    recentlyFixed: new Set(),
+    data: { steps: [{ id: "models", status: "warn", summary: "缺少供应商", detail: "missing", fixAction: "models_sync" }] },
+  });
+  const overviewHtml = ctx.renderAll();
+  assert.match(overviewHtml, /需要登录/);
+  assert.match(overviewHtml, /data-codex-ssh-native-error="true"/);
+  assert.match(ctx.renderDiag(colabHost), /login-required/);
+
+  // 登录失败不能证明远端空闲，只允许重试本机连接，不允许重启远端服务
+  await ctx.repair(A);
+  assert.equal(repairPayloads.length, 1);
+  assert.equal("remoteIdle" in repairPayloads[0], false);
+  assert.deepEqual(toggles, [false, true]);
+  assert.equal(ctx.state.diagByHost.get(A).data.steps[0].status, "ok");
+
+  // 连上后 errorCode 应清空
+  pushState(A, { state: "connected", error: null });
+  assert.equal(ctx.dir.snapshot().hosts[A].errorCode, null);
+  off();
+});
+
+test("同一台主机旧错误补查不会覆盖新一轮连接，目录刷新也不会丢掉当前补查", async () => {
+  const f = directoryFixture();
+  const off = f.directory.subscribe(() => {});
+  await flush();
+  const pending: Function[] = [];
+  f.services.remoteConnections.getState = () => new Promise(resolve => pending.push(resolve));
+  f.state("error");
+  await flush();
+  f.state("connecting");
+  f.state("error");
+  await flush();
+  assert.equal(pending.length, 2);
+  pending[0]({ state: "error", error: { code: "login-required" } });
+  await flush();
+  assert.equal(f.directory.snapshot().hosts[A].errorCode, null);
+  f.catalog({ ssh: [host(A)] });
+  pending[1]({ state: "error", error: { code: "connection-failed", message: "private-error" } });
+  await flush();
+  assert.equal(f.directory.snapshot().hosts[A].errorCode, "connection-failed");
+  assert.ok(!JSON.stringify(f.directory.snapshot()).includes("private-error"));
+  off();
+});
+
+test("登录失败同步期间已恢复连接或用户已暂停，不再反复切换开关", async () => {
+  const toggles: boolean[] = [];
+  const f = reconnectFixture(async ({ autoConnect }) => { toggles.push(autoConnect); });
+  assert.equal((await f.retryLogin(true))?.[0]?.id, "current");
+  assert.equal(await f.retryLogin(false), null);
+  assert.deepEqual(toggles, []);
 });

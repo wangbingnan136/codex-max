@@ -257,10 +257,20 @@
         if (!alive() || !hosts.has(hostId)) return;
         const host = hosts.get(hostId);
         const state = value?.state || null;
-        if (host.state === state) return;
+        const errorCode = state === "error" && typeof value?.error?.code === "string" ? value.error.code : null;
+        const errorMessage = state === "error" && typeof value?.error?.message === "string" ? value.error.message : null;
+        if (host.state === state && (host.errorCode ?? null) === errorCode && (host.errorMessage ?? null) === errorMessage) return;
         host.state = state;
+        host.errorCode = errorCode;
+        host.errorMessage = errorMessage;
         if (["connecting", "connected", "error"].includes(state)) bootAttempts.add(hostId);
-        notify({ type: "state", hostId, state });
+        notify({ type: "state", hostId, state, errorCode, errorMessage });
+        if (state === "error" && !errorCode && value?.error === undefined && typeof token.services?.remoteConnections?.getState === "function") {
+          void Promise.resolve(token.services.remoteConnections.getState(hostId)).then((result) => {
+            if (!alive() || hosts.get(hostId) !== host || host.state !== "error" || host.errorCode) return;
+            if (result?.state === "error" && (result?.error?.code || result?.error?.message)) update(hostId, result);
+          }).catch(() => {});
+        }
       };
       try {
         const services = await loadServices();
@@ -276,7 +286,8 @@
             const old = hosts.get(id);
             if (old?.autoConnect === false && item.autoConnect) bootAttempts.add(id);
             next.set(id, { displayName: String(item.displayName || id), autoConnect: item.autoConnect,
-              state: old?.state ?? null, failures: item.autoConnect ? old?.failures || 0 : 0 });
+              state: old?.state ?? null, errorCode: old?.errorCode ?? null, errorMessage: old?.errorMessage ?? null,
+              failures: item.autoConnect ? old?.failures || 0 : 0 });
           }
           const changed = !ready || JSON.stringify([...hosts]) !== JSON.stringify([...next]);
           hosts.clear();
@@ -402,7 +413,10 @@
       openSettings() { access("catalog"); openCodexPlusPage(); selectCodexPlusSettingsGroup("connections"); },
       async state(id) {
         const value = await services(id, "catalog").remoteConnections.getState(id);
-        return { state: value?.state ?? null };
+        return {
+          state: value?.state ?? null,
+          ...(value?.error?.code ? { errorCode: value.error.code } : {}),
+        };
       },
       async connect(id) {
         const remote = services(id, "connect").remoteConnections;

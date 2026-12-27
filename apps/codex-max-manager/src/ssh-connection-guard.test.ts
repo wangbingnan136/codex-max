@@ -1222,3 +1222,117 @@ test("模型同步复查共用 20 秒，状态卡住、主机切换或删除后�
     if (mode === "offline") assert.ok(reads > 30);
   }
 });
+
+test("原生 login-required 错误会透传到连接目录、概览与体检页，并在模型同步后自动重连确认", async () => {
+  const dirSource = readFileSync(new URL("../../../assets/inject/renderer-inject/83-connection-directory.js", import.meta.url), "utf8");
+  const wbSource = readFileSync(new URL("../../../assets/inject/renderer-inject/46-remote-connections-page.js", import.meta.url), "utf8");
+  let pushState: Function = () => {};
+  let pushCatalog: Function = () => {};
+  let nativeState: any = { state: "error", error: { code: "login-required" } };
+  const toggles: boolean[] = [];
+  const repairPayloads: any[] = [];
+  const services = {
+    remoteConnections: {
+      catalog: {
+        subscribe(fn: Function) {
+          pushCatalog = fn;
+          fn({ ssh: [host(A, true)] });
+          return { [Symbol.dispose]() {} };
+        },
+      },
+      getState: async () => nativeState,
+      setAutoConnect: async (req: any) => {
+        toggles.push(req.autoConnect);
+        if (req.autoConnect) nativeState = { state: "connected", error: null };
+        return { remoteConnections: [host(req.hostId, req.autoConnect)] };
+      },
+    },
+    appServerLifecycle: {
+      subscribeConnectionState(fn: Function) {
+        pushState = fn;
+        return { [Symbol.dispose]() {} };
+      },
+    },
+    appServerManagers: {
+      open: async () => ({
+        status: "ready",
+        manager: {
+          [Symbol.dispose]() {},
+          sendRequest: async () => ({ data: [{ id: "group/kimi-k3.2-flash" }] }),
+        },
+      }),
+    },
+  };
+  const win: any = {};
+  const ctx = new Function("window", "document", "escapeHtml", "codexHostServices", "postJson", "showToast", "setTimeout", "clearTimeout",
+    "codexPlusBackendSettingsLoaded", "codexPlusBackendSettings",
+    `${dirSource}\n${wbSource}\nreturn { dir: codexMaxConnections, state: codexPlusSshState, renderAll: renderCodexPlusRemoteConnectionsWorkbenchInner, renderDiag: renderCodexPlusSshDiagnoseTab, repair: codexPlusSshRepairAll };`,
+  )(
+    win,
+    { querySelectorAll: () => [], activeElement: null },
+    (v: string) => String(v ?? ""),
+    async () => services,
+    async (_path: string, payload: any) => {
+      if (payload.action === "repairStep") {
+        repairPayloads.push(payload);
+        return {
+          status: "ok",
+          fixed: true,
+          needsDesktopReconnect: true,
+          diagnostics: { steps: [{ id: "models", status: "ok", summary: "ok", detail: "ok" }] },
+        };
+      }
+      if (payload.action === "diagnose") {
+        return {
+          status: "ok",
+          diagnostics: { steps: [{ id: "models", status: "ok", summary: "已一致", detail: "ok" }] },
+        };
+      }
+      return { status: "ok" };
+    },
+    () => {},
+    (fn: () => void, ms: number) => ms <= 900 ? (fn(), 0) : setTimeout(fn, ms),
+    clearTimeout,
+    true,
+    {},
+  );
+
+  const off = ctx.dir.subscribe(() => {});
+  await flush();
+  assert.equal(ctx.dir.snapshot().hosts[A].state, "error");
+  assert.equal(ctx.dir.snapshot().hosts[A].errorCode, "login-required");
+
+  // 目录刷新不丢 errorCode
+  pushCatalog({ ssh: [host(A, true)] });
+  assert.equal(ctx.dir.snapshot().hosts[A].errorCode, "login-required");
+
+  // 概览页与体检页即使 SSH 在线且 4 步已绿，也必须明确展示 login-required
+  const colabHost = { hostId: A, alias: "colabt4", displayName: "colabt4", hidden: false, status: "online", sshCommand: "ssh colabt4" };
+  ctx.state.hosts = [colabHost];
+  ctx.state.selectedHostId = A;
+  ctx.state.diagByHost.set(A, {
+    loading: false,
+    error: "",
+    fixingAll: false,
+    fixingStep: "",
+    stepErrors: {},
+    recentlyFixed: new Set(),
+    data: { steps: [{ id: "models", status: "warn", summary: "缺少供应商", detail: "missing", fixAction: "models_sync" }] },
+  });
+  const overviewHtml = ctx.renderAll();
+  assert.match(overviewHtml, /需要登录/);
+  assert.match(overviewHtml, /data-codex-ssh-native-error="true"/);
+  assert.match(ctx.renderDiag(colabHost), /login-required/);
+
+  // 一键修复模型与供应商时，login-required 按空闲安全处理，写入后自动重连并确认转绿
+  await ctx.repair(A);
+  assert.equal(repairPayloads.length, 1);
+  assert.equal(repairPayloads[0].remoteIdle, true);
+  assert.deepEqual(toggles, [false, true]);
+  assert.equal(ctx.state.diagByHost.get(A).data.steps[0].status, "ok");
+
+  // 连上后 errorCode 应清空
+  pushState(A, { state: "connected", error: null });
+  assert.equal(ctx.dir.snapshot().hosts[A].errorCode, null);
+  off();
+});

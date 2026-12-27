@@ -1108,6 +1108,7 @@ pub struct ParsedRemoteDiagnosis {
     /// `SYNCED_SETTINGS` 里远端已设置的项。
     pub config_settings: BTreeMap<String, String>,
     pub defined_providers: BTreeSet<String>,
+    pub provider_base_urls: HashMap<String, String>,
     pub listening_ports: HashSet<u16>,
     pub remote_models: BTreeSet<String>,
     pub remote_models_error: Option<String>,
@@ -1139,6 +1140,18 @@ fn extract_localhost_port_from_url(url: &str) -> Option<u16> {
     None
 }
 
+/// 网关 URL 的查询、片段或自定义路径可能含凭据，自动同步仅接受标准入口。
+fn safe_loopback_port(url: &str) -> Option<u16> {
+    let url = url.trim();
+    let (_, rest) = url.split_once("://")?;
+    if let Some((_, path)) = rest.split_once('/')
+        && !matches!(path, "" | "v1" | "v1/")
+    {
+        return None;
+    }
+    extract_localhost_port_from_url(url)
+}
+
 fn extract_semver_token(raw: &str) -> Option<String> {
     raw.split_whitespace().find_map(|token| {
         let cleaned = token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.' && c != '-' && c != '+');
@@ -1153,8 +1166,6 @@ pub fn parse_remote_diagnosis(output: &str) -> ParsedRemoteDiagnosis {
     let mut cfg_section = String::new();
     let mut active_profile = String::new();
     let mut root_base_url = String::new();
-    let mut first_base_url = String::new();
-    let mut provider_base_urls: HashMap<String, String> = HashMap::new();
     let mut profile_overrides: HashMap<String, HashMap<String, String>> = HashMap::new();
 
     for raw_line in output.lines() {
@@ -1233,14 +1244,7 @@ pub fn parse_remote_diagnosis(output: &str) -> ParsedRemoteDiagnosis {
                             "model_provider" if parsed.config_provider.is_empty() => {
                                 parsed.config_provider = value
                             }
-                            "base_url" => {
-                                if root_base_url.is_empty() {
-                                    root_base_url = value.clone();
-                                }
-                                if first_base_url.is_empty() {
-                                    first_base_url = value;
-                                }
-                            }
+                            "base_url" => root_base_url = value,
                             "model_catalog_json" if parsed.config_catalog_json.is_empty() => {
                                 parsed.config_catalog_json = value
                             }
@@ -1256,10 +1260,7 @@ pub fn parse_remote_diagnosis(output: &str) -> ParsedRemoteDiagnosis {
                         .filter(|s| !s.is_empty())
                     {
                         if key == "base_url" {
-                            if first_base_url.is_empty() {
-                                first_base_url = value.clone();
-                            }
-                            provider_base_urls.entry(provider_name).or_insert(value);
+                            parsed.provider_base_urls.entry(provider_name).or_insert(value);
                         }
                     } else if let Some(profile_name) = cfg_section
                         .strip_prefix("profiles.")
@@ -1308,15 +1309,10 @@ pub fn parse_remote_diagnosis(output: &str) -> ParsedRemoteDiagnosis {
         }
     }
 
-    parsed.config_base_url = if !parsed.config_provider.is_empty()
-        && let Some(url) = provider_base_urls.get(&parsed.config_provider)
-    {
-        url.clone()
-    } else if !root_base_url.is_empty() {
-        root_base_url
-    } else {
-        first_base_url
-    };
+    // 未选中的供应商可能属于另一套网关，不能按它的端口启动转发。
+    parsed.config_base_url = parsed.provider_base_urls.get(&parsed.config_provider).cloned()
+        .or_else(|| profile_overrides.get(&active_profile)?.get("base_url").cloned())
+        .unwrap_or(root_base_url);
 
     parsed
 }
@@ -1327,7 +1323,7 @@ struct LocalLoopbackProvider {
     base_url: String,
     wire_api: Option<String>,
     requires_openai_auth: Option<bool>,
-    capabilities: Option<toml::Table>,
+    remote_compaction: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -1394,24 +1390,20 @@ fn checked_local_model_summary(codex_home: &Path) -> Result<LocalModelSummary> {
         if let Some(url) = provider_table
             .and_then(|provider| provider.get("base_url"))
             .and_then(toml::Value::as_str)
-            .or_else(|| root.get("base_url").and_then(toml::Value::as_str))
+            .or_else(|| effective("base_url").and_then(toml::Value::as_str))
         {
             summary.base_url = url.trim().to_string();
         }
         if let Some(provider) = provider_table
             && let Some(url) = provider.get("base_url").and_then(toml::Value::as_str)
-            && extract_localhost_port_from_url(url).is_some()
+            && safe_loopback_port(url).is_some()
         {
-            // 只提取非敏感的结构字段，绝不同步 bearer token、api_key 或自定义请求头。
-            let capabilities = provider
-                .get("capabilities")
-                .and_then(toml::Value::as_table)
-                .filter(|t| {
-                    !t.is_empty()
-                        && t.values()
-                            .all(|v| v.is_str() || v.is_bool() || v.is_integer())
-                })
-                .cloned();
+            // 只允许已知的枚举值，不能把扩展字段或任意字符串随配置转发。
+            let remote_compaction = provider.get("capabilities")
+                .and_then(|caps| caps.get("remote_compaction"))
+                .and_then(toml::Value::as_str)
+                .filter(|v| matches!(*v, "v1" | "v2"))
+                .map(str::to_owned);
             summary.loopback_provider = Some(LocalLoopbackProvider {
                 name: provider
                     .get("name")
@@ -1424,12 +1416,12 @@ fn checked_local_model_summary(codex_home: &Path) -> Result<LocalModelSummary> {
                     .get("wire_api")
                     .and_then(toml::Value::as_str)
                     .map(str::trim)
-                    .filter(|s| !s.is_empty())
+                    .filter(|s| matches!(*s, "responses" | "chat"))
                     .map(str::to_string),
                 requires_openai_auth: provider
                     .get("requires_openai_auth")
                     .and_then(toml::Value::as_bool),
-                capabilities,
+                remote_compaction,
             });
         }
 
@@ -1974,6 +1966,24 @@ fn build_codex_step(diag: &ParsedRemoteDiagnosis, local_version: Option<&str>) -
     }
 }
 
+fn gateway_conflicts(diag: &ParsedRemoteDiagnosis, local: &LocalModelSummary) -> bool {
+    !diag.config_provider.is_empty() && !local.provider.is_empty() && diag.config_provider != local.provider
+}
+
+/// 只为缺少入口的主机推断端口。若远端已有同名定义，保留其自定义端口。
+fn pending_gateway_port(diag: &ParsedRemoteDiagnosis, local: &LocalModelSummary) -> Option<u16> {
+    if diag.remote_gateway_marker || !diag.config_base_url.is_empty()
+        || gateway_conflicts(diag, local)
+    {
+        return None;
+    }
+    let gateway = local.loopback_provider.as_ref()?;
+    if diag.defined_providers.contains(&local.provider) {
+        return extract_localhost_port_from_url(diag.provider_base_urls.get(&local.provider)?);
+    }
+    safe_loopback_port(&gateway.base_url)
+}
+
 fn build_tunnel_step(
     diag: &ParsedRemoteDiagnosis,
     local: &LocalTunnelInfo,
@@ -1987,7 +1997,7 @@ fn build_tunnel_step(
             let alias = conn.alias.as_deref().unwrap_or_default();
             let mode = if diag.remote_gateway_marker {
                 "远端自带本地网关已就绪"
-            } else if !local.launch_agents.is_empty() {
+            } else if local.launch_agents.iter().any(|a| a.port == proxy_port && a.loaded) {
                 "本机反向隧道守护已连通"
             } else if has_managed_tunnel(alias, proxy_port) {
                 "codex-max 反向隧道守护已连通"
@@ -2001,7 +2011,7 @@ fn build_tunnel_step(
                 title: "反向代理隧道与模型网关".into(),
                 status: "ok".into(),
                 summary: format!("{mode}（端口 {proxy_port}）"),
-                detail: format!("远端 base_url 指向 {}，端口 {proxy_port} 处于 LISTEN 状态。", diag.config_base_url),
+                detail: format!("远端网关端口 {proxy_port} 处于 LISTEN 状态。"),
                 fix_label: None,
                 fix_command: None,
                 fix_action: None,
@@ -2017,14 +2027,14 @@ fn build_tunnel_step(
                 title: "反向代理隧道与模型网关".into(),
                 status: "error".into(),
                 summary: format!("远端代理端口 {proxy_port} 未监听（聊天会失败）"),
-                detail: format!(
-                    "远端 config.toml 配置了 {}，且标记为远端自带网关，请检查远端网关进程是否已退出。",
-                    diag.config_base_url
-                ),
+                detail: "该主机自带网关，请检查远端网关进程是否已退出。".into(),
                 fix_label: Some("复制排查远端端口命令".into()),
                 fix_command: Some(inspect_cmd),
                 fix_action: None,
             };
+        }
+        if gateway_conflicts(diag, local_models) {
+            return skipped_step("tunnel", "反向代理隧道与模型网关", "远端与本机使用不同的供应商，请手动检查远端网关端口");
         }
         let matching_agent = local.launch_agents.iter().find(|a| a.port == proxy_port);
         let (fix_label, fix_command) = if let Some(agent) = matching_agent {
@@ -2042,8 +2052,7 @@ fn build_tunnel_step(
             status: "error".into(),
             summary: format!("远端代理端口 {proxy_port} 未监听（聊天会失败）"),
             detail: format!(
-                "远端 config.toml 配置了 {}，但未检测到端口 {proxy_port} 监听。请检查本机反向隧道或代理网关是否已启动。",
-                diag.config_base_url
+                "未检测到端口 {proxy_port} 监听。请检查本机反向隧道或代理网关是否已启动。"
             ),
             fix_label: Some(fix_label),
             fix_command: Some(fix_command),
@@ -2070,14 +2079,39 @@ fn build_tunnel_step(
             title: "反向代理隧道与模型网关".into(),
             status: "ok".into(),
             summary: "直连远端模型接口".into(),
-            detail: format!("远端 base_url：{}", diag.config_base_url),
+            detail: "远端已配置独立入口，无需本机反向隧道。".into(),
             fix_label: None,
             fix_command: None,
             fix_action: None,
         };
     }
 
-    if !local.launch_agents.is_empty() {
+    if let Some(port) = pending_gateway_port(diag, local_models) {
+        let listening = diag.listening_ports.contains(&port);
+        let local_port = safe_loopback_port(&local_models.base_url).unwrap_or(port);
+        let agent = local.launch_agents.iter().find(|a| a.port == port);
+        let (label, command) = if let Some(agent) = agent {
+            ("复制重启隧道守护命令", launchctl_fix_hint(agent))
+        } else {
+            ("复制启动反向隧道命令", reverse_tunnel_hint(conn, aliases, port, local_port))
+        };
+        return DiagnosticStep {
+            id: "tunnel".into(),
+            title: "反向代理隧道与模型网关".into(),
+            status: if listening { "ok".into() } else { "warn".into() },
+            summary: if listening {
+                format!("远端回环端口 {port} 已监听")
+            } else {
+                format!("未建立本机网关反向隧道（端口 {port} 未监听）")
+            },
+            detail: format!("远端尚未选择网关。请确认远端端口 {port} 转发到本机端口 {local_port}，再同步供应商配置。"),
+            fix_label: (!listening).then(|| label.into()),
+            fix_command: (!listening).then_some(command),
+            fix_action: (!listening).then(|| "tunnel_restart".into()),
+        };
+    }
+
+    if !local.launch_agents.is_empty() && diag.config_provider.is_empty() {
         let alive = local.launch_agents.iter().filter(|a| a.loaded).count();
         let stopped = (alive == 0).then(|| local.launch_agents.first()).flatten();
         let fix_command = stopped.map(launchctl_fix_hint);
@@ -2090,45 +2124,6 @@ fn build_tunnel_step(
             fix_label: fix_command.as_ref().map(|_| "复制启动隧道守护命令".into()),
             fix_command,
             fix_action: stopped.map(|_| "tunnel_restart".into()),
-        };
-    }
-
-    if let Some(local_port) = extract_localhost_port_from_url(&local_models.base_url) {
-        if diag.listening_ports.contains(&local_port) {
-            let alias = conn.alias.as_deref().unwrap_or_default();
-            let mode = if has_managed_tunnel(alias, local_port) {
-                "codex-max 反向隧道守护已连通"
-            } else if !local.remote_forwards.is_empty() {
-                "SSH RemoteForward 转发正常"
-            } else {
-                "远端回环代理端口监听中"
-            };
-            return DiagnosticStep {
-                id: "tunnel".into(),
-                title: "反向代理隧道与模型网关".into(),
-                status: "ok".into(),
-                summary: format!("{mode}（端口 {local_port}）"),
-                detail: format!(
-                    "端口 {local_port} 已在远端监听（匹配本机网关 {}）；若远端尚未写入供应商地址，将在下一步模型同步补齐。",
-                    local_models.base_url
-                ),
-                fix_label: None,
-                fix_command: None,
-                fix_action: None,
-            };
-        }
-        return DiagnosticStep {
-            id: "tunnel".into(),
-            title: "反向代理隧道与模型网关".into(),
-            status: "warn".into(),
-            summary: format!("未建立本机网关反向隧道（端口 {local_port} 未监听）"),
-            detail: format!(
-                "本机使用本地代理网关 {}，但远端 config.toml 未配置代理地址且端口 {local_port} 未监听；若远端未单独登录账号，Codex 会报 login-required 且新建项目时无法选择该服务器。",
-                local_models.base_url
-            ),
-            fix_label: Some("复制启动反向隧道命令".into()),
-            fix_command: Some(reverse_tunnel_hint(conn, aliases, local_port, local_port)),
-            fix_action: Some("tunnel_restart".into()),
         };
     }
 
@@ -2396,7 +2391,8 @@ fn build_models_step_inner(
         };
     }
 
-    let provider_match = local.provider == diag.config_provider;
+    let provider_match = local.provider.is_empty() || local.provider == diag.config_provider
+        || (local.provider == "openai" && diag.config_provider.is_empty());
     let model_match = local.model == diag.config_model;
     if provider_match && model_match {
         return DiagnosticStep {
@@ -2417,36 +2413,21 @@ fn build_models_step_inner(
         };
     }
 
-    let can_align_provider = local.provider.is_empty()
-        || local.provider == diag.config_provider
-        || diag.defined_providers.contains(&local.provider)
-        || local.loopback_provider.is_some();
     DiagnosticStep {
         id: "models".into(),
         title: "模型目录一致性".into(),
         status: "warn".into(),
         summary: "本机与远端默认配置不同".into(),
-        detail: if can_align_provider {
-            format!(
-                "本机：{} / {}；远端：{} / {}",
-                non_empty_or(&local.provider, "官方默认"),
-                non_empty_or(&local.model, "默认模型"),
-                non_empty_or(&diag.config_provider, "官方默认"),
-                non_empty_or(&diag.config_model, "默认模型")
-            )
-        } else {
-            format!(
-                "本机：{} / {}；远端：{} / {}（远端 config.toml 未定义 [model_providers.{}]，需先配置供应商）",
-                non_empty_or(&local.provider, "官方默认"),
-                non_empty_or(&local.model, "默认模型"),
-                non_empty_or(&diag.config_provider, "官方默认"),
-                non_empty_or(&diag.config_model, "默认模型"),
-                local.provider
-            )
-        },
+        detail: format!(
+            "本机：{} / {}；远端：{} / {}",
+            non_empty_or(&local.provider, "官方默认"),
+            non_empty_or(&local.model, "默认模型"),
+            non_empty_or(&diag.config_provider, "官方默认"),
+            non_empty_or(&diag.config_model, "默认模型")
+        ),
         fix_label: None,
         fix_command: None,
-        fix_action: can_align_provider.then(|| "models_sync".to_string()),
+        fix_action: Some("models_sync".into()),
     }
 }
 
@@ -2489,55 +2470,84 @@ fn with_settings_diff(
     step
 }
 
-/// 模型列表一致不代表供应商一致：本机启用了自定义供应商时，远端缺少对应配置会退回官方默认入口并触发 login-required。
+#[derive(Debug, PartialEq)]
+enum ProviderPlan {
+    Keep,
+    Select,
+    Add,
+    Manual,
+}
+
+/// 诊断与写入用同一套规则。只补缺失项，不切换已经指定的其他网关。
+fn provider_plan(
+    local: &LocalModelSummary,
+    active: &str,
+    defined: bool,
+    selected_url: &str,
+    target_url: Option<&str>,
+    remote_gateway: bool,
+) -> ProviderPlan {
+    if local.provider.is_empty() || (local.provider == "openai" && active.is_empty() && !defined) {
+        return ProviderPlan::Keep;
+    }
+    if active == local.provider && (defined || local.provider == "openai") {
+        if local.loopback_provider.is_some() && target_url.is_none_or(|url| url.trim().is_empty()) {
+            return ProviderPlan::Manual;
+        }
+        return ProviderPlan::Keep;
+    }
+    if remote_gateway || !selected_url.is_empty() || (!active.is_empty() && active != local.provider)
+        || local.loopback_provider.is_none()
+    {
+        return ProviderPlan::Manual;
+    }
+    if !defined {
+        ProviderPlan::Add
+    } else if target_url.and_then(extract_localhost_port_from_url).is_some() {
+        ProviderPlan::Select
+    } else {
+        ProviderPlan::Manual
+    }
+}
+
 fn with_provider_diff(
     mut step: DiagnosticStep,
     diag: &ParsedRemoteDiagnosis,
     local: &LocalModelSummary,
 ) -> DiagnosticStep {
-    if local.provider.is_empty() {
-        return step;
-    }
-    let has_remote_def = diag.defined_providers.contains(&local.provider);
-    if diag.config_provider == local.provider && has_remote_def {
-        return step;
-    }
-    let can_sync = has_remote_def || local.loopback_provider.is_some();
-    let note = if !has_remote_def {
-        if local.loopback_provider.is_some() {
-            format!(
-                "远端缺少本机本地网关供应商 [model_providers.{}]（{}），可能导致 Codex 报 login-required 无法建项目",
-                local.provider, local.base_url
-            )
-        } else {
-            format!(
-                "远端 config.toml 未定义 [model_providers.{}]，需手动配置供应商与凭据",
-                local.provider
-            )
-        }
-    } else {
-        format!(
-            "模型供应商不同：本机 {} / 远端 {}",
-            local.provider,
-            non_empty_or(&diag.config_provider, "官方默认")
-        )
+    let plan = provider_plan(
+        local,
+        &diag.config_provider,
+        diag.defined_providers.contains(&local.provider),
+        &diag.config_base_url,
+        diag.provider_base_urls.get(&local.provider).map(String::as_str),
+        diag.remote_gateway_marker,
+    );
+    let note = match plan {
+        ProviderPlan::Keep => return step,
+        ProviderPlan::Add => format!(
+            "远端缺少网关供应商 [model_providers.{}]，可能导致 Codex 报 login-required，无法新建项目",
+            local.provider
+        ),
+        ProviderPlan::Select => format!("远端尚未选择已有的供应商「{}」，将保留远端地址和端口", local.provider),
+        ProviderPlan::Manual => format!(
+            "请手动核对远端供应商「{}」与本机「{}」的入口和凭据，未自动切换或覆盖远端配置",
+            non_empty_or(&diag.config_provider, "默认"), local.provider
+        ),
     };
     if step.status == "ok" {
         step.status = "warn".into();
-        step.summary = if !has_remote_def {
-            format!("远端缺少模型供应商「{}」配置", local.provider)
-        } else {
-            "模型供应商与本机不一致".into()
-        };
+        step.summary = format!("请检查远端模型供应商「{}」", local.provider);
         step.detail = note;
-        step.fix_action = can_sync.then(|| "models_sync".to_string());
-    } else if !step.detail.contains(&format!("[model_providers.{}]", local.provider))
-        && !step.detail.contains("模型供应商不同")
-    {
+    } else {
         step.detail = format!("{}；{note}", step.detail);
-        if step.fix_action.is_none() && can_sync {
-            step.fix_action = Some("models_sync".into());
-        }
+    }
+    if plan == ProviderPlan::Manual {
+        step.fix_label = None;
+        step.fix_command = None;
+        step.fix_action = None;
+    } else {
+        step.fix_action = Some("models_sync".into());
     }
     step
 }
@@ -2559,28 +2569,13 @@ fn loopback_provider_tables(lp: &LocalLoopbackProvider) -> (toml::Table, toml_ed
         expected.insert("requires_openai_auth".into(), toml::Value::Boolean(requires_auth));
         table["requires_openai_auth"] = toml_edit::value(requires_auth);
     }
-    if let Some(caps) = &lp.capabilities
-        && !caps.is_empty()
-    {
+    if let Some(value) = &lp.remote_compaction {
         let mut inline = toml_edit::InlineTable::new();
-        for (k, v) in caps {
-            match v {
-                toml::Value::String(s) => {
-                    inline.insert(k, toml_edit::Value::from(s.as_str()));
-                }
-                toml::Value::Boolean(b) => {
-                    inline.insert(k, toml_edit::Value::from(*b));
-                }
-                toml::Value::Integer(n) => {
-                    inline.insert(k, toml_edit::Value::from(*n));
-                }
-                _ => {}
-            }
-        }
-        if !inline.is_empty() {
-            expected.insert("capabilities".into(), toml::Value::Table(caps.clone()));
-            table["capabilities"] = toml_edit::Item::Value(toml_edit::Value::InlineTable(inline));
-        }
+        inline.insert("remote_compaction", toml_edit::Value::from(value.as_str()));
+        let mut caps = toml::Table::new();
+        caps.insert("remote_compaction".into(), toml::Value::String(value.clone()));
+        expected.insert("capabilities".into(), toml::Value::Table(caps));
+        table["capabilities"] = toml_edit::Item::Value(toml_edit::Value::InlineTable(inline));
     }
     (expected, table)
 }
@@ -3486,15 +3481,22 @@ fn repair_tunnel(
     local_tunnel: &LocalTunnelInfo,
     local_models: &LocalModelSummary,
 ) -> Result<()> {
-    let proxy_port = diag
-        .and_then(|d| extract_localhost_port_from_url(&d.config_base_url))
-        .or_else(|| {
-            diag.is_none_or(|d| d.config_base_url.is_empty())
-                .then(|| extract_localhost_port_from_url(&local_models.base_url))
-                .flatten()
-        });
+    let proxy_port = diag.and_then(|d| {
+        extract_localhost_port_from_url(&d.config_base_url)
+            .or_else(|| pending_gateway_port(d, local_models))
+    });
     if diag.is_some_and(|d| d.remote_gateway_marker) {
         bail!("该主机已标记为远端自带网关，请在远端手动重启对应网关服务");
+    }
+    if let Some(d) = diag {
+        if proxy_port.is_some_and(|port| d.listening_ports.contains(&port)) {
+            return Ok(());
+        }
+        if gateway_conflicts(d, local_models)
+            || (proxy_port.is_none() && (!d.config_base_url.is_empty() || !d.config_provider.is_empty()))
+        {
+            bail!("远端入口已变化，未重启隧道，请重新体检");
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -3963,25 +3965,25 @@ fn plan_model_sync(
         changes.insert("model_catalog_json", None);
         None
     };
-    if !local.provider.is_empty() {
-        let has_remote_provider = config
-            .get("model_providers")
-            .and_then(|t| t.get(&local.provider))
-            .is_some();
-        if has_remote_provider {
-            if local.provider != text("model_provider") {
+    // 写入前重新读取实际配置，避免体检后用户切换网关仍被覆盖。
+    let providers = config.get("model_providers").and_then(toml::Value::as_table);
+    let target_provider = providers.and_then(|p| p.get(&local.provider));
+    let target_url = target_provider.and_then(|p| p.get("base_url")).and_then(toml::Value::as_str);
+    let active = text("model_provider");
+    let plan = provider_plan(
+        local, active, target_provider.is_some(), text("base_url"), target_url, diag.remote_gateway_marker,
+    );
+    match plan {
+        ProviderPlan::Manual => bail!("请手动确认远端模型供应商及网关地址，未写入配置"),
+        ProviderPlan::Add | ProviderPlan::Select => {
+            if plan == ProviderPlan::Add {
+                add_provider = local.loopback_provider.as_ref().map(|lp| (local.provider.as_str(), lp));
+            }
+            if active != local.provider {
                 changes.insert("model_provider", Some(toml::Value::from(local.provider.as_str())));
             }
-        } else if let Some(lp) = &local.loopback_provider {
-            add_provider = Some((local.provider.as_str(), lp));
-            if local.provider != text("model_provider") {
-                changes.insert("model_provider", Some(toml::Value::from(local.provider.as_str())));
-            }
-        } else if !has_catalog && local.provider != text("model_provider") {
-            bail!("远端 config.toml 未定义 [model_providers.{}]，无法自动切换供应商", local.provider);
         }
-    } else if !has_catalog && !text("model_provider").is_empty() {
-        changes.insert("model_provider", None);
+        ProviderPlan::Keep => {}
     }
     if let Some(settings) = &local.settings {
         for (key, _) in SYNCED_SETTINGS {
@@ -4034,6 +4036,11 @@ fn repair_models(
 ) -> Result<bool> {
     if live.remote_idle == Some(false) {
         bail!("远端有正在运行的对话，未同步，请等对话结束后再试");
+    }
+    if let Some(port) = pending_gateway_port(diag, local)
+        && !diag.listening_ports.contains(&port)
+    {
+        bail!("网关端口 {port} 尚未监听，请先修复隧道，未切换供应商");
     }
     let before = read_remote_config_toml(&merged.connection, aliases)?;
     let catalog = build_synced_catalog_bytes(local, live.local_models.as_deref())?;
@@ -5933,5 +5940,65 @@ model = "nested"
         let ext_step = build_models_step(&diag_before, &ext_local, &LiveModelContext::default(), &conn, &aliases);
         assert_eq!(ext_step.status, "warn");
         assert_eq!(ext_step.fix_action, None);
+    }
+
+    fn local_gateway_for_test(url: &str) -> LocalModelSummary {
+        let home = tempfile::tempdir().unwrap();
+        let config = format!(
+            "model_provider='gw'\n[model_providers.gw]\nname='Local'\nbase_url='{url}'\ncapabilities={{remote_compaction='v2', api_key='private-key'}}\n"
+        );
+        fs::write(home.path().join("config.toml"), config).unwrap();
+        checked_local_model_summary(home.path()).unwrap()
+    }
+
+    #[test]
+    fn gateway_sync_does_not_export_url_credentials_or_arbitrary_capabilities() {
+        let diag = ParsedRemoteDiagnosis::default();
+        let local = local_gateway_for_test("http://127.0.0.1:3425/v1");
+        let (config, _) = plan_model_sync("", &local, &diag, true).unwrap();
+        assert!(config.contains("remote_compaction"));
+        assert!(!config.contains("private-key"));
+        for url in ["http://localhost:3425/v1?key=private", "http://127.0.0.1:3425/private/v1", "http://[::1]:3425/v1#private"] {
+            let unsafe_local = local_gateway_for_test(url);
+            assert!(unsafe_local.loopback_provider.is_none());
+            let step = build_tunnel_step(&diag, &LocalTunnelInfo { remote_forwards: vec![], launch_agents: vec![] },
+                &unsafe_local, &RemoteConnection::default(), &HashSet::new());
+            assert!(!step.detail.contains("private"));
+            assert!(step.fix_action.is_none());
+        }
+    }
+
+    #[test]
+    fn gateway_sync_preserves_explicit_remote_routes_and_ignores_inactive_entries() {
+        let local = local_gateway_for_test("http://127.0.0.1:3425/v1");
+        let tunnel = LocalTunnelInfo { remote_forwards: vec![], launch_agents: vec![] };
+        let probe = |cfg: &str| parse_remote_diagnosis(&format!("__CMX_CFG__\n{cfg}"));
+        let check = |diag: &ParsedRemoteDiagnosis| build_tunnel_step(diag, &tunnel, &local,
+            &RemoteConnection::default(), &HashSet::new());
+        for cfg in ["model_provider='other'\n[model_providers.other]\nbase_url='http://127.0.0.1:8888/v1'\n",
+                    "model_provider='gw'\n[model_providers.gw]\nname='incomplete'\n",
+                    "model_provider='other'\n[model_providers.other]\nbase_url='https://other.example/v1'\n",
+                    "base_url='https://custom.example/v1'\n",
+                    "profile='work'\n[profiles.work]\nmodel_provider='other'\n",
+                    "model_provider='other'\n[model_providers.gw]\nbase_url='http://localhost:3333/v1'\n"] {
+            let diag = probe(cfg);
+            let step = build_models_step(&diag, &local, &LiveModelContext::default(),
+                &RemoteConnection::default(), &HashSet::new());
+            assert_eq!(step.fix_action, None, "{cfg}");
+            assert!(plan_model_sync(cfg, &local, &diag, true).is_err());
+            assert!(check(&diag).fix_action.is_none());
+        }
+        let marked = ParsedRemoteDiagnosis { remote_gateway_marker: true, ..Default::default() };
+        assert!(plan_model_sync("", &local, &marked, true).is_err());
+        let unused = "[model_providers.unused]\nbase_url='http://localhost:8888/v1'\n";
+        let diag = probe(unused);
+        assert_eq!(diag.config_base_url, "");
+        assert!(check(&diag).summary.contains("3425"));
+        let pending = probe(&format!("{unused}[model_providers.gw]\nbase_url='http://localhost:9191/v1'\n"));
+        assert!(check(&pending).summary.contains("9191"));
+        let builtin = LocalModelSummary { provider: "openai".into(), ..Default::default() };
+        let step = build_models_step(&probe("model_provider='openai'"), &builtin,
+            &LiveModelContext::default(), &RemoteConnection::default(), &HashSet::new());
+        assert_eq!(step.status, "ok");
     }
 }

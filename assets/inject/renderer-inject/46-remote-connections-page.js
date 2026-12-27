@@ -121,7 +121,7 @@
     if (code === "login-required") {
       return {
         short: "需要登录",
-        detail: "Codex 远端未登录（login-required），新建项目时无法选择此服务器。可在「诊断与清理」一键同步本机本地网关与隧道，或在 Codex 原生 SSH 设置完成登录。",
+        detail: "Codex 远端未登录（login-required），新建项目时无法选择此服务器。请在「诊断与清理」检查网关与隧道，或在 Codex 原生 SSH 设置完成登录。",
       };
     }
     if (code === "remote-codex-not-found") {
@@ -145,12 +145,12 @@
     if (code === "connection-failed") {
       return {
         short: "连接失败",
-        detail: native?.errorMessage || "Codex 连接远端失败，新建项目时无法选择此服务器。",
+        detail: "Codex 连接远端失败，新建项目时无法选择此服务器。",
       };
     }
     return {
       short: "连接出错",
-      detail: native?.errorMessage || "Codex 远端连接异常，新建项目时无法选择此服务器。",
+      detail: "Codex 远端连接异常，新建项目时无法选择此服务器。",
     };
   }
 
@@ -502,8 +502,8 @@
         ? await codexPlusSshWithTimeout(services.remoteConnections.getState(hostId).catch(() => null), 4000)
         : null;
       if (st?.state === "error" && st?.error?.code === "login-required") {
-        // 远端尚未通过鉴权握手，不存在运行中的桌面对话；同步完本地网关后可安全重载并重连。
-        return { connected: false, autoConnect: !!native?.autoConnect, idle: true, loginRequired: true };
+        // 登录失败只能说明当前客户端未连上，其他客户端可能仍有任务。不要授权重启远端服务。
+        return { ...fallback, loginRequired: true };
       }
       if (st?.state !== "connected") return fallback;
       if (typeof services?.appServerManagers?.open !== "function") {
@@ -626,7 +626,7 @@
       const services = await codexPlusSshBudgetedRequest(codexHostServices, 6000, remaining);
       if (!services || !current()) return null;
       const remote = services.remoteConnections;
-      const canBounce = idleInfo?.idle === true && idleInfo.autoConnect
+      const canBounce = (idleInfo?.idle === true || idleInfo?.loginRequired) && idleInfo.autoConnect
         && typeof remote?.setAutoConnect === "function";
 
       if (idleInfo?.connected && !needsDesktopReconnect) {
@@ -639,6 +639,14 @@
         }
       }
 
+      if (idleInfo?.loginRequired) {
+        if (!canBounce || typeof remote.getState !== "function") return null;
+        // 同步期间可能已自行恢复、开始新一轮连接或被用户暂停。
+        const latest = await codexPlusSshBudgetedRequest(() => remote.getState(hostId), 3000, remaining);
+        if (!current()) return null;
+        if (latest?.state === "connected") return await read();
+        if (latest?.state !== "error" || latest.error?.code !== "login-required") return null;
+      }
       if (canBounce && codexPlusSshNativeInfo(hostId)?.autoConnect) {
         if (!await codexPlusSshRestartAutoConnect(remote, hostId, remaining)) return null;
         if (typeof remote.getState !== "function") return null;

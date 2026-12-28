@@ -1,6 +1,10 @@
 // 主界面侧栏与设置模式目录、Agent 页签。
 import {
   ArrowLeft,
+  PanelLeft,
+  RotateCw,
+  SquareTerminal,
+  Settings2,
   BookOpen,
   Download,
   Info,
@@ -34,7 +38,6 @@ import {
 } from "lucide-react";
 import { managerNavPages, type ManagerExtensionPage, type ManagerNavGroup } from "./extension-manager-pages";
 import { useRef, useState } from "react";
-import { AgentGlyph } from "./shared-ui";
 import { paletteShortcut } from "./command-palette-model";
 import { getLanguage, t, tf, toggleLanguage } from "@/i18n";
 import type { AutoTakeoverResult, Theme, ToolEntry } from "./app-types";
@@ -54,19 +57,19 @@ type SettingsNavEntry = {
   route: Route;
   /** route 为 settings 时只显示这些卡片（卡片 id）。 */
   sections?: string[];
-  group: "app" | "agent" | "tools" | "beta";
+  group: "app" | "tools" | "beta";
   keywords?: string;
 };
 
 
 export function settingsNavEntries(codexAvailable: boolean): SettingsNavEntry[] {
   const entries: SettingsNavEntry[] = [
-    { key: "general", label: t("通用"), icon: Settings, route: "settings", sections: ["app-settings-general"], group: "app", keywords: "theme mode tour agent hide sidebar claude codex 主题 模式 引导 托盘 隐藏 侧栏" },
+    { key: "general", label: t("通用"), icon: Settings2, route: "settings", sections: ["app-settings-general"], group: "app", keywords: "theme mode tour agent hide sidebar claude codex 主题 模式 引导 托盘 隐藏 侧栏" },
     { key: "config", label: t("配置文件"), icon: FileCode2, route: "settings", sections: ["app-settings-config"], group: "app", keywords: "backup import export 备份 导入 导出 路径" },
     { key: "update", label: t("版本与更新"), icon: Download, route: "settings", sections: ["app-settings-update"], group: "app", keywords: "update version 更新 版本" },
     { key: "logs", label: t("日志与诊断"), icon: ScrollText, route: "settings", sections: ["app-settings-logs", "app-settings-diagnostics"], group: "app", keywords: "logs diagnostics 日志 诊断" },
     { key: "about", label: t("关于"), icon: Info, route: "settings", sections: ["app-settings-about"], group: "app", keywords: "about github 关于" },
-    { key: "codex", label: "Codex", icon: AppWindow, route: "agentSettings", group: "agent", keywords: "codex launch args takeover 启动参数 接管 维护 修复" },
+    { key: "codex", label: "Codex", icon: SquareTerminal, route: "agentSettings", group: "tools", keywords: "codex launch args takeover 启动参数 接管 维护 修复" },
     { key: "cache", label: t("缓存清理"), icon: Trash2, route: "agentCache", group: "tools", keywords: "cache clean 缓存 清理" },
     { key: "servers", label: t("服务器"), icon: Server, route: "servers", group: "tools", keywords: "ssh server host skill 服务器 主机 同步" },
     { key: "agentCollaboration", label: t("Agent 协作"), icon: GitBranch, route: "agentCollaboration", group: "beta", keywords: "collaboration 协作" },
@@ -131,6 +134,7 @@ export function AppSidebar({
   /** 设置模式左上角「返回」：回到进设置前的页面。 */
   onExitSettings?: () => void;
 }) {
+  const [compact, setCompact] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState("");
   const settingsMode = settingsModeRoutes.has(route);
   const languageLabel = getLanguage() === "en" ? t("切换到中文") : t("切换到英文");
@@ -145,7 +149,11 @@ export function AppSidebar({
     const activeKey = activeSettingsEntry(entries, route, settingsSections);
     const query = settingsQuery.trim().toLowerCase();
     const shown = query ? entries.filter((entry) => `${entry.label} ${entry.keywords ?? ""}`.toLowerCase().includes(query)) : entries;
-    const groups: Array<{ id: SettingsNavEntry["group"]; label?: string }> = [{ id: "app" }, { id: "agent" }, { id: "tools" }, { id: "beta", label: "Beta" }];
+    const groups: Array<{ id: SettingsNavEntry["group"]; label: string }> = [
+      { id: "app", label: t("应用设置") },
+      { id: "tools", label: t("工具") },
+      { id: "beta", label: t("实验功能") },
+    ];
     return (
       <aside className="side cx-side" data-mode="settings">
         <div aria-hidden="true" className="cx-titlebar-drag" data-tauri-drag-region />
@@ -173,7 +181,7 @@ export function AppSidebar({
             if (!items.length) return null;
             return (
               <div className="cx-side-group" key={group.id}>
-                {group.label ? <div className="cx-side-heading">{group.label}</div> : null}
+                <div className="cx-side-heading">{group.label}</div>
                 {items.map((entry) => {
                   const Icon = entry.icon;
                   const selected = entry.key === activeKey;
@@ -186,8 +194,9 @@ export function AppSidebar({
                       onClick={() => openSettings(entry.route, entry.sections)}
                       type="button"
                     >
-                      {entry.key === "codex" ? <AgentGlyph agent="codex" className="cx-side-icon" /> : <Icon aria-hidden="true" className="cx-side-icon" />}
+                      <Icon aria-hidden="true" className="cx-side-icon" />
                       <span className="cx-side-label">{entry.label}</span>
+                      {entry.group === "beta" ? <small className="studio-beta">Beta</small> : null}
                       {/* 有新版本：「版本与更新」后面一个点，进设置也看得到。 */}
                       {entry.key === "update" && pendingUpdateVersion ? <i aria-label={tf("新版本 {0}", [pendingUpdateVersion])} className="side-dot" data-tone="ok" title={tf("新版本 {0}", [pendingUpdateVersion])} /> : null}
                     </button>
@@ -258,55 +267,18 @@ export function AppSidebar({
   const takeoverStatus = autoTakeoverOn && autoTakeover ? autoTakeoverView(autoTakeover) : null;
 
   return (
-    <aside className="side cx-side studio-side" data-mode="main">
+    <aside className="side cx-side studio-side" data-mode="main" data-compact={compact}>
       <div aria-hidden="true" className="cx-titlebar-drag" data-tauri-drag-region />
-      <span className="studio-side-brand">
+      <div className="studio-side-brand">
         <img alt="" aria-hidden="true" className="studio-side-logo" src={APP_LOGO_URL} />
-        <span>codex-max</span>
-      </span>
-      <section aria-label="Codex" className="studio-status-card" data-tour="agents">
-        <div className="studio-status-row">
-          <span className="studio-status-label" role="status">
-            <i aria-hidden="true" className="studio-status-dot" data-running={codexRun.running === true} data-unattached={unattached} />
-            <span>
-              {codexRun.running === null ? `Codex ${t("状态未知")}` : codexRun.running ? t("Codex 运行中") : t("Codex 未运行")}
-              {unattached ? ` · ${t("未挂载")}` : null}
-            </span>
-          </span>
-          <span title={unattached ? t("Codex 不是经 codex-max 启动的，增强脚本未挂载 · 点此重启并挂载") : runUnavailable ? codexRun.unavailableReason ?? undefined : undefined}>
-            <button
-              aria-label={codexRun.busy || unattached ? runLabel : codexRun.running ? t("重启 Codex") : t("启动 Codex")}
-              className="studio-status-action"
-              disabled={codexRun.busy || runUnavailable}
-              onClick={codexRun.running ? codexRun.onRestart : codexRun.onStart}
-              type="button"
-            >
-              {codexRun.busy ? <Loader2 aria-hidden="true" className="animate-spin" size={14} /> : runLabel}
-            </button>
-          </span>
-        </div>
-        <div className="studio-status-row studio-takeover-row">
-          <span className="studio-takeover-label" title={takeoverStatus?.detail}>
-            <span className="studio-takeover-title">
-              <Zap aria-hidden="true" className="studio-takeover-bolt" data-on={autoTakeoverOn === true ? "true" : undefined} />
-              <span>{t("自动接管")}</span>
-            </span>
-            {takeoverStatus ? <small data-status={takeoverStatus.status}>{takeoverStatus.label}</small> : null}
-          </span>
-          <label className="relay-bare-switch" title={t("开启后，你自己启动官方 App 时 codex-max 会自动接管。官方 App 已在运行且没有调试端口时，会先退出再带参数重开（可能中断正在进行的操作）。")}>
-            <input
-              aria-label={t("自动接管")}
-              checked={autoTakeoverOn === true}
-              disabled={autoTakeoverOn === null}
-              onChange={(event) => onToggleAutoTakeover(event.currentTarget.checked)}
-              role="switch"
-              type="checkbox"
-            />
-            <ToggleVisual />
-          </label>
-        </div>
-      </section>
-      <button className="cx-side-search cx-side-search-button" data-tour="palette" onClick={onOpenPalette} type="button">
+        <span>Codex Max</span>
+        <button className="cx-icon-button" type="button" onClick={() => setCompact(!compact)}
+          aria-label={compact ? t("展开侧栏") : t("收起侧栏")} aria-expanded={!compact}
+          title={compact ? t("展开侧栏") : t("收起侧栏")}>
+          <PanelLeft aria-hidden="true" />
+        </button>
+      </div>
+      <button className="cx-side-search cx-side-search-button" aria-label={t("搜索页面和操作")} title={t("搜索页面和操作")} data-tour="palette" onClick={onOpenPalette} type="button">
         <Search aria-hidden="true" />
         <span>{t("搜索页面和操作")}</span>
         <kbd>{paletteShortcut}</kbd>
@@ -332,8 +304,50 @@ export function AppSidebar({
           </span>
         </button>
       ) : null}
+      <section aria-label="Codex" className="studio-status-card" data-tour="agents">
+        <div className="studio-status-row">
+          <span className="studio-status-label" role="status">
+            <i aria-hidden="true" className="studio-status-dot" data-running={codexRun.running === true} data-unattached={unattached} />
+            <span>
+              {codexRun.running === null ? `Codex ${t("状态未知")}` : codexRun.running ? t("Codex 运行中") : t("Codex 未运行")}
+              {unattached ? ` · ${t("未挂载")}` : null}
+            </span>
+          </span>
+          <span title={unattached ? t("Codex 不是经 codex-max 启动的，增强脚本未挂载 · 点此重启并挂载") : runUnavailable ? codexRun.unavailableReason ?? undefined : undefined}>
+            <button
+              aria-label={codexRun.busy || unattached ? runLabel : codexRun.running ? t("重启 Codex") : t("启动 Codex")}
+              className="studio-status-action"
+              title={unattached ? undefined : runUnavailable ? codexRun.unavailableReason ?? undefined : runLabel}
+              disabled={codexRun.busy || runUnavailable}
+              onClick={codexRun.running ? codexRun.onRestart : codexRun.onStart}
+              type="button"
+            >
+              {codexRun.busy ? <Loader2 aria-hidden="true" className="animate-spin" size={15} /> : codexRun.running && !unattached ? <RotateCw size={15} aria-hidden="true" /> : runLabel}
+            </button>
+          </span>
+        </div>
+        <div className="studio-status-row studio-takeover-row">
+          <span className="studio-takeover-label" title={takeoverStatus?.detail}>
+            <span className="studio-takeover-title">
+              <Zap aria-hidden="true" className="studio-takeover-bolt" />
+              <span>{t("自动接管")}</span>
+            </span>
+            {takeoverStatus ? <small data-status={takeoverStatus.status}>{takeoverStatus.label}</small> : null}
+          </span>
+          <label className="relay-bare-switch" title={t("开启后，你自己启动官方 App 时 codex-max 会自动接管。官方 App 已在运行且没有调试端口时，会先退出再带参数重开（可能中断正在进行的操作）。")}>
+            <input
+              aria-label={t("自动接管")}
+              checked={autoTakeoverOn === true}
+              disabled={autoTakeoverOn === null}
+              onChange={(event) => onToggleAutoTakeover(event.currentTarget.checked)}
+              role="switch"
+              type="checkbox"
+            />
+            <ToggleVisual />
+          </label>
+        </div>
+      </section>
       <footer className="cx-side-foot studio-side-footer">
-        <span className="cx-side-version">{version ? `v${version}` : ""}</span>
         <button
           aria-label={t("设置")}
           className="cx-icon-button studio-settings-button"
@@ -343,7 +357,8 @@ export function AppSidebar({
           type="button"
         >
           <Settings aria-hidden="true" />
-          {t("设置")}
+          <span>{t("设置")}</span>
+          <span className="cx-side-version">{version ? `v${version}` : ""}</span>
         </button>
       </footer>
     </aside>

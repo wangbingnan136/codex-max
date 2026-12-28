@@ -3,6 +3,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getLanguage, t, tf } from "@/i18n";
+import { ThemePackages } from "./ThemePackages";
 import { AppSelect } from "./AppSelect";
 import type { ExtensionConfigField, LocalizedText } from "./extension-config-schema";
 
@@ -181,6 +182,10 @@ function ExtensionConfigEditor({ field, value, onChange, id }: {
   if (field.type === "array" && field.items) {
     const items = Array.isArray(value) ? value : [];
     const item = field.items;
+    if (field.key === "customThemes" && item.type === "string" && !item.format &&
+        !field.secret && !item.secret && items.every((entry) => typeof entry === "string")) {
+      return <ThemePackages id={id} items={items} onChange={onChange} />;
+    }
     return (
       <div className="extension-config-array" id={id}>
         {items.map((entry, index) => (

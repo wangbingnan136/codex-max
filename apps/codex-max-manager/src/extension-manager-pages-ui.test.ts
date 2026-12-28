@@ -191,3 +191,28 @@ test("详情默认打开所选拓展的参数，保存交给该拓展，失败�
   assert.deepEqual(writes, [["user:board", draft], ["user:board", draft]]);
   assert.equal(form(), undefined);
 });
+
+test("筛选与搜索叠加，收起详情保留草稿，切换列表行重新展开", () => {
+  const one = extension();
+  const two = extension({ key: "user:two", name: "Second", enabled: false });
+  const screen = renderRow({ settings: { user_scripts: { scripts: [one, two] } }, actions }, "UserScriptsScreen");
+  const button = (label: string) => screen.render().find((n) =>
+    n.type === "button" && (n.props["aria-label"] === label || textOf(n).startsWith(label)));
+  const detail = () => screen.render().find((n) => n.type === "ScriptRow");
+  button("收起详情")!.props.onClick();
+  assert.equal(screen.render().find((n) => n.type === "aside")?.props.hidden, true);
+  assert.equal(detail()?.props.script, one);
+  button("Second")!.props.onClick();
+  assert.equal(screen.render().find((n) => n.type === "aside")?.props.hidden, false);
+  assert.equal(detail()?.props.script, two);
+  button("已启用")!.props.onClick();
+  assert.equal(detail()?.props.script, one);
+  screen.render().find(n => n.type === "CxToolbar")!.props.onQuery("Second");
+  assert.equal(detail(), undefined);
+  button("已停用")!.props.onClick();
+  assert.equal(detail()?.props.script, two);
+  button("已启用")!.props.onClick();
+  button("重置筛选")!.props.onClick();
+  assert.equal(button("全部")?.props["aria-current"], "true");
+  assert.equal(screen.render().find(n => n.type === "CxToolbar")?.props.query, "");
+});

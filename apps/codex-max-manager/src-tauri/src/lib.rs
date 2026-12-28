@@ -164,6 +164,7 @@ pub fn run() {
             } else {
                 MAIN_WINDOW_URL
             };
+            sync_macos_application_icon();
             build_main_window(app.handle(), url, !start_minimized)?;
             install_tray(app)?;
             // Codex 钩子的分发条目里写的是程序绝对路径：程序换了位置（更新、换安装目录）后
@@ -426,7 +427,7 @@ fn tray_event_shows_main_window(event: &TrayIconEvent) -> bool {
 
 #[cfg(any(target_os = "macos", test))]
 fn macos_tray_icon() -> tauri::image::Image<'static> {
-    // 系统模板只读取 alpha。保留彩色云朵，淡出白色笔画和边缘。
+    // 系统模板只读取 alpha。云朵用原轮廓，冰白色的命令符和闪电都要留空。
     let brand = tauri::include_image!("icons/icon.png");
     let rgba = brand
         .rgba()
@@ -434,7 +435,7 @@ fn macos_tray_icon() -> tauri::image::Image<'static> {
         .flat_map(|pixel| {
             let [r, g, b] = [pixel[0], pixel[1], pixel[2]];
             let chroma = u32::from(r.max(g).max(b) - r.min(g).min(b));
-            let coverage = chroma.saturating_sub(20).min(80) * 255 / 80;
+            let coverage = chroma.saturating_sub(38).min(32) * 255 / 32;
             let alpha = (coverage * pixel[3] as u32 / 255) as u8;
             [0, 0, 0, alpha]
         })
@@ -455,7 +456,8 @@ mod tray_tests {
         let alpha_at = |x: usize, y: usize| icon.rgba()[(y * size + x) * 4 + 3];
         let at = |fraction: f32| (fraction * size as f32) as usize;
         assert_eq!(alpha_at(at(0.2), at(0.5)), 255, "蓝紫云朵应不透明");
-        assert_eq!(alpha_at(at(0.6), at(0.5)), 255, "闪电应不透明");
+        assert_eq!(alpha_at(at(0.6), at(0.5)), 0, "浅色闪电应抠空");
+        assert_eq!(alpha_at(at(0.8), at(0.5)), 255, "闪电右边的云朵应不透明");
         assert_eq!(alpha_at(at(0.4), at(0.5)), 0, "白色笔画应抠空");
         assert_eq!(alpha_at(0, 0), 0, "背景应透明");
         // 模板图标只用 alpha，颜色通道统一为黑。
@@ -559,6 +561,30 @@ fn build_main_window<R: tauri::Runtime>(
     register_main_window_events(main_window.clone());
     Ok(main_window)
 }
+
+/// Release builds use the bundle icon for the Dock, but macOS can retain the
+/// process icon from the previous bundle while a fixed local app identity is
+/// reused. Set the same source PNG on NSApplication at startup so the Dock,
+/// window and manager branding cannot drift apart.
+#[cfg(target_os = "macos")]
+fn sync_macos_application_icon() {
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    let Some(marker) = MainThreadMarker::new() else {
+        return;
+    };
+    let data = NSData::with_bytes(include_bytes!("../icons/icon-macos.png"));
+    let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(marker);
+    unsafe { app.setApplicationIconImage(Some(&image)) };
+}
+
+#[cfg(not(target_os = "macos"))]
+fn sync_macos_application_icon() {}
 
 /// 取主窗口；轻量模式下已销毁时按原配置重建（保持隐藏，由调用方决定是否显示）。
 /// 返回窗口以及它是不是刚建的。必须在主线程调用。

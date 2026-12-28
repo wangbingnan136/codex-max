@@ -5,6 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import { localScriptState, managerExtensionPages, managerPageOverrideConflicts } from "./extension-manager-pages.ts";
 import { EN_TEMPLATE } from "./i18n-en.ts";
+import { themePreview } from "./theme-preview.ts";
 
 // 拓展的管理器页面在界面上的三件事：本地拓展行的「打开面板」与侧栏入口同一个条件、
 // 顶替被别的拓展抢先时行上有警告标签、被顶替的页面仍显示所在分组的页签条。
@@ -29,11 +30,14 @@ const pageText = read("./ExtensionsPage.tsx");
 const page = ts.createSourceFile("ExtensionsPage.tsx", pageText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 
 function functionSource(name: string) {
-  const node = page.statements.find(
+  const file = name === "ThemePackages"
+    ? ts.createSourceFile("ThemePackages.tsx", read("./ThemePackages.tsx"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+    : page;
+  const node = file.statements.find(
     (statement): statement is ts.FunctionDeclaration => ts.isFunctionDeclaration(statement) && statement.name?.text === name,
   );
   assert.ok(node, name);
-  return node.getText(page).replace(/^export /, "");
+  return node.getText(file).replace(/^export /, "");
 }
 
 type Element = { type: string; props: Record<string, any> };
@@ -59,11 +63,13 @@ function renderRow(props: Record<string, unknown>, component = "ScriptRow") {
     t: (value: string) => value,
     tf: (value: string, args: unknown[]) => value.replace(/\{(\d+)\}/g, (_, index) => String(args[Number(index)])),
     getLanguage: () => "zh",
+    themePreview,
     useState: (initial: unknown) => {
       const index = cursor++;
-      if (!(index in states)) states[index] = initial;
+      if (!(index in states)) states[index] = typeof initial === "function" ? initial() : initial;
       return [states[index], (next: unknown) => { states[index] = typeof next === "function" ? (next as (value: unknown) => unknown)(states[index]) : next; }];
     },
+    useEffect: (effect: () => void) => effect(),
     useRef: () => ({ current: null }),
     window: { matchMedia: () => ({ matches: false }) },
     localScriptState,
@@ -178,7 +184,7 @@ test("详情默认打开所选拓展的参数，保存交给该拓展，失败�
   const writes: unknown[] = [];
   let ok = false;
   const row = renderRow({
-    script: extension({ package: pkg }), globalEnabled: true,
+    script: extension({ package: pkg }), onDraftChange: () => {}, globalEnabled: true,
     actions: { setExtensionConfig: async (...args: unknown[]) => { writes.push(args); return ok; } },
   });
   const form = () => row.render().find(node => node.type === "ExtensionConfigForm");
@@ -190,4 +196,92 @@ test("详情默认打开所选拓展的参数，保存交给该拓展，失败�
   await form()!.props.onSave(draft);
   assert.deepEqual(writes, [["user:board", draft], ["user:board", draft]]);
   assert.equal(form(), undefined);
+});
+
+test("筛选与搜索叠加，收起详情保留草稿，切换列表行重新展开", () => {
+  const one = extension();
+  const two = extension({ key: "user:two", name: "Second", enabled: false });
+  const screen = renderRow({ settings: { user_scripts: { scripts: [one, two] } }, actions }, "UserScriptsScreen");
+  const button = (label: string) => screen.render().find((n) =>
+    n.type === "button" && (n.props["aria-label"] === label || textOf(n).startsWith(label)));
+  const detail = () => screen.render().find((n) => n.type === "ScriptRow");
+  button("收起详情")!.props.onClick();
+  assert.equal(screen.render().find((n) => n.type === "aside")?.props.hidden, true);
+  assert.equal(detail()?.props.script, one);
+  button("Second")!.props.onClick();
+  assert.equal(screen.render().find((n) => n.type === "aside")?.props.hidden, false);
+  assert.equal(detail()?.props.script, two);
+  button("已启用")!.props.onClick();
+  assert.equal(detail()?.props.script, one);
+  screen.render().find(n => n.type === "CxToolbar")!.props.onQuery("Second");
+  assert.equal(detail(), undefined);
+  button("已停用")!.props.onClick();
+  assert.equal(detail()?.props.script, two);
+  button("已启用")!.props.onClick();
+  button("重置筛选")!.props.onClick();
+  assert.equal(button("全部")?.props["aria-current"], "true");
+  assert.equal(screen.render().find(n => n.type === "CxToolbar")?.props.query, "");
+});
+
+test("搜索、切换和收起参数时按拓展保留修改，取消或成功保存才清除", async () => {
+  const pkg = { ...extension().package, config: { threshold: 120, other: 1 }, configSchema: [{ key: "threshold", type: "number" }] };
+  const first = extension({ package: pkg });
+  const second = extension({ key: "user:two", name: "Second", package: { ...pkg, id: "two" } });
+  const inventory = { scripts: [first, second] };
+  let ok = false;
+  const writes: unknown[] = [];
+  const screen = renderRow({ settings: { user_scripts: inventory }, actions: {
+    setExtensionConfig: async (...args: unknown[]) => { writes.push(args); return ok; },
+  } }, "UserScriptsScreen");
+  const search = (text: string) => screen.render().find(n => n.type === "CxToolbar")!.props.onQuery(text);
+  const row = () => renderRow(screen.render().find(n => n.type === "ScriptRow")!.props);
+  const form = () => row().render().find(n => n.type === "ExtensionConfigForm")!.props;
+  form().onChange("threshold", 200);
+  search("no-match");
+  assert.equal(screen.render().some(n => n.type === "ScriptRow"), false);
+  search("Second");
+  assert.equal(form().values.threshold, 120);
+  form().onChange("threshold", 300);
+  search("");
+  pkg.config.other = 2;
+  assert.equal(form().values.threshold, 200);
+  assert.equal(form().values.other, 2);
+  const pending = form().onSave(form().values);
+  search("Second");
+  assert.equal(form().saving, false);
+  search("");
+  assert.equal(form().saving, true);
+  await form().onSave(form().values);
+  await pending;
+  assert.equal(form().saving, false);
+  assert.equal(form().values.threshold, 200);
+  ok = true;
+  await form().onSave(form().values);
+  assert.equal(form().values.threshold, 120, "成功后改用后端返回值");
+  assert.deepEqual(structuredClone(writes), Array(2).fill([first.key, { threshold: 200, other: 2 }]));
+  search("Second");
+  assert.equal(form().values.threshold, 300);
+  form().onCancel();
+  assert.equal(form().values.threshold, 120);
+  form().onChange("threshold", 400);
+  second.package.version = "2.0.0";
+  assert.equal(form().values.threshold, 120);
+  form().onChange("threshold", 500);
+  const previousSave = form().onSave(form().values);
+  inventory.scripts = [first];
+  screen.render();
+  inventory.scripts = [first, second];
+  assert.equal(form().values.threshold, 120);
+  form().onChange("threshold", 600);
+  await previousSave;
+  assert.equal(form().values.threshold, 600, "旧保存完成时保留重装后的草稿");
+});
+
+test("主题包新增沿用清单默认值，重新打开能继续编辑未完成的内容", () => {
+  const props = { items: [] as string[], defaultItem: "{}", onChange: (items: string[]) => { props.items = items; } };
+  const editor = () => renderRow(props, "ThemePackages").render();
+  editor().find(node => textOf(node) === "添加一项" && node.type === "button")!.props.onClick();
+  assert.equal(props.items[0], "{}");
+  editor().find(node => node.type === "textarea")!.props.onChange({ currentTarget: { value: "draft-123" } });
+  assert.equal(editor().find(node => node.type === "textarea")?.props.value, "draft-123");
 });

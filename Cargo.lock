@@ -433,7 +433,7 @@ dependencies = [
 
 [[package]]
 name = "codex-max-core"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "codex-max-data"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -491,7 +491,7 @@ dependencies = [
 
 [[package]]
 name = "codex-max-launcher"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "codex-max-manager"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -515,6 +515,9 @@ dependencies = [
  "codex-max-launcher",
  "ctor",
  "directories",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "rusqlite",
  "serde",
  "serde_json",

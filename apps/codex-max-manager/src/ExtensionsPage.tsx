@@ -12,7 +12,10 @@ import {
 } from "./enhancement-catalog";
 import { getLanguage, t, tf } from "@/i18n";
 import { CxBadge, CxBanner, CxCard, CxEmpty, CxSection, CxToolbar } from "./cx-layout";
-import { Puzzle } from "lucide-react";
+import {
+  ClipboardList, Columns2, Cpu, FileDown, GitBranch, Image, MessageSquareText, Palette, PanelRight, Plus,
+  Puzzle, RotateCcw, Server, ShieldCheck, Zap, type LucideIcon,
+} from "lucide-react";
 import * as AgentCx from "./cx-layout"; // cx-pages:agents：Agent 页面在函数内解构，避免和别的分组的具名导入重名
 import type { Actions, BackendSettings, BuiltinExtension, SettingsResult, UserScriptInventory } from "./app-types";
 import type { ManagerExtensionPage, ManagerPageConflict } from "./extension-manager-pages";
@@ -103,6 +106,8 @@ export function EnhanceScreen({
   );
 }
 
+type ConfigDraft = { changes: Record<string, unknown>; saving?: boolean };
+
 export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, actions, managerPages = [], managerPageConflicts = {} }: {
   settings: SettingsResult | null; onOpenRescue: () => void; onOpenPluginMarket?: () => void; actions: Actions;
   /** 当前可用的拓展管理器页面与顶替冲突：App 算好的那一份（侧栏入口、⌘K、顶替都用它），行菜单「打开面板」和冲突提示与之一致。 */
@@ -122,22 +127,47 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
   };
   const inventory = settings?.user_scripts;
   const scripts = inventory?.scripts ?? [];
-  // 搜索与详情共用同一份清单。
+  // 仅缓存改过的字段，搜索或切换详情时保留，拓展移除或升级时丢弃。
+  const [drafts, setDrafts] = useState(() => new Map<string, ConfigDraft>());
+  const draftKey = (script: (typeof scripts)[number]) => JSON.stringify([script.key, script.package?.id, script.package?.version]);
+  useEffect(() => {
+    setDrafts((current) => {
+      if (!current.size) return current;
+      const installed = new Set(scripts.map(draftKey));
+      const remaining = new Map([...current].filter(([key]) => installed.has(key)));
+      return remaining.size === current.size ? current : remaining;
+    });
+  }, [inventory?.scripts]);
   const [search, setSearch] = useState("");
   const query = search.trim().toLocaleLowerCase();
   const localEnabled = inventory?.enabled !== false;
   const skipNextStart = Boolean(inventory?.skip_next_start);
-  const localScripts = (query
+  const [filter, setFilter] = useState<"all" | "on" | "off">("all");
+  const [detailsHidden, setDetailsHidden] = useState(false);
+  const matches = (query
     ? scripts.filter((script) => [script.name, script.key, script.package?.id, script.package?.description,
       localizedPackageText(script.package?.locales, "title", ""), localizedPackageText(script.package?.locales, "description", "")].filter(Boolean).join(" ").toLocaleLowerCase().includes(query))
     : scripts);
+  const enabledCount = matches.filter((item) => item.enabled).length;
+  const localScripts = filter === "all" ? matches : matches.filter((item) => item.enabled === (filter === "on"));
+  const filters = [
+    { id: "all", label: t("全部"), count: matches.length },
+    { id: "on", label: t("已启用"), count: enabledCount },
+    { id: "off", label: t("已停用"), count: matches.length - enabledCount },
+  ] as const;
   const [selection, setSelection] = useState<string | null>(null);
   const selected = localScripts.find((item) => item.key === selection) ?? localScripts[0];
   const inspector = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const select = (key: string) => {
+    setDetailsHidden(false);
     setSelection(key);
-    if (window.matchMedia("(max-width: 900px)").matches) inspector.current?.focus();
+    if (window.matchMedia("(max-width: 900px)").matches) {
+      requestAnimationFrame(() => {
+        inspector.current?.focus({ preventScroll: true });
+        inspector.current?.scrollIntoView({ block: "start" });
+      });
+    }
   };
   // 抢先顶替的拓展按本地列表里显示的名字说，找不到（不该发生）时退回它的页面标题。
   const overrideConflictsFor = (key: string) => (managerPageConflicts[key] ?? []).map((conflict) => {
@@ -146,8 +176,18 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
   });
   const scriptRow = (script: (typeof scripts)[number]) => (
     <ScriptRow
-      key={script.key}
+      key={draftKey(script)}
       script={script}
+      draft={drafts.get(draftKey(script))}
+      onDraftChange={(next, expected) => setDrafts((current) => {
+        const key = draftKey(script);
+        // 移除后重新安装同版本时，旧的保存结果不能覆盖新草稿。
+        if (expected && current.get(key) !== expected) return current;
+        const updated = new Map(current);
+        if (next) updated.set(key, next);
+        else updated.delete(key);
+        return updated;
+      })}
       globalEnabled={localEnabled}
       actions={actions}
       managerPageAvailable={managerPages.some((page) => page.key === script.key)}
@@ -157,12 +197,12 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
   return (
     <div className="tp-page cx-page user-scripts-page">
       <TopbarActions>
-        <button className="cx-primary" onClick={() => setCatalogOpen(true)} type="button">
-          <Blocks />{t("官方目录与导入")}
-        </button>
         <button className="cx-secondary" disabled={reloading} onClick={() => void reload()} title={t("应用本地拓展及开关；旧版脚本可能需要刷新 Codex 页面")} type="button">
           <RefreshCw className={reloading ? "animate-spin" : ""} />
-          {t("热重载拓展")}
+          {t("热重载")}
+        </button>
+        <button className="cx-primary" onClick={() => setCatalogOpen(true)} type="button" title={t("官方目录与导入")}>
+          <Plus />{t("导入")}
         </button>
         {/* 不常用的整体开关收进三点菜单；关着时页面顶部会有一条提示带「启用」。 */}
         <Menu label={t("更多操作")}>
@@ -174,10 +214,20 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
         </Menu>
       </TopbarActions>
       {catalogOpen ? <ExtensionCatalog actions={actions} onClose={() => setCatalogOpen(false)} /> : null}
-      <div className="studio-columns">
+      <div className="studio-columns" data-details={!!selected && !detailsHidden}>
         <div className="studio-list" ref={list} tabIndex={-1}>
-          <p className="studio-hint">{t("选择功能，查看说明与参数。")}</p>
-          <CxToolbar onQuery={setSearch} placeholder={t("搜索拓展")} query={search} />
+          <div className="studio-filters">
+            <nav aria-label={t("筛选拓展")}>
+              {filters.map(({ id, label, count }) => (
+                <button key={id} type="button" aria-current={id === filter ? "true" : undefined} onClick={() => setFilter(id)}>
+                  {label}<small>{count}</small>
+                </button>
+              ))}
+            </nav>
+            <CxToolbar onQuery={setSearch} placeholder={t("搜索拓展")} query={search} />
+            {selected && detailsHidden ? <button type="button" className="cx-icon-button" onClick={() => select(selected.key)}
+              title={t("展开详情")} aria-label={t("展开详情")}><PanelRight /></button> : null}
+          </div>
           {/* 顶部最多一条状态提示：整体关闭优先，其次是「下次启动跳过」。 */}
           {inventory && !localEnabled ? (
             <CxBanner
@@ -202,8 +252,8 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
             const desc = localizedPackageText(script.package?.locales, "description", script.package?.description ?? "");
             return <div className="studio-feature" key={script.key} data-selected={active}>
               <button type="button" aria-pressed={active} aria-controls="studio-inspector" onClick={() => select(script.key)}>
-                <FeatureGlyph />
-                <span className="studio-feature-copy"><strong>{title}</strong><small>{desc || script.key}</small></span>
+                <FeatureGlyph name={title} id={script.package?.id} />
+                <span className="studio-feature-copy"><strong>{title}</strong><small title={desc || script.key}>{desc || script.key}</small></span>
               </button>
               <label className="relay-bare-switch">
                 <input type="checkbox" aria-label={tf("启用 {0}", [title])} checked={script.enabled} onChange={() => void actions.setUserScriptEnabled(script.key, !script.enabled)} />
@@ -213,15 +263,23 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
           })}
           {!inventory ? <p role="status" className="studio-hint">{t("正在读取拓展…")}</p> : !localScripts.length ? (
             <CxCard>
-              <CxEmpty title={query ? t("没有匹配的拓展。") : t("还没有本地拓展。")}>
-                {query ? <button className="cx-secondary" onClick={() => setSearch("")} type="button">{t("清除搜索")}</button> : null}
+              <CxEmpty title={query || filter !== "all" ? t("没有匹配的拓展。") : t("还没有本地拓展。")}>
+                {query || filter !== "all" ? <button className="cx-secondary" onClick={() => { setSearch(""); setFilter("all"); }} type="button">{t("重置筛选")}</button> : null}
               </CxEmpty>
             </CxCard>
           ) : null}
           {inventory?.builtins?.length ? <BuiltinExtensionsSummary builtins={inventory.builtins} /> : null}
           <div className="studio-links"><ExtensionCreatorCard />{onOpenPluginMarket && <button type="button" className="cx-link" onClick={onOpenPluginMarket}>{t("Codex 插件")}</button>}</div>
         </div>
-        {selected && <aside id="studio-inspector" className="studio-inspector" ref={inspector} tabIndex={-1} aria-label={t("功能详情")}>
+        {selected && <aside id="studio-inspector" key={selected.key} className="studio-inspector" hidden={detailsHidden} ref={inspector} tabIndex={-1} aria-label={t("功能详情")}>
+          <div className="studio-inspector-bar" data-tauri-drag-region="deep">
+            <strong>{t("拓展详情")}</strong>
+            <button type="button" className="cx-icon-button" onClick={() => {
+              setDetailsHidden(true);
+              list.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+            }}
+              title={t("收起详情")} aria-label={t("收起详情")}><PanelRight /></button>
+          </div>
           {scriptRow(selected)}
           <button type="button" className="cx-link studio-back" onClick={() => list.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus()}><ArrowUp size={14}/>{t("返回功能列表")}</button>
         </aside>}
@@ -298,8 +356,26 @@ type ExtensionCreatorStatus = {
   extensionsDirectory?: string;
 };
 
-function FeatureGlyph() {
-  return <span className="studio-glyph"><Puzzle aria-hidden="true" size={17} /></span>;
+// 只按功能类别选图标，第三方拓展和本地脚本同样适用，不依赖某个包的 ID。
+const featureIcons: Array<[RegExp, LucideIcon]> = [
+  [/theme|palette|配色|主题/i, Palette],
+  [/image|photo|图片|附件/i, Image],
+  [/export|markdown|导出/i, FileDown],
+  [/memory|cpu|内存/i, Cpu],
+  [/orchestrat|swarm|协作|编排/i, GitBranch],
+  [/plan|task|计划|任务/i, ClipboardList],
+  [/fast|speed|加速/i, Zap],
+  [/ssh|server|服务器/i, Server],
+  [/rollback|rewind|回退/i, RotateCcw],
+  [/sidebar|width|侧栏|宽度/i, Columns2],
+  [/chat|suggest|message|对话|建议/i, MessageSquareText],
+  [/guard|security|安全|守护/i, ShieldCheck],
+];
+
+function FeatureGlyph({ name, id }: { name: string; id?: string }) {
+  const label = `${id ?? ""} ${name}`;
+  const Icon = featureIcons.find(([pattern]) => pattern.test(label))?.[1] ?? Puzzle;
+  return <span className="studio-glyph"><Icon aria-hidden="true" size={19} strokeWidth={1.7} /></span>;
 }
 
 /// 工具条右侧的主按钮「对话造拓展」：一键把拓展创作 MCP 接入 Codex；接入后按钮变成「已接入」，再点一次取消接入。
@@ -381,7 +457,9 @@ function managerRouteLabel(id: string): string {
 }
 
 /// 当前选中拓展的状态、参数和管理操作。
-function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = false, overrideConflicts = [] }: {
+function ScriptRow({ script, globalEnabled, actions, draft, onDraftChange, managerPageAvailable = false, overrideConflicts = [] }: {
+  draft?: ConfigDraft;
+  onDraftChange: (next: ConfigDraft | undefined, expected?: ConfigDraft) => void;
   script: NonNullable<UserScriptInventory["scripts"]>[number]; globalEnabled: boolean; actions: Actions;
   /** 这个拓展的管理器页面当前可用（启用中、清单无误、总开关开着；和侧栏入口同一个判断）。 */
   managerPageAvailable?: boolean;
@@ -460,7 +538,7 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
   const detailHover = [displayDescription, ...plainTags.map((tag) => tag.text)].filter(Boolean).join("\n");
   return (
     <>
-      <header className="studio-detail-head"><FeatureGlyph /><div>
+      <header className="studio-detail-head"><FeatureGlyph name={displayName} id={pkg?.id} /><div>
         <h2>{displayName}</h2><small title={stateHint}>{pkg?.version ? `v${pkg.version}` : source} · {label}</small>
       </div></header>
       <p className="studio-description"><span title={detailHover}>{detailText || script.key}</span></p>
@@ -540,10 +618,21 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
     {configOpen && !settingsPage && configSchema.length ? (
       <ExtensionConfigForm
         fields={configSchema}
-        values={script.package?.config ?? {}}
-        onCancel={() => setConfigOpen(false)}
+        values={draft ? { ...pkg?.config, ...draft.changes } : pkg?.config ?? {}}
+        saving={draft?.saving === true}
+        onChange={(key, value) => onDraftChange({ changes: { ...draft?.changes, [key]: value } })}
+        onCancel={() => { onDraftChange(undefined); setConfigOpen(false); }}
         onSave={async (values) => {
-          if (await actions.setExtensionConfig(script.key, values)) setConfigOpen(false);
+          if (draft?.saving) return;
+          const pending = { changes: draft?.changes ?? {}, saving: true };
+          onDraftChange(pending);
+          let saved = false;
+          try {
+            saved = await actions.setExtensionConfig(script.key, values);
+            if (saved) setConfigOpen(false);
+          } finally {
+            onDraftChange(saved ? undefined : draft, pending);
+          }
         }}
       />
     ) : null}

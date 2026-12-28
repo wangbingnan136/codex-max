@@ -33,6 +33,21 @@ tauri-plugin-dialog = "2"
 tokio.workspace = true
 toml_edit.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies.objc2]
+version = "0.6"
+features = ["std"]
+default-features = false
+
+[target.'cfg(target_os = "macos")'.dependencies.objc2-app-kit]
+version = "0.3.2"
+features = ["std", "NSApplication", "NSImage"]
+default-features = false
+
+[target.'cfg(target_os = "macos")'.dependencies.objc2-foundation]
+version = "0.3.2"
+features = ["std", "NSData"]
+default-features = false
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

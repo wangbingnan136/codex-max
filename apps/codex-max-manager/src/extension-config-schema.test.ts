@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it, test } from "node:test";
+import { themePreview } from "./theme-preview.ts";
 import { schemasteryFields } from "./extension-config-schema.ts";
 
 describe("dsh 插件 Config → 设置表单字段", () => {
@@ -46,4 +47,16 @@ test("string 字段写 format: file 时表单给路径框和「选择文件」�
   }
   assert.match(form, /filters: extensions \? \[\{ name: title, extensions \}\] : undefined/);
   assert.match(form, /if \(typeof selected === "string" && selected\.trim\(\)\) onChange\(selected\.trim\(\)\);/);
+});
+
+test("主题缩略图只接受色值，双模式独立，单模式复用，异常输入仍可编辑", () => {
+  const light = { bg: "#ffffff", sidebar: "#f9f9f9", accent: "#0285ff", fg: "#1A1C1F" };
+  const dark = { ...light, bg: "#181818" };
+  const basic = { schema: 1, name: "测试" };
+  const parse = (input: unknown) => themePreview(JSON.stringify(input));
+  assert.deepEqual(parse({ ...basic, light, dark }), { name: "测试", light, dark });
+  assert.deepEqual(parse({ ...basic, light })?.dark, light);
+  assert.deepEqual(parse({ ...basic, dark })?.light, dark);
+  assert.equal(parse({ ...basic, light: { ...light, accent: "url(https://invalid)" } }), null);
+  for (const invalid of [null, 2, "", "{", "x".repeat(8193), "[]", "{}"]) assert.equal(themePreview(invalid), null);
 });

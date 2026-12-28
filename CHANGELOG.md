@@ -1,5 +1,25 @@
 # 更新日志
 
+## 0.2.13 - 2026-12-29
+
+### 管理器三栏布局与主题预览
+
+- **查找拓展更方便。**「功能增强」页把导航、拓展列表和详情分开显示。可以按启用状态筛选、搜索并查看匹配数量，也可以收起侧栏或详情，为列表留出更多空间。
+- 在「功能增强」页内切换拓展、搜索或收起详情时，通用参数表单会保留未保存的修改。保存失败后可以继续编辑。离开该页前请先保存。
+- 「配色主题」根据主题包中的颜色生成深浅色预览。可以选中缩略图查看配色，再展开编辑。窄窗口下打开详情时会自动定位到标题。
+- 设置按应用、工具和实验功能分组。管理器更新了浅色和深色外观、应用图标及 macOS 菜单栏图标。
+
+在管理器点击「检查更新」，或下载安装包并核对 SHA256SUMS.txt。macOS 通用 DMG 使用 ad-hoc 签名，**未经 Apple 公证**。[安装说明](https://github.com/wangbingnan136/codex-max/blob/v0.2.13/README.md#macos)
+
+### English
+
+- **Find extensions faster.** The Enhancements page separates navigation, the extension list and details. Search, filter by enabled status and see how many extensions match. Collapse the sidebar or details to make room for the list.
+- Standard settings forms keep edits while you search, switch extensions or hide details. You can retry a failed save. Save before leaving Enhancements.
+- Preview light and dark colors from a theme package before opening its editor. On narrow windows, opening details brings the heading into view.
+- Settings are grouped into app settings, tools and experimental features. The manager also has updated light and dark colors, a new app icon and a refreshed macOS menu bar icon.
+
+Use **Check for updates** or verify downloads against SHA256SUMS.txt. The universal macOS DMG is ad-hoc signed and **has not been notarized by Apple**. [Installation instructions](https://github.com/wangbingnan136/codex-max/blob/v0.2.13/README_EN.md#macos)
+
 ## 0.2.12 - 2026-12-28
 
 ### SSH 网关诊断与登录提示

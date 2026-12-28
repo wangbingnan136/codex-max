@@ -5,6 +5,21 @@
 
 // Plain strings: t("中文") -> EN_PLAIN["中文"].
 export const EN_PLAIN: Record<string, string> = {
+  "应用设置": "App settings",
+  "工具": "Tools",
+  "实验功能": "Experimental",
+  "展开侧栏": "Expand sidebar",
+  "收起侧栏": "Collapse sidebar",
+  "热重载": "Reload",
+  "筛选拓展": "Filter extensions",
+  "重置筛选": "Reset filters",
+  "拓展详情": "Extension details",
+  "展开详情": "Show details",
+  "收起详情": "Hide details",
+  "编辑主题包": "Edit theme package",
+  "主题预览": "Theme preview",
+  "收起编辑器": "Hide editor",
+  "主题包内容": "Theme JSON",
   "缺少配置": "Missing configuration",
   "清理清单不完整，请重试": "The removal preview is incomplete. Please try again.",
   "请完全退出 Codex，下次通过 codex-max 启动时清除连接记录。": "Quit Codex completely. The saved connections will be cleared the next time you start Codex through codex-max.",

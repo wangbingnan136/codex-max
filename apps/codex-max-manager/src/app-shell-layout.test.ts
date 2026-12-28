@@ -51,9 +51,9 @@ test("侧栏没有本地服务入口，旧入口仍可回到上次打开的 Code
   assert.match(functionSource("App"), /if \(!globalNavigationRoutes\.includes\(route\)\) lastAgentRoute\.set\(activeTool, route\);/);
 });
 
-test("状态卡在四项主导航上方，官方插件和拓展贡献的页面另行保留", () => {
+test("运行状态在主导航下方，官方插件和拓展贡献的页面另行保留", () => {
   const sidebar = functionSource("AppSidebar");
-  assert.match(sidebar, /className="studio-status-card"[\s\S]*?<nav[\s\S]*?className="cx-side-group studio-primary-nav">\{studioNavigationRoutes\.map\(renderRoute\)\}/);
+  assert.match(sidebar, /<nav[\s\S]*?className="cx-side-group studio-primary-nav">\{studioNavigationRoutes\.map\(renderRoute\)\}[\s\S]*?className="studio-status-card"[\s\S]*?studio-side-footer/);
   assert.match(text, /const studioNavigationRoutes = \[defaultRoute, "enhance"\] as const;/);
   assert.match(sidebar, /const selected = route === routeId;[\s\S]*?aria-current=\{selected \? "page" : undefined\}[\s\S]*?onClick=\{\(\) => onNavigate\(routeId\)\}/);
   assert.doesNotMatch(sidebar, /\{renderRoute\("pluginMarket"\)\}/);
@@ -151,7 +151,7 @@ test("安装维护并进 Codex 设置：在设置模式的「Codex」分类里�
   assert.match(app, /const next = target === "overview" \? agentEntryRoute\(activeTool\) : resolveRouteAlias<Route>\(target\);/);
   assert.match(app, /\{route === "agentSettings" \? \(/);
   assert.doesNotMatch(app, /route === "maintenance"|route === "about"|route === "relayEnvironment"|route === "recommendations"/);
-  assert.match(text, /\{ key: "codex", label: "Codex", icon: AppWindow, route: "agentSettings", group: "agent"/);
+  assert.match(text, /\{ key: "codex", label: "Codex", icon: SquareTerminal, route: "agentSettings", group: "tools"/);
   // 分类目录交给侧栏，页内不再有左侧目录；分组卡片 id 仍然保留，深链照常。
   assert.doesNotMatch(text, /codexSettingsSections/);
   const ids = ["codex-settings-check", "codex-settings-startup", "codex-settings-takeover", "codex-settings-manual-launch"];
@@ -402,13 +402,16 @@ test("首页卡片的文字和落点一致：Codex 的 enhance 页叫「启动�
   assert.doesNotMatch(home, /拓展与增强|桌面增强|claude/i);
 });
 
-test("白瓷流光主题：三栏底色分层、图标徽标与流光主钮就位，深浅文字均满足 WCAG AA", () => {
+test("原生三栏：中性底色、蓝色开关、语义图标与深浅模式文字对比度", () => {
   const studioCss = readSource("./studio.css");
   const sidebarTsx = readSource("./AppSidebar.tsx");
   assert.match(sidebarTsx, /className="studio-side-logo" src=\{APP_LOGO_URL\}/);
   assert.match(sidebarTsx, /className="studio-takeover-bolt"/);
-  assert.match(studioCss, /--studio-prism: linear-gradient\(135deg, #169bff 0%, #6e3aff 52%, #e61c8d 100%\);/);
-  assert.match(studioCss, /:root \.shell \.cx-primary\.ext-creator:not\(:disabled\)/);
+  assert.doesNotMatch(studioCss, /--studio-prism|linear-gradient|#e61c8d/i);
+  assert.match(studioCss, /\.studio-columns\[data-details="true"\].*var\(--studio-width\)/);
+  assert.match(sidebarTsx, /icon: SquareTerminal, route: "agentSettings", group: "tools"/);
+  assert.match(sidebarTsx, /entry\.group === "beta"[^\n]*>Beta</);
+  assert.match(readSource("./ExtensionsPage.tsx"), /<FeatureGlyph name=\{title\}/);
 
   const hslToLum = (raw: string) => {
     const [h, sPct, lPct] = raw.trim().split(/\s+/).map((v) => parseFloat(v));
@@ -428,7 +431,10 @@ test("白瓷流光主题：三栏底色分层、图标徽标与流光主钮就�
     const block = studioCss.match(new RegExp(`:root\\.${mode},\\n:root \\.shell\\.${mode} \\{([\\s\\S]*?)\\n\\}`))?.[1] ?? "";
     const token = (name: string) => block.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1] ?? "";
     assert.notEqual(token("sidebar-bg"), token("background"), `${mode} 侧栏与主舞台底色需分层`);
-    assert.notEqual(token("card"), token("background"), `${mode} 卡片与主舞台底色需分层`);
+    assert.equal(token("switch-on"), "209 100% 50.4%");
+    assert.equal(token("background"), mode === "light" ? "0 0% 100%" : "0 0% 9.4%");
+    assert.equal(token("sidebar-muted").split(" ")[1], "0%");
+    assert.ok(ratio(token("foreground"), token("sidebar-muted")) >= 4.5);
     for (const surface of ["background", "card", "sidebar-bg"]) {
       assert.ok(ratio(token("foreground"), token(surface)) >= 4.5, `${mode} foreground vs ${surface}`);
       assert.ok(ratio(token("muted-foreground"), token(surface)) >= 4.5, `${mode} muted vs ${surface}`);

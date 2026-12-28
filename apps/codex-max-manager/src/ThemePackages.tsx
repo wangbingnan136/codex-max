@@ -23,14 +23,16 @@ function ThemeSample({ preview }: { preview: Preview }) {
   );
 }
 
-export function ThemePackages({ items, onChange, id }: {
+export function ThemePackages({ items, defaultItem, onChange, id }: {
+  defaultItem: string;
   items: string[];
   onChange: (values: string[]) => void;
   id: string;
 }) {
-  const [selected, setSelected] = useState(0);
-  const [editing, setEditing] = useState<number | null>(null);
   const previews = items.map(themePreview);
+  const unfinished = previews.indexOf(null);
+  const [selected, setSelected] = useState(Math.max(0, unfinished));
+  const [editing, setEditing] = useState<number | null>(unfinished < 0 ? null : unfinished);
   const preview = previews[selected];
   return (
     <div className="studio-packages" id={id}>
@@ -64,7 +66,7 @@ export function ThemePackages({ items, onChange, id }: {
         );
       })}
       <button type="button" className="cx-secondary" onClick={() => {
-        setSelected(items.length); setEditing(items.length); onChange([...items, ""]);
+        setSelected(items.length); setEditing(items.length); onChange([...items, defaultItem]);
       }}><Plus size={15} />{t("添加一项")}</button>
     </div>
   );

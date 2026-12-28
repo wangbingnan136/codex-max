@@ -106,6 +106,8 @@ export function EnhanceScreen({
   );
 }
 
+type ConfigDraft = { changes: Record<string, unknown>; saving?: boolean };
+
 export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, actions, managerPages = [], managerPageConflicts = {} }: {
   settings: SettingsResult | null; onOpenRescue: () => void; onOpenPluginMarket?: () => void; actions: Actions;
   /** 当前可用的拓展管理器页面与顶替冲突：App 算好的那一份（侧栏入口、⌘K、顶替都用它），行菜单「打开面板」和冲突提示与之一致。 */
@@ -125,7 +127,17 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
   };
   const inventory = settings?.user_scripts;
   const scripts = inventory?.scripts ?? [];
-  // 搜索与详情共用同一份清单。
+  // 仅缓存改过的字段，搜索或切换详情时保留，拓展移除或升级时丢弃。
+  const [drafts, setDrafts] = useState(() => new Map<string, ConfigDraft>());
+  const draftKey = (script: (typeof scripts)[number]) => JSON.stringify([script.key, script.package?.id, script.package?.version]);
+  useEffect(() => {
+    setDrafts((current) => {
+      if (!current.size) return current;
+      const installed = new Set(scripts.map(draftKey));
+      const remaining = new Map([...current].filter(([key]) => installed.has(key)));
+      return remaining.size === current.size ? current : remaining;
+    });
+  }, [inventory?.scripts]);
   const [search, setSearch] = useState("");
   const query = search.trim().toLocaleLowerCase();
   const localEnabled = inventory?.enabled !== false;
@@ -150,7 +162,12 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
   const select = (key: string) => {
     setDetailsHidden(false);
     setSelection(key);
-    if (window.matchMedia("(max-width: 900px)").matches) inspector.current?.focus();
+    if (window.matchMedia("(max-width: 900px)").matches) {
+      requestAnimationFrame(() => {
+        inspector.current?.focus({ preventScroll: true });
+        inspector.current?.scrollIntoView({ block: "start" });
+      });
+    }
   };
   // 抢先顶替的拓展按本地列表里显示的名字说，找不到（不该发生）时退回它的页面标题。
   const overrideConflictsFor = (key: string) => (managerPageConflicts[key] ?? []).map((conflict) => {
@@ -159,8 +176,18 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
   });
   const scriptRow = (script: (typeof scripts)[number]) => (
     <ScriptRow
-      key={script.key}
+      key={draftKey(script)}
       script={script}
+      draft={drafts.get(draftKey(script))}
+      onDraftChange={(next, expected) => setDrafts((current) => {
+        const key = draftKey(script);
+        // 移除后重新安装同版本时，旧的保存结果不能覆盖新草稿。
+        if (expected && current.get(key) !== expected) return current;
+        const updated = new Map(current);
+        if (next) updated.set(key, next);
+        else updated.delete(key);
+        return updated;
+      })}
       globalEnabled={localEnabled}
       actions={actions}
       managerPageAvailable={managerPages.some((page) => page.key === script.key)}
@@ -198,7 +225,7 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
               ))}
             </nav>
             <CxToolbar onQuery={setSearch} placeholder={t("搜索拓展")} query={search} />
-            {selected && detailsHidden ? <button type="button" className="cx-icon-button" onClick={() => setDetailsHidden(false)}
+            {selected && detailsHidden ? <button type="button" className="cx-icon-button" onClick={() => select(selected.key)}
               title={t("展开详情")} aria-label={t("展开详情")}><PanelRight /></button> : null}
           </div>
           {/* 顶部最多一条状态提示：整体关闭优先，其次是「下次启动跳过」。 */}
@@ -247,7 +274,10 @@ export function UserScriptsScreen({ settings, onOpenRescue, onOpenPluginMarket, 
         {selected && <aside id="studio-inspector" key={selected.key} className="studio-inspector" hidden={detailsHidden} ref={inspector} tabIndex={-1} aria-label={t("功能详情")}>
           <div className="studio-inspector-bar" data-tauri-drag-region="deep">
             <strong>{t("拓展详情")}</strong>
-            <button type="button" className="cx-icon-button" onClick={() => setDetailsHidden(true)}
+            <button type="button" className="cx-icon-button" onClick={() => {
+              setDetailsHidden(true);
+              list.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+            }}
               title={t("收起详情")} aria-label={t("收起详情")}><PanelRight /></button>
           </div>
           {scriptRow(selected)}
@@ -343,7 +373,8 @@ const featureIcons: Array<[RegExp, LucideIcon]> = [
 ];
 
 function FeatureGlyph({ name, id }: { name: string; id?: string }) {
-  const Icon = featureIcons.find(([pattern]) => pattern.test(`${id ?? ""} ${name}`))?.[1] ?? Puzzle;
+  const label = `${id ?? ""} ${name}`;
+  const Icon = featureIcons.find(([pattern]) => pattern.test(label))?.[1] ?? Puzzle;
   return <span className="studio-glyph"><Icon aria-hidden="true" size={19} strokeWidth={1.7} /></span>;
 }
 
@@ -426,7 +457,9 @@ function managerRouteLabel(id: string): string {
 }
 
 /// 当前选中拓展的状态、参数和管理操作。
-function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = false, overrideConflicts = [] }: {
+function ScriptRow({ script, globalEnabled, actions, draft, onDraftChange, managerPageAvailable = false, overrideConflicts = [] }: {
+  draft?: ConfigDraft;
+  onDraftChange: (next: ConfigDraft | undefined, expected?: ConfigDraft) => void;
   script: NonNullable<UserScriptInventory["scripts"]>[number]; globalEnabled: boolean; actions: Actions;
   /** 这个拓展的管理器页面当前可用（启用中、清单无误、总开关开着；和侧栏入口同一个判断）。 */
   managerPageAvailable?: boolean;
@@ -585,10 +618,21 @@ function ScriptRow({ script, globalEnabled, actions, managerPageAvailable = fals
     {configOpen && !settingsPage && configSchema.length ? (
       <ExtensionConfigForm
         fields={configSchema}
-        values={script.package?.config ?? {}}
-        onCancel={() => setConfigOpen(false)}
+        values={draft ? { ...pkg?.config, ...draft.changes } : pkg?.config ?? {}}
+        saving={draft?.saving === true}
+        onChange={(key, value) => onDraftChange({ changes: { ...draft?.changes, [key]: value } })}
+        onCancel={() => { onDraftChange(undefined); setConfigOpen(false); }}
         onSave={async (values) => {
-          if (await actions.setExtensionConfig(script.key, values)) setConfigOpen(false);
+          if (draft?.saving) return;
+          const pending = { changes: draft?.changes ?? {}, saving: true };
+          onDraftChange(pending);
+          let saved = false;
+          try {
+            saved = await actions.setExtensionConfig(script.key, values);
+            if (saved) setConfigOpen(false);
+          } finally {
+            onDraftChange(saved ? undefined : draft, pending);
+          }
         }}
       />
     ) : null}

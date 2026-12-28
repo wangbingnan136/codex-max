@@ -242,6 +242,7 @@
 .studio-feature-action:hover { opacity: .8; }
 :root .shell .studio-back { display: none; }
 @media (max-width: 900px) {
+  :root.mac-titlebar .studio-inspector { scroll-margin-top: 56px; }
   :root .shell .screen > .user-scripts-page { overflow: visible; }
   :root .shell .studio-back { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
   .studio-filters { margin-inline: 0; }

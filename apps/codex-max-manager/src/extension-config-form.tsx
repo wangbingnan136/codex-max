@@ -32,23 +32,23 @@ export function localizedText(text: LocalizedText | undefined): string {
   return Object.values(text)[0] ?? "";
 }
 
-export function ExtensionConfigForm({ fields, values, onSave, onCancel, saveLabel }: {
+export function ExtensionConfigForm({ fields, values, saving, onChange, onSave, onCancel, saveLabel }: {
   fields: ExtensionConfigField[];
   /** 保存按钮的文字，默认「保存并热重载」。 */
   saveLabel?: string;
   values: Record<string, unknown>;
+  saving: boolean;
+  onChange: (key: string, value: unknown) => void;
   onSave: (values: Record<string, unknown>) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [draft, setDraft] = useState<Record<string, unknown>>(() => ({ ...values }));
-  const [saving, setSaving] = useState(false);
   return (
     <form
       className="extension-config-form"
+      inert={saving}
       onSubmit={(event) => {
         event.preventDefault();
-        setSaving(true);
-        void onSave(draft).finally(() => setSaving(false));
+        if (!saving) void onSave(values);
       }}
     >
       {fields.map((field) => (
@@ -56,8 +56,8 @@ export function ExtensionConfigForm({ fields, values, onSave, onCancel, saveLabe
           field={field}
           idPrefix="extension-config"
           key={field.key}
-          onChange={(value) => setDraft((current) => ({ ...current, [field.key]: value }))}
-          value={draft[field.key] ?? field.default}
+          onChange={(value) => onChange(field.key, value)}
+          value={values[field.key] ?? field.default}
         />
       ))}
       <div className="extension-config-actions">
@@ -184,7 +184,7 @@ function ExtensionConfigEditor({ field, value, onChange, id }: {
     const item = field.items;
     if (field.key === "customThemes" && item.type === "string" && !item.format &&
         !field.secret && !item.secret && items.every((entry) => typeof entry === "string")) {
-      return <ThemePackages id={id} items={items} onChange={onChange} />;
+      return <ThemePackages id={id} items={items} defaultItem={typeof item.default === "string" ? item.default : ""} onChange={onChange} />;
     }
     return (
       <div className="extension-config-array" id={id}>

@@ -3,29 +3,43 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="An open-source workbench for Codex Desktop with an SSH console and a catalog of on-demand extensions for telemetry, productivity, and long threads.">
-  <title>codex-max - Open-source workbench for OpenAI Codex Desktop</title>
+  <meta name="description" content="codex-max is an open-source engineering workbench for OpenAI Codex Desktop: a Codex-style three-pane manager, SSH remote console, plugin market, external sub-agent collaboration, and 24 modular extensions.">
+  <title>codex-max — Open-Source Engineering Workbench for OpenAI Codex Desktop</title>
   <link rel="icon" href="images/codex-max.png" type="image/png">
   <link rel="alternate" hreflang="zh-CN" href="index.html">
   <link rel="stylesheet" href="styles.css">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('codex-max-site-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.dataset.theme = saved;
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.dataset.theme = 'dark';
+        }
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
+
   <header class="site-header">
     <div class="wrap header-inner">
       <a class="brand" href="en.html" aria-label="codex-max home">
-        <img src="images/codex-max.png" width="32" height="32" alt="">
-        codex-max
+        <img src="images/codex-max.png" width="28" height="28" alt="">
+        <span>codex-max</span>
       </a>
       <nav class="main-nav" aria-label="Page navigation">
-        <a href="#extensions">Extensions</a>
-        <a href="#features">Features</a>
-        <a href="#install">Download &amp; Install</a>
+        <a href="#host">Host</a>
+        <a href="#extensions">24 Extensions</a>
+        <a href="#install">Install</a>
         <a href="#credits">Credits</a>
       </nav>
       <div class="header-actions">
-        <a class="header-link" href="https://github.com/wangbingnan136/codex-max">GitHub</a>
-        <a class="language" href="index.html" hreflang="zh-CN" lang="zh-CN">简体中文</a>
+        <a class="header-link header-link-gh" href="https://github.com/wangbingnan136/codex-max">GitHub</a>
+        <a class="header-link" href="index.html" hreflang="zh-CN" lang="zh-CN">简体中文</a>
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Toggle light and dark theme">Dark</button>
         <a class="header-download" href="https://github.com/wangbingnan136/codex-max/releases/latest">Download</a>
       </div>
     </div>
@@ -33,158 +47,368 @@
 
   <main id="main">
     <section class="hero" aria-labelledby="hero-title">
-      <div class="wrap hero-inner">
-        <div class="hero-copy">
-          <div class="version-pill">
-            <span class="version-dot" aria-hidden="true"></span>
-            <span>macOS · Windows · Linux / Open source</span>
+      <div class="wrap">
+        <div class="hero-head">
+          <div class="meta-strip">
+            <span class="meta-pill meta-pill-release"><span class="status-dot" aria-hidden="true"></span>v0.2.13</span>
+            <span class="meta-pill">Extensions v1.3.14 (24 packages)</span>
+            <span class="meta-pill">macOS / Windows / Linux</span>
           </div>
-          <h1 id="hero-title">
-            <span>Codex Desktop.</span>
-            <span>Your workbench.</span>
-          </h1>
-          <p class="hero-lead">Launch Codex, manage remote hosts, and choose exactly which tools to add. Bring live token telemetry, memory diagnostics, and long-thread controls into the places where you work.</p>
+          <h1 id="hero-title">Turn Codex Desktop into your engineering workbench.</h1>
+          <p class="hero-lead">A native-style desktop manager for auto-takeover, SSH GPU hosts, the Codex plugin catalog, and external sub-agents, paired with 24 modular extensions you install on demand.</p>
           <div class="hero-actions">
-            <button class="button button-primary" type="button" data-copy-prompt data-copied-label="Copied prompt, paste to Codex / Agent">Copy one-line Agent install prompt</button>
+            <button class="button button-primary" type="button" data-copy-prompt data-copied-label="Copied prompt, paste to Codex or Agent">Copy one-line Agent install prompt</button>
             <a class="button button-secondary" href="#install">Manual platform installers</a>
+            <a class="button button-ghost" href="#extensions">Explore all 24 extensions</a>
           </div>
-          <div class="hero-notes">
-            <span>Uses your existing Codex sign-in</span>
-            <span>Extensions install on demand</span>
+          <div class="hero-facts">
+            <span>Leaves official Codex binary untouched</span>
+            <span>Keeps your existing login and config</span>
+            <span>Zero bundled extensions on fresh install</span>
             <span>AGPL-3.0 open source</span>
           </div>
         </div>
 
-        <div class="workbench" aria-label="codex-max interactive preview">
-          <div class="wb-topbar">
-            <div class="wb-window-title">
-              <img src="images/codex-max.png" alt="">
-              <span>Codex Desktop + codex-max</span>
+        <div class="studio-window" aria-label="codex-max interactive workspace preview; optional features require extensions">
+          <div class="studio-chrome">
+            <div class="studio-brand">
+              <span class="traffic-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+              <img src="images/codex-max.png" width="18" height="18" alt="">
+              <span>Codex Max Studio</span>
+              <span class="studio-caption">Preview</span>
             </div>
-            <div class="wb-tabs" role="tablist" aria-label="Workbench view">
-              <button class="wb-tab" role="tab" id="tab-chat" aria-selected="true" aria-controls="panel-chat" type="button">Chat &amp; Statusline</button>
-              <button class="wb-tab" role="tab" id="tab-usage" aria-selected="false" aria-controls="panel-usage" type="button">Usage Dashboard</button>
-              <button class="wb-tab" role="tab" id="tab-ssh" aria-selected="false" aria-controls="panel-ssh" type="button">SSH &amp; Themes</button>
-            </div>
-          </div>
-
-          <div class="wb-panel" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat">
-            <div class="wb-split">
-              <div class="wb-chat">
-                <div class="wb-msg-user">Check version parsing in release-meta.mjs and run the unit tests</div>
-                <div class="wb-msg-bot">
-                  Verified all 5 version files; Cargo.lock scopes strictly to workspace crates and tests pass.
-                  <div class="wb-turn-token">Turn usage: 18.4k input (95% cached) / 620 output</div>
-                </div>
-                <div class="wb-suggestions" aria-label="Follow-up suggestion chips">
-                  <span class="wb-chip">Generate SHA256 checksums</span>
-                  <span class="wb-chip">Inspect Windows NSIS script</span>
-                </div>
-                <div class="wb-composer">Click a suggestion above to insert into draft before sending...</div>
-              </div>
-              <div class="wb-drawer">
-                <div class="wb-drawer-title">
-                  <span>Plugins Sidebar</span>
-                  <span>6 installed</span>
-                </div>
-                <div class="wb-plugin-item">
-                  <div class="wb-plugin-name">ponytail</div>
-                  <div class="wb-plugin-sub">Minimal-diff workflow &amp; code quality audit</div>
-                  <span class="wb-plugin-action">+ Add to draft</span>
-                </div>
-                <div class="wb-plugin-item">
-                  <div class="wb-plugin-name">codex-ssh-repair</div>
-                  <div class="wb-plugin-sub">Repair remote tunnel &amp; model catalog sync</div>
-                  <span class="wb-plugin-action">+ Add to draft</span>
-                </div>
-              </div>
-            </div>
-            <div class="wb-statusline">
-              <span class="wb-pill">146 tok/s</span>
-              <span class="wb-pill">TTFT 1.3s</span>
-              <span class="wb-pill">Cache 95.8%</span>
-              <span class="wb-pill wb-pill-warm">Warm 11m / Compact</span>
-              <span class="wb-pill wb-pill-ok">RAM 1.18 GB / Reclaim</span>
+            <div class="studio-tabs" role="tablist" aria-label="Switch workspace preview">
+              <button class="studio-tab" role="tab" id="tab-manager" aria-selected="true" aria-controls="panel-manager" type="button">Three-Pane Manager</button>
+              <button class="studio-tab" role="tab" id="tab-chat" aria-selected="false" aria-controls="panel-chat" type="button">Chat &amp; Telemetry</button>
+              <button class="studio-tab" role="tab" id="tab-multi" aria-selected="false" aria-controls="panel-multi" type="button">Swarm &amp; Orchestrator</button>
+              <button class="studio-tab" role="tab" id="tab-ssh" aria-selected="false" aria-controls="panel-ssh" type="button">SSH &amp; Usage</button>
             </div>
           </div>
 
-          <div class="wb-panel" id="panel-usage" role="tabpanel" aria-labelledby="tab-usage" hidden>
-            <div class="wb-metrics">
-              <div class="wb-card">
-                <div class="wb-metric-label">7-day input tokens</div>
-                <div class="wb-metric-val">14.8M</div>
-                <div class="wb-metric-sub">13.6M cached reuse (91.9%)</div>
+          <div class="studio-panel" id="panel-manager" role="tabpanel" aria-labelledby="tab-manager">
+            <div class="mock-three-pane">
+              <div class="mock-sidebar">
+                <div class="mock-cmd"><span>Search pages &amp; actions</span><kbd>⌘K</kbd></div>
+                <div class="mock-nav-group">
+                  <div class="mock-nav-item is-active"><span>Enhancements</span><span>24</span></div>
+                  <div class="mock-nav-item"><span>Startup rescue</span></div>
+                  <div class="mock-nav-label">Settings groups</div>
+                  <div class="mock-nav-item"><span>Servers</span></div>
+                  <div class="mock-nav-item"><span>Codex plugins</span></div>
+                  <div class="mock-nav-item"><span>Agent Collaboration</span><span class="tag">Beta</span></div>
+                </div>
+                <div class="mock-status-card">
+                  <div class="mock-status-line">
+                    <span><i class="mock-live-dot" aria-hidden="true"></i>Codex running</span>
+                    <span class="tag tag-ok">Attached</span>
+                  </div>
+                  <div class="mock-status-line">
+                    <span>Auto-takeover</span>
+                    <span class="mock-switch" aria-hidden="true"></span>
+                  </div>
+                </div>
               </div>
-              <div class="wb-card">
-                <div class="wb-metric-label">7-day output tokens</div>
-                <div class="wb-metric-val">412K</div>
-                <div class="wb-metric-sub">Read-only local incremental index</div>
+
+              <div class="mock-ext-list">
+                <div class="mock-list-bar">
+                  <div class="mock-filter-tabs">
+                    <span class="is-current">All<small>24</small></span>
+                    <span>Enabled<small>8</small></span>
+                    <span>Disabled<small>16</small></span>
+                  </div>
+                  <span class="mock-import-btn">Catalog &amp; import</span>
+                </div>
+                <div class="mock-ext-row is-selected">
+                  <div>
+                    <strong>Color Themes</strong>
+                    <small>Built-in palettes and $codex-theme cards following light/dark</small>
+                  </div>
+                  <span class="mock-switch" aria-hidden="true"></span>
+                </div>
+                <div class="mock-ext-row">
+                  <div>
+                    <strong>Usage Statusline</strong>
+                    <small>Decode speed, TTFT, cache warmth, and per-chat auto-compact</small>
+                  </div>
+                  <span class="mock-switch" aria-hidden="true"></span>
+                </div>
+                <div class="mock-ext-row">
+                  <div>
+                    <strong>Swarm</strong>
+                    <small>Launch /swarm teams with board replay and isolated Git copies</small>
+                  </div>
+                  <span class="mock-switch" aria-hidden="true"></span>
+                </div>
+                <div class="mock-ext-row">
+                  <div>
+                    <strong>Orchestrator (Dual-Model)</strong>
+                    <small>Split planning and execution across two models with review prompts</small>
+                  </div>
+                  <span class="mock-switch" aria-hidden="true"></span>
+                </div>
+                <div class="mock-ext-row">
+                  <div>
+                    <strong>Sidebar Environment Switcher</strong>
+                    <small>Filter by local, SSH host, or custom project groups</small>
+                  </div>
+                  <span class="mock-switch is-off" aria-hidden="true"></span>
+                </div>
               </div>
-              <div class="wb-card">
-                <div class="wb-metric-label">Estimated cost</div>
-                <div class="wb-metric-val">$19.40</div>
-                <div class="wb-metric-sub">100% of tokens covered by rates</div>
+
+              <div class="mock-inspector">
+                <div class="mock-inspector-head">
+                  <h3>Color Themes</h3>
+                  <span>v1.3.1 Loaded</span>
+                </div>
+                <div class="theme-svg-preview" aria-label="Dual-mode palette preview sample">
+                  <div class="theme-svg-half">
+                    <svg viewBox="0 0 180 110" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                      <rect width="180" height="110" fill="#eef3ff"></rect>
+                      <circle cx="132" cy="30" r="11" fill="#6c8cff"></circle>
+                      <path d="M0 44 38 62 74 46 118 68 180 42V110H0Z" fill="#8ea4e8" opacity=".4"></path>
+                      <path d="M0 68Q52 54 102 72T180 58V110H0Z" fill="#4f67c8"></path>
+                      <path d="M0 88Q68 82 180 94V110H0Z" fill="#2c3e8c"></path>
+                    </svg>
+                    <span class="theme-svg-badge">Light preview</span>
+                  </div>
+                  <div class="theme-svg-half">
+                    <svg viewBox="0 0 180 110" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                      <rect width="180" height="110" fill="#13192b"></rect>
+                      <circle cx="132" cy="30" r="11" fill="#8ea8ff"></circle>
+                      <path d="M0 44 38 62 74 46 118 68 180 42V110H0Z" fill="#32467c" opacity=".6"></path>
+                      <path d="M0 68Q52 54 102 72T180 58V110H0Z" fill="#22315c"></path>
+                      <path d="M0 88Q68 82 180 94V110H0Z" fill="#17203d"></path>
+                    </svg>
+                    <span class="theme-svg-badge">Dark preview</span>
+                  </div>
+                </div>
+                <div class="mock-theme-items">
+                  <div class="mock-theme-item is-selected">
+                    <span>Aurora</span>
+                    <span class="swatch-dots"><i style="background:#3b5bdb"></i><i style="background:#748ffc"></i><i style="background:#1c2541"></i></span>
+                  </div>
+                  <div class="mock-theme-item">
+                    <span>Vesper / Kanagawa / Everforest</span>
+                    <span class="swatch-dots"><i style="background:#c99a45"></i><i style="background:#3b5284"></i><i style="background:#4b745d"></i></span>
+                  </div>
+                  <div class="mock-theme-item">
+                    <span>$codex-theme custom background cards</span>
+                    <span class="tag tag-accent">Live swatch</span>
+                  </div>
+                </div>
+                <div class="mock-inspector-foot">Unsaved settings drafts stay preserved while searching or switching extensions.</div>
               </div>
-            </div>
-            <div class="wb-card">
-              <table class="wb-table">
-                <thead>
-                  <tr>
-                    <th>Model</th>
-                    <th>Input / Cached</th>
-                    <th>Output</th>
-                    <th>Estimate (editable)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>gpt-5.2-codex</td>
-                    <td>11.2M / 93%</td>
-                    <td>298K</td>
-                    <td>$14.85</td>
-                  </tr>
-                  <tr>
-                    <td>o4-mini</td>
-                    <td>3.6M / 88%</td>
-                    <td>114K</td>
-                    <td>$4.55</td>
-                  </tr>
-                </tbody>
-              </table>
             </div>
           </div>
 
-          <div class="wb-panel" id="panel-ssh" role="tabpanel" aria-labelledby="tab-ssh" hidden>
-            <div class="wb-card">
-              <div class="wb-drawer-title">
-                <span>SSH Server Monitor &amp; Connection Guard</span>
-                <span>One-way Skill sync</span>
-              </div>
-              <div class="wb-host-row">
-                <div>
-                  <div class="wb-host-name">gpu-a100-node01 (online)</div>
-                  <div class="wb-host-stats">A100 80GB VRAM 34% / RAM 42 of 128 GB / Disk 310 GB free</div>
+          <div class="studio-panel" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" hidden>
+            <div class="mock-chat-layout">
+              <div class="mock-chat-grid">
+                <div class="mock-pane">
+                  <div class="mock-user-msg">
+                    Compare <span class="img-pill">Image 1</span> and <span class="img-pill">Image 2</span> to refine three-pane spacing, then run tests.
+                  </div>
+                  <div class="mock-bot-msg">
+                    Updated inspector focus positioning and draft isolation, checked both screenshots in numbered order, and verified frontend + Rust suites pass.
+                    <div class="mock-turn-meta">Turn usage: 18.4k input (95.8% cached) / 620 output</div>
+                  </div>
+                  <div class="mock-chips" aria-label="Follow-up suggestion chips">
+                    <span class="mock-chip">Check focus restore on narrow windows</span>
+                    <span class="mock-chip">Verify release-meta.mjs manifest versions</span>
+                    <span class="mock-chip">Export this thread to Markdown</span>
+                  </div>
+                  <div class="mock-composer">Click any suggestion chip above to insert into draft before sending</div>
                 </div>
-                <span class="wb-pill wb-pill-ok">3 missing Skills ready</span>
-              </div>
-              <div class="wb-host-row">
-                <div>
-                  <div class="wb-host-name">autodl-spot-02 (auto-connect paused)</div>
-                  <div class="wb-host-stats">Paused native auto-reconnect after 3 consecutive failures</div>
+
+                <div class="mock-right-stack">
+                  <div class="mock-subcard">
+                    <div class="mock-subhead">
+                      <span>Plan Corner Note</span>
+                      <small>2 / 3 active</small>
+                    </div>
+                    <ul class="plan-steps">
+                      <li class="is-done"><span>✓ Verify three-pane layout &amp; drafts</span><span>14s</span></li>
+                      <li class="is-done"><span>✓ Check dual-mode theme previews</span><span>9s</span></li>
+                      <li class="is-now"><span>● Run manager and core test suites</span><span>Running</span></li>
+                    </ul>
+                  </div>
+
+                  <div class="mock-subcard">
+                    <div class="mock-subhead">
+                      <span>Installed Plugins Sidebar</span>
+                      <small>Beside Files / Terminal</small>
+                    </div>
+                    <div class="plugin-row">
+                      <div>
+                        <strong>ponytail</strong>
+                        <small>Minimal-diff workflow &amp; quality audit</small>
+                      </div>
+                      <span class="plugin-insert">Add to draft</span>
+                    </div>
+                    <div class="plugin-row">
+                      <div>
+                        <strong>codex-theme</strong>
+                        <small>Generate custom palette cards from images</small>
+                      </div>
+                      <span class="plugin-insert">Add to draft</span>
+                    </div>
+                  </div>
                 </div>
-                <span class="wb-pill wb-pill-warm">Guarded</span>
+              </div>
+
+              <div class="mock-statusline" aria-label="Usage statusline and memory guard preview">
+                <span class="hud-pill">146 tok/s</span>
+                <span class="hud-pill">TTFT 1.3s</span>
+                <span class="hud-pill">Cache 95.8%</span>
+                <span class="hud-pill hud-pill-warm">Warm 11m / Compact</span>
+                <span class="hud-pill hud-pill-ok">RAM 1.18 GB / Reclaim</span>
               </div>
             </div>
-            <div class="wb-card">
-              <div class="wb-drawer-title">
-                <span>4 Dual-mode Themes + Wallpaper Accent Extraction</span>
-                <span>Follows light / dark</span>
+          </div>
+
+          <div class="studio-panel" id="panel-multi" role="tabpanel" aria-labelledby="tab-multi" hidden>
+            <div class="mock-two-col">
+              <div class="mock-pane">
+                <div class="mock-subhead">
+                  <span>Swarm Board (/swarm)</span>
+                  <span class="tag tag-accent">Alt+S Panel</span>
+                </div>
+                <div class="swarm-row">
+                  <div>
+                    <strong>@coordinator</strong>
+                    <small>Splits deliverables and synthesizes updates on the shared board</small>
+                  </div>
+                  <span class="tag tag-ok">Active</span>
+                </div>
+                <div class="swarm-row">
+                  <div>
+                    <strong>@frontend-1</strong>
+                    <small>Implements three-pane manager layout in an isolated Git share</small>
+                  </div>
+                  <span class="tag tag-accent">Working</span>
+                </div>
+                <div class="swarm-row">
+                  <div>
+                    <strong>@rust-core</strong>
+                    <small>Adds SSH loopback gateway diagnostics and login-required reporting</small>
+                  </div>
+                  <span class="tag tag-ok">Done</span>
+                </div>
+                <div class="swarm-row">
+                  <div>
+                    <strong>@qa-verifier</strong>
+                    <small>Asleep until mentioned to audit screenshots and replay dependencies</small>
+                  </div>
+                  <span class="tag">Waiting</span>
+                </div>
               </div>
-              <div class="wb-themes">
-                <div class="wb-theme-swatch swatch-aurora">Aurora</div>
-                <div class="wb-theme-swatch swatch-vesper">Vesper</div>
-                <div class="wb-theme-swatch swatch-kanagawa">Kanagawa</div>
-                <div class="wb-theme-swatch swatch-everforest">Everforest</div>
+
+              <div class="mock-right-stack">
+                <div class="mock-subcard">
+                  <div class="mock-subhead">
+                    <span>Orchestrator Dual-Model</span>
+                    <small>12 / 30 tool calls</small>
+                  </div>
+                  <div class="orch-flow">
+                    <div class="orch-node">
+                      <strong>Planner (A)</strong>
+                      <small>Read-only research, plan, review</small>
+                    </div>
+                    <span class="orch-sep">exit_plan</span>
+                    <div class="orch-node is-active">
+                      <strong>Executor (B)</strong>
+                      <small>Edits and runs verification</small>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="mock-subcard">
+                  <div class="mock-subhead">
+                    <span>External Sub-Agents (Host MCP)</span>
+                    <span class="tag">Beta</span>
+                  </div>
+                  <div class="agent-pills">
+                    <span class="agent-pill">Codex CLI</span>
+                    <span class="agent-pill">DeepSeek Harness</span>
+                    <span class="agent-pill">Claude Code</span>
+                    <span class="agent-pill">Google Antigravity</span>
+                  </div>
+                  <p style="margin-top:9px;font-size:12px;color:var(--muted);">Per-agent concurrency caps (1–4) with up to 8 queued tasks; delegate, poll, and continue tasks directly from Codex chat.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="studio-panel" id="panel-ssh" role="tabpanel" aria-labelledby="tab-ssh" hidden>
+            <div class="mock-two-col">
+              <div class="mock-pane">
+                <div class="mock-subhead">
+                  <span>SSH Remote Console &amp; Diagnostics</span>
+                  <span class="tag tag-ok">One-time password / Opt-in key</span>
+                </div>
+                <div class="host-row">
+                  <div>
+                    <strong>gpu-a100-node01</strong>
+                    <small>A100 80GB VRAM 34% / RAM 42 of 128 GB / Disk 310 GB free</small>
+                  </div>
+                  <span class="tag tag-ok">3 Skills to sync</span>
+                </div>
+                <div class="host-row">
+                  <div>
+                    <strong>autodl-4090-02</strong>
+                    <small>Flagged login-required; reverse tunnel repaired for loopback gateway</small>
+                  </div>
+                  <span class="tag tag-accent">Repaired</span>
+                </div>
+                <div class="host-row">
+                  <div>
+                    <strong>spot-node-03</strong>
+                    <small>Connection Guard paused auto-reconnect after 3 consecutive failures</small>
+                  </div>
+                  <span class="tag tag-warn">Paused</span>
+                </div>
+                <div class="diag-strip" aria-label="Four-step diagnostics checklist">
+                  <div class="diag-step"><strong>1. SSH Link</strong>Host key &amp; auth</div>
+                  <div class="diag-step"><strong>2. Remote App</strong>Sign-in state</div>
+                  <div class="diag-step"><strong>3. Gateway</strong>Reverse tunnel</div>
+                  <div class="diag-step"><strong>4. Models</strong>5 params synced</div>
+                </div>
+              </div>
+
+              <div class="mock-pane">
+                <div class="mock-subhead">
+                  <span>Local Token Usage Dashboard</span>
+                  <small>Opt-in read-only index</small>
+                </div>
+                <div class="usage-kpis">
+                  <div class="kpi-box"><small>7-day input</small><strong>14.8M</strong></div>
+                  <div class="kpi-box"><small>Cache reuse</small><strong>91.9%</strong></div>
+                  <div class="kpi-box"><small>Custom estimate</small><strong>$19.40</strong></div>
+                </div>
+                <table class="mini-table">
+                  <thead>
+                    <tr>
+                      <th>Model</th>
+                      <th>Input / Cached</th>
+                      <th>Output</th>
+                      <th>Estimate</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>gpt-5.3-codex</td>
+                      <td>11.2M / 93%</td>
+                      <td>298K</td>
+                      <td>$14.85</td>
+                    </tr>
+                    <tr>
+                      <td>o4-mini</td>
+                      <td>3.6M / 88%</td>
+                      <td>114K</td>
+                      <td>$4.55</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
@@ -192,155 +416,379 @@
       </div>
     </section>
 
-    <section class="wrap section-block capability-section" id="extensions" aria-labelledby="extensions-title">
-      <div class="capability-intro">
-        <p class="capability-kicker">MODULAR BY DESIGN</p>
-        <h2 id="extensions-title">A capable host. Extensions you choose.</h2>
-        <p>The manager launches and attaches to Codex Desktop, manages updates and extensions, repairs the session index, and monitors SSH hosts. The 20 optional tools below are installed separately.</p>
-      </div>
-      <ul class="capability-grid">
-        <li><h3>Telemetry</h3><p><strong>Usage Statusline, Memory Guard, Usage Dashboard</strong></p><p>See decoding speed, time to first token, cache warmth, local usage trends, editable cost estimates, and process resource diagnostics.</p></li>
-        <li><h3>Conversation interface</h3><p><strong>Follow-up Suggestions, Centered Conversation Width, Color Themes, Plugin Sidebar, Image Capsule</strong></p><p>Add suggestions or Skills to your draft, adjust the reading width and theme, and paste images as numbered inline attachments with previews and consistent send order.</p></li>
-        <li><h3>Request handling</h3><p><strong>Capacity Error Auto-Retry, Lightning Speed</strong></p><p>Configure retries for capacity errors. Lightning Speed respects the native speed menu and should be installed separately after checking gateway compatibility.</p></li>
-        <li><h3>Session management</h3><p><strong>Markdown Export, Session Creation Time and Project, Session Delete, Side-chat Save, Turn Rewind, Scroll Position Restore</strong></p><p>Export threads, identify their projects, save side chats as regular threads, and return to your reading position. Turn Rewind is experimental and local. Remote deletion cannot be undone.</p></li>
-        <li><h3>Tasks and remote work</h3><p><strong>Task Board, Plan Corner Note, SSH Connection Guard, Sidebar Environment Switcher</strong></p><p>See plan progress and step times in a corner of the window, track tasks and threads, filter by host, and pause reconnects after repeated failures.</p></li>
-      </ul>
-      <div class="hero-actions">
-        <a class="button button-primary" href="https://github.com/wangbingnan136/codex-max-extensions">Browse the extension catalog</a>
-        <a class="button button-secondary" href="https://github.com/wangbingnan136/codex-max/blob/main/docs/independent-extensions.md">Read the migration guide</a>
-      </div>
-    </section>
-
-    <section class="wrap section-block" id="features" aria-labelledby="features-title">
-      <div class="section-head">
-        <h2 id="features-title">A closer look at the workspace</h2>
-        <p class="section-lead">Keeps the native Codex Desktop layout intact while filling in visibility, recovery, and daily workflow gaps.</p>
-      </div>
-      <div class="feature-grid">
-        <article>
-          <h3>Live statusline &amp; warm compaction</h3>
-          <p>Displays decoding speed, TTFT, cache hit rate, and context occupancy below the composer, with a prompt-cache countdown so you can compact before the cache expires.</p>
-        </article>
-        <article>
-          <h3>Local token ledger &amp; editable rates</h3>
-          <p>Opt in to read local usage history by date, provider, and model, complete with daily heatmaps, request latencies, built-in model prices, custom rate overrides, and coverage ratios.</p>
-        </article>
-        <article>
-          <h3>Memory guard &amp; orphan cleanup</h3>
-          <p>Tracks Codex memory and CPU against configurable warning thresholds. Open the process breakdown to reclaim JS heap, deep-reload the page, or inspect SSH tunnel and orphaned helpers.</p>
-        </article>
-        <article>
-          <h3>Plugin sidebar &amp; follow-up chips</h3>
-          <p>Browse installed official plugins, custom marketplace plugins, and extensions from a native right-hand tab; click follow-up suggestions above the composer to draft your next turn.</p>
-        </article>
-        <article>
-          <h3>Long-thread recovery toolkit</h3>
-          <p>Export chats to Markdown, undo accidental local deletions, save side-chats as regular threads, restore scroll position, recover missing turns, auto-retry capacity errors, and use the local task board.</p>
-        </article>
-        <article>
-          <h3>SSH GPU monitor &amp; dual-mode themes</h3>
-          <p>Sign in once with an SSH password and optionally add a public key. Check GPU, RAM and disk usage, sync local Skills, or pause repeated reconnects with Connection Guard. Color Themes offers four dual-mode palettes and custom wallpapers.</p>
-        </article>
-      </div>
-      <div class="principles-bar">
-        <span><strong>Keep your Codex setup</strong>: Installing the host does not replace the official app or sign-in files. Review extension permissions for any configuration changes.</span>
-        <span><strong>Extensions you choose</strong>: Install, disable, and update packages individually. Extensions can run code; install only from sources you trust.</span>
-      </div>
-    </section>
-
-    <section class="wrap install" id="install" aria-labelledby="install-title">
-      <div class="install-box">
-        <div class="install-top">
+    <section class="section" id="host" aria-labelledby="host-title">
+      <div class="wrap">
+        <div class="section-head">
           <div>
-            <h2 id="install-title">Download &amp; First Launch</h2>
-            <p>Install the official OpenAI Codex desktop app first and complete one conversation with your existing login or configuration. Then install <code>codex-max</code> for your OS and click <strong>Start Codex</strong> in the manager.</p>
+            <h2 id="host-title">A focused host with clear boundaries</h2>
+            <p class="section-lead">The core app handles launch, attachment, remote operations, and extension lifecycle without bundling unwanted code. You review and approve every extension and permission.</p>
           </div>
-          <a class="button install-cta" href="https://github.com/wangbingnan136/codex-max/releases/latest">Open GitHub Releases</a>
         </div>
 
-        <div class="agent-install-card">
-          <div class="agent-install-head">
-            <div class="agent-install-title">
-              <h3>Option 1: One-line prompt for your Agent</h3>
-              <span class="agent-badge">Recommended</span>
+        <div class="host-grid">
+          <article class="host-cell">
+            <div class="host-cell-head">
+              <h3>Three-pane manager &amp; icon</h3>
+              <span class="tag tag-accent">v0.2.13</span>
             </div>
-            <div class="agent-install-actions">
-              <a class="agent-guide-link" href="https://github.com/wangbingnan136/codex-max/blob/main/docs/INSTALL_AGENT.md">Agent install guide</a>
-              <button class="copy-prompt-btn" type="button" data-copy-prompt data-copied-label="Copied prompt">Copy prompt</button>
+            <p>Enhancements separates navigation, a searchable/filterable list, and a collapsible inspector that keeps unsaved drafts. Includes live light/dark theme previews, grouped settings, a <code>⌘K</code> palette, and a cleaner, more native-style app icon, macOS menu bar icon, and light/dark appearance.</p>
+          </article>
+
+          <article class="host-cell">
+            <div class="host-cell-head">
+              <h3>Auto-takeover &amp; startup rescue</h3>
+            </div>
+            <p>Enable Auto-takeover so opening official Codex directly from your Dock, Launchpad, or Start menu attaches automatically. Use Startup rescue to toggle the master switch or skip extensions on the next launch.</p>
+          </article>
+
+          <article class="host-cell">
+            <div class="host-cell-head">
+              <h3>SSH remote connections console</h3>
+            </div>
+            <p>Paste an <code>ssh</code> command to configure hosts, sign in once with an unsaved password, verify host fingerprints, and optionally add a dedicated key. Includes safe rename drift checks, four-step diagnostics with loopback tunnel repair, <code>login-required</code> hints, GPU monitoring, and one-way Skill sync.</p>
+            <a href="https://github.com/wangbingnan136/codex-max/blob/main/docs/ssh-connection-guard.md">Read the SSH guide</a>
+          </article>
+
+          <article class="host-cell">
+            <div class="host-cell-head">
+              <h3>Build extensions in chat</h3>
+            </div>
+            <p>Connect the Extension Creator MCP server in one click, describe what you need in a Codex conversation to author and hot-reload an extension, and disconnect whenever you want that context back.</p>
+            <a href="https://github.com/wangbingnan136/codex-max-extensions#插件开发标准">View extension standard</a>
+          </article>
+
+          <article class="host-cell">
+            <div class="host-cell-head">
+              <h3>Codex Plugin Market</h3>
+            </div>
+            <p>Search 14,000+ official directory snapshot plugins without requiring a ChatGPT login. Installs fetch only the selected plugin directory on demand and surface MCP OAuth sign-in prompts natively.</p>
+            <a href="https://github.com/wangbingnan136/codex-max/blob/main/docs/plugin-market.md">How the plugin market works</a>
+          </article>
+
+          <article class="host-cell">
+            <div class="host-cell-head">
+              <h3>External sub-agents &amp; upkeep</h3>
+              <span class="tag">Beta</span>
+            </div>
+            <p>Delegate to Codex, DeepSeek Harness, Claude Code, and Google Antigravity via MCP with per-agent concurrency (1–4) and queues. Also includes session-index repair, AI Agent cache cleanup, and automatic rollback on failed extension reloads.</p>
+            <a href="https://github.com/wangbingnan136/codex-max/blob/main/docs/agent-collaboration.md">Read collaboration guide</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="extensions" aria-labelledby="extensions-title">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <h2 id="extensions-title">24 independent extensions, installed on demand</h2>
+            <p class="section-lead">Aligned with the v1.3.14 extension catalog. Fresh installs include no extensions; open Enhancements → Official catalog and import to install the 8-extension recommended set, individual packages, or a local ZIP.</p>
+          </div>
+        </div>
+
+        <div class="catalog-controls">
+          <div class="filter-bar" role="group" aria-label="Filter extensions by category">
+            <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">All<small>24</small></button>
+            <button class="filter-btn" type="button" data-filter="recommended" aria-pressed="false">Recommended<small>8</small></button>
+            <button class="filter-btn" type="button" data-filter="writing" aria-pressed="false">Writing &amp; Chat<small>11</small></button>
+            <button class="filter-btn" type="button" data-filter="workspace" aria-pressed="false">Projects &amp; Sessions<small>7</small></button>
+            <button class="filter-btn" type="button" data-filter="runtime" aria-pressed="false">Telemetry &amp; Runtime<small>5</small></button>
+            <button class="filter-btn" type="button" data-filter="appearance" aria-pressed="false">Appearance<small>1</small></button>
+          </div>
+          <div class="catalog-search-wrap">
+            <input class="catalog-search" type="search" id="ext-search" placeholder="Search name, ID, or capability" aria-label="Search extensions">
+            <span class="catalog-count" id="ext-count" role="status">24 / 24 shown</span>
+          </div>
+        </div>
+
+        <ul class="ext-grid" id="ext-grid">
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/orchestrator">Orchestrator (Dual-Model)</a></h3><span class="ext-ver">v0.1.4</span></div>
+            <p>Select Orchestrator in the model picker so a Planner model and Executor model split work in one thread, requesting review every 30 tool calls or on user interjection.</p>
+            <div class="ext-meta"><code>orchestrator</code><span class="tag">Native</span><span class="tag">Backend</span></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/orchestrator-mode">Orchestrator Mode &amp; Phase Hint</a></h3><span class="ext-ver">v0.2.8</span></div>
+            <p>Companion to Orchestrator: shows the active phase in the composer, restricts file writes during planning, and prompts a review when execution budgets expire.</p>
+            <div class="ext-meta"><code>orchestrator-mode</code><span class="tag">Backend</span></div>
+          </li>
+          <li class="ext-card" data-category="workspace" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/swarm">Swarm</a></h3><span class="ext-ver">v0.5.2</span></div>
+            <p>Send /swarm to dispatch parallel worker agents with auto-approved swarm tools; press Alt+S for the board, @mention wakeups, model switches, replay, and Git copies.</p>
+            <div class="ext-meta"><code>swarm</code><span class="tag">Native</span><span class="tag">Backend</span></div>
+          </li>
+          <li class="ext-card" data-category="runtime" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/usage-statusline">Usage Statusline</a></h3><span class="ext-ver">v1.5.1</span></div>
+            <p>Displays live decode speed, TTFT, cache hit rate, context usage, cache warmth for one-click warm compaction, and per-chat custom auto-compact thresholds.</p>
+            <div class="ext-meta"><code>usage-statusline</code><span class="tag tag-accent">Recommended</span><span class="tag">Backend</span></div>
+          </li>
+          <li class="ext-card" data-category="runtime" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/usage-dashboard">Usage Dashboard</a></h3><span class="ext-ver">v1.0.4</span></div>
+            <p>Summarizes local tokens, cache reuse, latencies, daily heatmaps, official rate limits, and editable per-model cost estimates by date and provider.</p>
+            <div class="ext-meta"><code>usage-dashboard</code><span class="tag tag-accent">Recommended</span></div>
+          </li>
+          <li class="ext-card" data-category="runtime" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/memory-guard">Memory Guard</a></h3><span class="ext-ver">v1.0.1</span></div>
+            <p>Monitors Codex RAM and CPU below the composer with per-process rankings, JS heap reclaim, deep page reload, and visibility for SSH helpers and orphan processes.</p>
+            <div class="ext-meta"><code>memory-guard</code><span class="tag tag-accent">Recommended</span></div>
+          </li>
+          <li class="ext-card" data-category="appearance" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/color-themes">Color Themes</a></h3><span class="ext-ver">v1.3.1</span></div>
+            <p>Four dual-mode palettes plus custom theme cards generated with $codex-theme supporting per-card background images while following light and dark appearance.</p>
+            <div class="ext-meta"><code>color-themes</code><span class="tag tag-accent">Recommended</span></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/reply-suggestions">Follow-up Suggestions</a></h3><span class="ext-ver">v1.0.9</span></div>
+            <p>Shows 3 to 5 contextual follow-up draft chips above the composer after replies finish, isolated per main and side chat, inserting into draft without sending.</p>
+            <div class="ext-meta"><code>reply-suggestions</code><span class="tag tag-accent">Recommended</span></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/image-capsule">Image Capsule</a></h3><span class="ext-ver">v2.0.6</span></div>
+            <p>Inserts pasted images inline at the cursor as numbered [Image N] pills with hover previews, click-to-zoom, backspace sync, and ordered sending for the model.</p>
+            <div class="ext-meta"><code>image-capsule</code></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/plan-corner-note">Plan Corner Note</a></h3><span class="ext-ver">v1.1.4</span></div>
+            <p>Moves the native update_plan checklist to the top-right corner with step timing and progress, staying out of the chat flow; draggable, collapsible, and theme-aware.</p>
+            <div class="ext-meta"><code>plan-corner-note</code></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/separate-goal">Separate Goal &amp; Persistent</a></h3><span class="ext-ver">v1.0.1</span></div>
+            <p>Lets /goal open the native goal editor while /persistent keeps using persistent mode across local and SSH threads; restores native behavior when disabled.</p>
+            <div class="ext-meta"><code>separate-goal</code><span class="tag">Native</span></div>
+          </li>
+          <li class="ext-card" data-category="workspace" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/ssh-connection-guard">SSH Connection Guard</a></h3><span class="ext-ver">v1.1.2</span></div>
+            <p>Restores auto-connect SSH hosts once on restart, pauses auto-reconnect after consecutive failures hit your threshold, and adds a default project on first connect.</p>
+            <div class="ext-meta"><code>ssh-connection-guard</code></div>
+          </li>
+          <li class="ext-card" data-category="workspace" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/sidebar-env-filter">Sidebar Environment Switcher</a></h3><span class="ext-ver">v1.3.0</span></div>
+            <p>Zero-footprint pill in the sidebar header to filter by local/remote, specific SSH host, or custom project groups with inline creation and reassignment.</p>
+            <div class="ext-meta"><code>sidebar-env-filter</code></div>
+          </li>
+          <li class="ext-card" data-category="workspace" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/installed-plugins">Installed Plugins Sidebar</a></h3><span class="ext-ver">v1.0.0</span></div>
+            <p>Adds a native Plugins card beside Files and Terminal in right-hand new tabs to search installed plugins and extensions and append skills to your draft.</p>
+            <div class="ext-meta"><code>installed-plugins</code></div>
+          </li>
+          <li class="ext-card" data-category="workspace" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/task-board">Task Board</a></h3><span class="ext-ver">v1.1.2</span></div>
+            <p>Track tasks, status, and linked Codex conversations under codex-max → Features; stored locally as one Markdown file per task and kept on regular uninstall.</p>
+            <div class="ext-meta"><code>task-board</code><span class="tag">Backend</span></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/side-chat-save">Side-Chat Save</a></h3><span class="ext-ver">v1.1.6</span></div>
+            <p>Automatically nests completed local side chats beneath the parent thread with fold, archive, delete, and promote controls; saved threads stay after uninstall.</p>
+            <div class="ext-meta"><code>side-chat-save</code><span class="tag tag-accent">Recommended</span><span class="tag">Native</span></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/markdown-export">Markdown Export</a></h3><span class="ext-ver">v1.0.1</span></div>
+            <p>Exports sidebar and archived conversations to Markdown files at the location you pick.</p>
+            <div class="ext-meta"><code>markdown-export</code><span class="tag tag-accent">Recommended</span></div>
+          </li>
+          <li class="ext-card" data-category="workspace" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/session-delete">Session Delete</a></h3><span class="ext-ver">v1.0.3</span></div>
+            <p>Hover delete buttons in the thread list with undo for local threads and explicit per-host confirmation for permanent remote SSH deletion.</p>
+            <div class="ext-meta"><code>session-delete</code><span class="tag tag-accent">Recommended</span><span class="tag">Native</span></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/conversation-view">Centered Conversation Width</a></h3><span class="ext-ver">v1.0.0</span></div>
+            <p>Centers conversation messages and the composer to a comfortable reading measure that narrows automatically with the window.</p>
+            <div class="ext-meta"><code>conversation-view</code></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/turn-rewind">Turn Rewind</a></h3><span class="ext-ver">v1.0.1</span></div>
+            <p>Reverts recoverable actions from a selected turn onward and truncates the local conversation once confirmed (experimental, local threads only).</p>
+            <div class="ext-meta"><code>turn-rewind</code><span class="tag">Native</span></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/thread-scroll-restore">Scroll Position Restore</a></h3><span class="ext-ver">v1.0.0</span></div>
+            <p>Remembers and restores your previous reading scroll position when switching back to a conversation.</p>
+            <div class="ext-meta"><code>thread-scroll-restore</code><span class="tag">Native</span></div>
+          </li>
+          <li class="ext-card" data-category="workspace" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/thread-id-badge">Session Creation Time &amp; Project</a></h3><span class="ext-ver">v1.0.0</span></div>
+            <p>Shows local creation timestamps and project names ahead of sidebar thread titles, leaving uncertain fields blank.</p>
+            <div class="ext-meta"><code>thread-id-badge</code></div>
+          </li>
+          <li class="ext-card" data-category="runtime" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/capacity-auto-retry">Capacity Error Auto-Retry</a></h3><span class="ext-ver">v1.0.2</span></div>
+            <p>Automatically clicks retry on capacity-error banners with a floating indicator for wait countdowns, pause state, and retry caps.</p>
+            <div class="ext-meta"><code>capacity-auto-retry</code></div>
+          </li>
+          <li class="ext-card" data-category="runtime" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/relay-fast">Lightning Speed</a></h3><span class="ext-ver">v1.0.10</span></div>
+            <p>Per-thread Fast / Ultrafast toggle before sending the first message in new GPT chats (off by default), with Magpie receipt hover and automatic fallback retry.</p>
+            <div class="ext-meta"><code>relay-fast</code><span class="tag">Backend</span></div>
+          </li>
+        </ul>
+
+        <p class="catalog-empty" id="ext-empty" hidden>No extensions match your filter. Try clearing the search box or switching back to All.</p>
+
+        <div class="catalog-foot">
+          <p>Extensions can execute code on your machine. Check package source, SHA-256 checksum, and declared permissions before installing; updates are always opt-in.</p>
+          <div class="catalog-foot-actions">
+            <a class="button button-primary" href="https://wangbingnan136.github.io/codex-max-extensions/">Open Extension Catalog Site</a>
+            <a class="button button-secondary" href="https://github.com/wangbingnan136/codex-max/blob/main/docs/independent-extensions.md">Read install &amp; migration guide</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="install" aria-labelledby="install-title">
+      <div class="wrap">
+        <div class="install-shell">
+          <div class="install-head">
+            <div>
+              <h2 id="install-title">Download &amp; First Launch</h2>
+              <p>Install the official OpenAI Codex Desktop app first and finish one conversation with your existing sign-in or model setup. Then install <code>codex-max</code> and click <strong>Start</strong> in the manager.</p>
+            </div>
+            <a class="button button-primary" href="https://github.com/wangbingnan136/codex-max/releases/latest">Open GitHub Releases</a>
+          </div>
+
+          <div class="agent-prompt-panel">
+            <div class="agent-prompt-top">
+              <div class="agent-prompt-title">
+                <h3>Option 1: One-line prompt for your Agent</h3>
+                <span class="tag tag-accent">Recommended</span>
+              </div>
+              <div class="agent-prompt-actions">
+                <a class="text-link" href="https://github.com/wangbingnan136/codex-max/blob/main/docs/INSTALL_AGENT.md">Agent install guide</a>
+                <button class="copy-btn" type="button" data-copy-prompt data-copied-label="Copied prompt">Copy prompt</button>
+              </div>
+            </div>
+            <pre class="prompt-code" id="agent-install-prompt">Please install codex-max from https://github.com/wangbingnan136/codex-max: read docs/INSTALL_AGENT.md in the repo first, download the latest release package for my OS and architecture, verify it against SHA256SUMS.txt, and install it without modifying ~/.codex/config.toml, auth.json, or the official Codex app files. Do not force-close my active chat window; verify the installed version and remind me how to launch codex-max when done.</pre>
+          </div>
+
+          <h3 class="manual-title">Option 2: Manual installer download</h3>
+          <div class="platform-grid">
+            <div class="platform-card">
+              <h4>macOS (Intel / Apple Silicon)</h4>
+              <span class="pkg-name">codex-max-&lt;version&gt;-macos-universal.dmg</span>
+              <ol>
+                <li>Open the universal DMG, drag <strong>codex-max.app</strong> to Applications, and launch it there.</li>
+                <li>This build uses ad-hoc signing and is not yet notarized by Apple. If Gatekeeper warns about an unverified developer, verify the release checksum and click <strong>Open Anyway</strong> in <strong>System Settings -&gt; Privacy &amp; Security</strong>.</li>
+              </ol>
+            </div>
+
+            <div class="platform-card">
+              <h4>Windows (x64 / ARM64)</h4>
+              <span class="pkg-name">codex-max-&lt;version&gt;-windows-x64-setup.exe</span>
+              <ol>
+                <li>Check your CPU architecture under <strong>Settings -&gt; System -&gt; About</strong> and pick the matching x64 or arm64 installer (portable <code>.zip</code> builds are also provided).</li>
+                <li>If SmartScreen warns about an unrecognized app, verify the release URL and SHA-256 hash, then choose <strong>More info -&gt; Run anyway</strong>.</li>
+              </ol>
+            </div>
+
+            <div class="platform-card">
+              <h4>Linux (Ubuntu / Debian / Arch)</h4>
+              <span class="pkg-name">codex-max-&lt;version&gt;-linux-amd64.deb</span>
+              <ol>
+                <li>Ubuntu 24.04+ / Debian 13+ <code>.deb</code> packages (<code>amd64</code>, <code>arm64</code>) and an Arch <code>.pkg.tar.zst</code> package (<code>x86_64</code>) are attached on Releases.</li>
+                <li>See <a href="https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md">Linux packaging notes</a> for dependencies and install commands.</li>
+              </ol>
             </div>
           </div>
-          <pre class="agent-prompt-box" id="agent-install-prompt">Please install codex-max from https://github.com/wangbingnan136/codex-max: read docs/INSTALL_AGENT.md in the repo first, download the latest release package for my OS and architecture, verify it against SHA256SUMS.txt, and install it without modifying ~/.codex/config.toml, auth.json, or the official Codex app files. Do not force-close my active chat window; verify the installed version and remind me how to launch codex-max when done.</pre>
+
+          <p class="install-footnote">Security &amp; upgrade note: Every release includes <code>SHA256SUMS.txt</code>; stop immediately if your OS reports an actual malware threat or damaged binary. Users upgrading from a local dev build labeled <code>2.9.7</code> should install <code>0.2.13</code> manually once.</p>
         </div>
-
-        <h3 class="install-subhead">Option 2: Manual installer download</h3>
-        <div class="platform-grid">
-          <div class="platform-col">
-            <h3>macOS (Intel / Apple Silicon)</h3>
-            <span class="platform-pkg">codex-max-&lt;version&gt;-macos-universal.dmg</span>
-            <ol>
-              <li>Open the universal DMG, drag <strong>codex-max.app</strong> to Applications, and launch it there.</li>
-              <li>This build is not notarized yet. If Gatekeeper warns about an unverified developer, verify the release source and click <strong>Open Anyway</strong> in <strong>System Settings -&gt; Privacy &amp; Security</strong>.</li>
-            </ol>
-          </div>
-
-          <div class="platform-col">
-            <h3>Windows (x64 / ARM64)</h3>
-            <span class="platform-pkg">codex-max-&lt;version&gt;-windows-x64-setup.exe</span>
-            <ol>
-              <li>Check your CPU type under <strong>Settings -&gt; System -&gt; About</strong> and pick the matching x64 or arm64 installer (portable <code>.zip</code> also attached).</li>
-              <li>On a SmartScreen unrecognized-app prompt, verify the URL and SHA-256 checksum, then choose <strong>More info -&gt; Run anyway</strong>.</li>
-            </ol>
-          </div>
-
-          <div class="platform-col">
-            <h3>Linux (Ubuntu / Debian / Arch)</h3>
-            <span class="platform-pkg">codex-max-&lt;version&gt;-linux-amd64.deb</span>
-            <ol>
-              <li>Debian / Ubuntu <code>.deb</code> packages (<code>amd64</code>, <code>arm64</code>) and an Arch <code>.pkg.tar.zst</code> package (<code>x86_64</code>) are included in Assets.</li>
-              <li>See <a href="https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md">Linux packaging notes</a> for dependencies and install commands.</li>
-            </ol>
-          </div>
-        </div>
-
-        <p class="install-footnote">Security note: Verify downloads against <code>SHA256SUMS.txt</code> on the release page; stop immediately if your OS reports an actual threat or damaged binary. Users upgrading from a local dev build labeled <code>2.9.7</code> should install <code>0.2.13</code> manually once.</p>
       </div>
     </section>
   </main>
 
   <footer class="site-footer" id="credits">
     <div class="wrap footer-inner">
-      <p><strong>Credits</strong>: Desktop launcher, attach runtime, and extension foundation derived from <a href="https://github.com/BigPizzaV3/CodexPlusPlus">Codex++</a>; memory guard, cache-warmth statusline, follow-up suggestions, themes, and SSH tools ported from <a href="https://github.com/wangbingnan136/agy-max">agy-max</a>.</p>
+      <p><strong>Credits</strong>: Desktop manager, attach runtime, and extension foundation derived from <a href="https://github.com/BigPizzaV3/CodexPlusPlus">Codex++</a>; Memory Guard, cache warmth, Follow-up Suggestions, Color Themes, Image Capsule, and SSH monitor lineage from <a href="https://github.com/wangbingnan136/agy-max">agy-max</a>; local Turn Rewind builds on <a href="https://github.com/TetoTheNeko">Teto</a>. Not affiliated with OpenAI.</p>
       <div class="footer-links">
-        <a href="https://github.com/wangbingnan136/codex-max">Source repository</a>
+        <a href="https://github.com/wangbingnan136/codex-max">Source</a>
+        <a href="https://wangbingnan136.github.io/codex-max-extensions/">Extensions</a>
         <a href="https://github.com/wangbingnan136/codex-max/releases">Releases</a>
-        <a href="https://github.com/wangbingnan136/codex-max/blob/main/LICENSE">AGPL-3.0 License</a>
+        <a href="https://github.com/wangbingnan136/codex-max/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/wangbingnan136/codex-max/blob/main/LICENSE">AGPL-3.0</a>
       </div>
     </div>
   </footer>
 
   <script>
     (function () {
+      var root = document.documentElement;
+      var toggle = document.querySelector('[data-theme-toggle]');
+      function syncThemeButton() {
+        if (!toggle) return;
+        var dark = root.dataset.theme === 'dark';
+        toggle.textContent = dark ? 'Light' : 'Dark';
+        toggle.setAttribute('aria-pressed', dark ? 'true' : 'false');
+      }
+      syncThemeButton();
+      if (toggle) {
+        toggle.addEventListener('click', function () {
+          var next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+          root.dataset.theme = next;
+          try { localStorage.setItem('codex-max-site-theme', next); } catch (e) {}
+          syncThemeButton();
+        });
+      }
+
       var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
-      tabs.forEach(function (tab) {
-        tab.addEventListener('click', function () {
-          tabs.forEach(function (t) {
-            var active = t === tab;
-            t.setAttribute('aria-selected', active ? 'true' : 'false');
-            var panel = document.getElementById(t.getAttribute('aria-controls'));
-            if (panel) panel.hidden = !active;
-          });
+      function activateTab(tab, focus) {
+        tabs.forEach(function (item) {
+          var active = item === tab;
+          item.setAttribute('aria-selected', active ? 'true' : 'false');
+          item.setAttribute('tabindex', active ? '0' : '-1');
+          var panel = document.getElementById(item.getAttribute('aria-controls'));
+          if (panel) panel.hidden = !active;
+        });
+        if (focus) tab.focus();
+      }
+      tabs.forEach(function (tab, index) {
+        tab.addEventListener('click', function () { activateTab(tab, false); });
+        tab.addEventListener('keydown', function (event) {
+          if (event.key === 'ArrowRight') { event.preventDefault(); activateTab(tabs[(index + 1) % tabs.length], true); }
+          if (event.key === 'ArrowLeft') { event.preventDefault(); activateTab(tabs[(index - 1 + tabs.length) % tabs.length], true); }
         });
       });
 
+      var filterButtons = Array.prototype.slice.call(document.querySelectorAll('[data-filter]'));
+      var searchInput = document.getElementById('ext-search');
+      var cards = Array.prototype.slice.call(document.querySelectorAll('#ext-grid .ext-card'));
+      var countEl = document.getElementById('ext-count');
+      var emptyEl = document.getElementById('ext-empty');
+      var currentFilter = 'all';
+
+      function updateCatalog() {
+        var query = searchInput ? searchInput.value.trim().toLowerCase() : '';
+        var shown = 0;
+        cards.forEach(function (card) {
+          var matchesFilter =
+            currentFilter === 'all' ||
+            (currentFilter === 'recommended' ? card.dataset.recommended === 'true' : card.dataset.category === currentFilter);
+          var matchesQuery = !query || card.textContent.toLowerCase().indexOf(query) !== -1;
+          var visible = matchesFilter && matchesQuery;
+          card.hidden = !visible;
+          if (visible) shown += 1;
+        });
+        if (countEl) countEl.textContent = shown + ' / ' + cards.length + ' shown';
+        if (emptyEl) emptyEl.hidden = shown > 0;
+      }
+
+      filterButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          currentFilter = btn.dataset.filter || 'all';
+          filterButtons.forEach(function (other) {
+            other.setAttribute('aria-pressed', other === btn ? 'true' : 'false');
+          });
+          updateCatalog();
+        });
+      });
+      if (searchInput) searchInput.addEventListener('input', updateCatalog);
+
       function copyText(text) {
         if (navigator.clipboard && window.isSecureContext) {
-          return navigator.clipboard.writeText(text).catch(function () {
-            return fallbackCopy(text);
-          });
+          return navigator.clipboard.writeText(text).catch(function () { return fallbackCopy(text); });
         }
         return Promise.resolve(fallbackCopy(text));
       }
-
       function fallbackCopy(text) {
         var area = document.createElement('textarea');
         area.value = text;
@@ -353,8 +801,7 @@
       }
 
       var promptEl = document.getElementById('agent-install-prompt');
-      var copyButtons = Array.prototype.slice.call(document.querySelectorAll('[data-copy-prompt]'));
-      copyButtons.forEach(function (btn) {
+      Array.prototype.slice.call(document.querySelectorAll('[data-copy-prompt]')).forEach(function (btn) {
         btn.dataset.defaultLabel = btn.textContent;
         btn.addEventListener('click', function () {
           if (!promptEl) return;
@@ -365,7 +812,7 @@
             btn._copyTimer = window.setTimeout(function () {
               btn.classList.remove('is-copied');
               btn.textContent = btn.dataset.defaultLabel;
-            }, 2600);
+            }, 2400);
           });
         });
       });

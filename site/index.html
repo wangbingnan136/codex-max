@@ -3,29 +3,43 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="codex-max 是 Codex 桌面端的开源工程工作台，提供 SSH 连接管理，以及覆盖遥测、会话和远程开发的按需拓展。">
-  <title>codex-max - OpenAI Codex 桌面端开源增强工作台</title>
+  <meta name="description" content="codex-max 是 OpenAI Codex 桌面端的开源工程工作台：Codex 风格三栏管理器、SSH 远程控制台、插件市场与外部子 Agent 协作，搭配 24 项按需安装的独立拓展。">
+  <title>codex-max — OpenAI Codex 桌面端开源工程工作台</title>
   <link rel="icon" href="images/codex-max.png" type="image/png">
   <link rel="alternate" hreflang="en" href="en.html">
   <link rel="stylesheet" href="styles.css">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('codex-max-site-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.dataset.theme = saved;
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.dataset.theme = 'dark';
+        }
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到正文</a>
+
   <header class="site-header">
     <div class="wrap header-inner">
       <a class="brand" href="index.html" aria-label="codex-max 首页">
-        <img src="images/codex-max.png" width="32" height="32" alt="">
-        codex-max
+        <img src="images/codex-max.png" width="28" height="28" alt="">
+        <span>codex-max</span>
       </a>
       <nav class="main-nav" aria-label="页面导航">
-        <a href="#extensions">拓展目录</a>
-        <a href="#features">核心功能</a>
+        <a href="#host">宿主能力</a>
+        <a href="#extensions">24 项拓展</a>
         <a href="#install">下载与安装</a>
         <a href="#credits">开源致谢</a>
       </nav>
       <div class="header-actions">
-        <a class="header-link" href="https://github.com/wangbingnan136/codex-max">GitHub</a>
-        <a class="language" href="en.html" hreflang="en" lang="en">English</a>
+        <a class="header-link header-link-gh" href="https://github.com/wangbingnan136/codex-max">GitHub</a>
+        <a class="header-link" href="en.html" hreflang="en" lang="en">English</a>
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="切换深浅主题">深色</button>
         <a class="header-download" href="https://github.com/wangbingnan136/codex-max/releases/latest">下载</a>
       </div>
     </div>
@@ -33,158 +47,368 @@
 
   <main id="main">
     <section class="hero" aria-labelledby="hero-title">
-      <div class="wrap hero-inner">
-        <div class="hero-copy">
-          <div class="version-pill">
-            <span class="version-dot" aria-hidden="true"></span>
-            <span>macOS · Windows · Linux / 开源</span>
+      <div class="wrap">
+        <div class="hero-head">
+          <div class="meta-strip">
+            <span class="meta-pill meta-pill-release"><span class="status-dot" aria-hidden="true"></span>v0.2.13</span>
+            <span class="meta-pill">独立拓展 v1.3.14（24 项）</span>
+            <span class="meta-pill">macOS / Windows / Linux</span>
           </div>
-          <h1 id="hero-title">
-            <span>把 Codex 桌面端</span>
-            <span>变成你的工程工作台</span>
-          </h1>
-          <p class="hero-lead">管理 Codex 启动与远程算力，再按需装上用量和缓存遥测、内存诊断与长会话工具。工作台由你定义。</p>
+          <h1 id="hero-title">把 Codex 桌面端，<br>装配成你的工程工作台</h1>
+          <p class="hero-lead">一个贴合 Codex 风格的轻量管理器，管好自动接管、SSH 远程算力、插件市场与外部子 Agent；再从 24 项独立拓展中按需组合你的遥测、编排与长会话工具。</p>
           <div class="hero-actions">
-            <button class="button button-primary" type="button" data-copy-prompt data-copied-label="已复制安装提示词，发给 Codex / Agent">复制一句话，让 Agent 自动安装</button>
+            <button class="button button-primary" type="button" data-copy-prompt data-copied-label="已复制提示词，发给 Codex 或 Agent">复制一句话，让 Agent 自动安装</button>
             <a class="button button-secondary" href="#install">查看平台安装包</a>
+            <a class="button button-ghost" href="#extensions">浏览全部 24 项拓展</a>
           </div>
-          <div class="hero-notes">
-            <span>复用现有 Codex 登录</span>
-            <span>全新安装不附带拓展</span>
+          <div class="hero-facts">
+            <span>不改动官方客户端本体</span>
+            <span>复用现有 Codex 登录与配置</span>
+            <span>全新安装零捆绑拓展</span>
             <span>AGPL-3.0 开源</span>
           </div>
         </div>
 
-        <div class="workbench" aria-label="codex-max 界面交互示意，部分功能需安装拓展">
-          <div class="wb-topbar">
-            <div class="wb-window-title">
-              <img src="images/codex-max.png" alt="">
-              <span>Codex Desktop + codex-max</span>
+        <div class="studio-window" aria-label="codex-max 工作台交互示意，部分功能需安装独立拓展">
+          <div class="studio-chrome">
+            <div class="studio-brand">
+              <span class="traffic-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+              <img src="images/codex-max.png" width="18" height="18" alt="">
+              <span>Codex Max Studio</span>
+              <span class="studio-caption">界面示意</span>
             </div>
-            <div class="wb-tabs" role="tablist" aria-label="工作台视图切换">
-              <button class="wb-tab" role="tab" id="tab-chat" aria-selected="true" aria-controls="panel-chat" type="button">对话与状态栏</button>
-              <button class="wb-tab" role="tab" id="tab-usage" aria-selected="false" aria-controls="panel-usage" type="button">本机用量看板</button>
-              <button class="wb-tab" role="tab" id="tab-ssh" aria-selected="false" aria-controls="panel-ssh" type="button">SSH 与主题</button>
-            </div>
-          </div>
-
-          <div class="wb-panel" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat">
-            <div class="wb-split">
-              <div class="wb-chat">
-                <div class="wb-msg-user">帮我核对 release-meta.mjs 的版本号读取逻辑，顺便跑一下单测</div>
-                <div class="wb-msg-bot">
-                  已核对 5 处版本清单文件，<code>Cargo.lock</code> 仅匹配工作区包，单测全部通过。
-                  <div class="wb-turn-token">本轮调用 18.4k 输入 (95% 缓存) / 620 输出</div>
-                </div>
-                <div class="wb-suggestions" aria-label="后续建议示例">
-                  <span class="wb-chip">生成 SHA256 校验清单</span>
-                  <span class="wb-chip">检查 Windows 安装脚本</span>
-                </div>
-                <div class="wb-composer">点击上方建议只填入草稿，确认后再发送...</div>
-              </div>
-              <div class="wb-drawer">
-                <div class="wb-drawer-title">
-                  <span>右侧插件面板</span>
-                  <span>已安装 6</span>
-                </div>
-                <div class="wb-plugin-item">
-                  <div class="wb-plugin-name">ponytail</div>
-                  <div class="wb-plugin-sub">最小改动原则与代码质量审查</div>
-                  <span class="wb-plugin-action">+ 插入当前草稿</span>
-                </div>
-                <div class="wb-plugin-item">
-                  <div class="wb-plugin-name">codex-ssh-repair</div>
-                  <div class="wb-plugin-sub">修复远端隧道与模型目录同步</div>
-                  <span class="wb-plugin-action">+ 插入当前草稿</span>
-                </div>
-              </div>
-            </div>
-            <div class="wb-statusline">
-              <span class="wb-pill">146 tok/s</span>
-              <span class="wb-pill">首字 1.3s</span>
-              <span class="wb-pill">缓存命中 95.8%</span>
-              <span class="wb-pill wb-pill-warm">缓存热 11m / 趁热压缩</span>
-              <span class="wb-pill wb-pill-ok">内存 1.18 GB / 回收</span>
+            <div class="studio-tabs" role="tablist" aria-label="切换演示视图">
+              <button class="studio-tab" role="tab" id="tab-manager" aria-selected="true" aria-controls="panel-manager" type="button">三栏管理器</button>
+              <button class="studio-tab" role="tab" id="tab-chat" aria-selected="false" aria-controls="panel-chat" type="button">对话与遥测</button>
+              <button class="studio-tab" role="tab" id="tab-multi" aria-selected="false" aria-controls="panel-multi" type="button">Swarm 与多模型</button>
+              <button class="studio-tab" role="tab" id="tab-ssh" aria-selected="false" aria-controls="panel-ssh" type="button">SSH 与用量</button>
             </div>
           </div>
 
-          <div class="wb-panel" id="panel-usage" role="tabpanel" aria-labelledby="tab-usage" hidden>
-            <div class="wb-metrics">
-              <div class="wb-card">
-                <div class="wb-metric-label">近 7 天输入 Token</div>
-                <div class="wb-metric-val">14.8M</div>
-                <div class="wb-metric-sub">含缓存复用 13.6M (91.9%)</div>
+          <div class="studio-panel" id="panel-manager" role="tabpanel" aria-labelledby="tab-manager">
+            <div class="mock-three-pane">
+              <div class="mock-sidebar">
+                <div class="mock-cmd"><span>搜索页面和操作</span><kbd>⌘K</kbd></div>
+                <div class="mock-nav-group">
+                  <div class="mock-nav-item is-active"><span>功能增强</span><span>24</span></div>
+                  <div class="mock-nav-item"><span>启动急救</span></div>
+                  <div class="mock-nav-label">设置分组</div>
+                  <div class="mock-nav-item"><span>服务器面板</span></div>
+                  <div class="mock-nav-item"><span>Codex 插件</span></div>
+                  <div class="mock-nav-item"><span>Agent 协作</span><span class="tag">Beta</span></div>
+                </div>
+                <div class="mock-status-card">
+                  <div class="mock-status-line">
+                    <span><i class="mock-live-dot" aria-hidden="true"></i>Codex 运行中</span>
+                    <span class="tag tag-ok">已挂载</span>
+                  </div>
+                  <div class="mock-status-line">
+                    <span>自动接管</span>
+                    <span class="mock-switch" aria-hidden="true"></span>
+                  </div>
+                </div>
               </div>
-              <div class="wb-card">
-                <div class="wb-metric-label">近 7 天输出 Token</div>
-                <div class="wb-metric-val">412K</div>
-                <div class="wb-metric-sub">本机历史增量只读索引</div>
+
+              <div class="mock-ext-list">
+                <div class="mock-list-bar">
+                  <div class="mock-filter-tabs">
+                    <span class="is-current">全部<small>24</small></span>
+                    <span>已启用<small>8</small></span>
+                    <span>已停用<small>16</small></span>
+                  </div>
+                  <span class="mock-import-btn">官方目录与导入</span>
+                </div>
+                <div class="mock-ext-row is-selected">
+                  <div>
+                    <strong>配色主题</strong>
+                    <small>内置主题与 $codex-theme 自定义卡片，自动跟随明暗</small>
+                  </div>
+                  <span class="mock-switch" aria-hidden="true"></span>
+                </div>
+                <div class="mock-ext-row">
+                  <div>
+                    <strong>用量状态栏</strong>
+                    <small>解码速度、TTFT、缓存热度与按聊天自动压缩</small>
+                  </div>
+                  <span class="mock-switch" aria-hidden="true"></span>
+                </div>
+                <div class="mock-ext-row">
+                  <div>
+                    <strong>Swarm 蜂群</strong>
+                    <small>输入 /swarm 自动派工，支持面板回放与独立 Git 副本</small>
+                  </div>
+                  <span class="mock-switch" aria-hidden="true"></span>
+                </div>
+                <div class="mock-ext-row">
+                  <div>
+                    <strong>Orchestrator 双模型编排</strong>
+                    <small>规划与执行模型自动接力，到期提示复核</small>
+                  </div>
+                  <span class="mock-switch" aria-hidden="true"></span>
+                </div>
+                <div class="mock-ext-row">
+                  <div>
+                    <strong>侧栏环境切换器</strong>
+                    <small>按本机、指定 SSH 服务器或自定义项目分组筛选</small>
+                  </div>
+                  <span class="mock-switch is-off" aria-hidden="true"></span>
+                </div>
               </div>
-              <div class="wb-card">
-                <div class="wb-metric-label">按自定义单价估算</div>
-                <div class="wb-metric-val">$19.40</div>
-                <div class="wb-metric-sub">单价已覆盖 100% 记录</div>
+
+              <div class="mock-inspector">
+                <div class="mock-inspector-head">
+                  <h3>配色主题</h3>
+                  <span>v1.3.1 已加载</span>
+                </div>
+                <div class="theme-svg-preview" aria-label="主题深浅色板双模预览示意">
+                  <div class="theme-svg-half">
+                    <svg viewBox="0 0 180 110" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                      <rect width="180" height="110" fill="#eef3ff"></rect>
+                      <circle cx="132" cy="30" r="11" fill="#6c8cff"></circle>
+                      <path d="M0 44 38 62 74 46 118 68 180 42V110H0Z" fill="#8ea4e8" opacity=".4"></path>
+                      <path d="M0 68Q52 54 102 72T180 58V110H0Z" fill="#4f67c8"></path>
+                      <path d="M0 88Q68 82 180 94V110H0Z" fill="#2c3e8c"></path>
+                    </svg>
+                    <span class="theme-svg-badge">浅色预览</span>
+                  </div>
+                  <div class="theme-svg-half">
+                    <svg viewBox="0 0 180 110" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                      <rect width="180" height="110" fill="#13192b"></rect>
+                      <circle cx="132" cy="30" r="11" fill="#8ea8ff"></circle>
+                      <path d="M0 44 38 62 74 46 118 68 180 42V110H0Z" fill="#32467c" opacity=".6"></path>
+                      <path d="M0 68Q52 54 102 72T180 58V110H0Z" fill="#22315c"></path>
+                      <path d="M0 88Q68 82 180 94V110H0Z" fill="#17203d"></path>
+                    </svg>
+                    <span class="theme-svg-badge">深色预览</span>
+                  </div>
+                </div>
+                <div class="mock-theme-items">
+                  <div class="mock-theme-item is-selected">
+                    <span>极光琉璃</span>
+                    <span class="swatch-dots"><i style="background:#3b5bdb"></i><i style="background:#748ffc"></i><i style="background:#1c2541"></i></span>
+                  </div>
+                  <div class="mock-theme-item">
+                    <span>黑金暮影 / 神奈川浪 / 苍松雾林</span>
+                    <span class="swatch-dots"><i style="background:#c99a45"></i><i style="background:#3b5284"></i><i style="background:#4b745d"></i></span>
+                  </div>
+                  <div class="mock-theme-item">
+                    <span>$codex-theme 自定义背景卡片</span>
+                    <span class="tag tag-accent">实时预览</span>
+                  </div>
+                </div>
+                <div class="mock-inspector-foot">切换拓展或搜索时保留未保存草稿，无需反复重填。</div>
               </div>
-            </div>
-            <div class="wb-card">
-              <table class="wb-table">
-                <thead>
-                  <tr>
-                    <th>模型</th>
-                    <th>输入 / 缓存</th>
-                    <th>输出</th>
-                    <th>单价估算 (可编辑)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>gpt-5.2-codex</td>
-                    <td>11.2M / 93%</td>
-                    <td>298K</td>
-                    <td>$14.85</td>
-                  </tr>
-                  <tr>
-                    <td>o4-mini</td>
-                    <td>3.6M / 88%</td>
-                    <td>114K</td>
-                    <td>$4.55</td>
-                  </tr>
-                </tbody>
-              </table>
             </div>
           </div>
 
-          <div class="wb-panel" id="panel-ssh" role="tabpanel" aria-labelledby="tab-ssh" hidden>
-            <div class="wb-card">
-              <div class="wb-drawer-title">
-                <span>SSH 服务器面板与连接守护</span>
-                <span>一键同步选中 Skill</span>
-              </div>
-              <div class="wb-host-row">
-                <div>
-                  <div class="wb-host-name">gpu-a100-node01 (在线)</div>
-                  <div class="wb-host-stats">A100 80GB 显存占用 34% / 内存 42 of 128 GB / 磁盘剩余 310 GB</div>
+          <div class="studio-panel" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" hidden>
+            <div class="mock-chat-layout">
+              <div class="mock-chat-grid">
+                <div class="mock-pane">
+                  <div class="mock-user-msg">
+                    请对照 <span class="img-pill">图片 1</span> 和 <span class="img-pill">图片 2</span> 检查三栏布局与主题预览，并补齐单测。
+                  </div>
+                  <div class="mock-bot-msg">
+                    已完成三栏详情定位与草稿隔离，按正文编号映射检查了两张界面图，前端和 Rust 测试全部通过。
+                    <div class="mock-turn-meta">本轮调用 18.4k 输入 (95.8% 缓存命中) / 620 输出</div>
+                  </div>
+                  <div class="mock-chips" aria-label="后续建议气泡示例">
+                    <span class="mock-chip">检查窄窗口收起详情后的焦点回归</span>
+                    <span class="mock-chip">校验 release-meta.mjs 版本清单</span>
+                    <span class="mock-chip">导出本轮对话为 Markdown</span>
+                  </div>
+                  <div class="mock-composer">点击上方后续建议仅填入草稿，确认后再发送</div>
                 </div>
-                <span class="wb-pill wb-pill-ok">3 项缺少 Skill 可同步</span>
-              </div>
-              <div class="wb-host-row">
-                <div>
-                  <div class="wb-host-name">autodl-spot-02 (已暂停自动重连)</div>
-                  <div class="wb-host-stats">连续 3 次连接失败，连接守护已关闭原生自动重连防止刷屏</div>
+
+                <div class="mock-right-stack">
+                  <div class="mock-subcard">
+                    <div class="mock-subhead">
+                      <span>角落计划便签</span>
+                      <small>2 / 3 进行中</small>
+                    </div>
+                    <ul class="plan-steps">
+                      <li class="is-done"><span>✓ 核对三栏布局与草稿保留</span><span>14s</span></li>
+                      <li class="is-done"><span>✓ 校验主题双模色板预览</span><span>9s</span></li>
+                      <li class="is-now"><span>● 跑完管理器与核心测试</span><span>运行中</span></li>
+                    </ul>
+                  </div>
+
+                  <div class="mock-subcard">
+                    <div class="mock-subhead">
+                      <span>右侧已安装插件</span>
+                      <small>与文件 / 终端同排</small>
+                    </div>
+                    <div class="plugin-row">
+                      <div>
+                        <strong>ponytail</strong>
+                        <small>最小改动原则与代码质量审查</small>
+                      </div>
+                      <span class="plugin-insert">追加到草稿</span>
+                    </div>
+                    <div class="plugin-row">
+                      <div>
+                        <strong>codex-theme</strong>
+                        <small>从图片或描述生成配色主题卡片</small>
+                      </div>
+                      <span class="plugin-insert">追加到草稿</span>
+                    </div>
+                  </div>
                 </div>
-                <span class="wb-pill wb-pill-warm">待恢复</span>
+              </div>
+
+              <div class="mock-statusline" aria-label="用量状态栏与内存守护示意">
+                <span class="hud-pill">146 tok/s</span>
+                <span class="hud-pill">首字 1.3s</span>
+                <span class="hud-pill">缓存命中 95.8%</span>
+                <span class="hud-pill hud-pill-warm">缓存热 11m / 趁热压缩</span>
+                <span class="hud-pill hud-pill-ok">内存 1.18 GB / 回收</span>
               </div>
             </div>
-            <div class="wb-card">
-              <div class="wb-drawer-title">
-                <span>4 套深浅双模高定主题 + 本地壁纸自动吸色</span>
-                <span>跟随系统明暗</span>
+          </div>
+
+          <div class="studio-panel" id="panel-multi" role="tabpanel" aria-labelledby="tab-multi" hidden>
+            <div class="mock-two-col">
+              <div class="mock-pane">
+                <div class="mock-subhead">
+                  <span>Swarm 蜂群协作板（/swarm）</span>
+                  <span class="tag tag-accent">Alt+S 面板</span>
+                </div>
+                <div class="swarm-row">
+                  <div>
+                    <strong>@coordinator</strong>
+                    <small>拆解任务并汇总各工人交付，支持随时点名唤醒</small>
+                  </div>
+                  <span class="tag tag-ok">协调中</span>
+                </div>
+                <div class="swarm-row">
+                  <div>
+                    <strong>@frontend-1</strong>
+                    <small>独立 Git 副本编写三栏布局与键盘导航</small>
+                  </div>
+                  <span class="tag tag-accent">执行中</span>
+                </div>
+                <div class="swarm-row">
+                  <div>
+                    <strong>@rust-core</strong>
+                    <small>补齐 SSH 回环网关检测与登录诊断</small>
+                  </div>
+                  <span class="tag tag-ok">已完成</span>
+                </div>
+                <div class="swarm-row">
+                  <div>
+                    <strong>@qa-verifier</strong>
+                    <small>等待 @frontend-1 交付后执行截图走查与关系回放</small>
+                  </div>
+                  <span class="tag">待唤醒</span>
+                </div>
               </div>
-              <div class="wb-themes">
-                <div class="wb-theme-swatch swatch-aurora">极光琉璃</div>
-                <div class="wb-theme-swatch swatch-vesper">黑金暮影</div>
-                <div class="wb-theme-swatch swatch-kanagawa">神奈川浪</div>
-                <div class="wb-theme-swatch swatch-everforest">苍松雾林</div>
+
+              <div class="mock-right-stack">
+                <div class="mock-subcard">
+                  <div class="mock-subhead">
+                    <span>Orchestrator 双模型编排</span>
+                    <small>执行 12 / 30 次调用</small>
+                  </div>
+                  <div class="orch-flow">
+                    <div class="orch-node">
+                      <strong>规划模型 (A)</strong>
+                      <small>只读调查、出方案、到期复核</small>
+                    </div>
+                    <span class="orch-sep">exit_plan</span>
+                    <div class="orch-node is-active">
+                      <strong>执行模型 (B)</strong>
+                      <small>按计划改代码并运行验证</small>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="mock-subcard">
+                  <div class="mock-subhead">
+                    <span>外部子 Agent 协作（宿主 MCP）</span>
+                    <span class="tag">Beta</span>
+                  </div>
+                  <div class="agent-pills">
+                    <span class="agent-pill">Codex CLI</span>
+                    <span class="agent-pill">DeepSeek Harness</span>
+                    <span class="agent-pill">Claude Code</span>
+                    <span class="agent-pill">Google Antigravity</span>
+                  </div>
+                  <p style="margin-top:9px;font-size:12px;color:var(--muted);">每个 Agent 支持 1–4 并发与最多 8 个排队任务，可在原对话直接委派、查进度与续聊。</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="studio-panel" id="panel-ssh" role="tabpanel" aria-labelledby="tab-ssh" hidden>
+            <div class="mock-two-col">
+              <div class="mock-pane">
+                <div class="mock-subhead">
+                  <span>SSH 远程连接控制台与四步体检</span>
+                  <span class="tag tag-ok">单次密码 / 公钥按需添加</span>
+                </div>
+                <div class="host-row">
+                  <div>
+                    <strong>gpu-a100-node01</strong>
+                    <small>A100 80GB 显存 34% / 内存 42 of 128 GB / 磁盘剩余 310 GB</small>
+                  </div>
+                  <span class="tag tag-ok">3 项 Skill 可同步</span>
+                </div>
+                <div class="host-row">
+                  <div>
+                    <strong>autodl-4090-02</strong>
+                    <small>识别 login-required，已一键补建回环网关反向隧道</small>
+                  </div>
+                  <span class="tag tag-accent">已修复</span>
+                </div>
+                <div class="host-row">
+                  <div>
+                    <strong>spot-node-03</strong>
+                    <small>连续 3 次连接失败，SSH 连接守护已暂停自动重连</small>
+                  </div>
+                  <span class="tag tag-warn">已暂停重连</span>
+                </div>
+                <div class="diag-strip" aria-label="四步体检状态">
+                  <div class="diag-step"><strong>1. SSH 连通</strong>指纹与密钥</div>
+                  <div class="diag-step"><strong>2. 远端服务</strong>登录状态检测</div>
+                  <div class="diag-step"><strong>3. 回环网关</strong>反向隧道恢复</div>
+                  <div class="diag-step"><strong>4. 模型同步</strong>五项参数对齐</div>
+                </div>
+              </div>
+
+              <div class="mock-pane">
+                <div class="mock-subhead">
+                  <span>本机 Token 用量统计</span>
+                  <small>已授权只读索引</small>
+                </div>
+                <div class="usage-kpis">
+                  <div class="kpi-box"><small>近 7 天输入</small><strong>14.8M</strong></div>
+                  <div class="kpi-box"><small>缓存复用率</small><strong>91.9%</strong></div>
+                  <div class="kpi-box"><small>自定义估价</small><strong>$19.40</strong></div>
+                </div>
+                <table class="mini-table">
+                  <thead>
+                    <tr>
+                      <th>模型</th>
+                      <th>输入 / 缓存</th>
+                      <th>输出</th>
+                      <th>估算</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>gpt-5.3-codex</td>
+                      <td>11.2M / 93%</td>
+                      <td>298K</td>
+                      <td>$14.85</td>
+                    </tr>
+                    <tr>
+                      <td>o4-mini</td>
+                      <td>3.6M / 88%</td>
+                      <td>114K</td>
+                      <td>$4.55</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
@@ -192,155 +416,379 @@
       </div>
     </section>
 
-    <section class="wrap section-block capability-section" id="extensions" aria-labelledby="extensions-title">
-      <div class="capability-intro">
-        <p class="capability-kicker">按需组合</p>
-        <h2 id="extensions-title">一个宿主，一套由你选择的拓展</h2>
-        <p>管理器提供 Codex 启动与挂载、应用更新、拓展管理、会话索引修复和 SSH 主机监控。以下 20 项功能均通过独立拓展按需安装。</p>
-      </div>
-      <ul class="capability-grid">
-        <li><h3>实时遥测</h3><p><strong>用量状态栏、内存守护、用量统计</strong></p><p>从单轮解码速度、首字延迟和缓存热度，到本机用量趋势、自定义估价与进程资源诊断。</p></li>
-        <li><h3>对话交互</h3><p><strong>后续建议、对话居中宽度、配色主题、插件侧栏、图片附件胶囊</strong></p><p>把建议或 Skill 加入草稿，调整阅读宽度和主题。粘贴图片可生成行内编号胶囊，支持预览与顺序发送。</p></li>
-        <li><h3>请求容错</h3><p><strong>容量错误自动重试、闪电加速</strong></p><p>为容量错误配置重试；闪电加速遵循原生速度选项，适合了解网关兼容性后单独安装。</p></li>
-        <li><h3>会话管理</h3><p><strong>Markdown 导出、会话创建时间与项目、会话删除、侧边对话保存、轮次回退、切换对话保留位置</strong></p><p>导出记录、识别项目归属、把侧聊转为普通会话，或切换后继续阅读。轮次回退为实验性本地功能；远端会话删除不可撤销。</p></li>
-        <li><h3>任务与远端</h3><p><strong>任务面板、角落计划便签、SSH 连接守护、侧栏环境切换器</strong></p><p>在角落查看计划进度和单步耗时，跟踪任务与关联会话，按主机筛选会话。连续连接失败时可自动暂停重连。</p></li>
-      </ul>
-      <div class="hero-actions">
-        <a class="button button-primary" href="https://github.com/wangbingnan136/codex-max-extensions">浏览独立拓展目录</a>
-        <a class="button button-secondary" href="https://github.com/wangbingnan136/codex-max/blob/main/docs/independent-extensions.md">阅读升级迁移说明</a>
-      </div>
-    </section>
-
-    <section class="wrap section-block" id="features" aria-labelledby="features-title">
-      <div class="section-head">
-        <h2 id="features-title">深入看看工作台</h2>
-        <p class="section-lead">保留官方 Codex 原生交互习惯，只把平时查不到、点不着、出了故障难恢复的环节补齐。</p>
-      </div>
-      <div class="feature-grid">
-        <article>
-          <h3>实时状态栏与趁热压缩</h3>
-          <p>在输入框下方常驻显示解码速度、首字延迟、缓存命中率与上下文占用。自带 Prompt Cache 冷热倒计时，赶在缓存失效前一键压缩上下文。</p>
-        </article>
-        <article>
-          <h3>本机 Token 用量与估价看板</h3>
-          <p>授权读取本机历史后，按日期、供应商和模型拆分输入、输出与缓存趋势，查看近期请求耗时。内置常见模型单价，也支持改成自己的渠道费率并标明覆盖比例。</p>
-        </article>
-        <article>
-          <h3>内存守护与残留进程清理</h3>
-          <p>实时监测 Codex 内存与 CPU 占用，超阈值自动变色提醒。点开即可查看子进程排行、回收页面 JS 堆或深度重载，还能单独识别 SSH 隧道守护与残留进程。</p>
-        </article>
-        <article>
-          <h3>右侧插件栏与后续建议</h3>
-          <p>右侧新标签页原生并排打开插件面板，搜索已装插件与 Skill 并追加进草稿；回复完成后输入框上方浮出 3 至 5 条后续建议，点选只填草稿不抢发。</p>
-        </article>
-        <article>
-          <h3>长会话整理与容错工具箱</h3>
-          <p>提供会话 Markdown 导出、误删撤销、侧聊（旁支）转正保存、滚动位置恢复、模型容量不足阶梯自动重试、左侧任务面板与实验性本地轮次回退。</p>
-        </article>
-        <article>
-          <h3>SSH 算力看板与高定壁纸主题</h3>
-          <p>在「远程连接」用密码登录一次，按需添加公钥。管理器可查看 GPU、内存和磁盘，单向同步本机 Skill。可选的连接守护能暂停反复失败的重连，配色主题拓展提供四套双模配色与壁纸取色。</p>
-        </article>
-      </div>
-      <div class="principles-bar">
-        <span><strong>沿用现有 Codex</strong>：安装宿主无需替换官方应用或登录文件；如拓展需要配置变更，安装前请核对权限</span>
-        <span><strong>拓展由你选择</strong>：可单独安装、停用和更新；拓展能运行代码，请只安装信任的来源</span>
-      </div>
-    </section>
-
-    <section class="wrap install" id="install" aria-labelledby="install-title">
-      <div class="install-box">
-        <div class="install-top">
+    <section class="section" id="host" aria-labelledby="host-title">
+      <div class="wrap">
+        <div class="section-head">
           <div>
-            <h2 id="install-title">下载与首次启动</h2>
-            <p>请先安装官方 OpenAI Codex 桌面端并用你原有的账号或配置完成一次对话，再从 GitHub Releases 下载对应平台的安装包。管理器打开后点击「启动 Codex」即可挂载生效。</p>
+            <h2 id="host-title">宿主开箱即用，职责边界清晰</h2>
+            <p class="section-lead">主程序专注启动挂载、远程运维与拓展运行时，不捆绑多余功能。每一次拓展安装和权限变化都由你明确确认。</p>
           </div>
-          <a class="button install-cta" href="https://github.com/wangbingnan136/codex-max/releases/latest">打开 GitHub Releases</a>
         </div>
 
-        <div class="agent-install-card">
-          <div class="agent-install-head">
-            <div class="agent-install-title">
-              <h3>方式一：发给 Agent 自动安装</h3>
-              <span class="agent-badge">最省心</span>
+        <div class="host-grid">
+          <article class="host-cell">
+            <div class="host-cell-head">
+              <h3>Codex 风格三栏管理器与新版图标</h3>
+              <span class="tag tag-accent">v0.2.13</span>
             </div>
-            <div class="agent-install-actions">
-              <a class="agent-guide-link" href="https://github.com/wangbingnan136/codex-max/blob/main/docs/INSTALL_AGENT.md">查看 Agent 安装规范</a>
-              <button class="copy-prompt-btn" type="button" data-copy-prompt data-copied-label="已复制提示词">复制提示词</button>
+            <p>「功能增强」将导航、筛选列表与详情分栏呈现，切换拓展或搜索时保留未保存草稿；支持主题包双模实时预览、分组设置侧栏与 <code>⌘K</code> 命令面板，并换上更简洁、贴近原生风格的应用图标、macOS 菜单栏图标与浅色/深色外观。</p>
+          </article>
+
+          <article class="host-cell">
+            <div class="host-cell-head">
+              <h3>自动接管与启动急救</h3>
+            </div>
+            <p>开启自动接管后，直接从 Dock、启动台或开始菜单启动官方 Codex 也能自动挂载增强。遇到页面异常时，进入「启动急救」即可关闭总开关或设置下次跳过拓展。</p>
+          </article>
+
+          <article class="host-cell">
+            <div class="host-cell-head">
+              <h3>SSH 远程连接控制台</h3>
+            </div>
+            <p>粘贴 <code>ssh</code> 命令即可配置主机，支持单次密码直连（不落盘）与按需添加公钥；右键安全改名防止连错服务器；四步体检与一键修复覆盖回环网关反向隧道、<code>login-required</code> 诊断、参数同步与 Skill 单向同步。</p>
+            <a href="https://github.com/wangbingnan136/codex-max/blob/main/docs/ssh-connection-guard.md">阅读 SSH 使用说明</a>
+          </article>
+
+          <article class="host-cell">
+            <div class="host-cell-head">
+              <h3>对话造拓展</h3>
+            </div>
+            <p>管理器一键接入拓展创作 MCP，在 Codex 对话中描述想法即可由 Agent 直接编写拓展包并热重载；不需要造拓展时随时断开，不白占上下文。</p>
+            <a href="https://github.com/wangbingnan136/codex-max-extensions#插件开发标准">查看插件开发标准</a>
+          </article>
+
+          <article class="host-cell">
+            <div class="host-cell-head">
+              <h3>CodeX 插件市场</h3>
+            </div>
+            <p>无需 ChatGPT 登录也可检索 14,000+ 官方目录快照插件，点击安装时按单目录浅检出写入缓存，并在 Codex 原生插件页无缝合并显示，支持 MCP 连接器 OAuth 引导。</p>
+            <a href="https://github.com/wangbingnan136/codex-max/blob/main/docs/plugin-market.md">了解插件市场机制</a>
+          </article>
+
+          <article class="host-cell">
+            <div class="host-cell-head">
+              <h3>外部子 Agent 协作与维护</h3>
+              <span class="tag">Beta</span>
+            </div>
+            <p>经托管 MCP 委派 Codex、DeepSeek Harness、Claude Code 与 Google Antigravity（支持并发上限 1–4 与排队）；另附会话索引修复、AI Agent 缓存清理与热重载失败自动回滚。</p>
+            <a href="https://github.com/wangbingnan136/codex-max/blob/main/docs/agent-collaboration.md">阅读子 Agent 协作指南</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="extensions" aria-labelledby="extensions-title">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <h2 id="extensions-title">24 项独立拓展，按需组合</h2>
+            <p class="section-lead">对照独立拓展目录 v1.3.14。全新安装不附带任何拓展；在管理器打开「功能增强 → 官方目录与导入」即可一键选装 8 项推荐组合、单项安装或导入本地 ZIP。</p>
+          </div>
+        </div>
+
+        <div class="catalog-controls">
+          <div class="filter-bar" role="group" aria-label="按分类筛选拓展">
+            <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">全部<small>24</small></button>
+            <button class="filter-btn" type="button" data-filter="recommended" aria-pressed="false">推荐组合<small>8</small></button>
+            <button class="filter-btn" type="button" data-filter="writing" aria-pressed="false">写作与对话<small>11</small></button>
+            <button class="filter-btn" type="button" data-filter="workspace" aria-pressed="false">项目与会话<small>7</small></button>
+            <button class="filter-btn" type="button" data-filter="runtime" aria-pressed="false">用量与运行<small>5</small></button>
+            <button class="filter-btn" type="button" data-filter="appearance" aria-pressed="false">外观<small>1</small></button>
+          </div>
+          <div class="catalog-search-wrap">
+            <input class="catalog-search" type="search" id="ext-search" placeholder="搜索名称、ID 或功能" aria-label="搜索拓展">
+            <span class="catalog-count" id="ext-count" role="status">24 / 24 项</span>
+          </div>
+        </div>
+
+        <ul class="ext-grid" id="ext-grid">
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/orchestrator">Orchestrator 双模型编排</a></h3><span class="ext-ver">v0.1.4</span></div>
+            <p>在模型列表中选用 Orchestrator，让规划模型与执行模型在同一对话内分工接力，每 30 次工具调用或用户插话时提示复核。</p>
+            <div class="ext-meta"><code>orchestrator</code><span class="tag">原生权限</span><span class="tag">独立后台</span></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/orchestrator-mode">Orchestrator 模式与阶段提示</a></h3><span class="ext-ver">v0.2.8</span></div>
+            <p>配合 Orchestrator 使用：在输入框显示当前阶段，规划阶段限制写入，执行到期后提示回到规划模型复核。</p>
+            <div class="ext-meta"><code>orchestrator-mode</code><span class="tag">独立后台</span></div>
+          </li>
+          <li class="ext-card" data-category="workspace" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/swarm">Swarm 蜂群</a></h3><span class="ext-ver">v0.5.2</span></div>
+            <p>输入 /swarm 自动派工，四个蜂群工具按会话免审批；用 Alt+S 打开面板查看进度、点名唤醒、换模型与回放协作。</p>
+            <div class="ext-meta"><code>swarm</code><span class="tag">原生权限</span><span class="tag">独立后台</span></div>
+          </li>
+          <li class="ext-card" data-category="runtime" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/usage-statusline">用量状态栏</a></h3><span class="ext-ver">v1.5.1</span></div>
+            <p>输入框下方实时显示解码速度、首字延迟、缓存命中率与上下文占用，提供缓存热度估算、趁热压缩与按聊天自动压缩。</p>
+            <div class="ext-meta"><code>usage-statusline</code><span class="tag tag-accent">推荐组合</span><span class="tag">独立后台</span></div>
+          </li>
+          <li class="ext-card" data-category="runtime" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/usage-dashboard">用量统计</a></h3><span class="ext-ver">v1.0.4</span></div>
+            <p>汇总本机 Token、缓存复用与请求耗时，按日期、供应商与模型拆分趋势，支持自定义单价估算与官方额度查看。</p>
+            <div class="ext-meta"><code>usage-dashboard</code><span class="tag tag-accent">推荐组合</span></div>
+          </li>
+          <li class="ext-card" data-category="runtime" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/memory-guard">内存守护</a></h3><span class="ext-ver">v1.0.1</span></div>
+            <p>实时监测 Codex 内存与 CPU，查看进程排行、回收 JS 堆或深度重载页面，并单独列出 SSH 隧道守护与疑似残留进程。</p>
+            <div class="ext-meta"><code>memory-guard</code><span class="tag tag-accent">推荐组合</span></div>
+          </li>
+          <li class="ext-card" data-category="appearance" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/color-themes">配色主题</a></h3><span class="ext-ver">v1.3.1</span></div>
+            <p>内置四套深浅双模主题，支持配合 $codex-theme 生成带独立背景图的自定义主题卡片，明暗自动跟随 Codex。</p>
+            <div class="ext-meta"><code>color-themes</code><span class="tag tag-accent">推荐组合</span></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/reply-suggestions">后续建议</a></h3><span class="ext-ver">v1.0.9</span></div>
+            <p>回复完成后在输入框上方给出 3 至 5 条后续草稿候选，主对话与侧聊各自独立，点击只填草稿不抢发。</p>
+            <div class="ext-meta"><code>reply-suggestions</code><span class="tag tag-accent">推荐组合</span></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/image-capsule">图片附件胶囊</a></h3><span class="ext-ver">v2.0.6</span></div>
+            <p>将粘贴图片以行内编号胶囊 [图片 N] 插入光标处，支持悬停预览、点击放大、退格同步删除与按正文顺序发送。</p>
+            <div class="ext-meta"><code>image-capsule</code></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/plan-corner-note">角落计划便签</a></h3><span class="ext-ver">v1.1.4</span></div>
+            <p>把原生 update_plan 悬浮待办移到右上角，常驻显示当前步骤、单步耗时与进度，支持拖动、记忆位置、归位与折叠。</p>
+            <div class="ext-meta"><code>plan-corner-note</code></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/separate-goal">分开 Goal 和 Persistent</a></h3><span class="ext-ver">v1.0.1</span></div>
+            <p>在本地与 SSH 主对话中让 /goal 打开原生目标编辑器，/persistent 继续使用持续模式，停用后恢复原生行为。</p>
+            <div class="ext-meta"><code>separate-goal</code><span class="tag">原生权限</span></div>
+          </li>
+          <li class="ext-card" data-category="workspace" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/ssh-connection-guard">SSH 连接守护</a></h3><span class="ext-ver">v1.1.2</span></div>
+            <p>重启 Codex 后自动恢复开启自动连接的 SSH 主机；连续失败达阈值自动暂停重连，首次连通无项目时自动补默认项目。</p>
+            <div class="ext-meta"><code>ssh-connection-guard</code></div>
+          </li>
+          <li class="ext-card" data-category="workspace" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/sidebar-env-filter">侧栏环境切换器</a></h3><span class="ext-ver">v1.3.0</span></div>
+            <p>在侧栏顶栏以零占位小胶囊按本机/远程、指定 SSH 服务器或自定义项目分组筛选侧栏，支持菜单内新建与整理分组。</p>
+            <div class="ext-meta"><code>sidebar-env-filter</code></div>
+          </li>
+          <li class="ext-card" data-category="workspace" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/installed-plugins">已安装插件</a></h3><span class="ext-ver">v1.0.0</span></div>
+            <p>在右侧新标签页与文件/终端同排新增原生插件工作台，检索已装插件与拓展，一键将技能或示例提示词追加进草稿。</p>
+            <div class="ext-meta"><code>installed-plugins</code></div>
+          </li>
+          <li class="ext-card" data-category="workspace" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/task-board">任务面板</a></h3><span class="ext-ver">v1.1.2</span></div>
+            <p>在 codex-max → 功能中管理任务、状态与关联对话；每个任务保存为独立本地 Markdown 文件，普通卸载保留。</p>
+            <div class="ext-meta"><code>task-board</code><span class="tag">独立后台</span></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/side-chat-save">侧边对话保存</a></h3><span class="ext-ver">v1.1.6</span></div>
+            <p>本地侧聊回复结束后自动收纳在主对话下方，支持折叠、归档、删除及旧版侧聊独立为主对话，卸载仍保留。</p>
+            <div class="ext-meta"><code>side-chat-save</code><span class="tag tag-accent">推荐组合</span><span class="tag">原生权限</span></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/markdown-export">Markdown 导出</a></h3><span class="ext-ver">v1.0.1</span></div>
+            <p>在侧栏与归档会话菜单内导出 Markdown 记录，由你选择保存位置。</p>
+            <div class="ext-meta"><code>markdown-export</code><span class="tag tag-accent">推荐组合</span></div>
+          </li>
+          <li class="ext-card" data-category="workspace" data-recommended="true">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/session-delete">会话删除</a></h3><span class="ext-ver">v1.0.3</span></div>
+            <p>侧栏会话悬停显示删除按钮：本机会话支持误删撤销，远端 SSH 会话仅针对对应主机并强制确认。</p>
+            <div class="ext-meta"><code>session-delete</code><span class="tag tag-accent">推荐组合</span><span class="tag">原生权限</span></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/conversation-view">对话居中宽度</a></h3><span class="ext-ver">v1.0.0</span></div>
+            <p>让对话内容与输入框按舒适阅读宽度居中显示，随窗口可用空间自动收窄。</p>
+            <div class="ext-meta"><code>conversation-view</code></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/turn-rewind">轮次回退</a></h3><span class="ext-ver">v1.0.1</span></div>
+            <p>在回答菜单撤销本轮及后续轮次的可恢复操作，确认完成后截断本地会话（实验性本地功能）。</p>
+            <div class="ext-meta"><code>turn-rewind</code><span class="tag">原生权限</span></div>
+          </li>
+          <li class="ext-card" data-category="writing" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/thread-scroll-restore">切换对话保留位置</a></h3><span class="ext-ver">v1.0.0</span></div>
+            <p>切换会话再切回时自动恢复上一次阅读的滚动位置。</p>
+            <div class="ext-meta"><code>thread-scroll-restore</code><span class="tag">原生权限</span></div>
+          </li>
+          <li class="ext-card" data-category="workspace" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/thread-id-badge">会话创建时间与项目</a></h3><span class="ext-ver">v1.0.0</span></div>
+            <p>在侧栏会话标题前显示本地创建时间和所属项目名称，无法确认的字段留空。</p>
+            <div class="ext-meta"><code>thread-id-badge</code></div>
+          </li>
+          <li class="ext-card" data-category="runtime" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/capacity-auto-retry">容量不足自动重试</a></h3><span class="ext-ver">v1.0.2</span></div>
+            <p>模型容量不足时自动点击最新对话横幅中的重试按钮，浮标实时显示等待、暂停和重试上限。</p>
+            <div class="ext-meta"><code>capacity-auto-retry</code></div>
+          </li>
+          <li class="ext-card" data-category="runtime" data-recommended="false">
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/relay-fast">闪电加速</a></h3><span class="ext-ver">v1.0.10</span></div>
+            <p>按新建 GPT 对话单独选择 Fast / Ultrafast，默认关闭；悬停查看 Magpie 回执，套餐拒绝时可在当前对话降级重发。</p>
+            <div class="ext-meta"><code>relay-fast</code><span class="tag">独立后台</span></div>
+          </li>
+        </ul>
+
+        <p class="catalog-empty" id="ext-empty" hidden>没有匹配的拓展，试试清空关键词或切回「全部」。</p>
+
+        <div class="catalog-foot">
+          <p>拓展可在页面或本机运行代码，安装前请核对来源、SHA-256 与声明权限。新版本发现后仅提示，由你决定是否更新。</p>
+          <div class="catalog-foot-actions">
+            <a class="button button-primary" href="https://wangbingnan136.github.io/codex-max-extensions/">访问独立拓展官网</a>
+            <a class="button button-secondary" href="https://github.com/wangbingnan136/codex-max/blob/main/docs/independent-extensions.md">阅读安装与迁移说明</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="install" aria-labelledby="install-title">
+      <div class="wrap">
+        <div class="install-shell">
+          <div class="install-head">
+            <div>
+              <h2 id="install-title">下载与首次启动</h2>
+              <p>先安装官方 OpenAI Codex 桌面端并完成一次正常对话，再按下面任意方式安装 <code>codex-max</code>。打开管理器点击「启动」即可挂载生效。</p>
+            </div>
+            <a class="button button-primary" href="https://github.com/wangbingnan136/codex-max/releases/latest">打开 GitHub Releases</a>
+          </div>
+
+          <div class="agent-prompt-panel">
+            <div class="agent-prompt-top">
+              <div class="agent-prompt-title">
+                <h3>方式一：发给 Agent 自动安装</h3>
+                <span class="tag tag-accent">推荐</span>
+              </div>
+              <div class="agent-prompt-actions">
+                <a class="text-link" href="https://github.com/wangbingnan136/codex-max/blob/main/docs/INSTALL_AGENT.md">查看 Agent 安装指南</a>
+                <button class="copy-btn" type="button" data-copy-prompt data-copied-label="已复制提示词">复制提示词</button>
+              </div>
+            </div>
+            <pre class="prompt-code" id="agent-install-prompt">请帮我安装 codex-max（https://github.com/wangbingnan136/codex-max）：先阅读仓库里的 docs/INSTALL_AGENT.md，从 Releases 下载我当前系统对应的最新安装包并核对 SHA256SUMS.txt 校验值后完成安装；不要修改 ~/.codex/config.toml、auth.json 或官方客户端本体，也不要强关我当前正在对话的窗口，装完核对版本号并提醒我打开 codex-max 启动挂载即可。</pre>
+          </div>
+
+          <h3 class="manual-title">方式二：手动下载安装包</h3>
+          <div class="platform-grid">
+            <div class="platform-card">
+              <h4>macOS（Intel / Apple Silicon）</h4>
+              <span class="pkg-name">codex-max-&lt;version&gt;-macos-universal.dmg</span>
+              <ol>
+                <li>双击通用镜像，将 <strong>codex-max.app</strong> 拖进「应用程序」后双击打开。</li>
+                <li>当前版本采用 ad-hoc 本地签名、暂未经过 Apple 公证；若提示无法验证开发者，确认下载自本项目发布页并核对校验值后，前往「系统设置 -&gt; 隐私与安全性」点击「仍要打开」即可。</li>
+              </ol>
+            </div>
+
+            <div class="platform-card">
+              <h4>Windows（x64 / ARM64）</h4>
+              <span class="pkg-name">codex-max-&lt;version&gt;-windows-x64-setup.exe</span>
+              <ol>
+                <li>在「设置 -&gt; 系统 -&gt; 系统信息」确认架构，下载对应 x64 或 arm64 安装包（发布页另附便携 <code>.zip</code>）。</li>
+                <li>若 SmartScreen 提示无法识别的应用，核对来源与 SHA-256 后点「更多信息 -&gt; 仍要运行」，装完从开始菜单启动。</li>
+              </ol>
+            </div>
+
+            <div class="platform-card">
+              <h4>Linux（Ubuntu / Debian / Arch）</h4>
+              <span class="pkg-name">codex-max-&lt;version&gt;-linux-amd64.deb</span>
+              <ol>
+                <li>提供适用于 Ubuntu 24.04+ / Debian 13+ 的 <code>amd64</code>、<code>arm64</code> <code>.deb</code> 包，以及 Arch Linux <code>x86_64</code> 的 <code>.pkg.tar.zst</code> 包。</li>
+                <li>依赖说明与安装命令见 <a href="https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md">Linux 打包与安装文档</a>。</li>
+              </ol>
             </div>
           </div>
-          <pre class="agent-prompt-box" id="agent-install-prompt">请帮我安装 codex-max（https://github.com/wangbingnan136/codex-max）：先阅读仓库里的 docs/INSTALL_AGENT.md，从 Releases 下载我当前系统对应的最新安装包并核对 SHA256SUMS.txt 校验值后完成安装；不要修改 ~/.codex/config.toml、auth.json 或官方客户端本体，也不要强关我当前正在对话的窗口，装完核对版本号并提醒我打开 codex-max 启动挂载即可。</pre>
+
+          <p class="install-footnote">安全与升级提示：每次发布均附 <code>SHA256SUMS.txt</code> 供校验完整性；若系统报出明确恶意软件威胁或文件损坏，请立即停止安装。若此前装过版本号为 <code>2.9.7</code> 的早期开发构建，首次切到 <code>0.2.13</code> 请手动覆盖安装，后续可在管理器内直接检查更新。</p>
         </div>
-
-        <h3 class="install-subhead">方式二：手动下载安装包</h3>
-        <div class="platform-grid">
-          <div class="platform-col">
-            <h3>macOS (Intel / Apple Silicon)</h3>
-            <span class="platform-pkg">codex-max-&lt;version&gt;-macos-universal.dmg</span>
-            <ol>
-              <li>双击通用 DMG，将 <strong>codex-max.app</strong> 拖进「应用程序」后双击打开。</li>
-              <li>当前版本暂未做 Apple 公证；若提示无法验证开发者，确认下载自本项目发布页后，前往「系统设置 -&gt; 隐私与安全性」找到 codex-max 点击「仍要打开」即可。</li>
-            </ol>
-          </div>
-
-          <div class="platform-col">
-            <h3>Windows (x64 / ARM64)</h3>
-            <span class="platform-pkg">codex-max-&lt;version&gt;-windows-x64-setup.exe</span>
-            <ol>
-              <li>在「设置 -&gt; 系统 -&gt; 系统信息」确认架构，下载对应 x64 或 arm64 安装包（另附便携 <code>.zip</code>）。</li>
-              <li>若 SmartScreen 提示无法识别的应用，核对来源与 SHA-256 后点「更多信息 -&gt; 仍要运行」，装完从开始菜单启动。</li>
-            </ol>
-          </div>
-
-          <div class="platform-col">
-            <h3>Linux (Ubuntu / Debian / Arch)</h3>
-            <span class="platform-pkg">codex-max-&lt;version&gt;-linux-amd64.deb</span>
-            <ol>
-              <li>发布页同时提供 <code>amd64</code> / <code>arm64</code> 的 <code>.deb</code> 包与 Arch Linux <code>x86_64</code> 的 <code>.pkg.tar.zst</code> 包。</li>
-              <li>运行依赖与命令行安装方式请参阅仓库中的 <a href="https://github.com/wangbingnan136/codex-max/blob/main/docs/linux-packaging.md">Linux 安装文档</a>。</li>
-            </ol>
-          </div>
-        </div>
-
-        <p class="install-footnote">安全提示：发布页随附 <code>SHA256SUMS.txt</code> 供校验文件完整性；若系统报出明确恶意软件威胁或文件损坏，请立即停止安装。此前装过版本号为 <code>2.9.7</code> 的本地开发构建时，首次切到 <code>0.2.13</code> 请手动覆盖安装。</p>
       </div>
     </section>
   </main>
 
   <footer class="site-footer" id="credits">
     <div class="wrap footer-inner">
-      <p><strong>开源致谢</strong>：桌面管理器、启动挂载与拓展体系源自 <a href="https://github.com/BigPizzaV3/CodexPlusPlus">Codex++</a>；内存守护、缓存热度、后续建议、主题与 SSH 工具移植自 <a href="https://github.com/wangbingnan136/agy-max">agy-max</a>。</p>
+      <p><strong>开源致谢</strong>：桌面管理器、启动挂载与拓展体系源自 <a href="https://github.com/BigPizzaV3/CodexPlusPlus">Codex++</a>；内存守护、缓存热度、后续建议、主题、图片胶囊与 SSH 面板源自 <a href="https://github.com/wangbingnan136/agy-max">agy-max</a>；本地轮次回退致谢 <a href="https://github.com/TetoTheNeko">Teto</a>。本项目与 OpenAI 无隶属关系。</p>
       <div class="footer-links">
         <a href="https://github.com/wangbingnan136/codex-max">源码仓库</a>
+        <a href="https://wangbingnan136.github.io/codex-max-extensions/">独立拓展官网</a>
         <a href="https://github.com/wangbingnan136/codex-max/releases">版本发布</a>
-        <a href="https://github.com/wangbingnan136/codex-max/blob/main/LICENSE">AGPL-3.0 许可</a>
+        <a href="https://github.com/wangbingnan136/codex-max/blob/main/CHANGELOG.md">更新日志</a>
+        <a href="https://github.com/wangbingnan136/codex-max/blob/main/LICENSE">AGPL-3.0</a>
       </div>
     </div>
   </footer>
 
   <script>
     (function () {
+      var root = document.documentElement;
+      var toggle = document.querySelector('[data-theme-toggle]');
+      function syncThemeButton() {
+        if (!toggle) return;
+        var dark = root.dataset.theme === 'dark';
+        toggle.textContent = dark ? '浅色' : '深色';
+        toggle.setAttribute('aria-pressed', dark ? 'true' : 'false');
+      }
+      syncThemeButton();
+      if (toggle) {
+        toggle.addEventListener('click', function () {
+          var next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+          root.dataset.theme = next;
+          try { localStorage.setItem('codex-max-site-theme', next); } catch (e) {}
+          syncThemeButton();
+        });
+      }
+
       var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
-      tabs.forEach(function (tab) {
-        tab.addEventListener('click', function () {
-          tabs.forEach(function (t) {
-            var active = t === tab;
-            t.setAttribute('aria-selected', active ? 'true' : 'false');
-            var panel = document.getElementById(t.getAttribute('aria-controls'));
-            if (panel) panel.hidden = !active;
-          });
+      function activateTab(tab, focus) {
+        tabs.forEach(function (item) {
+          var active = item === tab;
+          item.setAttribute('aria-selected', active ? 'true' : 'false');
+          item.setAttribute('tabindex', active ? '0' : '-1');
+          var panel = document.getElementById(item.getAttribute('aria-controls'));
+          if (panel) panel.hidden = !active;
+        });
+        if (focus) tab.focus();
+      }
+      tabs.forEach(function (tab, index) {
+        tab.addEventListener('click', function () { activateTab(tab, false); });
+        tab.addEventListener('keydown', function (event) {
+          if (event.key === 'ArrowRight') { event.preventDefault(); activateTab(tabs[(index + 1) % tabs.length], true); }
+          if (event.key === 'ArrowLeft') { event.preventDefault(); activateTab(tabs[(index - 1 + tabs.length) % tabs.length], true); }
         });
       });
 
+      var filterButtons = Array.prototype.slice.call(document.querySelectorAll('[data-filter]'));
+      var searchInput = document.getElementById('ext-search');
+      var cards = Array.prototype.slice.call(document.querySelectorAll('#ext-grid .ext-card'));
+      var countEl = document.getElementById('ext-count');
+      var emptyEl = document.getElementById('ext-empty');
+      var currentFilter = 'all';
+
+      function updateCatalog() {
+        var query = searchInput ? searchInput.value.trim().toLowerCase() : '';
+        var shown = 0;
+        cards.forEach(function (card) {
+          var matchesFilter =
+            currentFilter === 'all' ||
+            (currentFilter === 'recommended' ? card.dataset.recommended === 'true' : card.dataset.category === currentFilter);
+          var matchesQuery = !query || card.textContent.toLowerCase().indexOf(query) !== -1;
+          var visible = matchesFilter && matchesQuery;
+          card.hidden = !visible;
+          if (visible) shown += 1;
+        });
+        if (countEl) countEl.textContent = shown + ' / ' + cards.length + ' 项';
+        if (emptyEl) emptyEl.hidden = shown > 0;
+      }
+
+      filterButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          currentFilter = btn.dataset.filter || 'all';
+          filterButtons.forEach(function (other) {
+            other.setAttribute('aria-pressed', other === btn ? 'true' : 'false');
+          });
+          updateCatalog();
+        });
+      });
+      if (searchInput) searchInput.addEventListener('input', updateCatalog);
+
       function copyText(text) {
         if (navigator.clipboard && window.isSecureContext) {
-          return navigator.clipboard.writeText(text).catch(function () {
-            return fallbackCopy(text);
-          });
+          return navigator.clipboard.writeText(text).catch(function () { return fallbackCopy(text); });
         }
         return Promise.resolve(fallbackCopy(text));
       }
-
       function fallbackCopy(text) {
         var area = document.createElement('textarea');
         area.value = text;
@@ -353,8 +801,7 @@
       }
 
       var promptEl = document.getElementById('agent-install-prompt');
-      var copyButtons = Array.prototype.slice.call(document.querySelectorAll('[data-copy-prompt]'));
-      copyButtons.forEach(function (btn) {
+      Array.prototype.slice.call(document.querySelectorAll('[data-copy-prompt]')).forEach(function (btn) {
         btn.dataset.defaultLabel = btn.textContent;
         btn.addEventListener('click', function () {
           if (!promptEl) return;
@@ -365,7 +812,7 @@
             btn._copyTimer = window.setTimeout(function () {
               btn.classList.remove('is-copied');
               btn.textContent = btn.dataset.defaultLabel;
-            }, 2600);
+            }, 2400);
           });
         });
       });

@@ -4,7 +4,7 @@
 //! 整理过的条目（消息、工具调用、工具结果、推理摘要），不含加密推理内容与 Codex 注入的环境上下文。
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::Context;
 use rusqlite::{Connection, OpenFlags, params_from_iter};
@@ -332,11 +332,11 @@ fn rollout_events(path: &Path) -> anyhow::Result<Vec<Value>> {
 /// 解析结果缓存：rollout 路径 → (修改时间, 大小, 事件)。文件没变就不重新解析；
 /// 订阅会话（每隔几秒增量读）和全量搜索都靠它。条目上限防止长期占用过多内存。
 const EVENT_CACHE_LIMIT: usize = 64;
-type CachedEvents = (std::time::SystemTime, u64, std::sync::Arc<Vec<Value>>);
+type CachedEvents = (std::time::SystemTime, u64, Arc<Vec<Value>>);
 static EVENT_CACHE: std::sync::LazyLock<std::sync::Mutex<(std::collections::HashMap<PathBuf, CachedEvents>, std::collections::VecDeque<PathBuf>)>> =
     std::sync::LazyLock::new(Default::default);
 
-fn cached_rollout_events(path: &Path) -> anyhow::Result<std::sync::Arc<Vec<Value>>> {
+fn cached_rollout_events(path: &Path) -> anyhow::Result<Arc<Vec<Value>>> {
     let meta = std::fs::metadata(path).with_context(|| format!("无法读取 rollout {}", path.display()))?;
     let stamp = (meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len());
     {
@@ -347,7 +347,7 @@ fn cached_rollout_events(path: &Path) -> anyhow::Result<std::sync::Arc<Vec<Value
             }
         }
     }
-    let events = std::sync::Arc::new(rollout_events(path)?);
+    let events = Arc::new(rollout_events(path)?);
     let mut cache = EVENT_CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (map, order) = &mut *cache;
     if map.insert(path.to_path_buf(), (stamp.0, stamp.1, events.clone())).is_none() {
@@ -361,10 +361,10 @@ fn cached_rollout_events(path: &Path) -> anyhow::Result<std::sync::Arc<Vec<Value
     Ok(events)
 }
 
-fn session_events(home: &Path, id: &str) -> anyhow::Result<(Value, Vec<Value>)> {
+fn session_events(home: &Path, id: &str) -> anyhow::Result<(Value, Arc<Vec<Value>>)> {
     let (session, rollout) = find_thread(home, id)?;
     let rollout = rollout.with_context(|| format!("会话 {id} 没有 rollout 文件"))?;
-    Ok((session, cached_rollout_events(&rollout)?.as_ref().clone()))
+    Ok((session, cached_rollout_events(&rollout)?))
 }
 
 /// 事件里可供文本检索的内容。
@@ -443,7 +443,7 @@ pub fn call(home: &Path, method: &str, params: &Value) -> anyhow::Result<Value> 
         "filterSessions" => filter_sessions(home, &options)?,
         "readSession" => {
             let (session, events) = session_events(home, &id_param()?)?;
-            json!({ "session": session, "events": events })
+            json!({ "session": session, "events": events.as_ref() })
         }
         "readTitle" => {
             let id = id_param()?;
@@ -458,16 +458,15 @@ pub fn call(home: &Path, method: &str, params: &Value) -> anyhow::Result<Value> 
         "listEvents" => {
             let (_, events) = session_events(home, &id_param()?)?;
             let types = type_filter(&options);
-            let events = events.into_iter().filter(|event| matches_types(event, &types)).collect::<Vec<_>>();
+            let filtered = events.iter().filter(|event| matches_types(event, &types));
             let (offset, limit) = page(&options, 100);
-            let total = events.len();
-            let offset = offset.min(total);
-            let (start, end) = if options.get("fromEnd").and_then(Value::as_bool).unwrap_or(false) {
-                ((total - offset).saturating_sub(limit), total - offset)
+            if options.get("fromEnd").and_then(Value::as_bool).unwrap_or(false) {
+                let mut tail: Vec<_> = filtered.rev().skip(offset).take(limit).cloned().map(lightweight).collect();
+                tail.reverse();
+                Value::Array(tail)
             } else {
-                (offset, (offset + limit).min(total))
-            };
-            Value::Array(events.into_iter().skip(start).take(end - start).map(lightweight).collect())
+                Value::Array(filtered.skip(offset).take(limit).cloned().map(lightweight).collect())
+            }
         }
         "filterEvents" => {
             let (_, events) = session_events(home, &id_param()?)?;
@@ -476,10 +475,11 @@ pub fn call(home: &Path, method: &str, params: &Value) -> anyhow::Result<Value> 
             let limit = options.get("limit").and_then(Value::as_u64).unwrap_or(MAX_PAGE as u64) as usize;
             Value::Array(
                 events
-                    .into_iter()
+                    .iter()
                     .filter(|event| matches_types(event, &types))
                     .filter(|event| text.is_none_or(|text| lowercase_contains(&event_text(event), text)))
                     .take(limit)
+                    .cloned()
                     .collect(),
             )
         }
@@ -487,7 +487,7 @@ pub fn call(home: &Path, method: &str, params: &Value) -> anyhow::Result<Value> 
             let (_, events) = session_events(home, &id_param()?)?;
             let seq = options.get("seq").and_then(Value::as_u64).unwrap_or(0) as usize;
             let limit = options.get("limit").and_then(Value::as_u64).unwrap_or(MAX_PAGE as u64).min(MAX_PAGE as u64) as usize;
-            Value::Array(events.into_iter().skip(seq).take(limit).collect())
+            Value::Array(events.iter().skip(seq).take(limit).cloned().collect())
         }
         "readEvent" => {
             let (_, events) = session_events(home, &id_param()?)?;
@@ -519,21 +519,25 @@ pub fn call(home: &Path, method: &str, params: &Value) -> anyhow::Result<Value> 
                 None => all_session_ids(home, options.get("archived").and_then(Value::as_bool).unwrap_or(false))?
             };
             let mut matches = Vec::new();
+            let mut skipped = 0;
             for id in sessions {
                 let Ok((_, events)) = session_events(home, &id) else {
                     continue;
                 };
-                for event in events {
-                    if matches_types(&event, &types) && lowercase_contains(&event_text(&event), query) {
-                        matches.push(json!({ "sessionId": id, "event": lightweight(event) }));
+                for event in events.iter() {
+                    if !matches_types(event, &types) || !lowercase_contains(&event_text(event), query) {
+                        continue;
+                    }
+                    if skipped < offset {
+                        skipped += 1;
+                    } else if matches.len() == limit {
+                        return Ok(json!({ "items": matches, "nextCursor": (skipped + limit).to_string() }));
+                    } else {
+                        matches.push(json!({ "sessionId": id, "event": lightweight(event.clone()) }));
                     }
                 }
-                if matches.len() > offset + limit {
-                    break;
-                }
             }
-            let next = (matches.len() > offset + limit).then(|| (offset + limit).to_string());
-            json!({ "items": matches.into_iter().skip(offset).take(limit).collect::<Vec<_>>(), "nextCursor": next })
+            json!({ "items": matches, "nextCursor": null })
         }
         other => anyhow::bail!("会话查询没有方法 {other}"),
     })

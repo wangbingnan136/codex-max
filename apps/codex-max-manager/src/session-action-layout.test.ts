@@ -34,3 +34,40 @@ it("forces one batched layout from the existing resize frame", async () => {
   assert.match(startup, /syncActionGroupsLayout\(true\)/);
   assert.doesNotMatch(startup, /sessionRows\(\)\.forEach|delete group\.dataset\.codexActionLayoutStable/);
 });
+
+it("mounts sidebar rows in bounded frames, deduplicating wrappers and retiring stale work", () => {
+  const frames: Array<() => void> = [];
+  const batches: number[][] = [];
+  const doc = { hidden: false };
+  let current = true;
+  const start = source.indexOf("  const pendingSessionRows =");
+  assert.ok(start >= 0);
+  const schedule = new Function("document", "requestAnimationFrame", "selectors", "codexPlusInjectionStillCurrent",
+    "tryAttachButton", "syncActionGroupLayouts", "runScanStep", "codexPlusRegistry", "codexPlusBackendSettings",
+    source.slice(start, source.indexOf("  function scheduleScan(", start)) + "\nreturn scheduleAddedSessionRows;")(
+    doc, (callback: () => void) => frames.push(callback), { sidebarThread: "[data-app-action-sidebar-thread-id]" },
+    () => current, (row: { id: number }, layouts: number[]) => layouts.push(row.id),
+    (layouts: number[]) => batches.push(layouts), (fn: () => void) => fn(), { rowActions: new Set(["test"]) }, {});
+  const rows = Array.from({ length: 50 }, (_, id) => ({
+    id, nodeType: 1, isConnected: true, matches: () => true, closest: () => null,
+  }));
+  const wrapper = { nodeType: 1, isConnected: true, matches: () => false, closest: () => null, querySelectorAll: () => rows };
+  schedule([{ addedNodes: [wrapper] }]);
+  schedule([{ addedNodes: rows }]);
+  rows[1].isConnected = false;
+  assert.equal(frames.length, 1);
+  frames.shift()!();
+  assert.ok(batches[0].length > 0 && batches[0].length < 49);
+  while (frames.length) frames.shift()!();
+  assert.deepEqual(batches.flat(), rows.filter(r => r.isConnected).map(r => r.id));
+  const count = batches.length;
+  schedule([{ addedNodes: rows }]);
+  doc.hidden = true;
+  frames.shift()!();
+  doc.hidden = false;
+  schedule([{ addedNodes: rows }]);
+  current = false;
+  frames.shift()!();
+  assert.equal(batches.length, count);
+  assert.equal(frames.length, 0);
+});

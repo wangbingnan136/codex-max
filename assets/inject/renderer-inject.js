@@ -10664,6 +10664,17 @@
     tooltip.style.top = `${Math.max(8, top)}px`;
   }
 
+  // 把同一批克隆放在一次任务里，让菜单清理观察器只检查一次。
+  const pendingActionRefreshes = [];
+  function queueActionButtonRefresh(button, row, activate) {
+    pendingActionRefreshes.push(() => refreshActionButton(button, row, activate));
+    if (pendingActionRefreshes.length !== 1) return;
+    setTimeout(() => {
+      const batch = pendingActionRefreshes.splice(0);
+      if (codexPlusInjectionStillCurrent()) batch.forEach(runScanStep);
+    }, 0);
+  }
+
   function refreshActionButton(originalButton, row, onActivate) {
     if (!originalButton.isConnected) return;
     const replacement = originalButton.cloneNode(true);
@@ -10852,7 +10863,8 @@
     if (groupReady && inlineReady && menuReady && needsMoreMenu === !!existingMoreButton) {
       return;
     }
-    removeActionGroups(row);
+    // 新行还没有菜单，不必逐行查找整个文档里的旧菜单。
+    if (existingGroup || row.dataset.codexDeleteRow === "true") removeActionGroups(row);
     row.dataset.codexDeleteRow = "false";
     row.dataset.codexDeleteRow = "true";
     const group = document.createElement("div");
@@ -10914,7 +10926,7 @@
       };
       installActionButtonEvents(row, button, activate);
       group.appendChild(button);
-      setTimeout(() => refreshActionButton(button, row, activate), 0);
+      queueActionButtonRefresh(button, row, activate);
     });
     row.appendChild(group);
     // 先套上原生按钮外观再量布局，避免尺寸在测量后才变化。
@@ -16674,6 +16686,40 @@
     });
   }
 
+  // 新行先分帧补按钮，保留常规扫描处理旧行复用和拓展变更。
+  const pendingSessionRows = new Set();
+  let sessionRowsFrame = 0;
+
+  function flushAddedSessionRows() {
+    sessionRowsFrame = 0;
+    if (document.hidden || !codexPlusInjectionStillCurrent()) {
+      pendingSessionRows.clear();
+      return;
+    }
+    const layouts = [];
+    let remaining = 24; // 约一屏，避免长列表在同一帧内挂载全部按钮。
+    for (const row of pendingSessionRows) {
+      pendingSessionRows.delete(row);
+      if (!row.isConnected || !row.matches(selectors.sidebarThread)) continue;
+      tryAttachButton(row, layouts);
+      if (--remaining === 0) break;
+    }
+    if (pendingSessionRows.size) sessionRowsFrame = requestAnimationFrame(flushAddedSessionRows);
+    if (layouts.length) runScanStep(() => syncActionGroupLayouts(layouts));
+  }
+
+  function scheduleAddedSessionRows(mutations) {
+    if (document.hidden || !codexPlusRegistry.rowActions.size || codexPlusBackendSettings.enhancementsEnabled === false) return;
+    for (const mutation of mutations) {
+      for (const node of mutation.addedNodes) {
+        if (node.nodeType !== 1 || !node.isConnected || node.closest("[data-codex-plus-ext], .thread-scroll-container")) continue;
+        if (node.matches(selectors.sidebarThread)) pendingSessionRows.add(node);
+        else node.querySelectorAll(selectors.sidebarThread).forEach((row) => pendingSessionRows.add(row));
+      }
+    }
+    if (pendingSessionRows.size && !sessionRowsFrame) sessionRowsFrame = requestAnimationFrame(flushAddedSessionRows);
+  }
+
   function scheduleScan(mutations) {
     // 隐藏页面和已排队的扫描也要回收已脱离的菜单、插槽，不能等下次可见扫描。
     const sessionActionsNeedScan = pruneRemovedSessionActions(mutations);
@@ -16693,6 +16739,9 @@
   const onScanVisibilityChange = () => {
     if (document.hidden) {
       clearTimeout(window.__codexSessionDeleteScanTimer);
+      cancelAnimationFrame(sessionRowsFrame);
+      sessionRowsFrame = 0;
+      pendingSessionRows.clear();
       window.__codexSessionDeleteScanTimer = null;
       cancelAnimationFrame(window.__codexSessionDeleteDeferredRaf);
       window.__codexSessionDeleteDeferredRaf = 0;
@@ -16707,6 +16756,8 @@
   document.addEventListener("visibilitychange", onScanVisibilityChange);
   window.__codexPlusScanScheduleCleanup = () => {
     document.removeEventListener("visibilitychange", onScanVisibilityChange);
+    cancelAnimationFrame(sessionRowsFrame);
+    pendingSessionRows.clear();
     clearTimeout(window.__codexSessionDeleteScanTimer);
     cancelAnimationFrame(window.__codexSessionDeleteDeferredRaf);
     window.__codexSessionDeleteScanPending = false;
@@ -16762,6 +16813,7 @@
   window.__codexSessionDeleteObserver = new MutationObserver((mutations) => {
     // 先同步藏起已删会话的重建行（首帧前生效，#2791），并同步补齐输入区插槽，再按原规则排扫描。
     runScanStep(() => hideDeletedSessionRowsInMutations(mutations));
+    runScanStep(() => scheduleAddedSessionRows(mutations));
     runScanStep(() => syncComposerUiSlotsInMutations(mutations));
     for (const listener of codexPlusMutationListeners) runScanStep(() => listener(mutations));
     // 自己的页面被直接摘掉时不会触发扫描。等同一批搬移、换页完成后再收尾，

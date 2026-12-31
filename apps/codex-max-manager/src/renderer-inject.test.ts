@@ -342,6 +342,7 @@ describe("session row action buttons", () => {
       new URL("../../../assets/inject/renderer-inject/90-action-groups.js", import.meta.url), "utf8",
     );
     const body = new FakeElement("body");
+    const timers: Array<() => void> = [];
     const document = {
       body,
       createElement: (tag: string) => new FakeElement(tag),
@@ -352,7 +353,8 @@ describe("session row action buttons", () => {
       "moreMenuClass", "moreButtonClass", "buttonClass", "actionGroupClass", "exportButtonClass", "actionButtonClass",
       "codexDeleteVersion", "codexActionGroupVersion", "actionGroupFromRow", "sessionRefFromRow",
       "codexPlusRegistry", "codexPlusExtensionItems", "appendCodexPlusExtensionRowActions", "syncActionGroupLayout",
-      "runCodexPlusExtensionCallback", "releaseDeleteFocus", "actionTooltipClass",
+      "runCodexPlusExtensionCallback", "releaseDeleteFocus", "actionTooltipClass", "setTimeout",
+      "codexPlusInjectionStillCurrent", "runScanStep",
       `${source.split(/^  function tryAttachButton\(/m)[0]}
        return { attachButton, trashIconSvg, toggleSessionMoreMenu, closeSessionMoreMenus };`,
     )(
@@ -368,7 +370,8 @@ describe("session row action buttons", () => {
       }),
       () => {},
       (_key: string, _label: string, callback: () => unknown) => ({ ok: true, value: callback() }),
-      () => {}, "action-tooltip",
+      () => {}, "action-tooltip", (fn: () => void) => timers.push(fn),
+      () => true, (fn: () => void) => fn(),
     );
     if (settings.markdownExport) registry.rowActions.set("installed:export:rowAction:markdown", { id: "installed:export:rowAction:markdown", label: "导出", icon: "⇩", order: 10 });
     if (settings.sessionDelete) {
@@ -377,8 +380,25 @@ describe("session row action buttons", () => {
       });
     }
     const row = body.appendChild(new FakeElement("div"));
-    return { ...api, body, row, registry };
+    return { ...api, body, row, registry, timers };
   }
+
+  it("refreshes new inline buttons together and ignores detached rows", async () => {
+    const api = await runtime({ sessionDelete: true, markdownExport: true });
+    const rows = Array.from({ length: 30 }, () => api.body.appendChild(new FakeElement("div")));
+    let refreshed = 0;
+    for (const row of rows) {
+      api.attachButton(row);
+      row.querySelector(".delete-button")!.cloneNode = () => {
+        refreshed++;
+        return new FakeElement("button");
+      };
+    }
+    rows[0].remove();
+    assert.equal(api.timers.length, 1);
+    api.timers[0]();
+    assert.equal(refreshed, 29);
+  });
 
   it("only renders the more button when a menu item exists", async () => {
     const deleteOnly = await runtime({ sessionDelete: true, markdownExport: false });

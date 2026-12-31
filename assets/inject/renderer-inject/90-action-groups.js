@@ -222,6 +222,17 @@
     tooltip.style.top = `${Math.max(8, top)}px`;
   }
 
+  // 把同一批克隆放在一次任务里，让菜单清理观察器只检查一次。
+  const pendingActionRefreshes = [];
+  function queueActionButtonRefresh(button, row, activate) {
+    pendingActionRefreshes.push(() => refreshActionButton(button, row, activate));
+    if (pendingActionRefreshes.length !== 1) return;
+    setTimeout(() => {
+      const batch = pendingActionRefreshes.splice(0);
+      if (codexPlusInjectionStillCurrent()) batch.forEach(runScanStep);
+    }, 0);
+  }
+
   function refreshActionButton(originalButton, row, onActivate) {
     if (!originalButton.isConnected) return;
     const replacement = originalButton.cloneNode(true);
@@ -410,7 +421,8 @@
     if (groupReady && inlineReady && menuReady && needsMoreMenu === !!existingMoreButton) {
       return;
     }
-    removeActionGroups(row);
+    // 新行还没有菜单，不必逐行查找整个文档里的旧菜单。
+    if (existingGroup || row.dataset.codexDeleteRow === "true") removeActionGroups(row);
     row.dataset.codexDeleteRow = "false";
     row.dataset.codexDeleteRow = "true";
     const group = document.createElement("div");
@@ -472,7 +484,7 @@
       };
       installActionButtonEvents(row, button, activate);
       group.appendChild(button);
-      setTimeout(() => refreshActionButton(button, row, activate), 0);
+      queueActionButtonRefresh(button, row, activate);
     });
     row.appendChild(group);
     // 先套上原生按钮外观再量布局，避免尺寸在测量后才变化。

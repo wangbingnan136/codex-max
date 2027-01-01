@@ -144,6 +144,40 @@
     });
   }
 
+  // 新行先分帧补按钮，保留常规扫描处理旧行复用和拓展变更。
+  const pendingSessionRows = new Set();
+  let sessionRowsFrame = 0;
+
+  function flushAddedSessionRows() {
+    sessionRowsFrame = 0;
+    if (document.hidden || !codexPlusInjectionStillCurrent()) {
+      pendingSessionRows.clear();
+      return;
+    }
+    const layouts = [];
+    let remaining = 24; // 约一屏，避免长列表在同一帧内挂载全部按钮。
+    for (const row of pendingSessionRows) {
+      pendingSessionRows.delete(row);
+      if (!row.isConnected || !row.matches(selectors.sidebarThread)) continue;
+      tryAttachButton(row, layouts);
+      if (--remaining === 0) break;
+    }
+    if (pendingSessionRows.size) sessionRowsFrame = requestAnimationFrame(flushAddedSessionRows);
+    if (layouts.length) runScanStep(() => syncActionGroupLayouts(layouts));
+  }
+
+  function scheduleAddedSessionRows(mutations) {
+    if (document.hidden || !codexPlusRegistry.rowActions.size || codexPlusBackendSettings.enhancementsEnabled === false) return;
+    for (const mutation of mutations) {
+      for (const node of mutation.addedNodes) {
+        if (node.nodeType !== 1 || !node.isConnected || node.closest("[data-codex-plus-ext], .thread-scroll-container")) continue;
+        if (node.matches(selectors.sidebarThread)) pendingSessionRows.add(node);
+        else node.querySelectorAll(selectors.sidebarThread).forEach((row) => pendingSessionRows.add(row));
+      }
+    }
+    if (pendingSessionRows.size && !sessionRowsFrame) sessionRowsFrame = requestAnimationFrame(flushAddedSessionRows);
+  }
+
   function scheduleScan(mutations) {
     // 隐藏页面和已排队的扫描也要回收已脱离的菜单、插槽，不能等下次可见扫描。
     const sessionActionsNeedScan = pruneRemovedSessionActions(mutations);
@@ -163,6 +197,9 @@
   const onScanVisibilityChange = () => {
     if (document.hidden) {
       clearTimeout(window.__codexSessionDeleteScanTimer);
+      cancelAnimationFrame(sessionRowsFrame);
+      sessionRowsFrame = 0;
+      pendingSessionRows.clear();
       window.__codexSessionDeleteScanTimer = null;
       cancelAnimationFrame(window.__codexSessionDeleteDeferredRaf);
       window.__codexSessionDeleteDeferredRaf = 0;
@@ -177,6 +214,8 @@
   document.addEventListener("visibilitychange", onScanVisibilityChange);
   window.__codexPlusScanScheduleCleanup = () => {
     document.removeEventListener("visibilitychange", onScanVisibilityChange);
+    cancelAnimationFrame(sessionRowsFrame);
+    pendingSessionRows.clear();
     clearTimeout(window.__codexSessionDeleteScanTimer);
     cancelAnimationFrame(window.__codexSessionDeleteDeferredRaf);
     window.__codexSessionDeleteScanPending = false;

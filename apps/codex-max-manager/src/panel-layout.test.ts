@@ -371,6 +371,7 @@ it("restores the shell when a page disappears without scheduling a scan", () => 
     function MutationObserver(fn) { return fn; }
     function runScanStep(fn) { fn(); }
     function hideDeletedSessionRowsInMutations() {}
+    function scheduleAddedSessionRows() {}
     function syncComposerUiSlotsInMutations() {}
     function scheduleScan() {} // The scheduler ignores mutations of our own UI.
     return ${callback}

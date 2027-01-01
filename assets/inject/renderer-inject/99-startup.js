@@ -10,6 +10,7 @@
   window.__codexSessionDeleteObserver = new MutationObserver((mutations) => {
     // 先同步藏起已删会话的重建行（首帧前生效，#2791），并同步补齐输入区插槽，再按原规则排扫描。
     runScanStep(() => hideDeletedSessionRowsInMutations(mutations));
+    runScanStep(() => scheduleAddedSessionRows(mutations));
     runScanStep(() => syncComposerUiSlotsInMutations(mutations));
     for (const listener of codexPlusMutationListeners) runScanStep(() => listener(mutations));
     // 自己的页面被直接摘掉时不会触发扫描。等同一批搬移、换页完成后再收尾，

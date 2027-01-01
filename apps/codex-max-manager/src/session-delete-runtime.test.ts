@@ -317,6 +317,7 @@ function attachButtonFixture(id: string) {
     installSessionMoreMenuAutoClose() {},
     sessionMoreMenuPool: () => body,
     installActionButtonEvents() {},
+    queueActionButtonRefresh() {},
     syncNativeSessionActionStyle() {},
     installNativeSessionActionStyleSync() {},
     syncActionGroupLayout() {},

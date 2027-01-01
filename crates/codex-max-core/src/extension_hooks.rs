@@ -39,8 +39,7 @@ lines.on("line", async (line) => {
   if (started) return;
   started = true;
   const results = await runHooks(message);
-  write({ final: results });
-  process.exit(0);
+  finish(results);
 });
 const runHooks = (input) => Promise.all(input.hooks.map(async (hook) => {
   const matcher = hook.matcher || "";

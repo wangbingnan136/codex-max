@@ -41,6 +41,16 @@ fn hook_declarations_are_validated() {
 }
 
 #[tokio::test]
+async fn dispatch_preserves_large_node_responses() {
+    if codex_max_core::extension_node::locate_node().is_none() { return; }
+    let temp = tempfile::tempdir().unwrap();
+    write_package(&temp, "large", json!({"UserPromptSubmit": [{"script": "hooks/context.mjs"}]}),
+        &[("hooks/context.mjs", "export default () => ({hookSpecificOutput:{hookEventName:'UserPromptSubmit', additionalContext:'x'.repeat(512*1024)}})")]);
+    let result = dispatch(&manager(&temp), "UserPromptSubmit", json!({})).await.unwrap();
+    assert_eq!(result["hookSpecificOutput"]["additionalContext"].as_str().unwrap().len(), 512 * 1024);
+}
+
+#[tokio::test]
 async fn dispatch_runs_matching_hooks_with_node_and_merges() {
     if codex_max_core::extension_node::locate_node().is_none() {
         eprintln!("跳过：本机没有 Node");

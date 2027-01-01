@@ -41,6 +41,11 @@ pub struct RequestUsage {
     /// 缓存数是否由上游显式提供；旧日志和缺失字段不能当作精确零值。
     #[serde(default)]
     pub cached_tokens_known: bool,
+    /// 供应商未单独上报缓存写入时，不能把它当成精确的零。
+    #[serde(default)]
+    pub cache_write_tokens: u64,
+    #[serde(default)]
+    pub cache_write_tokens_known: bool,
     #[serde(default)]
     pub reasoning_tokens: u64,
 }
@@ -751,10 +756,12 @@ fn usage_from_responses_usage(usage: &Value) -> Option<RequestUsage> {
         .and_then(Value::as_u64)
         .unwrap_or(0);
     Some(RequestUsage {
-        input_tokens: input_tokens + cache_read.unwrap_or(0) + cache_creation.unwrap_or(0),
+        input_tokens: input_tokens.saturating_add(cache_read.unwrap_or(0)).saturating_add(cache_creation.unwrap_or(0)),
         output_tokens,
         cached_tokens: cached_tokens.unwrap_or(0),
         cached_tokens_known: cached_tokens.is_some(),
+        cache_write_tokens: cache_creation.unwrap_or(0),
+        cache_write_tokens_known: cache_creation.is_some(),
         reasoning_tokens,
     })
 }
@@ -796,6 +803,7 @@ pub fn usage_from_usage_value(usage: &Value) -> Option<RequestUsage> {
         cached_tokens: cached_tokens.unwrap_or(0),
         cached_tokens_known: cached_tokens.is_some(),
         reasoning_tokens,
+        ..Default::default()
     })
 }
 
@@ -840,6 +848,7 @@ mod tests {
                 cached_tokens: 900,
                 cached_tokens_known: true,
                 reasoning_tokens: 50,
+                ..Default::default()
             }),
             cache_hit_ratio: None,
             final_response_evidence: None,
@@ -879,6 +888,8 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(usage.input_tokens, 2 + 579209 + 1234);
+        assert_eq!(usage.cache_write_tokens, 1234);
+        assert!(usage.cache_write_tokens_known);
         assert_eq!(usage.cached_tokens, 579209);
         assert!(usage.cached_tokens_known);
         // 只有 cache_read 时也要加上。
@@ -889,6 +900,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(usage.input_tokens, 579211);
+        assert!(!usage.cache_write_tokens_known);
         assert_eq!(usage.cached_tokens, 579209);
     }
 
@@ -927,6 +939,7 @@ mod tests {
         }))
         .unwrap();
         assert!(!legacy.cached_tokens_known);
+        assert!(!legacy.cache_write_tokens_known);
     }
 
     #[test]

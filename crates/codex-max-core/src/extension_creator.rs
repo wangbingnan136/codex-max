@@ -941,12 +941,11 @@ lines.on("line", async (line) => {
     if (typeof fn !== "function") throw new Error(`${input.script} 没有默认导出函数`);
     const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`超时（${input.timeoutMs / 1000} 秒）`)), input.timeoutMs); });
     const result = await Promise.race([Promise.resolve(fn(input.args ?? {}, { extension: input.extension, tool: input.tool, config: input.config ?? {}, threadId: input.threadId ?? null, sessionQuery, sessions, service, llm, ui })), timeout]);
-    write({ final: { result: result === undefined ? null : result } });
+    finish({ result: result === undefined ? null : result });
   } catch (error) {
-    write({ final: { error: String(error?.stack || error?.message || error) } });
+    finish({ error: String(error?.stack || error?.message || error) });
   } finally {
     clearTimeout(timer);
-    process.exit(0);
   }
 });
 "#;

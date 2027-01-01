@@ -1782,51 +1782,19 @@ mod tests {
     }
 
     #[cfg(windows)]
-    struct OwnedTestChild(std::process::Child);
-
-    #[cfg(windows)]
-    impl Drop for OwnedTestChild {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
+    use crate::windows_integration::tests::{OwnedTestChild, spawn_stop_identity_child};
 
     #[cfg(windows)]
     #[test]
     fn owned_process_stop_preserves_an_isolated_sibling() {
-        use std::os::windows::process::CommandExt;
-        use std::process::{Command, Stdio};
-
-        use crate::windows_integration::{CREATE_NO_WINDOW, VerifiedStopProcess};
+        use crate::windows_integration::VerifiedStopProcess;
 
         let fixture = tempfile::tempdir().unwrap();
         let app_data = fixture.path().join("appdata");
         let user_data = fixture.path().join("isolated");
         let executable = std::env::current_exe().unwrap();
-        let spawn = |isolated: bool| {
-            let mut command = Command::new(&executable);
-            command
-                .args([
-                    "--exact",
-                    "windows_integration::tests::stop_identity_child_process",
-                    "--ignored",
-                    "--nocapture",
-                ])
-                .env_clear()
-                .env("CODEX_PLUS_STOP_IDENTITY_TEST_CHILD", "owned-helper")
-                .env("APPDATA", &app_data)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .creation_flags(CREATE_NO_WINDOW);
-            if isolated {
-                command.env("CODEX_ELECTRON_USER_DATA_PATH", &user_data);
-            }
-            OwnedTestChild(command.spawn().unwrap())
-        };
-        let mut main = spawn(false);
-        let mut isolated = spawn(true);
+        let mut main = spawn_stop_identity_child(&executable, &app_data, None, None);
+        let mut isolated = spawn_stop_identity_child(&executable, &app_data, Some(&user_data), None);
         assert!(main.0.try_wait().unwrap().is_none());
         assert!(isolated.0.try_wait().unwrap().is_none());
         let owner = VerifiedStopProcess::capture(std::process::id(), false)
@@ -1955,9 +1923,6 @@ mod tests {
     #[test]
     #[ignore = "仅由 public_stop_api_stops_only_its_selected_main 启动"]
     fn public_stop_api_driver() {
-        use std::os::windows::process::CommandExt;
-        use std::process::{Command, Stdio};
-
         let mode = std::env::var("CODEX_PLUS_MAIN_STOP_API_TEST_DRIVER").unwrap_or_default();
         if !matches!(mode.as_str(), "default" | "environment") {
             return;
@@ -1972,29 +1937,7 @@ mod tests {
         let executable = fixture.path().join("ChatGPT.exe");
         std::fs::copy(&original, &executable).unwrap();
         let selected = app_data.join("selected");
-        let spawn = |user_data: Option<&Path>| {
-            let mut command = Command::new(&executable);
-            command
-                .args([
-                    "--exact",
-                    "windows_integration::tests::stop_identity_child_process",
-                    "--ignored",
-                    "--nocapture",
-                ])
-                .env_clear()
-                .env("CODEX_PLUS_STOP_IDENTITY_TEST_CHILD", "owned-helper")
-                .env("CODEX_PLUS_TEST_SANDBOX", crate::test_sandbox::root().unwrap())
-                .env("HOME", crate::test_sandbox::active_home().unwrap())
-                .env("APPDATA", &app_data)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .creation_flags(crate::windows_integration::CREATE_NO_WINDOW);
-            if let Some(user_data) = user_data {
-                command.env("CODEX_ELECTRON_USER_DATA_PATH", user_data);
-            }
-            OwnedTestChild(command.spawn().unwrap())
-        };
+        let spawn = |user_data: Option<&Path>| spawn_stop_identity_child(&executable, &app_data, user_data, None);
         let mut main = spawn(None);
         let mut isolated = spawn(Some(&selected));
         let mut other = spawn(Some(&fixture.path().join("other")));

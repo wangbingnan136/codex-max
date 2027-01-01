@@ -682,9 +682,16 @@ fn show_main_window<R: tauri::Runtime>(app_handle: &tauri::AppHandle<R>) {
         return;
     };
     set_manager_activation_policy(app_handle, true);
+    let restore_maximized = created && lightweight::was_maximized();
     let _ = window.unminimize();
+    // Windows 先恢复最大化再显示，避免从托盘打开时闪过普通窗口。
+    #[cfg(windows)]
+    if restore_maximized || (!window.is_visible().unwrap_or(true) && window.is_maximized().unwrap_or(false)) {
+        let _ = window.maximize();
+    }
     let _ = window.show();
-    if created && lightweight::was_maximized() {
+    #[cfg(not(windows))]
+    if restore_maximized {
         let _ = window.maximize();
     }
     let _ = window.set_focus();

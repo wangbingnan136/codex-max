@@ -1846,7 +1846,7 @@ mod stop_environment_tests {
 }
 
 #[cfg(all(test, windows))]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -1896,14 +1896,64 @@ mod tests {
         );
     }
 
-    #[test]
-    #[ignore = "仅由 owned_child_environment_and_owner_are_read_from_held_handles 启动"]
-    fn stop_identity_child_process() {
-        if std::env::var_os("CODEX_PLUS_STOP_IDENTITY_TEST_CHILD")
-            != Some(OsString::from("owned-helper"))
-        {
-            return;
+    pub(crate) struct OwnedTestChild(pub std::process::Child);
+
+    impl Drop for OwnedTestChild {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
         }
+    }
+
+    pub(crate) fn spawn_stop_identity_child(
+        executable: &std::path::Path,
+        app_data: &std::path::Path,
+        user_data: Option<&std::path::Path>,
+        agent: Option<&str>,
+    ) -> OwnedTestChild {
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        let sandbox = crate::test_sandbox::root().unwrap();
+        let temp = tempfile::tempdir_in(sandbox).unwrap();
+        let ready = temp.path().join("ready");
+        let mut command = Command::new(executable);
+        command
+            .args(["--exact", "windows_integration::tests::stop_identity_child_process", "--ignored", "--nocapture"])
+            .env_clear()
+            .env("CODEX_PLUS_STOP_IDENTITY_TEST_CHILD", &ready)
+            .env("CODEX_PLUS_TEST_SANDBOX", sandbox)
+            .env("HOME", crate::test_sandbox::active_home().unwrap())
+            .env("APPDATA", app_data)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW);
+        if let Some(path) = user_data {
+            command.env("CODEX_ELECTRON_USER_DATA_PATH", path);
+        }
+        if let Some(id) = agent {
+            command.env("CODEX_ELECTRON_AGENT_RUN_ID", id);
+        }
+        let mut child = OwnedTestChild(command.spawn().unwrap());
+        // Windows 初始化可能移动环境块，等子进程完成初始化再核验，避免读到中间状态。
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !ready.is_file() {
+            assert!(child.0.try_wait().unwrap().is_none(), "身份测试子进程提前退出");
+            assert!(Instant::now() < deadline, "身份测试子进程未就绪");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        child
+    }
+
+    #[test]
+    #[ignore = "仅由 Windows 进程身份测试启动"]
+    fn stop_identity_child_process() {
+        let Some(ready) = std::env::var_os("CODEX_PLUS_STOP_IDENTITY_TEST_CHILD") else { return };
+        let ready = PathBuf::from(ready);
+        assert!(ready.starts_with(crate::test_sandbox::root().unwrap()));
+        std::fs::File::create_new(ready).unwrap();
         use std::io::Read;
         let mut bytes = Vec::new();
         std::io::stdin().read_to_end(&mut bytes).unwrap();
@@ -1911,41 +1961,13 @@ mod tests {
 
     #[test]
     fn owned_child_environment_and_owner_are_read_from_held_handles() {
-        use std::os::windows::process::CommandExt;
-        use std::process::{Child, Command, Stdio};
         use std::time::{Duration, Instant};
-
-        struct OwnedTestChild(Child);
-        impl Drop for OwnedTestChild {
-            fn drop(&mut self) {
-                // Child 的原始进程句柄只指向本测试明确创建的 helper。
-                let _ = self.0.kill();
-                let _ = self.0.wait();
-            }
-        }
 
         let fixture_root = std::env::temp_dir().join("codex-stop-identity-fixture");
         let app_data = fixture_root.join("app-data");
         let user_data = fixture_root.join("user-data");
-        let mut child = OwnedTestChild(
-            Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "windows_integration::tests::stop_identity_child_process",
-                    "--ignored",
-                    "--nocapture",
-                ])
-                .env_clear()
-                .env("CODEX_PLUS_STOP_IDENTITY_TEST_CHILD", "owned-helper")
-                .env("APPDATA", &app_data)
-                .env("CODEX_ELECTRON_USER_DATA_PATH", &user_data)
-                .env("CODEX_ELECTRON_AGENT_RUN_ID", "owned-agent")
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn()
-                .unwrap(),
+        let mut child = spawn_stop_identity_child(
+            &std::env::current_exe().unwrap(), &app_data, Some(&user_data), Some("owned-agent"),
         );
         let held = VerifiedStopProcess::capture(child.0.id(), false)
             .unwrap()

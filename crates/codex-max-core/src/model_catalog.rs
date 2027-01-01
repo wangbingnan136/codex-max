@@ -533,8 +533,8 @@ async fn fetch_models_payload_from_source(
     match tokio::time::timeout(timeout, async move {
         let response = request.send().await?;
         let status = response.status().as_u16();
-        let body = response.text().await?;
-        Ok::<_, reqwest::Error>((status, body))
+        let bytes = crate::http_client::read_response_bytes_limited(response, 4 * 1024 * 1024).await?;
+        Ok::<_, anyhow::Error>((status, bytes))
     })
     .await
     {
@@ -552,7 +552,8 @@ async fn fetch_models_payload_from_source(
             let (models, status) = failed_source(safe_source, error.to_string());
             (models, status, None)
         }
-        Ok(Ok((status_code, body))) => {
+        Ok(Ok((status_code, bytes))) => {
+            let body = String::from_utf8_lossy(&bytes);
             let (models, status) = interpret_models_response(
                 status_code,
                 &body,
@@ -722,13 +723,13 @@ fn preferred_responses_api_status(sources: &[Value]) -> Value {
 }
 
 fn models_endpoint(base_url: &str) -> String {
-    let cleaned = safe_url_for_status(base_url).trim_end_matches('/').to_string();
-    if cleaned.is_empty() {
+    let base_url = base_url.trim();
+    let mut base = safe_url_for_status(base_url).trim_end_matches('/').to_string();
+    if base.is_empty() {
         return String::new();
     }
     // 已有路径（/v1、/v1beta/openai…）直接拼 /models；只有域名时补 /v1；结尾 # 表示不补版本前缀。
-    let skip_version_prefix = cleaned.ends_with('#');
-    let mut base = cleaned.trim_end_matches('#').trim_end_matches('/').to_string();
+    let skip_version_prefix = base_url.strip_suffix('#').is_some_and(|url| !url.contains(['?', '#']));
     if base.to_ascii_lowercase().ends_with("/chat/completions") {
         base.truncate(base.len() - "/chat/completions".len());
     }
@@ -737,6 +738,19 @@ fn models_endpoint(base_url: &str) -> String {
     }
     let origin_only = base.split_once("://").map_or(!base.contains('/'), |(_, rest)| !rest.contains('/'));
     if origin_only && !skip_version_prefix { format!("{base}/v1/models") } else { format!("{base}/models") }
+}
+
+#[test]
+fn models_endpoint_honors_only_a_trailing_route_marker_without_leaking_credentials() {
+    for (base, path) in [
+        ("https://example.test#", "/models"),
+        ("https://user@example.test/#", "/models"),
+        ("https://example.test#fragment", "/v1/models"),
+        ("https://example.test?key=hidden#", "/v1/models"),
+        ("https://example.test/custom#", "/custom/models"),
+    ] {
+        assert_eq!(models_endpoint(base), format!("https://example.test{path}"));
+    }
 }
 
 /// 上游在模型列表里给了端点 / 输出模态时（OpenRouter、ofox 这类聚合站），只留能用的：

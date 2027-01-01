@@ -1451,6 +1451,7 @@ async fn install_bridge_routes_binding_while_waiting_for_command_response() {
         }
 
         let evaluate = recv_json(&mut socket).await;
+        let capability = test_bridge_capability(&evaluate["params"]["expression"]);
         assert_eq!(evaluate["id"], 5);
         assert_eq!(evaluate["method"], "Runtime.evaluate");
         send_json(
@@ -1459,6 +1460,7 @@ async fn install_bridge_routes_binding_while_waiting_for_command_response() {
                 "method": "Runtime.bindingCalled",
                 "params": {
                     "payload": serde_json::to_string(&json!({
+                        "capability": capability,
                         "id": "request-1",
                         "path": "delete",
                         "payload": { "target": "session" },
@@ -1515,12 +1517,7 @@ async fn install_bridge_routes_binding_while_waiting_for_command_response() {
 #[tokio::test]
 async fn install_bridge_immediately_evaluates_new_document_scripts() {
     let (url, request_rx) = spawn_cdp_server(|mut socket| async move {
-        acknowledge_page_enable(&mut socket).await;
-        for expected_id in 1..=5 {
-            let command = recv_json(&mut socket).await;
-            assert_eq!(command["id"], expected_id);
-            send_json(&mut socket, json!({ "id": expected_id, "result": {} })).await;
-        }
+        acknowledge_bridge_install(&mut socket).await;
 
         let add_main = recv_json(&mut socket).await;
         assert_eq!(add_main["method"], "Page.addScriptToEvaluateOnNewDocument");
@@ -1575,12 +1572,7 @@ async fn install_bridge_immediately_evaluates_new_document_scripts() {
 #[tokio::test]
 async fn install_bridge_returns_after_installing_and_keeps_message_pump_alive() {
     let (url, request_rx) = spawn_cdp_server(|mut socket| async move {
-        acknowledge_page_enable(&mut socket).await;
-        for expected_id in 1..=5 {
-            let command = recv_json(&mut socket).await;
-            assert_eq!(command["id"], expected_id);
-            send_json(&mut socket, json!({ "id": expected_id, "result": {} })).await;
-        }
+        let capability = acknowledge_bridge_install(&mut socket).await;
 
         let add_script = recv_json(&mut socket).await;
         assert_eq!(
@@ -1603,6 +1595,7 @@ async fn install_bridge_returns_after_installing_and_keeps_message_pump_alive() 
                 "method": "Runtime.bindingCalled",
                 "params": {
                     "payload": serde_json::to_string(&json!({
+                        "capability": capability,
                         "id": "after-return",
                         "path": "status",
                         "payload": {},
@@ -1693,12 +1686,7 @@ async fn install_bridge_command_error_mentions_method_and_id() {
 #[tokio::test]
 async fn install_bridge_rejects_bad_payload_with_id_and_continues_after_unparseable_payload() {
     let (url, request_rx) = spawn_cdp_server(|mut socket| async move {
-        acknowledge_page_enable(&mut socket).await;
-        for expected_id in 1..=5 {
-            let command = recv_json(&mut socket).await;
-            assert_eq!(command["id"], expected_id);
-            send_json(&mut socket, json!({ "id": expected_id, "result": {} })).await;
-        }
+        let capability = acknowledge_bridge_install(&mut socket).await;
 
         send_json(
             &mut socket,
@@ -1722,6 +1710,7 @@ async fn install_bridge_rejects_bad_payload_with_id_and_continues_after_unparsea
                 "method": "Runtime.bindingCalled",
                 "params": {
                     "payload": serde_json::to_string(&json!({
+                        "capability": capability,
                         "id": "ok-1",
                         "path": "delete",
                         "payload": {},
@@ -1769,14 +1758,31 @@ async fn install_bridge_rejects_bad_payload_with_id_and_continues_after_unparsea
 }
 
 #[tokio::test]
+async fn bridge_rejects_missing_and_stale_authorization_before_dispatch() {
+    let (url, done) = spawn_cdp_server(|mut socket| async move {
+        acknowledge_bridge_install(&mut socket).await;
+        for capability in [serde_json::Value::Null, json!("stale")] {
+            send_json(&mut socket, json!({
+                "method": "Runtime.bindingCalled",
+                "params": {"payload": json!({
+                    "id": "blocked", "path": "/settings/set", "capability": capability, "payload": {}
+                }).to_string()}
+            })).await;
+            let reject = recv_json(&mut socket).await;
+            let expression = reject["params"]["expression"].as_str().unwrap();
+            assert!(expression.contains("__codexSessionDeleteReject") && expression.contains("授权已失效"));
+            send_json(&mut socket, json!({"id": reject["id"], "result": {}})).await;
+        }
+        close_socket(&mut socket).await;
+    }).await;
+    install_test_bridge(&url, BRIDGE_BINDING_NAME, Arc::new(|_, _| panic!("未授权的调用进入了宿主")), &[]).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), done).await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn install_bridge_queues_consecutive_bindings_without_recursive_dispatch() {
     let (url, request_rx) = spawn_cdp_server(|mut socket| async move {
-        acknowledge_page_enable(&mut socket).await;
-        for expected_id in 1..=5 {
-            let command = recv_json(&mut socket).await;
-            assert_eq!(command["id"], expected_id);
-            send_json(&mut socket, json!({ "id": expected_id, "result": {} })).await;
-        }
+        let capability = acknowledge_bridge_install(&mut socket).await;
 
         for request_id in ["first", "second", "third"] {
             send_json(
@@ -1785,6 +1791,7 @@ async fn install_bridge_queues_consecutive_bindings_without_recursive_dispatch()
                     "method": "Runtime.bindingCalled",
                     "params": {
                         "payload": serde_json::to_string(&json!({
+                            "capability": capability,
                             "id": request_id,
                             "path": "delete",
                             "payload": { "request": request_id },
@@ -1833,12 +1840,7 @@ async fn install_bridge_queues_consecutive_bindings_without_recursive_dispatch()
 #[tokio::test]
 async fn install_bridge_does_not_wait_for_resolve_runtime_evaluate_ack() {
     let (url, request_rx) = spawn_cdp_server(|mut socket| async move {
-        acknowledge_page_enable(&mut socket).await;
-        for expected_id in 1..=5 {
-            let command = recv_json(&mut socket).await;
-            assert_eq!(command["id"], expected_id);
-            send_json(&mut socket, json!({ "id": expected_id, "result": {} })).await;
-        }
+        let capability = acknowledge_bridge_install(&mut socket).await;
 
         send_json(
             &mut socket,
@@ -1846,6 +1848,7 @@ async fn install_bridge_does_not_wait_for_resolve_runtime_evaluate_ack() {
                 "method": "Runtime.bindingCalled",
                 "params": {
                     "payload": serde_json::to_string(&json!({
+                        "capability": capability,
                         "id": "first",
                         "path": "/backend/status",
                         "payload": {},
@@ -1864,6 +1867,7 @@ async fn install_bridge_does_not_wait_for_resolve_runtime_evaluate_ack() {
                 "method": "Runtime.bindingCalled",
                 "params": {
                     "payload": serde_json::to_string(&json!({
+                        "capability": capability,
                         "id": "second",
                         "path": "/backend/status",
                         "payload": {},
@@ -1908,7 +1912,7 @@ async fn install_bridge_keeps_status_responsive_while_generate_is_pending() {
     let server_generate_started = Arc::clone(&generate_started);
     let server_release_generate = Arc::clone(&release_generate);
     let (url, request_rx) = spawn_cdp_server(move |mut socket| async move {
-        acknowledge_bridge_install(&mut socket).await;
+        let capability = acknowledge_bridge_install(&mut socket).await;
 
         send_json(
             &mut socket,
@@ -1916,6 +1920,7 @@ async fn install_bridge_keeps_status_responsive_while_generate_is_pending() {
                 "method": "Runtime.bindingCalled",
                 "params": {
                     "payload": serde_json::to_string(&json!({
+                        "capability": capability,
                         "id": "generate",
                         "path": "/stepwise/generate",
                         "payload": {},
@@ -1937,6 +1942,7 @@ async fn install_bridge_keeps_status_responsive_while_generate_is_pending() {
                 "method": "Runtime.bindingCalled",
                 "params": {
                     "payload": serde_json::to_string(&json!({
+                        "capability": capability,
                         "id": "status",
                         "path": "/backend/status",
                         "payload": {},
@@ -2041,7 +2047,7 @@ async fn superseded_bridge_session_closes_socket_without_incoming_messages() {
         let mut fresh = accept_async(fresh_stream)
             .await
             .expect("fresh websocket should upgrade");
-        acknowledge_bridge_install(&mut fresh).await;
+        let capability = acknowledge_bridge_install(&mut fresh).await;
 
         // 旧会话会先移除自己注册的 new-document 脚本，再由 generation 轮询关闭 socket。
         let stale_cleanup = tokio::time::timeout(
@@ -2073,6 +2079,7 @@ async fn superseded_bridge_session_closes_socket_without_incoming_messages() {
                 "method": "Runtime.bindingCalled",
                 "params": {
                     "payload": serde_json::to_string(&json!({
+                        "capability": capability,
                         "id": "fresh",
                         "path": "/backend/status",
                         "payload": {},
@@ -2153,7 +2160,7 @@ async fn spawn_two_session_cdp_server() -> (String, oneshot::Receiver<bool>, one
         let mut stale = accept_async(stale_stream)
             .await
             .expect("stale websocket should upgrade");
-        acknowledge_bridge_install(&mut stale).await;
+        let capability = acknowledge_bridge_install(&mut stale).await;
 
         let (fresh_stream, _) = listener
             .accept()
@@ -2170,6 +2177,7 @@ async fn spawn_two_session_cdp_server() -> (String, oneshot::Receiver<bool>, one
                 "method": "Runtime.bindingCalled",
                 "params": {
                     "payload": serde_json::to_string(&json!({
+                        "capability": capability,
                         "id": "stale",
                         "path": "/backend/status",
                         "payload": {},
@@ -2208,7 +2216,7 @@ async fn spawn_failed_reinstall_cdp_server(
         let mut active = accept_async(active_stream)
             .await
             .expect("active websocket should upgrade");
-        acknowledge_bridge_install(&mut active).await;
+        let capability = acknowledge_bridge_install(&mut active).await;
 
         let (failed_stream, _) = listener
             .accept()
@@ -2243,6 +2251,7 @@ async fn spawn_failed_reinstall_cdp_server(
                 "method": "Runtime.bindingCalled",
                 "params": {
                     "payload": serde_json::to_string(&json!({
+                        "capability": capability,
                         "id": "active",
                         "path": "/backend/status",
                         "payload": {},
@@ -2274,18 +2283,26 @@ async fn acknowledge_page_enable(socket: &mut TestSocket) {
     send_json(socket, json!({ "id": command["id"], "result": {} })).await;
 }
 
-async fn acknowledge_bridge_install(socket: &mut TestSocket) {
+fn test_bridge_capability(source: &serde_json::Value) -> String {
+    let token = source.as_str().unwrap().split_once("const capability = ").unwrap().1.split_once(';').unwrap().0;
+    serde_json::from_str(token).unwrap()
+}
+
+async fn acknowledge_bridge_install(socket: &mut TestSocket) -> String {
+    let mut capability = None;
     acknowledge_page_enable(socket).await;
     for expected_id in 1..=5 {
         let command = recv_json(socket).await;
         assert_eq!(command["id"], expected_id);
         let result = if expected_id == 4 {
+            capability = Some(test_bridge_capability(&command["params"]["source"]));
             json!({ "identifier": "bridge-script-test" })
         } else {
             json!({})
         };
         send_json(socket, json!({ "id": expected_id, "result": result })).await;
     }
+    capability.unwrap()
 }
 
 async fn recv_text_message(socket: &mut TestSocket) -> Option<String> {

@@ -1,5 +1,27 @@
 # 更新日志
 
+## 0.2.14 - 2027-01-01
+
+### 侧栏响应、历史搜索和拓展稳定性
+
+- **侧栏更快显示操作按钮。** 切换项目或一次加载很多会话时，按钮分批出现。查找当前会话会跳过明确不匹配的行，复用行时仍会重新核对远端主机。
+- **拓展查询长会话时减少重复读取。** 分页只复制当页结果，跨会话搜索会记住上次没有命中的文件。追加消息时先核对已有内容，再解析新记录。文件被替换、截断或改写时会重新读取。
+- **大段工具输出不再轻易打断协作。** Codex 和 Claude Code 的外部子 Agent 遇到可识别的超长工具事件时，会继续等待最终回复。拓展钩子和工具也会等结果写完再退出。
+- 启动后更快恢复页面连接。宿主会校验每次连接的授权，并复核拓展包声明的公开路由。更新下载、插件解压及拓展脚本输出增加大小限制。
+- 修复模型地址末尾的 `#` 被忽略、部分钩子配置缺少分组时无法同步的问题。Windows 从托盘恢复最大化窗口时减少闪动，停止已接管的 Codex 前会复核原进程身份。
+
+在管理器中点击「检查更新」，或下载对应安装包并核对 SHA256SUMS.txt。macOS 通用 DMG 使用 ad-hoc 签名，**未经 Apple 公证**。[安装说明](https://github.com/wangbingnan136/codex-max/blob/v0.2.14/README.md#macos)
+
+### English
+
+- **Sidebar actions appear sooner.** Buttons load in batches when you switch projects or open a long list. Current-session lookups skip unrelated rows and recheck the host when a row is reused.
+- **Extensions do less work when reading long chats.** Pagination copies only the requested page. Repeated searches skip unchanged files with no matches. Appended events are parsed after the existing content is checked.
+- External Codex and Claude Code agents can continue past recognized oversized tool events. Extension hooks and tools finish writing their results before exiting.
+- Connections recover sooner after startup. The host checks each bridge session and verifies declared extension routes. Updates, plugin extraction and extension script output now have size limits.
+- Model URLs retain a trailing `#` routing marker. Hook sync recovers missing group headers when the actions are unambiguous. Windows restores maximized windows more smoothly and rechecks the original Codex process before stopping it.
+
+Use **Check for updates** or verify downloads against SHA256SUMS.txt. The universal macOS DMG is ad-hoc signed and **has not been notarized by Apple**. [Installation instructions](https://github.com/wangbingnan136/codex-max/blob/v0.2.14/README_EN.md#macos)
+
 ## 0.2.13 - 2026-12-29
 
 ### 管理器三栏布局与主题预览

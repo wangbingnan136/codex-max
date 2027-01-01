@@ -1,5 +1,18 @@
 use anyhow::Context;
 
+pub(crate) async fn read_response_bytes_limited(
+    mut response: reqwest::Response,
+    limit: u64,
+) -> anyhow::Result<Vec<u8>> {
+    anyhow::ensure!(response.content_length().unwrap_or(0) <= limit, "下载超出大小限制（{limit} 字节）");
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        anyhow::ensure!((bytes.len() + chunk.len()) as u64 <= limit, "下载超出大小限制（{limit} 字节）");
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 pub(crate) fn apply_configured_ca_certificate(
     mut builder: reqwest::ClientBuilder,
 ) -> anyhow::Result<reqwest::ClientBuilder> {
@@ -159,6 +172,18 @@ pub fn proxied_client(user_agent: &str) -> anyhow::Result<reqwest::Client> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn response_limit_counts_chunks_without_content_length() {
+        for (limit, accepted) in [(3, true), (2, false)] {
+            let body = reqwest::Body::wrap_stream(futures_util::stream::iter([
+                Ok::<_, std::io::Error>("ab"), Ok("c"),
+            ]));
+            let response = http::Response::new(body).into();
+            let result = read_response_bytes_limited(response, limit).await;
+            assert_eq!(result.is_ok(), accepted, "{limit} {result:?}");
+        }
+    }
 
     /// 供应商自己填了代理或设成直连时，不再去求系统代理。
     #[test]

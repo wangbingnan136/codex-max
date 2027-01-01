@@ -103,7 +103,7 @@
   /** 内置的只读会话查询服务：方法名与参数对齐会话查询接口，经桥接转到 codex-max。 */
   function codexPlusSessionQueryService() {
     const invoke = (method, params) => {
-      const bridge = window.__codexSessionDeleteBridge;
+      const bridge = typeof codexMaxHostBridge === "function" ? codexMaxHostBridge : window.__codexSessionDeleteBridge;
       if (typeof bridge !== "function") return Promise.reject(new Error("Codex 页面尚未连接，请稍后重试"));
       return Promise.resolve(bridge("/extensions/history", { method, params: params ?? null })).then((result) => {
         if (result?.status === "failed" || result?.error) throw new Error(result.message || result.error || `${method} 调用失败`);
@@ -515,7 +515,7 @@
   function codexPlusBackendServiceProxy(name) {
     return new Proxy({}, {
       get: (_, method) => (typeof method !== "string" || method === "then") ? undefined : (...args) => {
-        const bridge = window.__codexSessionDeleteBridge;
+        const bridge = typeof codexMaxHostBridge === "function" ? codexMaxHostBridge : window.__codexSessionDeleteBridge;
         if (typeof bridge !== "function") return Promise.reject(new Error("Codex 页面尚未连接，请稍后重试"));
         return Promise.resolve(bridge("/extensions/services/call", { name, method, args })).then((result) => {
           if (result?.status === "failed" || result?.error) throw new Error(result.message || result.error || `${name}.${method} 调用失败`);
@@ -1179,7 +1179,7 @@
       });
     };
     const backendBridge = (path, payload) => {
-      const bridge = window.__codexSessionDeleteBridge;
+      const bridge = typeof codexMaxHostBridge === "function" ? codexMaxHostBridge : window.__codexSessionDeleteBridge;
       if (typeof bridge !== "function") return Promise.reject(new Error("Codex 页面尚未连接，请稍后重试"));
       return Promise.resolve(bridge(path, { key: scriptKey, instance: backendInstance, ...payload })).then((result) => {
         if (result?.status === "failed" || result?.error) throw new Error(result.message || result.error || `${path} 调用失败`);
@@ -1534,7 +1534,7 @@
             return Promise.reject(new Error(`拓展 ${extensionId} 未在 codexpp.json 声明路由权限：${route}`));
           }
         }
-        return codexPlusExtensionCall(route, payload, callOptions, !!manifest);
+        return codexPlusExtensionCall(route, payload, callOptions, !!manifest, manifest ? scriptKey : "");
       },
       toast(message, toastOptions) {
         return runCodexPlusExtensionCallback(scriptKey, `${extensionId}.toast`, () => showToast(String(message ?? ""), toastOptions || {}));
@@ -1642,7 +1642,7 @@
       new Promise((resolve) => setTimeout(resolve, delayMs)).then(() => {
         // 等的这段时间里又注入了一次：交给更新的那一代去搬。
         if (window.__codexPlusRuntimeGeneration !== codexPlusInjectionGeneration) return null;
-        const bridge = window.__codexSessionDeleteBridge;
+        const bridge = typeof codexMaxHostBridge === "function" ? codexMaxHostBridge : window.__codexSessionDeleteBridge;
         if (typeof bridge !== "function") throw new Error("Codex 页面尚未连接");
         return bridge("/user-scripts/reload", {});
       }).then((result) => {

@@ -162,6 +162,10 @@ fn windows_tray_left_click_restores_the_window_and_keeps_the_menu_for_right_clic
     // CI 只在 Windows 跑 cargo test，谓词的平台门控靠这里文本守护：
     // 去掉 cfg!(windows) && 会让非 Windows 平台的左键单击也唤窗（#2676 回归）。
     assert!(lib_rs.contains("cfg!(windows) && left_click_up"));
+    let show = lib_rs.split_once("fn show_main_window<").unwrap().1;
+    let (before, after) = show.split_once("let _ = window.show();").unwrap();
+    assert!(before.contains("#[cfg(windows)]") && before.contains("window.maximize()"));
+    assert!(after.contains("#[cfg(not(windows))]") && after.contains("window.maximize()"));
 }
 
 #[test]

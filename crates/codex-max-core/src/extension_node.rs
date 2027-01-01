@@ -8,6 +8,8 @@ use std::time::Duration;
 use anyhow::Context;
 use serde_json::Value;
 
+const MAX_RUNNER_OUTPUT_BYTES: u64 = 64 * 1024 * 1024;
+
 /// 用 `node --input-type=module -e <runner>` 运行，stdin 写 `input`，读 stdout 解析为 JSON。
 /// 超过 `limit` 即杀进程并报错。stderr 丢弃（拓展脚本的日志不应混进协议输出）。
 pub async fn run_runner(node: &Path, runner: &str, input: &Value, limit: Duration) -> anyhow::Result<Value> {
@@ -25,12 +27,13 @@ pub async fn run_runner(node: &Path, runner: &str, input: &Value, limit: Duratio
     command.creation_flags(crate::windows_create_no_window());
     let mut child = command.spawn().context("无法启动 Node 运行拓展脚本")?;
     let mut stdin = child.stdin.take().context("Node 进程没有 stdin")?;
-    stdin.write_all(input.to_string().as_bytes()).await?;
-    drop(stdin);
-    let mut stdout = child.stdout.take().context("Node 进程没有 stdout")?;
+    let stdout = child.stdout.take().context("Node 进程没有 stdout")?;
     let read = async {
+        stdin.write_all(input.to_string().as_bytes()).await?;
+        drop(stdin);
         let mut buffer = Vec::new();
-        stdout.read_to_end(&mut buffer).await?;
+        stdout.take(MAX_RUNNER_OUTPUT_BYTES + 1).read_to_end(&mut buffer).await?;
+        anyhow::ensure!(buffer.len() as u64 <= MAX_RUNNER_OUTPUT_BYTES, "拓展脚本输出超过 64 MiB 限制");
         child.wait().await?;
         anyhow::Ok(buffer)
     };
@@ -42,7 +45,9 @@ pub async fn run_runner(node: &Path, runner: &str, input: &Value, limit: Duratio
 /// 按名字调用后台服务的 `service(name)`、以及处理回复的 `handleHostReply(message)`。运行器在 import
 /// 之后放一行 `/*HOST_CLIENT*/`，由 [`with_host_client`] 替换成这段代码。
 pub const HOST_CLIENT_JS: &str = r#"
-const write = (value) => process.stdout.write(JSON.stringify(value) + "\n");
+const write = (value, done) => process.stdout.write(JSON.stringify(value) + "\n", done);
+// 大结果会分段写入管道，提前退出会截断最后一行。
+const finish = (value) => write({ final: value }, () => process.exit(0));
 // 向 codex-max 发起宿主调用（例如只读会话查询），回复按 hostReply 对应。
 const hostPending = new Map();
 let hostSeq = 0;
@@ -196,7 +201,7 @@ pub async fn run_runner_with_host(
     limit: Duration,
     manager: &crate::user_scripts::UserScriptManager,
 ) -> anyhow::Result<Value> {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
     let mut command = tokio::process::Command::new(node);
     command
         .args(["--input-type=module", "-e", runner])
@@ -210,12 +215,16 @@ pub async fn run_runner_with_host(
     let mut child = command.spawn().context("无法启动 Node 运行拓展脚本")?;
     let mut stdin = child.stdin.take().context("Node 进程没有 stdin")?;
     let stdout = child.stdout.take().context("Node 进程没有 stdout")?;
-    stdin.write_all(format!("{input}\n").as_bytes()).await?;
-    stdin.flush().await?;
     let run = async {
-        let mut lines = tokio::io::BufReader::new(stdout).lines();
-        while let Some(line) = lines.next_line().await? {
-            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+        stdin.write_all(format!("{input}\n").as_bytes()).await?;
+        stdin.flush().await?;
+        let mut lines = tokio::io::BufReader::new(stdout).take(MAX_RUNNER_OUTPUT_BYTES + 1);
+        let mut line = String::new();
+        while lines.read_line(&mut line).await? != 0 {
+            anyhow::ensure!(lines.limit() > 0, "拓展脚本输出超过 64 MiB 限制");
+            let parsed = serde_json::from_str::<Value>(&line);
+            line.clear();
+            let Ok(message) = parsed else {
                 continue;
             };
             if let Some(id) = message.get("host").and_then(Value::as_u64) {

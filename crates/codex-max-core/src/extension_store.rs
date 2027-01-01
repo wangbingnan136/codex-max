@@ -418,16 +418,8 @@ async fn fetch(file: &str, limit: u64) -> Result<Vec<u8>> {
 }
 
 async fn read_remote(client: &reqwest::Client, url: &str, limit: u64) -> Result<Vec<u8>> {
-    let mut response = client.get(url).send().await?.error_for_status()?;
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        ensure!(
-            (bytes.len() + chunk.len()) as u64 <= limit,
-            "下载超出大小限制"
-        );
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
+    let response = client.get(url).send().await?.error_for_status()?;
+    crate::http_client::read_response_bytes_limited(response, limit).await
 }
 
 async fn entries() -> Result<Vec<Entry>> {

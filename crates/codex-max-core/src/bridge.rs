@@ -132,9 +132,18 @@ fn release_bridge_generation(generation: &BridgeGeneration) {
 }
 
 pub fn build_bridge_script(binding_name: &str) -> String {
+    bridge_script(binding_name, &uuid::Uuid::new_v4().to_string())
+}
+
+const CODEX_DOCUMENT: &str = r#"window.top === window && window.self === window && /^app:\/\/-\//i.test(window.location.href)"#;
+
+fn bridge_script(binding_name: &str, capability: &str) -> String {
     format!(
         r#"
 (() => {{
+  if (!({CODEX_DOCUMENT})) return;
+  const capability = {capability};
+  const send = window.{binding_name}.bind(window);
   // Bridge 可能在请求进行中被重新注入。不要静默丢弃旧 resolver，
   // 否则调用方的 Promise 会永久 pending（服务模式会一直显示“正在读取”）。
   const previousCallbacks = window.__codexSessionDeleteCallbacks;
@@ -161,14 +170,36 @@ pub fn build_bridge_script(binding_name: &str) -> String {
     window.__codexSessionDeleteCallbacks.delete(id);
     callback.resolve({{ status: "failed", message }});
   }};
-  window.__codexSessionDeleteBridge = (path, payload) => new Promise((resolve) => {{
+  const request = (path, payload, extensionKey) => new Promise((resolve) => {{
     const id = String(++window.__codexSessionDeleteSeq);
+    const body = JSON.stringify({{ id, path, payload, extensionKey, capability }});
     window.__codexSessionDeleteCallbacks.set(id, {{ resolve }});
-    window.{binding_name}(JSON.stringify({{ id, path, payload }}));
+    send(body);
   }});
+  // 管理器和独立 MCP 进程经当前页面转发这两个调用，不共享启动器的进程内状态。
+  window.__codexSessionDeleteBridge = (path, payload) => {{
+    if (path === "/extensions/services/call" || path === "/extensions/backend/stop" || path === "/diagnostics/log") {{
+      return request(path, payload);
+    }}
+    return Promise.reject(new Error("桥接请求未通过宿主授权"));
+  }};
+  window.__codexSessionDeleteBridge.authorize = token => token === capability ? request : undefined;
 }})();
-"#
+"#,
+        capability = json!(capability),
     )
+}
+
+fn authorize_host_script<'a>(script: &'a str, capability: &str) -> std::borrow::Cow<'a, str> {
+    // 授权只交给宿主入口的闭包，拓展 preload 和普通页面脚本拿不到。
+    if script.starts_with("window.__CODEX_SESSION_DELETE_HELPER__ = ") || script == crate::user_scripts::BOOTSTRAP_SCRIPT {
+        format!(
+            "if ({CODEX_DOCUMENT}) {{ ((codexMaxHostBridge) => {{\n{script}\n}})(window.__codexSessionDeleteBridge?.authorize?.({})); }}",
+            json!(capability),
+        ).into()
+    } else {
+        script.into()
+    }
 }
 
 pub fn bridge_health_check_script() -> &'static str {
@@ -205,6 +236,42 @@ pub fn bridge_health_check_script() -> &'static str {
 #[cfg(test)]
 mod bridge_health_script_tests {
     use super::bridge_health_check_script;
+
+    #[test]
+    fn only_host_scripts_in_the_codex_document_receive_the_current_bridge() {
+        let token = uuid::Uuid::new_v4().to_string();
+        let bridge = super::bridge_script("binding", &token);
+        let bootstrap = super::authorize_host_script(crate::user_scripts::BOOTSTRAP_SCRIPT, &token);
+        let renderer = crate::assets::injection_script(1234);
+        assert!(super::authorize_host_script(&renderer, &token).contains(&token));
+        assert!(!super::authorize_host_script("window.preload = true;", &token).contains(&token));
+        let test = format!(r#"
+            const assert = require("node:assert/strict");
+            const sent = [];
+            const window = {{ location: {{href:"https://example.test/"}}, binding: raw => sent.push(JSON.parse(raw)),
+                electronBridge: {{}}, codexPlus: {{}} }};
+            window.top = window.self = window;
+            const document = {{readyState: "complete"}};
+            const install = () => {{ {bridge} }};
+            install();
+            assert.equal(window.__codexSessionDeleteBridge, undefined);
+            window.location.href = "app://-/index.html";
+            window.top = {{}};
+            install();
+            assert.equal(window.__codexSessionDeleteBridge, undefined);
+            window.top = window;
+            install();
+            assert.equal(window.__codexSessionDeleteBridge.authorize("stale"), undefined);
+            assert.rejects(window.__codexSessionDeleteBridge("/settings/set", {{}}), /授权/);
+            {bootstrap}
+            assert.equal(sent.length, 1);
+            assert.equal(sent[0].path, "/user-scripts/load");
+            assert.equal(sent[0].capability, "{token}");
+            assert.equal(typeof codexMaxHostBridge, "undefined");
+        "#);
+        let output = std::process::Command::new("node").arg("-e").arg(test).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
 
     /// 桥接挂死时 `lastAttemptAt` 仍会被心跳刷新；健康判定必须让「连续失败 +
     /// 长时间没有成功」优先于「最近尝试过」，否则看门狗永远不会重注入。
@@ -944,7 +1011,8 @@ pub async fn install_bridge(
     new_document_scripts: &[String],
 ) -> anyhow::Result<()> {
     let socket = connect_cdp_websocket(websocket_url).await?;
-    let mut session = CdpSession::new(socket).with_handler(handler);
+    let capability = uuid::Uuid::new_v4().to_string();
+    let mut session = CdpSession::new(socket).with_handler(handler, capability.clone());
     let generation = next_bridge_generation(websocket_url);
     session = session.with_generation(generation.clone());
     let mut registered_script_ids = Vec::new();
@@ -965,7 +1033,7 @@ pub async fn install_bridge(
             .send_command(3, "Runtime.addBinding", json!({ "name": binding_name }))
             .await?;
 
-        let bridge_script = build_bridge_script(binding_name);
+        let bridge_script = bridge_script(binding_name, &capability);
         let response = session
             .send_command(
                 4,
@@ -983,6 +1051,7 @@ pub async fn install_bridge(
             .await?;
 
         for script in new_document_scripts {
+            let script = authorize_host_script(script, &capability);
             let message_id = next_message_id();
             let response = session
                 .send_command(
@@ -997,7 +1066,7 @@ pub async fn install_bridge(
                 .send_command(
                     message_id,
                     "Runtime.evaluate",
-                    runtime_evaluate_params(script),
+                    runtime_evaluate_params(&script),
                 )
                 .await?;
         }
@@ -1161,7 +1230,7 @@ struct CdpSession<S> {
     current_pause_hit: Option<[u8; 32]>,
     /// 开着 Debugger 时收到的 Codex 资产脚本 `(scriptId, url)`，供按内容定位客户端类用（#3052）。
     parsed_asset_scripts: Vec<(String, String)>,
-    handler: Option<BridgeHandler>,
+    handler: Option<(BridgeHandler, String)>,
     generation: Option<BridgeGeneration>,
 }
 
@@ -1189,8 +1258,8 @@ where
         }
     }
 
-    fn with_handler(mut self, handler: BridgeHandler) -> Self {
-        self.handler = Some(handler);
+    fn with_handler(mut self, handler: BridgeHandler, capability: String) -> Self {
+        self.handler = Some((handler, capability));
         self
     }
 
@@ -1390,7 +1459,7 @@ where
         message: Value,
         pending_calls: &mut FuturesUnordered<PendingBridgeCall>,
     ) {
-        let Some(handler) = self.handler.clone() else {
+        let Some((handler, capability)) = self.handler.as_ref() else {
             return;
         };
 
@@ -1419,6 +1488,11 @@ where
         let Some(request_id) = parsed.get("id").and_then(Value::as_str).map(str::to_string) else {
             return;
         };
+        if parsed.get("capability").and_then(Value::as_str) != Some(capability.as_str()) {
+            self.enqueue_completed_binding_call(request_id, Err("桥接请求授权已失效".into()), pending_calls);
+            return;
+        }
+        let handler = handler.clone();
         if !self.is_current() {
             let _ = crate::diagnostic_log::append_diagnostic_log(
                 "bridge.stale_request_dropped",
@@ -1435,15 +1509,24 @@ where
             .unwrap_or_default()
             .to_string();
         let payload = parsed.get("payload").cloned().unwrap_or_else(|| json!({}));
+        let extension_key = parsed.get("extensionKey").cloned();
         let generation = self.generation.clone();
 
         pending_calls.push(Box::pin(async move {
+            let response = async {
+                if let Some(key) = extension_key {
+                    let key = key.as_str().context("缺少拓展身份")?.to_owned();
+                    let route = path.clone();
+                    tokio::task::spawn_blocking(move || {
+                        crate::user_scripts::default_user_script_manager().authorize_renderer_route(&key, &route)
+                    }).await??;
+                }
+                handler(path, payload).await
+            }.await;
             CompletedBridgeCall {
                 request_id,
                 generation,
-                response: handler(path, payload)
-                    .await
-                    .map_err(|error| error.to_string()),
+                response: response.map_err(|error| error.to_string()),
             }
         }));
     }

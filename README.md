@@ -4,7 +4,7 @@
   <p><strong>为 OpenAI Codex 桌面端打造的开源工程工作台：轻量宿主管理器 + 24 项按需组合的独立拓展。</strong></p>
   <p>
     <a href="https://github.com/wangbingnan136/codex-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/codex-max?label=Release&color=4c6ef5" height="20" alt="Release"></a>
-    <a href="https://github.com/wangbingnan136/codex-max-extensions/releases"><img src="https://img.shields.io/badge/Extensions-24%20%E9%A1%B9%20(v1.3.14)-3b5bdb" height="20" alt="Extensions"></a>
+    <a href="https://github.com/wangbingnan136/codex-max-extensions/releases"><img src="https://img.shields.io/badge/Extensions-24%20%E9%A1%B9%20(v1.3.15)-3b5bdb" height="20" alt="Extensions"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-0f766e" height="20" alt="AGPL-3.0"></a>
     <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-1e293b" height="20" alt="Platform">
   </p>
@@ -45,7 +45,7 @@
 
 ## 独立拓展全景（24 项）
 
-以下 24 项对照 [独立拓展 v1.3.14 目录](https://github.com/wangbingnan136/codex-max-extensions/releases/tag/v1.3.14)，也可以直接在 [独立拓展官网](https://wangbingnan136.github.io/codex-max-extensions/) 逐项浏览源码与权限清单。标注 **推荐组合** 的 8 项可在管理器里一键勾选安装。
+以下 24 项对照 [独立拓展 v1.3.15 目录](https://github.com/wangbingnan136/codex-max-extensions/releases/tag/v1.3.15)，也可以直接在 [独立拓展官网](https://wangbingnan136.github.io/codex-max-extensions/) 逐项浏览源码与权限清单。标注 **推荐组合** 的 8 项可在管理器里一键勾选安装。
 
 ### 写作与对话（11）
 
@@ -68,7 +68,7 @@
 | 拓展 | 可以做什么 | 标记 |
 | --- | --- | --- |
 | **Swarm 蜂群** | 在新对话首条输入 `/swarm 任务` 自动派工，四个蜂群协作工具按会话免审批；支持 `Alt+S` / `/swarm-board` 面板查看进度、点名唤醒、成员换模、私聊、关系回放与隔离 Git 副本。 | 原生权限 / 独立后台 |
-| **任务面板** | 入口位于 `codex-max → 功能`，集中管理任务、状态与关联对话；每个任务存为本机独立 Markdown 文件，普通卸载保留数据。 | 独立后台 |
+| **任务面板** | 入口位于 `codex-max → 功能`，可搜索已有会话，将多个会话关联到同一任务。每个任务保存为本地 Markdown 文件，普通卸载会保留数据。 | 独立后台 |
 | **会话删除** | 侧栏会话悬停显示删除按钮：本机会话支持误删撤销，远端/SSH 会话仅请求对应主机且需确认。 | **推荐组合** / 原生权限 |
 | **会话创建时间与项目** | 在侧栏会话标题前标注本地创建时间与所属项目名称。 | 单独选择 |
 | **侧栏环境切换器** | 侧栏顶栏零占位小胶囊与下拉菜单，按本机/远程、指定 SSH 服务器或**自定义项目分组**筛选侧栏，支持菜单内新建分组并自由移动本机与远程项目。 | 单独选择 |
@@ -165,7 +165,7 @@
 1. **挂载 Codex**：打开 `codex-max` 管理器点击 **「启动」**（若官方 Codex 已单独运行，等当前对话结束后再点「重启并挂载」）。如需以后直接从系统启动栏打开官方 Codex 就自动生效，可在侧栏底部打开 **「自动接管」**。
 2. **安装拓展**：进入 **功能增强 → 导入（官方目录与导入）**，按需勾选「安装推荐组合」或单选所需拓展（如 Swarm 蜂群、Orchestrator、SSH 连接守护、侧栏环境切换器等）。
 3. **开启用量统计**：安装「用量统计」后，在 Codex 左侧点击 `codex-max` 设置 -> 拓展权限，允许读取「本机用量历史」，即可在 **codex-max → 功能 → 用量统计** 查看看板（安装「任务面板」后也在同一组）。
-4. **旧开发版升级说明**：若此前装过版本号为 `2.9.7` 的早期开发构建，首次切到 `0.2.13` 请手动下载覆盖安装，后续新版本可直接通过应用内「检查更新」升级。
+4. **旧开发版升级说明**：若此前装过版本号为 `2.9.7` 的早期开发构建，首次切到 `0.2.14` 请手动下载覆盖安装，后续新版本可直接通过应用内「检查更新」升级。
 
 ---
 
@@ -189,7 +189,7 @@ npm run check --prefix apps/codex-max-manager
 npm test --prefix apps/codex-max-manager
 npm run vite:build --prefix apps/codex-max-manager
 node scripts/assemble-renderer-inject.mjs --check
-node scripts/release-meta.mjs check v0.2.13
+node scripts/release-meta.mjs check v0.2.14
 cargo test --locked --workspace --exclude codex-max-data
 cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager

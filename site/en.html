@@ -50,8 +50,8 @@
       <div class="wrap">
         <div class="hero-head">
           <div class="meta-strip">
-            <span class="meta-pill meta-pill-release"><span class="status-dot" aria-hidden="true"></span>v0.2.13</span>
-            <span class="meta-pill">Extensions v1.3.14 (24 packages)</span>
+            <span class="meta-pill meta-pill-release"><span class="status-dot" aria-hidden="true"></span>v0.2.14</span>
+            <span class="meta-pill">Extensions v1.3.15 (24 packages)</span>
             <span class="meta-pill">macOS / Windows / Linux</span>
           </div>
           <h1 id="hero-title">Turn Codex Desktop into your engineering workbench.</h1>
@@ -428,10 +428,10 @@
         <div class="host-grid">
           <article class="host-cell">
             <div class="host-cell-head">
-              <h3>Three-pane manager &amp; icon</h3>
-              <span class="tag tag-accent">v0.2.13</span>
+              <h3>Faster sidebar and chat history</h3>
+              <span class="tag tag-accent">v0.2.14</span>
             </div>
-            <p>Enhancements separates navigation, a searchable/filterable list, and a collapsible inspector that keeps unsaved drafts. Includes live light/dark theme previews, grouped settings, a <code>⌘K</code> palette, and a cleaner, more native-style app icon, macOS menu bar icon, and light/dark appearance.</p>
+            <p>Sidebar actions load in batches when you switch projects. Extensions copy only the requested page of history and skip unchanged chats that had no matches in the previous search.</p>
           </article>
 
           <article class="host-cell">
@@ -482,7 +482,7 @@
         <div class="section-head">
           <div>
             <h2 id="extensions-title">24 independent extensions, installed on demand</h2>
-            <p class="section-lead">Aligned with the v1.3.14 extension catalog. Fresh installs include no extensions; open Enhancements → Official catalog and import to install the 8-extension recommended set, individual packages, or a local ZIP.</p>
+            <p class="section-lead">Aligned with the v1.3.15 extension catalog. Fresh installs include no extensions; open Enhancements → Official catalog and import to install the 8-extension recommended set, individual packages, or a local ZIP.</p>
           </div>
         </div>
 
@@ -518,7 +518,7 @@
             <div class="ext-meta"><code>swarm</code><span class="tag">Native</span><span class="tag">Backend</span></div>
           </li>
           <li class="ext-card" data-category="runtime" data-recommended="true">
-            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/usage-statusline">Usage Statusline</a></h3><span class="ext-ver">v1.5.1</span></div>
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/usage-statusline">Usage Statusline</a></h3><span class="ext-ver">v1.5.2</span></div>
             <p>Displays live decode speed, TTFT, cache hit rate, context usage, cache warmth for one-click warm compaction, and per-chat custom auto-compact thresholds.</p>
             <div class="ext-meta"><code>usage-statusline</code><span class="tag tag-accent">Recommended</span><span class="tag">Backend</span></div>
           </li>
@@ -538,12 +538,12 @@
             <div class="ext-meta"><code>color-themes</code><span class="tag tag-accent">Recommended</span></div>
           </li>
           <li class="ext-card" data-category="writing" data-recommended="true">
-            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/reply-suggestions">Follow-up Suggestions</a></h3><span class="ext-ver">v1.0.9</span></div>
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/reply-suggestions">Follow-up Suggestions</a></h3><span class="ext-ver">v1.0.11</span></div>
             <p>Shows 3 to 5 contextual follow-up draft chips above the composer after replies finish, isolated per main and side chat, inserting into draft without sending.</p>
             <div class="ext-meta"><code>reply-suggestions</code><span class="tag tag-accent">Recommended</span></div>
           </li>
           <li class="ext-card" data-category="writing" data-recommended="false">
-            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/image-capsule">Image Capsule</a></h3><span class="ext-ver">v2.0.6</span></div>
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/image-capsule">Image Capsule</a></h3><span class="ext-ver">v2.0.7</span></div>
             <p>Inserts pasted images inline at the cursor as numbered [Image N] pills with hover previews, click-to-zoom, backspace sync, and ordered sending for the model.</p>
             <div class="ext-meta"><code>image-capsule</code></div>
           </li>
@@ -573,8 +573,8 @@
             <div class="ext-meta"><code>installed-plugins</code></div>
           </li>
           <li class="ext-card" data-category="workspace" data-recommended="false">
-            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/task-board">Task Board</a></h3><span class="ext-ver">v1.1.2</span></div>
-            <p>Track tasks, status, and linked Codex conversations under codex-max → Features; stored locally as one Markdown file per task and kept on regular uninstall.</p>
+            <div class="ext-card-top"><h3><a href="https://github.com/wangbingnan136/codex-max-extensions/tree/main/extensions/task-board">Task Board</a></h3><span class="ext-ver">v1.2.1</span></div>
+            <p>Link several existing chats to one task under codex-max → Features. Unlinking preserves the chats. A regular uninstall keeps the local Markdown task files.</p>
             <div class="ext-meta"><code>task-board</code><span class="tag">Backend</span></div>
           </li>
           <li class="ext-card" data-category="writing" data-recommended="true">
@@ -691,7 +691,7 @@
             </div>
           </div>
 
-          <p class="install-footnote">Security &amp; upgrade note: Every release includes <code>SHA256SUMS.txt</code>; stop immediately if your OS reports an actual malware threat or damaged binary. Users upgrading from a local dev build labeled <code>2.9.7</code> should install <code>0.2.13</code> manually once.</p>
+          <p class="install-footnote">Security &amp; upgrade note: Every release includes <code>SHA256SUMS.txt</code>; stop immediately if your OS reports an actual malware threat or damaged binary. Users upgrading from a local dev build labeled <code>2.9.7</code> should install <code>0.2.14</code> manually once.</p>
         </div>
       </div>
     </section>

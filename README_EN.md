@@ -4,7 +4,7 @@
   <p><strong>An open-source engineering workbench for OpenAI Codex Desktop: a lightweight desktop manager plus 24 modular, on-demand extensions.</strong></p>
   <p>
     <a href="https://github.com/wangbingnan136/codex-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/codex-max?label=Release&color=4c6ef5" height="20" alt="Release"></a>
-    <a href="https://github.com/wangbingnan136/codex-max-extensions/releases"><img src="https://img.shields.io/badge/Extensions-24%20(v1.3.14)-3b5bdb" height="20" alt="Extensions"></a>
+    <a href="https://github.com/wangbingnan136/codex-max-extensions/releases"><img src="https://img.shields.io/badge/Extensions-24%20(v1.3.15)-3b5bdb" height="20" alt="Extensions"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-0f766e" height="20" alt="AGPL-3.0"></a>
     <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-1e293b" height="20" alt="Platform">
   </p>
@@ -45,7 +45,7 @@
 
 ## Independent Extension Directory (24 Packages)
 
-The 24 packages below match the [v1.3.14 extension catalog](https://github.com/wangbingnan136/codex-max-extensions/releases/tag/v1.3.14). Browse full source code and manifests on the [Extension Catalog site](https://wangbingnan136.github.io/codex-max-extensions/). The 8 items marked **Recommended** can be installed together in one confirmation step.
+The 24 packages below match the [v1.3.15 extension catalog](https://github.com/wangbingnan136/codex-max-extensions/releases/tag/v1.3.15). Browse full source code and manifests on the [Extension Catalog site](https://wangbingnan136.github.io/codex-max-extensions/). The 8 items marked **Recommended** can be installed together in one confirmation step.
 
 ### Writing & Conversation (11)
 
@@ -68,7 +68,7 @@ The 24 packages below match the [v1.3.14 extension catalog](https://github.com/w
 | Extension | What it does | Notes |
 | --- | --- | --- |
 | **Swarm** | Start a `/swarm <task>` session to coordinate parallel worker agents on a shared board with `Alt+S` / `/swarm-board` controls for status, `@mention` wakeups, model switching, private messages, replay, and isolated Git workspaces. | Native permission / Backend |
-| **Task Board** | Lives under **codex-max → Features**: tracks tasks, status, and linked Codex threads as local Markdown files (preserved on regular uninstall). | Backend |
+| **Task Board** | Search existing chats and link several to one task under **codex-max → Features**. Tasks are saved as local Markdown files and kept on regular uninstall. | Backend |
 | **Session Delete** | Adds hover delete buttons in the thread list with undo for local deletions and explicit confirmation targeting the exact host for remote SSH deletions. | **Recommended** / Native |
 | **Session Creation Time & Project** | Displays local creation timestamps and project labels ahead of sidebar conversation titles. | Optional |
 | **Sidebar Environment Switcher** | Zero-footprint pill and menu in the sidebar header to filter threads by local/remote, a specific SSH host, or **custom project groups** with inline group creation and project reassignment. | Optional |

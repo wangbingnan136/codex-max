@@ -174,6 +174,45 @@ fn session_events_follow_the_event_log_shape() {
 }
 
 #[test]
+fn cached_pages_are_independent_and_keep_filtered_order() {
+    let _guard = crate::common::global_state_lock();
+    let home = home_with_threads();
+    let home = home.path();
+    let query = json!({"id": "t-a", "types": ["user/message", "assistant/message"], "fromEnd": true, "offset": 1, "limit": 2});
+    let mut page = call(home, "listEvents", &query).unwrap();
+    assert_eq!(page[0]["seq"], 1);
+    assert_eq!(page[1]["seq"], 5);
+    page[1]["data"]["text"] = json!("changed by caller");
+    let event = call(home, "readEventsSince", &json!({"sessionId": "t-a", "seq": 5, "limit": 1})).unwrap();
+    assert_eq!(event[0]["data"]["text"], "画好了");
+    assert_eq!(call(home, "readEventsSince", &json!({"sessionId": "t-a", "seq": 11})).unwrap(), json!([]));
+    assert_eq!(call(home, "listEvents", &json!({"id": "t-a", "fromEnd": true, "offset": 99})).unwrap(), json!([]));
+}
+
+#[test]
+fn event_search_stops_at_page_boundaries_across_sessions() {
+    let _guard = crate::common::global_state_lock();
+    let home = home_with_threads();
+    let home = home.path();
+    let file = home.join("rollout-b.jsonl");
+    fs::write(&file, json!({"type": "response_item", "payload": {"type": "message", "role": "user",
+        "content": [{"type": "input_text", "text": "画圆"}]}}).to_string()).unwrap();
+    let db = rusqlite::Connection::open(home.join("state_5.sqlite")).unwrap();
+    db.execute("UPDATE threads SET rollout_path = ?1 WHERE id = 't-b'", [file.to_str().unwrap()]).unwrap();
+    let search = |cursor: &str| call(home, "searchEvents", &json!({"query": "画", "cursor": cursor, "limit": 1})).unwrap();
+    let first = search("0");
+    assert_eq!(first["items"][0]["event"]["seq"], 1);
+    assert_eq!(first["nextCursor"], "1");
+    let next = search("1");
+    assert_eq!(next["items"][0]["event"]["seq"], 5);
+    assert_eq!(next["nextCursor"], "2");
+    let last = search("2");
+    assert_eq!(last["items"][0]["sessionId"], "t-b");
+    assert!(last["nextCursor"].is_null());
+    assert_eq!(search(&usize::MAX.to_string()), json!({"items": [], "nextCursor": null}));
+}
+
+#[test]
 fn cached_events_refresh_when_the_rollout_grows() {
     let _guard = crate::common::global_state_lock();
     let home = home_with_threads();

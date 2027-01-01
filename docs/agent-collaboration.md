@@ -112,6 +112,8 @@ cargo test -p codex-max-core --lib antigravity_live_adapter_round_trip_and_conti
 
 任务与配置保存在 codex-max 状态目录下的 `agent-collaboration.sqlite3`，独立于现有 `settings.json` 与原生会话数据库。任务记录上限 1000 条，单条提示词最多 64 KiB，最终答案最多 256 KiB；超限明确报错。界面展示活跃任务及最近历史，最多 50 条。记录不会自动删除。
 
+从 0.2.14 起，Codex 或 Claude Code 返回单行超过 1 MiB 的已知工具事件时，宿主会跳过这条事件，继续读取后面的结果。无法确认类型的超长行仍会报错。其余标准输出合计最多 16 MiB，最终答案的 256 KiB 限制不变。
+
 当前通过 MCP 把原生 CLI 作为外部子 Agent 调用，不属于 Codex 原生 `spawn_agent` 子树；不会接管已打开的其他桌面会话。MCP 会如实返回 `desktopSessionWake: false`。这些边界不影响在 Codex 对话中委派并收取结果。
 
 后续桌面接入层应使用明确的 host/session 身份、保留原生权限和会话状态；新增协作写能力不应直接开放到现有第三方拓展路由白名单。

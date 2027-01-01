@@ -165,7 +165,7 @@
 1. **挂载 Codex**：打开 `codex-max` 管理器点击 **「启动」**（若官方 Codex 已单独运行，等当前对话结束后再点「重启并挂载」）。如需以后直接从系统启动栏打开官方 Codex 就自动生效，可在侧栏底部打开 **「自动接管」**。
 2. **安装拓展**：进入 **功能增强 → 导入（官方目录与导入）**，按需勾选「安装推荐组合」或单选所需拓展（如 Swarm 蜂群、Orchestrator、SSH 连接守护、侧栏环境切换器等）。
 3. **开启用量统计**：安装「用量统计」后，在 Codex 左侧点击 `codex-max` 设置 -> 拓展权限，允许读取「本机用量历史」，即可在 **codex-max → 功能 → 用量统计** 查看看板（安装「任务面板」后也在同一组）。
-4. **旧开发版升级说明**：若此前装过版本号为 `2.9.7` 的早期开发构建，首次切到 `0.2.13` 请手动下载覆盖安装，后续新版本可直接通过应用内「检查更新」升级。
+4. **旧开发版升级说明**：若此前装过版本号为 `2.9.7` 的早期开发构建，首次切到 `0.2.14` 请手动下载覆盖安装，后续新版本可直接通过应用内「检查更新」升级。
 
 ---
 
@@ -189,7 +189,7 @@ npm run check --prefix apps/codex-max-manager
 npm test --prefix apps/codex-max-manager
 npm run vite:build --prefix apps/codex-max-manager
 node scripts/assemble-renderer-inject.mjs --check
-node scripts/release-meta.mjs check v0.2.13
+node scripts/release-meta.mjs check v0.2.14
 cargo test --locked --workspace --exclude codex-max-data
 cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager

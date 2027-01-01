@@ -147,7 +147,7 @@ Download the package for your OS from [GitHub Releases](https://github.com/wangb
 #### macOS
 
 1. Download the universal disk image `codex-max-<version>-macos-universal.dmg` (Intel and Apple Silicon), open it, and drag **codex-max.app** into **Applications**.
-2. Launch **codex-max** from **Applications**. Because `v0.2.13` is ad-hoc signed and **not yet notarized by Apple**, macOS may display an unverified-developer warning on first launch. Dismiss that dialog first.
+2. Launch **codex-max** from **Applications**. Because `v0.2.14` is ad-hoc signed and **not yet notarized by Apple**, macOS may display an unverified-developer warning on first launch. Dismiss that dialog first.
 3. After verifying the download came from this repository's Releases page, open **System Settings -> Privacy &amp; Security**, scroll to the `codex-max` notice, click **Open Anyway**, and confirm **Open**. Subsequent launches open directly. [Apple Support](https://support.apple.com/en-us/102445)
 
 #### Windows
@@ -165,7 +165,7 @@ Ubuntu 24.04+ / Debian 13+ `.deb` packages (`amd64`, `arm64`) and an Arch Linux 
 1. **Attach Codex**: Open `codex-max` and click **Start** (if Codex is already running standalone, let active turns finish before clicking restart-and-attach). Enable **Auto-takeover** in the sidebar footer if you want launching official Codex directly from your OS launcher to attach automatically.
 2. **Install extensions**: Open **Enhancements → Import (Official catalog and import)** to install the recommended set or select individual extensions (such as Swarm, Orchestrator, SSH Connection Guard, or Sidebar Environment Switcher).
 3. **Enable Usage Dashboard**: After installing **Usage Dashboard**, open `codex-max` settings in Codex's left sidebar, grant **Local usage history** under extension permissions, then open **codex-max → Features → Usage analytics** (Task Board appears in the same group when installed).
-4. **Upgrading from dev `2.9.7`**: If you previously ran a local development build versioned `2.9.7`, install `0.2.13` manually once; future updates arrive via the in-app updater.
+4. **Upgrading from dev `2.9.7`**: If you previously ran a local development build versioned `2.9.7`, install `0.2.14` manually once; future updates arrive via the in-app updater.
 
 ---
 
@@ -189,7 +189,7 @@ npm run check --prefix apps/codex-max-manager
 npm test --prefix apps/codex-max-manager
 npm run vite:build --prefix apps/codex-max-manager
 node scripts/assemble-renderer-inject.mjs --check
-node scripts/release-meta.mjs check v0.2.13
+node scripts/release-meta.mjs check v0.2.14
 cargo test --locked --workspace --exclude codex-max-data
 cargo test --locked -p codex-max-data -- --test-threads=1
 cargo build --locked --release -p codex-max-manager

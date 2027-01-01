@@ -703,11 +703,11 @@ async fn supervise(
     let mut writer_done = false;
     let mut writer_failed = false;
     let mut state = ProtocolState::new(provider, task.session_id.clone());
-    let mut pending = Vec::new();
+    let mut output = CliOutput::default();
+    let protocol_error;
     let mut stdout_buf = [0_u8; 8192];
     let mut stderr_buf = [0_u8; 4096];
     let mut stderr_tail = VecDeque::new();
-    let mut stdout_size = 0_usize;
     let mut stderr_size = 0_usize;
     let mut stdout_closed = false;
     let mut stderr_closed = false;
@@ -796,38 +796,10 @@ async fn supervise(
                     Ok(count) => count,
                     Err(_) => break Some(("读取 CLI 输出失败", "failed")),
                 };
-                if count == 0 {
-                    stdout_closed = true;
-                    if !pending.is_empty() {
-                        if state.parse_line(&pending).is_err() {
-                            break Some(("CLI 输出不是有效的 NDJSON 协议", "failed"));
-                        }
-                        pending.clear();
-                    }
-                } else {
-                    stdout_size += count;
-                    if stdout_size > MAX_STDOUT_BYTES {
-                        break Some(("CLI 输出超过 16 MiB 限制，已停止任务", "failed"));
-                    }
-                    let mut invalid = false;
-                    for byte in &stdout_buf[..count] {
-                        if *byte == b'\n' {
-                            if state.parse_line(&pending).is_err() {
-                                invalid = true;
-                                break;
-                            }
-                            pending.clear();
-                        } else {
-                            pending.push(*byte);
-                            if pending.len() > MAX_LINE_BYTES {
-                                invalid = true;
-                                break;
-                            }
-                        }
-                    }
-                    if invalid {
-                        break Some(("CLI 输出无效、答案过长或单行超过 1 MiB 限制，已停止任务", "failed"));
-                    }
+                stdout_closed = count == 0;
+                if let Err(error) = output.read(&stdout_buf[..count], &mut state) {
+                    protocol_error = error;
+                    break Some((&protocol_error, "failed"));
                 }
             }
             result = stderr.read(&mut stderr_buf), if !stderr_closed => {
@@ -1067,6 +1039,157 @@ fn stopped_outcome(session_id: &str, reason: &str) -> Outcome {
         answer: String::new(),
         error: reason.to_owned(),
         session_id: session_id.to_owned(),
+    }
+}
+
+#[derive(Default)]
+struct CliOutput {
+    pending: Vec<u8>,
+    skipping_tool: bool,
+    accepted_bytes: usize,
+}
+
+impl CliOutput {
+    fn read(&mut self, bytes: &[u8], state: &mut ProtocolState) -> Result<(), String> {
+        for part in bytes.split_inclusive(|&byte| byte == b'\n') {
+            let line = part.strip_suffix(b"\n").unwrap_or(part);
+            let complete = line.len() != part.len();
+            if self.skipping_tool {
+                self.skipping_tool = !complete;
+                continue;
+            }
+
+            let remaining = MAX_LINE_BYTES - self.pending.len();
+            self.pending
+                .extend_from_slice(&line[..line.len().min(remaining)]);
+            if line.len() > remaining {
+                if !is_oversized_tool_event(state.provider, &self.pending) {
+                    return Err("CLI 单行输出超过 1 MiB，无法确认为可跳过的工具事件".to_owned());
+                }
+                self.pending.clear();
+                self.skipping_tool = !complete;
+                state.progress = "已跳过一条超过 1 MiB 的工具输出，任务继续…".to_owned();
+            } else if complete {
+                self.accept_line(state, 1)?;
+            }
+        }
+        // stdout 关闭时，最后一条合法事件可以没有换行。
+        if bytes.is_empty() && !self.pending.is_empty() {
+            self.accept_line(state, 0)?;
+        }
+        Ok(())
+    }
+
+    fn accept_line(&mut self, state: &mut ProtocolState, newline: usize) -> Result<(), String> {
+        self.accepted_bytes += self.pending.len() + newline;
+        if self.accepted_bytes > MAX_STDOUT_BYTES {
+            return Err("CLI 输出超过 16 MiB 限制，已停止任务".to_owned());
+        }
+        state.parse_line(&self.pending).map_err(|error| {
+            let reason = if error.is::<serde_json::Error>() || error.is::<std::str::Utf8Error>() {
+                format!("不是有效的 NDJSON（{error}）")
+            } else {
+                error.to_string()
+            };
+            format!(
+                "CLI 输出处理失败（该行 {} 字节）：{reason}",
+                self.pending.len()
+            )
+        })?;
+        self.pending.clear();
+        Ok(())
+    }
+}
+
+// 只读截断前已出现的协议字段，工具输出里的同名字段或嵌套 JSON 不能当作事件类型。
+fn is_oversized_tool_event(provider: Provider, head: &[u8]) -> bool {
+    use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+
+    enum Header<'a> {
+        Event(
+            &'a mut Option<String>,
+            &'a mut Option<String>,
+            &'a mut Option<String>,
+        ),
+        Item(&'a mut Option<String>),
+        Message(&'a mut Option<String>),
+        Content(&'a mut Option<String>),
+    }
+
+    impl<'de> DeserializeSeed<'de> for Header<'_> {
+        type Value = ();
+        fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<(), D::Error> {
+            match self {
+                Self::Content(_) => de.deserialize_seq(self),
+                _ => de.deserialize_map(self),
+            }
+        }
+    }
+
+    impl<'de> Visitor<'de> for Header<'_> {
+        type Value = ();
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("CLI 工具事件")
+        }
+        fn visit_map<A: MapAccess<'de>>(mut self, mut map: A) -> Result<(), A::Error> {
+            while let Some(key) = map.next_key::<String>()? {
+                match (&mut self, key.as_str()) {
+                    (Self::Event(kind, _, _) | Self::Item(kind), "type") if kind.is_none() => {
+                        **kind = Some(map.next_value()?);
+                    }
+                    (Self::Event(_, item, _), "item") => map.next_value_seed(Header::Item(item))?,
+                    (Self::Event(_, _, block), "message") => {
+                        map.next_value_seed(Header::Message(block))?
+                    }
+                    (Self::Message(block), "content") => {
+                        map.next_value_seed(Header::Content(block))?
+                    }
+                    (Self::Event(..) | Self::Item(_), "type") => {
+                        return Err(serde::de::Error::duplicate_field("type"));
+                    }
+                    _ => {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                }
+            }
+            Ok(())
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+            if let Self::Content(block) = self {
+                seq.next_element_seed(Header::Item(block))?;
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+            }
+            Ok(())
+        }
+    }
+
+    let (mut kind, mut item, mut block) = (None, None, None);
+    let result = Header::Event(&mut kind, &mut item, &mut block)
+        .deserialize(&mut serde_json::Deserializer::from_slice(head));
+    if result.is_err_and(|error| !error.is_eof()) {
+        return false;
+    }
+    match provider {
+        Provider::Codex => {
+            matches!(
+                kind.as_deref(),
+                Some("item.started" | "item.updated" | "item.completed")
+            ) && matches!(
+                item.as_deref(),
+                Some(
+                    "command_execution"
+                        | "mcp_tool_call"
+                        | "file_change"
+                        | "dynamic_tool_call"
+                        | "collab_tool_call"
+                        | "web_search"
+                )
+            )
+        }
+        Provider::Claude => {
+            kind.as_deref() == Some("user") && block.as_deref() == Some("tool_result")
+        }
+        Provider::DeepSeek | Provider::Antigravity => false,
     }
 }
 
@@ -1940,6 +2063,99 @@ mod tests {
     }
 
     #[test]
+    fn oversized_tool_lines_preserve_the_next_event_and_the_output_budget() {
+        let mut output = CliOutput::default();
+        let mut state = ProtocolState::new(Provider::Codex, "thread-1".into());
+        let head =
+            br#"{"type":"item.completed","item":{"type":"command_execution","aggregated_output":""#;
+        let end = b"\"}}\n";
+        let chunk = [b'x'; 8192];
+        for _ in 0..9 {
+            output.read(head, &mut state).unwrap();
+            for _ in 0..256 {
+                output.read(&chunk, &mut state).unwrap();
+            }
+            output.read(end, &mut state).unwrap();
+        }
+        assert_eq!(output.accepted_bytes, 0);
+        assert!(output.pending.is_empty());
+
+        // 越过 1 MiB、换行、下一条答案在同一块里，末尾没有换行。
+        output.read(head, &mut state).unwrap();
+        output
+            .read(&vec![b'x'; MAX_LINE_BYTES - head.len()], &mut state)
+            .unwrap();
+        let answer = br#"{"type":"item.completed","item":{"type":"agent_message","text":"done"}}
+{"type":"turn.completed"}"#;
+        output
+            .read(&[b"x".as_slice(), end, answer].concat(), &mut state)
+            .unwrap();
+        output.read(&[], &mut state).unwrap();
+        assert!(state.succeeded);
+        assert_eq!(state.answer, "done");
+        output.accepted_bytes = MAX_STDOUT_BYTES;
+        assert!(
+            output
+                .read(b"\n", &mut state)
+                .unwrap_err()
+                .contains("16 MiB")
+        );
+    }
+
+    #[test]
+    fn oversized_events_require_a_known_tool_type_at_the_correct_path() {
+        let claude = br#"{"type":"user","message":{"type":"message","content":[{"type":"tool_result","content":"xx"}]}}"#;
+        assert!(is_oversized_tool_event(Provider::Claude, claude));
+        assert!(!is_oversized_tool_event(Provider::Codex, claude));
+        assert!(!is_oversized_tool_event(
+            Provider::Claude,
+            br#"{"type":"user","message":{"content":[{"type":"text","text":"xx"}]}}"#
+        ));
+        for head in [
+            r#"{"type":"item.completed","item":{"type":"agent_message","text":"xx"}}"#,
+            r#"{"type":"item.completed","item":{"metadata":{"type":"command_execution"},"text":"xx"}}"#,
+            r#"{"type":"item.completed","item":{"type":"unknown","text":"xx"}}"#,
+            r#"{"type":"turn.failed","item":{"type":"command_execution","text":"xx"}}"#,
+            r#"{"type":"item.completed","item":{"type":"command_execution",bad}}"#,
+        ] {
+            assert!(
+                !is_oversized_tool_event(Provider::Codex, head.as_bytes()),
+                "{head}"
+            );
+        }
+    }
+
+    #[test]
+    fn streaming_errors_distinguish_protocol_answer_and_line_limits() {
+        for (bytes, expected) in [
+            ("bad json".into(), "不是有效的 NDJSON"),
+            ("{}".into(), "缺少 type"),
+            (
+                format!(
+                    r#"{{"type":"item.completed","item":{{"type":"agent_message","text":"{}"}}}}"#,
+                    "x".repeat(MAX_ANSWER_BYTES + 1)
+                ),
+                "256 KiB",
+            ),
+            (
+                format!(
+                    r#"{{"type":"item.completed","item":{{"type":"agent_message","text":"{}"}}}}"#,
+                    "x".repeat(MAX_LINE_BYTES)
+                ),
+                "1 MiB",
+            ),
+        ] {
+            let mut state = ProtocolState::new(Provider::Codex, String::new());
+            let mut output = CliOutput::default();
+            let result = output
+                .read(bytes.as_bytes(), &mut state)
+                .and_then(|_| output.read(&[], &mut state));
+            assert!(result.unwrap_err().contains(expected));
+            assert!(!state.succeeded);
+        }
+    }
+
+    #[test]
     fn invalid_or_oversized_output_and_changed_identity_are_rejected() {
         let mut state = ProtocolState::new(Provider::DeepSeek, "expected-123".to_owned());
         assert!(state.parse_line(b"not json").is_err());
@@ -1995,6 +2211,49 @@ mod tests {
             .process_group(0)
             .kill_on_drop(true);
         (directory, store, task, command)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn large_tool_output_preserves_the_real_cli_result() {
+        for (terminal, expected) in [
+            (r#"{"type":"turn.completed"}"#, "completed"),
+            (
+                r#"{"type":"turn.failed","error":{"message":"quota exhausted"}}"#,
+                "failed",
+            ),
+        ] {
+            let script = format!(
+                r#"
+/bin/cat > "$COLLAB_FIXTURE_STDIN"
+printf '%s\n' '{{"type":"thread.started","thread_id":"native-123"}}'
+printf '%s' '{{"type":"item.completed","item":{{"type":"command_execution","aggregated_output":"'
+node -e 'process.stdout.write("x".repeat(1200000))' || exit 1
+printf '%s\n' '"}}}}' '{{"type":"item.completed","item":{{"type":"agent_message","text":"done"}}}}' '{terminal}'
+"#
+            );
+            let (_dir, store, task, mut command) = fixture(&script);
+            let outcome = supervise(
+                &store,
+                &task,
+                Provider::Codex,
+                command.spawn().unwrap(),
+                Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
+            assert_eq!(outcome.status, expected, "{}", outcome.error);
+            assert_eq!(outcome.session_id, "native-123");
+            if expected == "completed" {
+                assert_eq!(outcome.answer, "done");
+            } else {
+                assert!(
+                    outcome.error.contains("quota exhausted"),
+                    "{}",
+                    outcome.error
+                );
+            }
+        }
     }
 
     #[cfg(unix)]

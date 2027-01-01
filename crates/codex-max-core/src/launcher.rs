@@ -1531,8 +1531,12 @@ impl LaunchHooks for DefaultLaunchHooks {
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
             // 唤醒或上轮探测超时后只检查当前状态，不补发过期的探测。
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            // 恢复工作区时 Codex 可能替换首个页面，前 15 秒每秒检查桥接，实例身份仍每 5 秒检查。
+            let started = tokio::time::Instant::now();
+            let mut startup_probe = tokio::time::interval(std::time::Duration::from_secs(1));
+            startup_probe.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
-                tokio::select! {
+                let identity_changed = tokio::select! {
                     biased;
                     _ = &mut shutdown_rx => break,
                     _ = interval.tick() => {
@@ -1548,17 +1552,20 @@ impl LaunchHooks for DefaultLaunchHooks {
                         if let Some(current) = current_browser_id {
                             observed_browser_id = Some(current);
                         }
-                        check_and_reinject_bridge_inner(
-                            debug_port,
-                            helper_port,
-                            identity_changed,
-                            bridge_reinjector.clone(),
-                            &mut bridge_health_failures,
-                            &mut bridge_reinject_backoff,
-                        )
-                        .await;
+                        startup_probe.reset();
+                        identity_changed
                     }
-                }
+                    _ = startup_probe.tick(), if started.elapsed().as_secs() < 15 => false,
+                };
+                check_and_reinject_bridge_inner(
+                    debug_port,
+                    helper_port,
+                    identity_changed,
+                    bridge_reinjector.clone(),
+                    &mut bridge_health_failures,
+                    &mut bridge_reinject_backoff,
+                )
+                .await;
             }
         });
         if let Some(mut runtime) = self
@@ -3904,6 +3911,35 @@ fn activate_packaged_app_blocking(app_user_model_id: &str, arguments: &str) -> a
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn startup_probes_the_bridge_between_browser_identity_checks() {
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
+
+        let server = MockServer::start().await;
+        let port = server.address().port();
+        Mock::given(path("/json/version"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "webSocketDebuggerUrl": format!("ws://127.0.0.1:{port}/devtools/browser/first")
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let probes = Mock::given(path("/json"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
+            .expect(2..)
+            .mount_as_scoped(&server)
+            .await;
+        let hooks = DefaultLaunchHooks::default();
+        hooks.start_bridge_watchdog(port, 0).await.unwrap();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(4),
+            probes.wait_until_satisfied(),
+        )
+        .await
+        .unwrap();
+        hooks.stop_bridge_watchdog().await;
+    }
+
     #[tokio::test]
     async fn stopping_bridge_watchdog_waits_for_its_cleanup_and_is_idempotent() {
         let hooks = super::DefaultLaunchHooks::default();

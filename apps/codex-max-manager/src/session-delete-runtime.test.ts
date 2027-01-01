@@ -119,6 +119,25 @@ function hideFixture() {
   return { context, settings, rows, styles, setLocation };
 }
 
+test("current session reads only candidate rows and rechecks the host when a row is reused", () => {
+  const { context, rows, setLocation } = hideFixture();
+  vm.runInContext(singleFunction(refs, "currentSessionRef"), context);
+  const [inactive, other] = rows;
+  inactive.setAttribute("data-app-action-sidebar-thread-active", "false");
+  for (const skipped of [inactive, other]) {
+    skipped.querySelector = () => assert.fail("unrelated row was parsed");
+  }
+  const active = row(uuid, null, { conversationId: uuid, hostId: "ssh:first" });
+  rows.push(active);
+  assert.equal(context.currentSessionRef().host_id, "ssh:first");
+  active.__reactFiber$fixture.pendingProps.hostId = "ssh:second";
+  assert.equal(context.currentSessionRef().host_id, "ssh:second");
+  setLocation("app://-/");
+  assert.equal(context.currentSessionRef().session_id, "");
+  active.setAttribute("aria-current", "page");
+  assert.equal(context.currentSessionRef().session_id, uuid);
+});
+
 test("route identity must match rather than merely sharing the same pathname", () => {
   const f = hideFixture(); f.rows[0].attributes.delete("data-app-action-sidebar-thread-active");
   f.rows[0].setAttribute("href", `app://-/index.html?thread=${uuid}`);

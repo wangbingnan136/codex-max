@@ -8506,11 +8506,21 @@
 
   function currentSessionRef() {
     const rows = sessionRows();
+    const route = locationThreadId();
+    const id = normalizedCodexThreadUuid(route) || route;
     for (const row of rows) {
+      const active = row.getAttribute("data-app-action-sidebar-thread-active");
+      if (active === "false") continue;
+      if (!id && active !== "true" && !["page", "true"].includes(row.getAttribute("aria-current"))) continue;
+      // 临时行可能已关联正式会话，只有明确的正式编号不匹配时才能提前排除。
+      if (id) {
+        const own = normalizedCodexThreadUuid(row.getAttribute("data-app-action-sidebar-thread-id"));
+        if (own && own !== id) continue;
+      }
       const ref = sessionRefFromRow(row);
       if (ref.session_id && isCurrentSessionRow(row, ref)) return ref;
     }
-    return { session_id: locationThreadId(), title: "" };
+    return { session_id: route, title: "" };
   }
 
   async function postJson(path, payload) {

@@ -3,12 +3,17 @@
 //! 全程只读：数据库以只读方式打开（WAL 下用 immutable 兜底），rollout 只读不写。返回的是
 //! 整理过的条目（消息、工具调用、工具结果、推理摘要），不含加密推理内容与 Codex 注入的环境上下文。
 
+use std::collections::{HashMap, VecDeque};
+use std::fs::File;
+use std::hash::{DefaultHasher, Hasher};
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use anyhow::Context;
 use rusqlite::{Connection, OpenFlags, params_from_iter};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 /// 一页最多取多少条，防止拓展一次把超长会话全拉进页面。
 pub const MAX_PAGE: usize = 500;
@@ -235,10 +240,7 @@ fn output_text(output: &Value) -> String {
 /// 把 rollout 整理成事件日志：`{ type, seq, time, data }`，seq 从 0 连续编号。
 /// 类型：`turn/start`、`user/message`、`assistant/message`、`assistant/reasoning`、`tool/call`、`tool/result`、
 /// `turn/complete`（含耗时）、`turn/aborted`（含原因）、`token/usage`、`session/compacted`。
-fn rollout_events(path: &Path) -> anyhow::Result<Vec<Value>> {
-    let content = std::fs::read_to_string(path).with_context(|| format!("无法读取 rollout {}", path.display()))?;
-    let mut events = Vec::new();
-    let mut turn = String::new();
+fn parse_events(content: &str, events: &mut Vec<Value>, mut turn: String) -> String {
     let push = |events: &mut Vec<Value>, kind: &str, time: &str, data: Value| {
         let seq = events.len();
         events.push(json!({ "type": kind, "seq": seq, "time": time, "data": data }));
@@ -253,7 +255,7 @@ fn rollout_events(path: &Path) -> anyhow::Result<Vec<Value>> {
             (Some("turn_context"), _) | (Some("event_msg"), Some("task_started")) => {
                 if let Some(id) = payload["turn_id"].as_str().filter(|id| *id != turn) {
                     turn = id.to_string();
-                    push(&mut events, "turn/start", time, json!({ "turn": turn }));
+                    push(events, "turn/start", time, json!({ "turn": turn }));
                 }
             }
             (Some("response_item"), Some("message")) => {
@@ -269,38 +271,38 @@ fn rollout_events(path: &Path) -> anyhow::Result<Vec<Value>> {
                 if role == "assistant" {
                     data["phase"] = payload.get("phase").cloned().unwrap_or(Value::Null);
                 }
-                push(&mut events, if role == "user" { "user/message" } else { "assistant/message" }, time, data);
+                push(events, if role == "user" { "user/message" } else { "assistant/message" }, time, data);
             }
             (Some("response_item"), Some(kind @ ("function_call" | "custom_tool_call"))) => {
                 let input = if kind == "function_call" { &payload["arguments"] } else { &payload["input"] };
                 let input = input.as_str().map(str::to_string).unwrap_or_else(|| input.to_string());
-                push(&mut events, "tool/call", time, json!({
+                push(events, "tool/call", time, json!({
                     "turn": turn, "name": payload["name"].as_str().unwrap_or_default(),
                     "callId": payload["call_id"].as_str().unwrap_or_default(), "input": truncate(&input, MAX_TEXT),
                 }));
             }
             (Some("response_item"), Some("function_call_output" | "custom_tool_call_output")) => {
-                push(&mut events, "tool/result", time, json!({
+                push(events, "tool/result", time, json!({
                     "turn": turn, "callId": payload["call_id"].as_str().unwrap_or_default(),
                     "output": truncate(&output_text(&payload["output"]), MAX_TEXT),
                 }));
             }
             (Some("event_msg"), Some("task_complete")) => {
-                push(&mut events, "turn/complete", time, json!({
+                push(events, "turn/complete", time, json!({
                     "turn": payload["turn_id"].as_str().unwrap_or(&turn),
                     "durationMs": payload.get("duration_ms").cloned().unwrap_or(Value::Null),
                     "lastMessage": truncate(payload["last_agent_message"].as_str().unwrap_or_default(), MAX_TEXT),
                 }));
             }
             (Some("event_msg"), Some("turn_aborted")) => {
-                push(&mut events, "turn/aborted", time, json!({
+                push(events, "turn/aborted", time, json!({
                     "turn": payload["turn_id"].as_str().unwrap_or(&turn),
                     "reason": payload.get("reason").cloned().unwrap_or(Value::Null),
                 }));
             }
             (Some("event_msg"), Some("token_count")) => {
                 if let Some(info) = payload.get("info").filter(|info| !info.is_null()) {
-                    push(&mut events, "token/usage", time, json!({
+                    push(events, "token/usage", time, json!({
                         "turn": turn,
                         "total": info.get("total_token_usage").cloned().unwrap_or(Value::Null),
                         "last": info.get("last_token_usage").cloned().unwrap_or(Value::Null),
@@ -309,7 +311,7 @@ fn rollout_events(path: &Path) -> anyhow::Result<Vec<Value>> {
                 }
             }
             (Some("compacted"), _) | (Some("event_msg"), Some("context_compacted")) => {
-                push(&mut events, "session/compacted", time, json!({ "turn": turn }));
+                push(events, "session/compacted", time, json!({ "turn": turn }));
             }
             (Some("response_item"), Some("reasoning")) => {
                 let summary = payload["summary"]
@@ -320,51 +322,117 @@ fn rollout_events(path: &Path) -> anyhow::Result<Vec<Value>> {
                     .collect::<Vec<_>>()
                     .join("\n\n");
                 if !summary.trim().is_empty() {
-                    push(&mut events, "assistant/reasoning", time, json!({ "turn": turn, "text": truncate(&summary, MAX_TEXT) }));
+                    push(events, "assistant/reasoning", time, json!({ "turn": turn, "text": truncate(&summary, MAX_TEXT) }));
                 }
             }
             _ => {}
         }
     }
-    Ok(events)
+    turn
 }
 
-/// 解析结果缓存：rollout 路径 → (修改时间, 大小, 事件)。文件没变就不重新解析；
-/// 订阅会话（每隔几秒增量读）和全量搜索都靠它。条目上限防止长期占用过多内存。
 const EVENT_CACHE_LIMIT: usize = 64;
-type CachedEvents = (std::time::SystemTime, u64, Arc<Vec<Value>>);
-static EVENT_CACHE: std::sync::LazyLock<std::sync::Mutex<(std::collections::HashMap<PathBuf, CachedEvents>, std::collections::VecDeque<PathBuf>)>> =
-    std::sync::LazyLock::new(Default::default);
+const SEARCH_MISS_LIMIT: usize = 4096;
 
-fn cached_rollout_events(path: &Path) -> anyhow::Result<Arc<Vec<Value>>> {
-    let meta = std::fs::metadata(path).with_context(|| format!("无法读取 rollout {}", path.display()))?;
-    let stamp = (meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len());
-    {
-        let cache = EVENT_CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some((modified, len, events)) = cache.0.get(path) {
-            if (*modified, *len) == stamp {
-                return Ok(events.clone());
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    identity: (u64, u64),
+    modified: std::time::SystemTime,
+    len: u64,
+}
+
+fn open_rollout(path: &Path) -> anyhow::Result<(File, FileStamp)> {
+    let file = File::open(path).with_context(|| format!("无法读取 rollout {}", path.display()))?;
+    let meta = file.metadata()?;
+    let identity = crate::codex_sqlite::opened_file_identity(&file)?;
+    Ok((file, FileStamp { identity, modified: meta.modified()?, len: meta.len() }))
+}
+
+struct CachedEvents {
+    stamp: FileStamp,
+    complete_checksum: Option<u64>,
+    turn: String,
+    events: Arc<Vec<Value>>,
+}
+
+#[derive(Default)]
+struct EventCache {
+    entries: HashMap<PathBuf, Arc<Mutex<Option<CachedEvents>>>>,
+    order: VecDeque<PathBuf>,
+    // 只保留文件状态和查询指纹，不让跨会话搜索无限保留正文。
+    misses: HashMap<PathBuf, (FileStamp, [u8; 32])>,
+}
+
+static EVENT_CACHE: LazyLock<Mutex<EventCache>> = LazyLock::new(Default::default);
+
+fn cached_rollout_events(path: &Path, mut file: File, stamp: FileStamp, scanning: bool) -> anyhow::Result<Arc<Vec<Value>>> {
+    // 只在同一文件内串行更新，读盘和解析时不占全局锁。
+    let slot = {
+        let mut cache = EVENT_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(slot) = cache.entries.get(path) {
+            slot.clone()
+        } else if scanning && cache.order.len() == EVENT_CACHE_LIMIT {
+            // 跨会话搜索只填空位，避免顺序扫描把正在订阅的会话逐个挤出。
+            Arc::default()
+        } else {
+            if cache.order.len() == EVENT_CACHE_LIMIT {
+                let oldest = cache.order.pop_front().unwrap();
+                cache.entries.remove(&oldest);
             }
+            let slot = Arc::default();
+            cache.order.push_back(path.to_owned());
+            cache.entries.insert(path.to_owned(), Arc::clone(&slot));
+            slot
+        }
+    };
+    let mut current = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(old) = current.as_ref().filter(|old| old.stamp == stamp) {
+        return Ok(old.events.clone());
+    }
+
+    // 文件变长也可能是原地重写。分块核对前缀，避免再次分配整份历史。
+    let mut hash = DefaultHasher::new();
+    let mut start = 0;
+    if let Some(old) = current.as_ref()
+        && let Some(checksum) = old.complete_checksum
+        && old.stamp.identity == stamp.identity && old.stamp.len < stamp.len
+    {
+        let mut prefix = file.by_ref().take(old.stamp.len);
+        let mut buf = [0; 64 * 1024];
+        while prefix.limit() > 0 {
+            let n = prefix.read(&mut buf)?;
+            anyhow::ensure!(n > 0, "读取期间会话已截断");
+            hash.write(&buf[..n]);
+        }
+        if hash.finish() == checksum {
+            start = old.stamp.len;
+        } else {
+            file.rewind()?;
+            hash = DefaultHasher::new();
         }
     }
-    let events = Arc::new(rollout_events(path)?);
-    let mut cache = EVENT_CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let (map, order) = &mut *cache;
-    if map.insert(path.to_path_buf(), (stamp.0, stamp.1, events.clone())).is_none() {
-        order.push_back(path.to_path_buf());
-    }
-    while order.len() > EVENT_CACHE_LIMIT {
-        if let Some(oldest) = order.pop_front() {
-            map.remove(&oldest);
-        }
-    }
+    let mut changed = String::new();
+    file.take(stamp.len - start).read_to_string(&mut changed)?;
+    anyhow::ensure!(changed.len() as u64 == stamp.len - start, "读取期间会话已截断");
+    // 半行在下一次增长时重读；仅为搜索打开的文件不预付整份校验成本。
+    let complete_checksum = (changed.ends_with('\n') && (!scanning || start > 0)).then(|| {
+        hash.write(changed.as_bytes());
+        hash.finish()
+    });
+    let (mut events, turn) = match current.take() {
+        Some(old) if start > 0 => (old.events, old.turn),
+        _ => (Arc::default(), String::new()),
+    };
+    let turn = parse_events(&changed, Arc::make_mut(&mut events), turn);
+    *current = Some(CachedEvents { stamp, complete_checksum, turn, events: events.clone() });
     Ok(events)
 }
 
 fn session_events(home: &Path, id: &str) -> anyhow::Result<(Value, Arc<Vec<Value>>)> {
     let (session, rollout) = find_thread(home, id)?;
     let rollout = rollout.with_context(|| format!("会话 {id} 没有 rollout 文件"))?;
-    Ok((session, cached_rollout_events(&rollout)?))
+    let (file, stamp) = open_rollout(&rollout)?;
+    Ok((session, cached_rollout_events(&rollout, file, stamp, false)?))
 }
 
 /// 事件里可供文本检索的内容。
@@ -514,26 +582,40 @@ pub fn call(home: &Path, method: &str, params: &Value) -> anyhow::Result<Value> 
             let types = type_filter(&options);
             let (offset, limit) = page(&options, 20);
             // 不给 sessionId 时按新到旧扫全部会话（archived: true 时扫归档的），找够一页就停；解析结果有缓存。
-            let sessions = match options.get("sessionId").and_then(Value::as_str) {
-                Some(id) => vec![id.to_string()],
-                None => all_session_ids(home, options.get("archived").and_then(Value::as_bool).unwrap_or(false))?
+            let session_id = options.get("sessionId").and_then(Value::as_str);
+            let sessions = match session_id {
+                Some(id) => find_thread(home, id).ok().and_then(|(_, path)| path)
+                    .map(|path| (id.to_owned(), path)).into_iter().collect(),
+                None => all_session_rollouts(home, options.get("archived").and_then(Value::as_bool).unwrap_or(false))?
             };
+            let fingerprint: [u8; 32] = Sha256::digest(serde_json::to_vec(&(query, &types))?).into();
             let mut matches = Vec::new();
             let mut skipped = 0;
-            for id in sessions {
-                let Ok((_, events)) = session_events(home, &id) else {
+            for (id, path) in sessions {
+                let Ok((file, stamp)) = open_rollout(&path) else { continue };
+                let miss = (stamp, fingerprint);
+                if EVENT_CACHE.lock().unwrap_or_else(|e| e.into_inner()).misses.get(&path) == Some(&miss) {
                     continue;
-                };
+                }
+                let Ok(events) = cached_rollout_events(&path, file, stamp, session_id.is_none()) else { continue };
+                let mut found = false;
                 for event in events.iter() {
                     if !matches_types(event, &types) || !lowercase_contains(&event_text(event), query) {
                         continue;
                     }
+                    found = true;
                     if skipped < offset {
                         skipped += 1;
                     } else if matches.len() == limit {
                         return Ok(json!({ "items": matches, "nextCursor": (skipped + limit).to_string() }));
                     } else {
                         matches.push(json!({ "sessionId": id, "event": lightweight(event.clone()) }));
+                    }
+                }
+                if !found {
+                    let mut cache = EVENT_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+                    if cache.misses.len() < SEARCH_MISS_LIMIT || cache.misses.contains_key(&path) {
+                        cache.misses.insert(path, miss);
                     }
                 }
             }
@@ -543,8 +625,8 @@ pub fn call(home: &Path, method: &str, params: &Value) -> anyhow::Result<Value> 
     })
 }
 
-/// 全部会话 id（新到旧），不受单页上限限制。
-fn all_session_ids(home: &Path, archived: bool) -> anyhow::Result<Vec<String>> {
+/// 一次取齐编号和路径，避免每个搜索候选都重新打开线程库。
+fn all_session_rollouts(home: &Path, archived: bool) -> anyhow::Result<Vec<(String, PathBuf)>> {
     let (connection, columns) = thread_db(home)?;
     let has = |column: &str| columns.iter().any(|existing| existing == column);
     let filter = if has("archived") {
@@ -553,9 +635,9 @@ fn all_session_ids(home: &Path, archived: bool) -> anyhow::Result<Vec<String>> {
         ""
     };
     let order = if has("updated_at") { " ORDER BY updated_at DESC" } else { "" };
-    let mut statement = connection.prepare(&format!("SELECT id FROM threads{filter}{order}"))?;
-    let ids = statement.query_map([], |row| row.get::<_, String>(0))?.filter_map(Result::ok).collect();
-    Ok(ids)
+    let mut statement = connection.prepare(&format!("SELECT id, rollout_path FROM threads{filter}{order}"))?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, PathBuf::from(row.get::<_, String>(1)?))))?;
+    Ok(rows.filter_map(Result::ok).filter(|(_, path)| !path.as_os_str().is_empty()).collect())
 }
 
 /// 桥接路由 `/extensions/history`：`{ method, params }`。

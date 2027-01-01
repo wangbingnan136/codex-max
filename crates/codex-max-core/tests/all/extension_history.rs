@@ -232,3 +232,96 @@ fn cached_events_refresh_when_the_rollout_grows() {
     let all = call(home, "searchEvents", &json!({"query": "改好"})).unwrap();
     assert_eq!(all["items"][0]["event"]["seq"], 11, "全量搜索看到新内容");
 }
+
+#[test]
+fn append_preserves_turn_and_sequence_and_rechecks_changed_content() {
+    use std::io::Write;
+    let _guard = crate::common::global_state_lock();
+    let home = home_with_threads();
+    let home = home.path();
+    let path = home.join("rollout-a.jsonl");
+    let read = |seq| call(home, "readEventsSince", &json!({"sessionId": "t-a", "seq": seq})).unwrap();
+    let append = |text: &str| fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(text.as_bytes()).unwrap();
+    assert_eq!(read(0).as_array().unwrap().len(), 11);
+    append("{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\",\"turn_id\":\"turn-2\"}}\r\n");
+    assert_eq!(read(11), json!([]));
+    append("{\"type\":\"response_item\",\"payload\":{\"type\":\"function_call_output\",");
+    assert_eq!(read(11), json!([]));
+    append("\"output\":\"完整\"}}");
+    let tail = read(11);
+    assert_eq!(tail[0]["data"]["turn"], "turn-2");
+    assert_eq!(tail[0]["data"]["output"], "完整");
+    append("\n");
+    assert_eq!(read(11), tail);
+    let rewritten = fs::read_to_string(&path).unwrap().replace("帮我画图", "改了中间的内容");
+    fs::write(&path, rewritten).unwrap();
+    assert_eq!(read(1)[0]["data"]["text"], "改了中间的内容");
+    fs::write(&path, "").unwrap();
+    assert_eq!(read(0), json!([]));
+}
+
+#[test]
+fn search_miss_expires_on_append_replacement_and_filter_change() {
+    use std::io::Write;
+    let _guard = crate::common::global_state_lock();
+    let home = home_with_threads();
+    let home = home.path();
+    let db = rusqlite::Connection::open(home.join("state_5.sqlite")).unwrap();
+    let message = |text: &str| format!("{}\n", json!({"type":"response_item", "payload":{"type":"function_call_output","output":text}}));
+    for i in 0..70 {
+        let path = home.join(format!("r{i}.jsonl"));
+        fs::write(&path, message("old")).unwrap();
+        db.execute("INSERT INTO threads (id, rollout_path, updated_at) VALUES (?1, ?2, ?3)",
+            rusqlite::params![format!("id{i}"), path.to_str(), 100 + i]).unwrap();
+    }
+    let search = |types: &str| call(home, "searchEvents", &json!({"query":"NEW","types":types})).unwrap()["items"].clone();
+    assert_eq!(search("tool/result"), json!([]));
+    assert_eq!(search("tool/result"), json!([]));
+    let path = home.join("r69.jsonl");
+    let latest = || call(home, "readEventsSince", &json!({"sessionId": "id69"})).unwrap();
+    assert_eq!(latest()[0]["data"]["output"], "old");
+    let modified = path.metadata().unwrap().modified().unwrap();
+    let replacement = home.join("replacement");
+    fs::write(&replacement, message("new")).unwrap();
+    fs::File::options().write(true).open(&replacement).unwrap().set_modified(modified).unwrap();
+    fs::rename(&replacement, &path).unwrap();
+    assert_eq!(latest()[0]["data"]["output"], "new");
+    assert_eq!(search("tool/result")[0]["sessionId"], "id69");
+    fs::OpenOptions::new().append(true).open(home.join("r0.jsonl")).unwrap().write_all(message("new").as_bytes()).unwrap();
+    assert_eq!(search("tool/result").as_array().unwrap().len(), 2);
+    assert_eq!(search("user/message"), json!([]));
+    let hits = search("tool/result");
+    assert_eq!(hits.as_array().unwrap().len(), 2);
+    assert_eq!(hits[1]["sessionId"], "id0");
+}
+
+#[test]
+fn concurrent_tail_reads_after_a_multi_block_append_match_a_cold_read() {
+    use std::io::Write;
+    let _guard = crate::common::global_state_lock();
+    let home = home_with_threads();
+    let home = home.path();
+    let path = home.join("rollout-a.jsonl");
+    let read = || call(home, "readEventsSince", &json!({"sessionId": "t-a", "seq": 11})).unwrap();
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    writeln!(file, "{}", json!({"type":"ignored","payload":"长".repeat(50000)})).unwrap();
+    assert_eq!(read(), json!([]));
+    for i in 0..3 {
+        writeln!(file, "{}", json!({"type":"response_item","payload":{"type":"function_call_output","output":i}})).unwrap();
+        std::thread::scope(|scope| {
+            let readers: Vec<_> = (0..4).map(|_| scope.spawn(read)).collect();
+            for reader in readers {
+                let events = reader.join().unwrap();
+                assert_eq!(events.as_array().unwrap().len(), i + 1);
+                assert_eq!(events[i]["seq"], 11 + i);
+                assert_eq!(events[i]["data"]["turn"], "turn-2");
+            }
+        });
+    }
+    let tail = read();
+    drop(file);
+    let copy = home.join("replaced.jsonl");
+    fs::copy(&path, &copy).unwrap();
+    fs::rename(copy, path).unwrap();
+    assert_eq!(read(), tail);
+}

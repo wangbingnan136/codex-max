@@ -36,6 +36,22 @@ test("原生插件操作必须声明，插件读取只转发固定参数",async(
   await assert.rejects(call("/plugins/read",{pluginName:""},{},true),/无效/);
 });
 
+test("拓展桥携带调用方身份，同一路由不跨拓展共享授权结果", async () => {
+  const source = read("91-extension-api.js");
+  const implementation = source.slice(source.indexOf("  const codexPlusExtensionRoutes ="), source.indexOf("  function codexPlusCurrentExtensionScriptKey("));
+  const keys: string[] = [];
+  const call = new Function("codexMaxHostBridge", implementation + "\nreturn codexPlusExtensionCall;")(
+    async (_route: string, _payload: unknown, key: string) => {
+      keys.push(key);
+      return { status: "ok" };
+    },
+  );
+  for (const key of ["installed:a", "installed:a", "installed:b"]) {
+    await call("/backend/status", {}, {}, true, key);
+  }
+  assert.deepEqual(keys, ["installed:a", "installed:b"]);
+});
+
 test("第三阶段宿主不再携带四个包的运行时代码及独立菜单",()=>{
   const code=readFileSync(new URL("../../../assets/inject/renderer-inject.js", import.meta.url),"utf8");
   for(const marker of ["codexPlusTaskBoardState","codex-plus-task-sidebar","codexMaxInstalledPlugins","function exportMarkdown(", "function saveMarkdown(", "function refreshThreadIdBadges(", "codex-plus-rail-tasks"]) {

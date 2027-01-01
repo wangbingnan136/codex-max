@@ -168,7 +168,7 @@
     }
   }
 
-  function codexPlusExtensionCall(route, payload = {}, options = {}, declared = false) {
+  function codexPlusExtensionCall(route, payload = {}, options = {}, declared = false, scriptKey = "") {
     if (typeof route !== "string" || !codexPlusExtensionRoutes.has(route)) {
       return Promise.reject(new Error(`未开放的路由：${route}`));
     }
@@ -191,12 +191,14 @@
     if (route === "/usage/rate-limits") {
       return codexPlusExtensionCallOnce(route, {}, options, () => readLocalCodexResource("account/rateLimits/read"));
     }
-    const bridge = window.__codexSessionDeleteBridge;
+    const bridge = typeof codexMaxHostBridge === "function"
+      ? (route, payload) => codexMaxHostBridge(route, payload, scriptKey)
+      : window.__codexSessionDeleteBridge;
     if (typeof bridge !== "function") {
       return Promise.reject(new Error("Codex 页面尚未连接，请稍后重试"));
     }
     const windowMs = codexPlusExtensionCoalesceWindowMs.get(route);
-    const cacheKey = windowMs ? codexPlusExtensionCallCacheKey(route, payload) : "";
+    const cacheKey = windowMs ? codexPlusExtensionCallCacheKey(route, [scriptKey, payload]) : "";
     if (!windowMs || !cacheKey) return codexPlusExtensionCallOnce(route, payload, options, bridge);
     const now = Date.now();
     let entry = codexPlusExtensionCallCache.get(cacheKey);
@@ -486,7 +488,7 @@
       },
 
       /** 调用后端白名单路由，失败时 reject。 */
-      call: codexPlusExtensionCall,
+      call: (route, payload, options) => codexPlusExtensionCall(route, payload, options),
 
       /**
        * 注册斜杠命令：在输入框输入「/name 参数」回车时调用 run(args, { editor, insertText, setText, toast })，

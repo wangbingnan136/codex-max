@@ -456,7 +456,8 @@
         clearTimeout(timeoutId);
       }
     }
-    if (!window.__codexSessionDeleteBridge) {
+    const bridge = typeof codexMaxHostBridge === "function" ? codexMaxHostBridge : window.__codexSessionDeleteBridge;
+    if (!bridge) {
       recordCodexPlusBridgeFailure();
       if (path === "/backend/status") {
         return await fetchBackendStatusFromHelper(path, payload);
@@ -467,7 +468,7 @@
     function bridgeWithBackendTimeout(path, payload) {
       let request;
       try {
-        request = window.__codexSessionDeleteBridge(path, payload);
+        request = bridge(path, payload);
       } catch (error) {
         recordCodexPlusBridgeFailure();
         return Promise.resolve({ status: "failed", message: error?.message || "未连接" });
@@ -504,7 +505,7 @@
         });
         return fallback;
       }
-      const bridgeResult = await window.__codexSessionDeleteBridge(path, payload);
+      const bridgeResult = await bridge(path, payload);
       recordCodexPlusBridgeSuccess();
       // 旧版删除拓展遇到失败只显示错误。多库部分成功时，宿主另给已完成部分的撤销入口。
       if (path === "/delete" && (bridgeResult?.status === "failed" || bridgeResult?.status === "partial")

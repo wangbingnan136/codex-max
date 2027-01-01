@@ -4,7 +4,8 @@
   window.__codexPlusUserScriptsBootstrap = true;
   const load = () => {
     // 每次页面加载都读取当前文件与开关，不保留启动时的旧脚本副本。
-    window.__codexSessionDeleteBridge("/user-scripts/load", {}).then((result) => {
+    const bridge = typeof codexMaxHostBridge === "function" ? codexMaxHostBridge : window.__codexSessionDeleteBridge;
+    bridge("/user-scripts/load", {}).then((result) => {
       if (result?.status === "failed") console.warn("[codex-max] user scripts:", result.message);
     }).catch((error) => console.warn("[codex-max] user scripts:", error));
   };

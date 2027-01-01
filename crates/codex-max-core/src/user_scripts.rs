@@ -674,11 +674,7 @@ impl UserScriptManager {
         }
         Ok(package)
     }
-    /// 管理器数据读操作在宿主侧复核清单，不信任页面传来的数据名或旧的清单快照。
-    pub fn authorize_manager_data(&self, key: &str, name: &str) -> anyhow::Result<()> {
-        if !MANAGER_DATA_SOURCES.contains(&name) {
-            anyhow::bail!("未开放的管理器数据：{name}");
-        }
+    fn enabled_package(&self, key: &str) -> anyhow::Result<ExtensionPackage> {
         let config = self.load_config();
         if !config.enabled || config.skipped_session {
             anyhow::bail!("拓展已停用");
@@ -686,10 +682,35 @@ impl UserScriptManager {
         let script = self.scan_script_files(&config)?.into_iter()
             .find(|script| script.key == key && script.enabled)
             .with_context(|| format!("没有找到已启用的拓展包 {key}"))?;
-        let package = script.package.context("只有拓展包可以读取管理器数据")?;
+        let package = script.package.context("需要已启用的拓展包")?;
         if let Some(error) = &package.error {
             anyhow::bail!("拓展包清单有误：{error}");
         }
+        Ok(package)
+    }
+
+    pub(crate) fn authorize_renderer_route(&self, key: &str, route: &str) -> anyhow::Result<()> {
+        // 与 91-extension-api.js 的公开路由保持一致，原生插件与额度请求在页面内完成。
+        anyhow::ensure!(matches!(route,
+            "/diagnostics/log" | "/thread-usage-history" | "/usage/history" | "/usage/executions"
+            | "/usage/archive" | "/archived-thread" | "/export-markdown" | "/user-scripts/list"
+            | "/cdp/targets" | "/cdp/evaluate" | "/request-log/recent" | "/thread-usage-live"
+            | "/memory/stats" | "/memory/reclaim" | "/memory/reclaim-deep" | "/memory/orphans/terminate"
+            | "/manager/open" | "/backend/status" | "/settings/public" | "/model-catalog/public"
+        ), "未开放的拓展路由：{route}");
+        // 旧式单文件脚本没有清单，仍按公开路由限制。
+        if !key.is_empty() && !self.enabled_package(key)?.routes.iter().any(|item| item == route) {
+            anyhow::bail!("拓展没有在清单 permissions.routes 里声明 {route}");
+        }
+        Ok(())
+    }
+
+    /// 管理器数据读操作在宿主侧复核清单，不信任页面传来的数据名或旧的清单快照。
+    pub fn authorize_manager_data(&self, key: &str, name: &str) -> anyhow::Result<()> {
+        if !MANAGER_DATA_SOURCES.contains(&name) {
+            anyhow::bail!("未开放的管理器数据：{name}");
+        }
+        let package = self.enabled_package(key)?;
         let page = package.manager_page.context("拓展没有声明管理器面板")?;
         if !page.data.iter().any(|item| item == name) {
             anyhow::bail!("清单 manager.data 没有声明 {name}");
@@ -2922,6 +2943,28 @@ fn move_to_trash(path: &std::path::Path, trash_dir: &std::path::Path) -> anyhow:
 #[cfg(test)]
 mod runtime_status_tests {
     use super::*;
+
+    #[test]
+    fn renderer_routes_require_the_calling_package_to_be_enabled_and_declared() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let manager = UserScriptManager::new(root.join("builtin"), root.join("user"), root.join("config.json"));
+        let package = root.join("user/test");
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("main.js"), "").unwrap();
+        fs::write(package.join("codexpp.json"), json!({
+            "id": "test", "name": "test", "renderer": ["main.js"],
+            "permissions": {"routes": ["/backend/status", "/settings/set"]}
+        }).to_string()).unwrap();
+        manager.authorize_renderer_route("user:test", "/backend/status").unwrap();
+        assert!(manager.authorize_renderer_route("user:test", "/settings/set").is_err());
+        assert!(manager.authorize_renderer_route("user:test", "/usage/history").is_err());
+        assert!(manager.authorize_renderer_route("user:missing", "/backend/status").is_err());
+        assert!(manager.authorize_renderer_route("", "/settings/set").is_err());
+        manager.authorize_renderer_route("", "/backend/status").unwrap();
+        manager.set_script_enabled("user:test", false).unwrap();
+        assert!(manager.authorize_renderer_route("user:test", "/backend/status").is_err());
+    }
 
     fn target(id: &str, title: &str, url: &str, websocket: &str) -> crate::cdp::CdpTarget {
         crate::cdp::CdpTarget {

@@ -286,9 +286,10 @@ pub fn merge_outputs(event: &str, outputs: &[(String, Value)]) -> Value {
 
 /// 配置里已有本工具分发条目的事件。
 fn owned_events(contents: &str) -> Vec<String> {
-    let Ok(document) = contents.parse::<DocumentMut>() else {
+    let Ok(mut document) = contents.parse::<DocumentMut>() else {
         return Vec::new();
     };
+    restore_hook_groups(&mut document);
     let Some(hooks) = document.get("hooks").and_then(Item::as_table_like) else {
         return Vec::new();
     };
@@ -334,6 +335,38 @@ fn owned_hook(hook: &dyn toml_edit::TableLike, event: &str) -> bool {
             .is_some_and(|s| s.ends_with(&format!(" {HOOK_FLAG} {event}")))
 }
 
+// 旧配置可能只剩 [[hooks.Stop.hooks]]。仅在能确认分组时补回父表，保留用户命令与信任记录。
+fn restore_hook_groups(document: &mut DocumentMut) {
+    let Some(hooks) = document.get_mut("hooks").and_then(Item::as_table_mut) else { return };
+    for event in EXTENSION_HOOK_EVENTS {
+        let Some(item) = hooks.get_mut(event) else { continue };
+        let Some(group) = item.as_table_mut() else { continue };
+        let Some(actions) = group.get("hooks").and_then(Item::as_array_of_tables) else { continue };
+        let suffix = format!(" {HOOK_FLAG} {event}");
+        if actions.is_empty() || (group.is_implicit() && group.len() != 1)
+            || !actions.iter().all(|hook| {
+                let Some(command) = hook.get("command").and_then(Item::as_str) else { return false };
+                if command.ends_with(&suffix) {
+                    return actions.len() == 1 && owned_hook(hook, event)
+                        && hook.get("timeout").and_then(Item::as_integer) == Some(DISPATCH_TIMEOUT_SECS as i64);
+                }
+                hook.get("type").and_then(Item::as_str) == Some("command") && !command.trim().is_empty()
+            })
+        {
+            continue;
+        }
+        if group.is_implicit() {
+            if let Some(position) = actions.get(0).and_then(Table::position) {
+                group.set_position(position);
+            }
+            group.set_implicit(false);
+        }
+        let mut groups = ArrayOfTables::new();
+        groups.push(std::mem::take(group));
+        *item = Item::ArrayOfTables(groups);
+    }
+}
+
 fn dispatch_table(executable: &Path, event: &str) -> anyhow::Result<Table> {
     let mut hook = Table::new();
     hook.insert("type", toml_edit::value("command"));
@@ -348,6 +381,7 @@ pub fn sync_config_text(contents: &str, executable: &Path, events: &[&str]) -> a
     let mut document = contents
         .parse::<DocumentMut>()
         .map_err(|_| anyhow::anyhow!("Codex 配置不是有效 TOML，未修改"))?;
+    restore_hook_groups(&mut document);
     if document.get("hooks").is_none() {
         if events.is_empty() {
             return Ok(contents.to_string());
@@ -591,6 +625,32 @@ mod tests {
         );
         assert_eq!(request["hookSpecificOutput"]["decision"]["behavior"], "deny");
         assert_eq!(merge_outputs("PreToolUse", &[]), json!({}));
+    }
+
+    #[test]
+    fn sync_restores_missing_hook_headers_and_preserves_trust_and_user_commands() {
+        let exe = Path::new("codex-max");
+        let original = "[hooks.state.user]\ntrusted_hash = 'keep'\n[[hooks.PreToolUse.hooks]]\ntype = 'command'\ncommand = 'notify'\n";
+        let enabled = sync_config_text(original, exe, &["PreToolUse", "Stop"]).unwrap();
+        let broken = enabled.replace("[[hooks.Stop]]", "");
+        let fixed = sync_config_text(&broken, exe, &["PreToolUse", "Stop"]).unwrap();
+        let doc: DocumentMut = fixed.parse().unwrap();
+        assert_eq!(doc["hooks"]["PreToolUse"].as_array_of_tables().unwrap().len(), 2);
+        assert_eq!(doc["hooks"]["Stop"].as_array_of_tables().unwrap().len(), 1);
+        assert_eq!(doc["hooks"]["state"]["user"]["trusted_hash"].as_str(), Some("keep"));
+        assert_eq!(sync_config_text(&fixed, exe, &["PreToolUse", "Stop"]).unwrap(), fixed);
+        let removed = sync_config_text(&broken, exe, &[]).unwrap();
+        assert!(removed.contains("notify") && !removed.contains(HOOK_FLAG));
+    }
+
+    #[test]
+    fn sync_does_not_guess_ambiguous_hook_groups() {
+        let exe = Path::new("codex-max");
+        for actions in ["command = 'incomplete'", "type = 'command'\ncommand = 'custom --codex-plus-hook Stop'"] {
+            let config = format!("[[hooks.Stop.hooks]]\n{actions}\n");
+            assert_eq!(sync_config_text(&config, exe, &[]).unwrap(), config);
+            assert!(sync_config_text(&config, exe, &["Stop"]).is_err());
+        }
     }
 
     #[test]

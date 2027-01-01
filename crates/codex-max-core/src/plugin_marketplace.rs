@@ -27,7 +27,10 @@ const CODEX_PLUS_MARKETPLACE: &str = "codex-plus-curated";
 const ROLE_SPECIFIC_PLUGINS_MARKETPLACE: &str = "role-specific-plugins";
 const OPENAI_PLUGINS_ZIP_URL: &str =
     "https://codeload.github.com/openai/plugins/zip/refs/heads/main";
-const OPENAI_PLUGINS_DOWNLOAD_LIMIT_BYTES: usize = 128 * 1024 * 1024;
+const OPENAI_PLUGINS_DOWNLOAD_LIMIT_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_ZIP_ENTRIES: usize = 8192;
+const MAX_ZIP_ENTRY_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_EXTRACTED_BYTES: u64 = 512 * 1024 * 1024;
 const CODEX_PLUS_MARKETPLACE_ZIP: &[u8] =
     include_bytes!("../../../assets/plugin-marketplaces/openai-curated-remote.zip");
 
@@ -340,24 +343,17 @@ async fn initialize_openai_curated_marketplace_from_github(home: &Path) -> anyho
 async fn download_openai_plugins_zip() -> anyhow::Result<Vec<u8>> {
     let client =
         crate::http_client::proxied_client(&format!("codex-max/{}", crate::version::VERSION))?;
-    let bytes = client
+    let response = client
         .get(OPENAI_PLUGINS_ZIP_URL)
         .header(reqwest::header::ACCEPT, "application/zip")
         .send()
         .await
         .context("failed to download openai/plugins marketplace")?
         .error_for_status()
-        .context("openai/plugins marketplace download returned an error status")?
-        .bytes()
+        .context("openai/plugins marketplace download returned an error status")?;
+    crate::http_client::read_response_bytes_limited(response, OPENAI_PLUGINS_DOWNLOAD_LIMIT_BYTES)
         .await
-        .context("failed to read openai/plugins marketplace download body")?;
-    if bytes.len() > OPENAI_PLUGINS_DOWNLOAD_LIMIT_BYTES {
-        anyhow::bail!(
-            "openai/plugins marketplace download is too large: {} bytes",
-            bytes.len()
-        );
-    }
-    Ok(bytes.to_vec())
+        .context("failed to read openai/plugins marketplace download body")
 }
 
 fn install_openai_plugins_zip(home: &Path, bytes: &[u8]) -> anyhow::Result<()> {
@@ -379,7 +375,7 @@ fn install_openai_plugins_zip(home: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     std::fs::create_dir_all(&staging)
         .with_context(|| format!("failed to create {}", staging.display()))?;
 
-    let result = extract_openai_plugins_zip(bytes, &staging)
+    let result = extract_marketplace_zip(bytes, &staging, |name| Ok(zip_entry_relative_path(name)))
         .and_then(|_| validate_openai_plugins_marketplace_root(&staging))
         .and_then(|_| replace_directory(&staging, &destination));
     if result.is_err() {
@@ -513,7 +509,7 @@ fn install_openai_curated_remote_marketplace_zip(home: &Path, bytes: &[u8]) -> a
     std::fs::create_dir_all(&staging)
         .with_context(|| format!("failed to create {}", staging.display()))?;
 
-    let result = extract_zip_exact(bytes, &staging)
+    let result = extract_marketplace_zip(bytes, &staging, |name| safe_zip_path(name).map(Some))
         .and_then(|_| rewrite_marketplace_name(&staging))
         .and_then(|_| validate_openai_curated_remote_marketplace_root(&staging))
         .and_then(|_| {
@@ -529,16 +525,19 @@ fn install_openai_curated_remote_marketplace_zip(home: &Path, bytes: &[u8]) -> a
     result
 }
 
-fn extract_openai_plugins_zip(bytes: &[u8], destination: &Path) -> anyhow::Result<()> {
-    let cursor = Cursor::new(bytes);
-    let mut archive = zip::ZipArchive::new(cursor).context("failed to read openai/plugins zip")?;
+fn extract_marketplace_zip(
+    bytes: &[u8],
+    destination: &Path,
+    entry_path: impl Fn(&str) -> anyhow::Result<Option<PathBuf>>,
+) -> anyhow::Result<()> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).context("failed to read plugin zip")?;
+    anyhow::ensure!(archive.len() <= MAX_ZIP_ENTRIES, "插件包文件数量超过 {MAX_ZIP_ENTRIES} 个");
+    let mut remaining = MAX_EXTRACTED_BYTES;
     for index in 0..archive.len() {
-        let mut file = archive
+        let file = archive
             .by_index(index)
             .with_context(|| format!("failed to read zip entry {index}"))?;
-        let Some(relative_path) = zip_entry_relative_path(file.name()) else {
-            continue;
-        };
+        let Some(relative_path) = entry_path(file.name())? else { continue };
         let output_path = destination.join(relative_path);
         if file.is_dir() {
             std::fs::create_dir_all(&output_path)
@@ -549,38 +548,14 @@ fn extract_openai_plugins_zip(bytes: &[u8], destination: &Path) -> anyhow::Resul
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("failed to create {}", parent.display()))?;
         }
-        let mut contents = Vec::new();
-        file.read_to_end(&mut contents)
-            .with_context(|| format!("failed to read zip entry {}", file.name()))?;
-        std::fs::write(&output_path, contents)
-            .with_context(|| format!("failed to write {}", output_path.display()))?;
-    }
-    Ok(())
-}
-
-fn extract_zip_exact(bytes: &[u8], destination: &Path) -> anyhow::Result<()> {
-    let cursor = Cursor::new(bytes);
-    let mut archive = zip::ZipArchive::new(cursor).context("failed to read embedded plugin zip")?;
-    for index in 0..archive.len() {
-        let mut file = archive
-            .by_index(index)
-            .with_context(|| format!("failed to read zip entry {index}"))?;
-        let relative_path = safe_zip_path(file.name())?;
-        let output_path = destination.join(relative_path);
-        if file.is_dir() {
-            std::fs::create_dir_all(&output_path)
-                .with_context(|| format!("failed to create {}", output_path.display()))?;
-            continue;
-        }
-        if let Some(parent) = output_path.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("failed to create {}", parent.display()))?;
-        }
-        let mut contents = Vec::new();
-        file.read_to_end(&mut contents)
-            .with_context(|| format!("failed to read zip entry {}", file.name()))?;
-        std::fs::write(&output_path, contents)
-            .with_context(|| format!("failed to write {}", output_path.display()))?;
+        let limit = remaining.min(MAX_ZIP_ENTRY_BYTES);
+        anyhow::ensure!(file.size() <= limit, "插件包解压超过大小限制：{}", file.name());
+        let mut output = std::fs::File::create(&output_path)
+            .with_context(|| format!("failed to create {}", output_path.display()))?;
+        let written = std::io::copy(&mut file.take(limit + 1), &mut output)
+            .with_context(|| format!("failed to extract {}", output_path.display()))?;
+        anyhow::ensure!(written <= limit, "插件包解压超过大小限制：{}", output_path.display());
+        remaining -= written;
     }
     Ok(())
 }
@@ -1698,6 +1673,19 @@ source = '\\?\{}'
         );
         assert_eq!(zip_entry_relative_path("plugins-main/../evil.txt"), None);
         assert_eq!(zip_entry_relative_path("../evil.txt"), None);
+    }
+
+    #[test]
+    fn oversized_marketplace_is_rejected_before_writing_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for i in 0..=MAX_ZIP_ENTRIES {
+            writer.add_directory(format!("plugins-main/{i}/"), zip::write::SimpleFileOptions::default()).unwrap();
+        }
+        let bytes = writer.finish().unwrap().into_inner();
+        let err = extract_marketplace_zip(&bytes, temp.path(), |name| safe_zip_path(name).map(Some)).unwrap_err();
+        assert!(err.to_string().contains("文件数量"), "{err}");
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
     }
 
     #[test]

@@ -14,6 +14,7 @@ pub const DEFAULT_LATEST_JSON_URL: &str =
     "https://github.com/wangbingnan136/codex-max/releases/latest/download/latest.json";
 const UPDATE_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+const UPDATE_MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReleaseAsset {
@@ -205,14 +206,14 @@ fn select_update_asset_by(
 
 pub async fn fetch_latest_release(latest_json_url: &str) -> anyhow::Result<Release> {
     let client = update_http_client()?;
-    let payload = client
+    let response = client
         .get(latest_json_url)
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await?
-        .error_for_status()?
-        .json::<Value>()
-        .await?;
+        .error_for_status()?;
+    let bytes = crate::http_client::read_response_bytes_limited(response, 4 * 1024 * 1024).await?;
+    let payload = serde_json::from_slice(&bytes)?;
     release_from_latest_json_payload(&payload)
 }
 
@@ -361,8 +362,8 @@ async fn verify_official_download(release: &Release, bytes: &[u8]) -> anyhow::Re
     anyhow::ensure!(url == format!("{base}{name}"), "更新版本与安装包地址不匹配");
     let response = update_http_client()?.get(format!("{base}SHA256SUMS.txt")).send().await?;
     anyhow::ensure!(response.status() == reqwest::StatusCode::OK, "读取发布校验清单失败");
-    let sums = response.text().await?;
-    verify_release_digest(&sums, name, bytes)
+    let sums = crate::http_client::read_response_bytes_limited(response, 1024 * 1024).await?;
+    verify_release_digest(std::str::from_utf8(&sums)?, name, bytes)
 }
 
 async fn download_release_asset_with_progress<F>(
@@ -425,6 +426,7 @@ where
         "未收到完整安装包（HTTP {}）", response.status()
     );
     let total_bytes = response.content_length();
+    anyhow::ensure!(total_bytes.unwrap_or(0) <= UPDATE_MAX_DOWNLOAD_BYTES, "安装包超过 512 MiB 限制");
     on_progress(UpdateProgress {
         stage: UpdateStage::Downloading,
         downloaded_bytes: 0,
@@ -453,6 +455,7 @@ where
                 return Err(anyhow::anyhow!("读取安装包失败：{error}"));
             }
         };
+        anyhow::ensure!(chunk.len() as u64 <= UPDATE_MAX_DOWNLOAD_BYTES - downloaded_bytes, "安装包超过 512 MiB 限制");
         downloaded_bytes += chunk.len() as u64;
         bytes.extend_from_slice(&chunk);
         let percent = total_bytes
@@ -983,6 +986,26 @@ mod tests {
             assert!(!t.path().join("test.dmg").exists());
             assert!(downloaded_installer(&release, t.path()).is_none());
         }
+    }
+
+    #[tokio::test]
+    async fn oversized_installer_header_is_rejected_before_download() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 2048]);
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 536870913\r\n\r\n").unwrap();
+        });
+        let release = Release {
+            version: "v1.0.0".into(), url: String::new(), body: String::new(),
+            asset_name: Some("test.dmg".into()), asset_url: Some(format!("http://{address}/test.dmg")),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let error = download_update_with_progress(&release, dir.path(), |_| {}).await.unwrap_err();
+        server.join().unwrap();
+        assert!(error.to_string().contains("512 MiB"), "{error}");
+        assert!(downloaded_installer(&release, dir.path()).is_none());
     }
 
     #[tokio::test]
